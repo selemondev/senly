@@ -14,10 +14,6 @@ import * as z from "zod";
 import { startSubscriptionProrationAutoCharge } from "@/core/api/routes/subscriptions/index";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { stripPrefix } from "@/core/db/utils";
-import {
-	createInactiveDarajaAdapter,
-	DARAJA_PROVIDER_ID,
-} from "@/core/providers/daraja";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	priceCreateSchema,
@@ -27,12 +23,12 @@ import {
 import { SUBSCRIPTION_PRORATION_UPDATE_PURPOSE } from "@/core/subscriptions/proration";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import {
 	createInactivePaymentRegistry,
 	inactiveRefusal,
 } from "@/test-support/inactive-payment-registry";
 import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -52,6 +48,8 @@ const closedPort = async () => {
 	return parsed.data.port;
 };
 
+const { settlementRegistry } = await createSettlementFixture();
+
 describe.skipIf(integrationUnavailableReason() !== null)(
 	"proration auto-charge with the payment queue unreachable (real PostgreSQL)",
 	() => {
@@ -61,7 +59,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		const queueErrors: Error[] = [];
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			kit = await createTestDatabase("2026-11-26", () => settlementRegistry);
 			port = await closedPort();
 			queues = createQueues({
 				connection: {
@@ -93,7 +91,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const method = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: phone },
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const newPrice = async () => {
 				const product = await kit.internalAdapter.createProduct(
@@ -171,7 +169,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: queues,
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry: settlementRegistry,
 				runtimeEvents: { emit: <T>(value: T) => value },
 				requestId: "proration-queue-down-test",
 				plugins: [],
@@ -242,11 +240,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		it("stores the proration refusal attempt's payer as the router writes it while a retired M-PESA still holds payments", async () => {
 			const subscription = await seedProrationInvoice();
 			const registry = createInactivePaymentRegistry();
-			registry.registerRetired(
-				createInactiveDarajaAdapter(() =>
-					registry.refusal(DARAJA_PROVIDER_ID, "operator"),
-				),
-			);
+			registry.registerRetired(settlementRegistry.adapter("daraja"));
 			const noop = () => {};
 			const context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
@@ -276,24 +270,45 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				),
 			);
 			const { rows } = await kit.pool.query<{
+				status: string;
+				sent_at: Date | null;
+				provider_reference: string | null;
+				next_action: unknown;
 				payer_identifier: string | null;
 				phone_number: string | null;
 			}>(
-				"select a.payer_identifier, c.phone_number from invoices i join payment_intents pi on pi.id = i.payment_intent_id join payment_attempts a on a.id = pi.latest_attempt_id join customers c on c.id = i.customer_id where i.subscription_id = $1 and i.description = 'Proration adjustment'",
+				"select a.status, a.sent_at, a.provider_reference, a.next_action, a.payer_identifier, c.phone_number from invoices i join payment_intents pi on pi.id = i.payment_intent_id join payment_attempts a on a.id = pi.latest_attempt_id join customers c on c.id = i.customer_id where i.subscription_id = $1 and i.description = 'Proration adjustment'",
 				[stripPrefix(subscription.id)],
 			);
 
+			expect(await prorationIntents(subscription.id)).toMatchObject([
+				{
+					status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+					last_error: {
+						code: "payment_method_inactive",
+						type: "invalid_request_error",
+					},
+				},
+			]);
+			expect(rows).toMatchObject([
+				{
+					status: "FAILED",
+					sent_at: null,
+					provider_reference: null,
+					next_action: null,
+				},
+			]);
 			expect({
 				code: refusal?.code,
 				attempts: rows.length,
 				payer: rows[0]?.payer_identifier,
-				isCustomerPhoneWithoutPlus:
-					`+${rows[0]?.payer_identifier}` === rows[0]?.phone_number,
+				matchesCustomerPhone:
+					rows[0]?.payer_identifier === rows[0]?.phone_number,
 			}).toEqual({
 				code: "PAYMENT_METHOD_INACTIVE",
 				attempts: 1,
-				payer: expect.stringMatching(/^2547\d{8}$/),
-				isCustomerPhoneWithoutPlus: true,
+				payer: expect.stringMatching(/^\+2547\d{8}$/),
+				matchesCustomerPhone: true,
 			});
 		});
 	},

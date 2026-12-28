@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { authorizationMatchKey } from "@senly/provider";
 import { Currency, PaymentIntentStatus, RefundStatus } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -9,7 +10,6 @@ import {
 	postLedgerGroup,
 	refundSettledPosting,
 } from "@/core/ledger";
-import { authorizationMatchKey } from "@/core/payments/match-keys";
 import { postSettledRefund } from "@/core/payments/refund-ledger";
 import { handleAttemptExpire } from "@/core/queue/workers/neutral-payment-jobs";
 import type { TestClockApp } from "@/test-support/test-clock-harness";

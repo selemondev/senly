@@ -1,276 +1,143 @@
-import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
-import { Currency, PaymentIntentStatus, RefundStatus } from "@senly/shared";
-import { Queue } from "bullmq";
-import {
-	afterAll,
-	beforeAll,
-	beforeEach,
-	describe,
-	expect,
-	test,
-	vi,
-} from "vitest";
+import { Worker } from "bullmq";
+import { describe, expect, test, vi } from "vitest";
 
-import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
-import { postLedgerGroup } from "@/core/ledger/ledger-writer";
-import { paymentCapturedPosting } from "@/core/ledger/postings";
-import { processDarajaCallback } from "@/core/providers/daraja/process";
-import { issuedTransactionStatusQueryKey } from "@/core/providers/daraja/status-query";
-import { createQueues } from "@/core/queue/queues/queue.config";
-import type { WorkerInstances } from "@/core/queue/workers/worker.config";
-import { createWorkers } from "@/core/queue/workers/worker.config";
-import type { PaymentContext } from "@/core/types/context";
-import type { InternalQueues } from "@/core/types/queues.interface";
-import { DEFAULT_VERSION } from "@/core/utils/version";
-import { createTestDarajaAdapter } from "@/test-support/daraja";
-import { KES_MPESA } from "@/test-support/ledger-network";
-import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
-import type { TestDatabase } from "@/test-support/pg-harness";
+import { refundCheckJobId } from "@/core/queue/queues/jobs";
 import {
-	createTestDatabase,
-	integrationUnavailableReason,
-} from "@/test-support/pg-harness";
-import type { TestRedis } from "@/test-support/redis-harness";
-import { createTestRedis } from "@/test-support/redis-harness";
+	darajaRefundFixture,
+	refundUnavailable,
+} from "@/test-support/daraja-refund";
 
-const skip = integrationUnavailableReason();
-const AMOUNT = 1_000;
-
-describe.skipIf(skip !== null)(
-	"refund Result jobs that exhaust their attempts (real BullMQ + Postgres)",
+describe.skipIf(refundUnavailable !== null)(
+	"refund checks with PostgreSQL and Redis",
 	() => {
-		setDefaultTimeout(60_000);
-		let database: TestDatabase;
-		let redis: TestRedis;
-		let queues: InternalQueues;
-		let resultQueue: Queue;
-		let workers: WorkerInstances;
-		let context: PaymentContext;
-		const issuedQueries = new Map<string, string>();
-
-		beforeAll(async () => {
-			database = await createTestDatabase();
-			redis = await createTestRedis();
-			const prefix = `test-refund-result-${randomUUID().slice(0, 8)}`;
-			queues = createQueues({ connection: redis.connection, prefix });
-			resultQueue = new Queue(queues.payment.name, {
-				connection: redis.connection,
-				defaultJobOptions: { attempts: 1 },
-			});
-			context = partialFake<PaymentContext>({
-				options: {
-					version: DEFAULT_VERSION,
-					redis: {
-						get: async (key: string) => {
-							const query = [...issuedQueries.keys()].find(
-								(id) => key === issuedTransactionStatusQueryKey(id),
-							);
-							return query
-								? { original_conversation_id: issuedQueries.get(query) }
-								: null;
-						},
-						set: async () => {},
-					},
-				},
-				version: DEFAULT_VERSION,
-				appName: "test",
-				baseURL: "https://merchant.example.com",
-				tunnelURL: "",
-				adapter: database.adapter,
-				internalAdapter: database.internalAdapter,
-				internalQueues: { payment: resultQueue },
-				paymentRegistry: createTestPaymentRegistry(),
-				runtimeEvents: { emit: <T>(value: T) => value },
-				plugins: [],
-				pluginEvents: {},
-				logger: {
-					info: () => {},
-					warn: () => {},
-					error: () => {},
-				},
-			});
-			workers = createWorkers({
-				context,
-				connection: redis.connection,
-				prefix,
-				adapter: database.adapter,
-				internalAdapter: database.internalAdapter,
-				darajaAdapter: createTestDarajaAdapter({}),
-				breakers: partialFake<ProviderCircuitBreakers>({}),
-				queues,
-				apiVersion: DEFAULT_VERSION,
-				webhookSecret: "test_webhook_secret",
-			});
-			await workers.payment.waitUntilReady();
-		}, 120_000);
-
-		afterAll(async () => {
-			await Promise.allSettled(
-				Object.values(workers ?? {})
-					.filter((worker) => worker && "close" in worker)
-					.map((worker) => worker!.close()),
-			);
-			await resultQueue?.close();
-			await Promise.allSettled(
-				Object.values(queues ?? {}).map((queue) => queue.close()),
-			);
-			await redis?.teardown();
-			await database?.teardown();
-		});
-
-		beforeEach(async () => {
-			await database.reset();
-			issuedQueries.clear();
-		});
-
-		const sentFullRefund = async () => {
-			const customer = await database.internalAdapter.createCustomer({
-				email: `result-${randomUUID()}@example.com`,
-				first_name: "Akinyi",
-				phone_number: "+254700000088",
-			});
-			const intent = await database.internalAdapter.createPaymentIntent({
-				amount: AMOUNT,
-				currency: Currency.KES,
-				phone_number: "+254700000088",
-				customer_id: customer.id,
-				provider: "DARAJA",
-			});
-			await database.internalAdapter.updatePaymentIntentStatusIfCurrent(
-				intent.id,
-				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
-				{ status: PaymentIntentStatus.SUCCEEDED, completed_at: new Date() },
-			);
-			await postLedgerGroup(
-				database.adapter,
-				paymentCapturedPosting({
-					...KES_MPESA,
-					amount: AMOUNT,
-					sourceId: stripPrefix(intent.id),
-				}),
-			);
-			const refund = await database.internalAdapter.createRefund({
-				payment_intent_id: intent.id,
-				customer_id: customer.id,
-				amount: AMOUNT,
-				currency: Currency.KES,
-				provider: "DARAJA",
-			});
-			const originator = `oc_${randomUUID()}`;
-			await database.internalAdapter.updateRefundStatusIfCurrent(
-				refund.id,
-				[RefundStatus.PENDING],
-				{ status: RefundStatus.PROCESSING, provider_reference: originator },
-			);
-			return { refundId: refund.id, originator };
-		};
-
-		const deliverSweepResult = (originator: string) => {
-			const query = `oc_query_${randomUUID()}`;
-			issuedQueries.set(query, originator);
-			return processDarajaCallback(context, {
-				Result: {
-					ResultType: 0,
-					ResultCode: 0,
-					ResultDesc: "The service request is processed successfully.",
-					OriginatorConversationID: query,
-					ConversationID: `AG_${query}`,
-					TransactionID: `RVS_${query}`,
-					ResultParameters: {
-						ResultParameter: [
-							{ Key: "ReceiptNo", Value: `RVS_${originator}` },
-							{ Key: "TransactionStatus", Value: "Completed" },
-							{ Key: "Amount", Value: "10" },
-						],
-					},
-				},
-			});
-		};
-
-		const findRefund = (refundId: string) =>
-			database.internalAdapter.findRefundById(refundId);
-
-		const refundLedgerRows = async (refundId: string) =>
-			(
-				await database.pool.query(
-					"select id from ledger_entries where source_type = 'refund' and source_id = $1",
-					[stripPrefix(refundId)],
-				)
-			).rows.length;
-
-		const waitForSucceeded = (refundId: string) =>
-			vi.waitFor(
-				async () => {
-					expect((await findRefund(refundId))?.status).toBe(
-						RefundStatus.SUCCEEDED,
-					);
-				},
-				{ timeout: 10_000, interval: 100 },
-			);
-
-		test("a sweep Result whose job exhausted is flagged, and the next sweep Result settles the refund", async () => {
-			const { refundId, originator } = await sentFullRefund();
-			const revocation = vi
-				.spyOn(database.internalAdapter, "findBenefitGrantsByPaymentIntent")
-				.mockRejectedValue(new Error("connection terminated"));
-
-			try {
-				await deliverSweepResult(originator);
-				await vi.waitFor(
-					async () => {
-						expect((await findRefund(refundId))?.last_error).toMatchObject({
-							code: "reversal_result_unapplied",
-							agent: { retry: "none" },
-						});
-					},
-					{ timeout: 10_000, interval: 100 },
+		const pay = darajaRefundFixture();
+		async function start() {
+			const sale = await pay(1000);
+			const refund = await sale.create();
+			const id = refund.id;
+			await sale.billing.refunds.process({ id });
+			await sale.send(id);
+			const query = async () => sale.billing.refunds.retrieve({ id });
+			async function snapshot() {
+				const { rows } = await sale.database.pool.query(
+					`select
+					 (select count(*)::int from ledger_entries where source_type='refund' and source_id=$1) as postings,
+					 (select count(*)::int from events where type in ('refund.succeeded','refund.failed') and object_id=$1) as events,
+					 (select count(*)::int from provider_event_records where event_type='provider.refund') as receipts,
+					 (select count(*)::int from provider_event_records where provider='mobile' and status='processing') as pending`,
+					[stripPrefix(id)],
 				);
-			} finally {
-				revocation.mockRestore();
+				return { status: (await query()).status, ...rows[0] };
 			}
-			expect((await findRefund(refundId))?.status).toBe(
-				RefundStatus.PROCESSING,
-			);
+			async function checkJob() {
+				const job = await sale.ctx.internalQueues!.payment.getJob(
+					refundCheckJobId(id),
+				);
+				if (job?.data.type !== "refund_check")
+					throw new Error("Expected a refund check");
+				return job;
+			}
+			return { ...sale, id, query, snapshot, checkJob };
+		}
+		const settled = {
+			status: "SUCCEEDED",
+			postings: 2,
+			receipts: 1,
+			events: 1,
+			pending: 0,
+		};
+		test.each([true, false])(
+			"callback write failure rolls back a verified refund result (success=%s) until retry",
+			async (success) => {
+				const sale = await start();
+				await sale.deliver(success);
+				const job = await sale.checkJob();
+				const store = sale.ctx.internalAdapter;
 
-			await deliverSweepResult(originator);
-			await waitForSucceeded(refundId);
-
-			expect((await findRefund(refundId))?.last_error).toBeNull();
-			expect(await refundLedgerRows(refundId)).toBe(2);
-			expect(await checkLedgerConservation(database.adapter)).toEqual([]);
-		});
-
-		test("2 sweep Result jobs for one reversal running at once settle the refund once", async () => {
-			const { refundId, originator } = await sentFullRefund();
-
-			await workers.payment.pause();
-			const outcomes = await Promise.allSettled([
-				deliverSweepResult(originator),
-				deliverSweepResult(originator),
-			]);
-			workers.payment.resume();
-			await waitForSucceeded(refundId);
-			await vi.waitFor(
-				async () => {
-					const completed = await resultQueue.getJobs(["completed"]);
-					expect(
-						completed.filter((job) => job.data.data.refund_id === refundId),
-					).toHaveLength(2);
-				},
-				{ timeout: 10_000, interval: 100 },
-			);
-
-			expect(outcomes).toMatchObject([
-				{ status: "fulfilled", value: { matched: true, refund_id: refundId } },
-				{ status: "fulfilled", value: { matched: true, refund_id: refundId } },
-			]);
-			expect(await refundLedgerRows(refundId)).toBe(2);
-			expect(await checkLedgerConservation(database.adapter)).toEqual([]);
-		});
+				const write = vi
+					.spyOn(store, "updateProviderEventRecord")
+					.mockImplementation(async () => {
+						throw new Error("callback write failed");
+					});
+				try {
+					await expect(sale.check(sale.id)).rejects.toThrow(
+						"callback write failed",
+					);
+				} finally {
+					write.mockRestore();
+				}
+				expect(await sale.snapshot()).toEqual({
+					status: "PROCESSING",
+					postings: 0,
+					receipts: 0,
+					events: 0,
+					pending: 1,
+				});
+				await job.remove();
+				await sale.deliver(success);
+				await sale.checkJob();
+				await sale.check(sale.id);
+				expect(await sale.snapshot()).toEqual(
+					success
+						? settled
+						: {
+								status: "FAILED",
+								postings: 0,
+								receipts: 0,
+								events: 1,
+								pending: 0,
+							},
+				);
+				expect(sale.calls).toHaveLength(1);
+				expect(await checkLedgerConservation(sale.database.adapter)).toEqual(
+					[],
+				);
+			},
+			60000,
+		);
+		test("a late success gets its own check while the failed result job is still active", async () => {
+			const sale = await start();
+			const queue = sale.ctx.internalQueues!.payment;
+			await queue.drain(true);
+			await sale.deliver(false);
+			const worker = new Worker(queue.name, undefined, {
+				connection: queue.opts.connection,
+				prefix: queue.opts.prefix,
+			});
+			try {
+				const token = randomUUID();
+				const job = await worker.getNextJob(token);
+				expect(job?.id).toBe(refundCheckJobId(sale.id));
+				expect(await sale.check(sale.id)).toMatchObject({ status: "failed" });
+				await sale.deliver(true);
+				await sale.deliver(true);
+				await job!.moveToCompleted("failed", token, false);
+				const waiting = (await queue.getJobs(["waiting"])).filter(
+					(job) =>
+						job.data.type === "refund_check" &&
+						job.data.data.refund_id === sale.id,
+				);
+				expect(waiting).toHaveLength(1);
+				await sale.check(sale.id);
+				expect(await sale.snapshot()).toEqual({ ...settled, events: 2 });
+				expect(sale.calls).toHaveLength(1);
+			} finally {
+				await worker.close();
+			}
+		}, 60000);
+		test("concurrent checks of a replayed result post one refund and one event", async () => {
+			const sale = await start();
+			await sale.deliver(true);
+			await sale.deliver(true);
+			await Promise.all([sale.check(sale.id), sale.check(sale.id)]);
+			await sale.deliver(true);
+			expect(await sale.snapshot()).toEqual(settled);
+			expect(await checkLedgerConservation(sale.database.adapter)).toEqual([]);
+			expect(sale.calls).toHaveLength(1);
+		}, 60000);
 	},
 );

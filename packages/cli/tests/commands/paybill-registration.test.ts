@@ -60,6 +60,10 @@ describe("paybill registration store", () => {
 		expect(await readPaybillRegistration(database)).toEqual({
 			shortCode: "600000",
 			baseURL: "https://shop.example.co.ke/api/billing",
+			validationURL:
+				"https://shop.example.co.ke/api/billing/providers/daraja/c2b/validation",
+			confirmationURL:
+				"https://shop.example.co.ke/api/billing/providers/daraja/c2b/confirmation",
 			recordedAt: new Date("2026-11-20T08:00:00Z"),
 		});
 		const { rows } = await pg.query(
@@ -72,5 +76,36 @@ describe("paybill registration store", () => {
 			validation_url:
 				"https://shop.example.co.ke/api/billing/providers/daraja/c2b/validation",
 		});
+	});
+
+	it("an unverified repeat registration cannot replace the last confirmed URLs", async () => {
+		const prior = registration("https://old.example.co.ke/api/billing");
+		const attempted = registration("https://shop.example.co.ke/api/billing");
+		const repeat = {
+			...attempted,
+			status: "already_registered" as const,
+			response_code: null,
+			response_description: null,
+		};
+		const legacyRepeat = (day: number) =>
+			pg.query(
+				"insert into audit_logs(id,action,actor_type,object_type,object_id,metadata,created_at) values(gen_random_uuid(),'CREATE','SYSTEM','paybill_url_registration',$1,$2::jsonb,$3)",
+				[
+					repeat.short_code,
+					JSON.stringify(repeat),
+					new Date(Date.UTC(2026, 10, day, 8)),
+				],
+			);
+		await legacyRepeat(1);
+		expect(await readPaybillRegistration(database)).toBeNull();
+		await recordPaybillRegistration(
+			database,
+			prior,
+			new Date("2026-11-02T08:00:00Z"),
+		);
+		await legacyRepeat(3);
+		expect((await readPaybillRegistration(database))?.baseURL).toBe(
+			prior.base_url,
+		);
 	});
 });

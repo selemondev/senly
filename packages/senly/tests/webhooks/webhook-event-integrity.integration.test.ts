@@ -130,11 +130,7 @@ describe.skipIf(skip !== null)(
 
 			let raised: { last_value: number; is_called: boolean } | undefined;
 			try {
-				await settleCallback(
-					database,
-					callbackContext(database, queues),
-					scenario.job,
-				);
+				await settleCallback(callbackContext(database, queues), scenario.job);
 				const fired = await database.pool.query<{
 					last_value: number;
 					is_called: boolean;
@@ -218,7 +214,7 @@ describe.skipIf(skip !== null)(
 			const logCallback = async () =>
 				(
 					await database.internalAdapter.createProviderCallback({
-						provider: "DARAJA",
+						provider: "daraja",
 						currency: "KES",
 						route: "/providers/daraja/callback",
 						kind: "stk",
@@ -233,7 +229,7 @@ describe.skipIf(skip !== null)(
 					})
 				).id;
 
-			await settleCallback(database, context, {
+			await settleCallback(context, {
 				...scenario.job,
 				provider_callback_id: await logCallback(),
 			});
@@ -259,7 +255,7 @@ describe.skipIf(skip !== null)(
 			expect(counts.webhook_deliveries).toBeGreaterThanOrEqual(1);
 			expect(counts.provider_callbacks).toBeGreaterThanOrEqual(1);
 
-			await settleCallback(database, context, {
+			await settleCallback(context, {
 				...scenario.job,
 				provider_callback_id: await logCallback(),
 			});
@@ -287,11 +283,7 @@ describe.skipIf(skip !== null)(
 				[scenario.invoiceId],
 			);
 
-			await settleCallback(
-				database,
-				callbackContext(database, queues),
-				scenario.job,
-			);
+			await settleCallback(callbackContext(database, queues), scenario.job);
 			await reconcileWebhookDeliveries(database.internalAdapter, queues);
 			await waitFor(
 				() => receiver.requests.length,

@@ -1,13 +1,12 @@
 import { createHash } from "node:crypto";
 
-import { privateKeyToAddress, sign } from "viem/accounts";
-import * as z from "zod";
-
 import {
 	canonicalTronAddress,
 	tronAddressBody,
 	tronAddressFromBody,
-} from "../../../src/providers/stablecoins/tron/address";
+} from "@senly/provider/tron";
+import { privateKeyToAddress, sign } from "viem/accounts";
+import * as z from "zod";
 
 const PRIVATE_KEY = /^(?:0x)?([0-9a-fA-F]{64})$/;
 

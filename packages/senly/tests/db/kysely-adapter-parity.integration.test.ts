@@ -60,6 +60,24 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		};
 
 		describe.each(adapters)("%s", (_name, adapterOf) => {
+			it("reads the entire ledger group unless the caller requests a window", async () => {
+				const group = uuidv7();
+				await pg.pool.query(
+					`insert into ledger_entries (id, entry_group_id, account, direction, amount, currency, source_type, source_id)
+					 select gen_random_uuid(), $1, 'REVENUE', 'CREDIT', 1, 'KES', 'manual_test', 'large-group'
+					 from generate_series(1, 101)`,
+					[group],
+				);
+				const adapter = adapterOf();
+				const where = [{ field: "entry_group_id", value: group }];
+				expect(
+					await adapter.findMany({ model: "ledger_entries", where }),
+				).toHaveLength(101);
+				expect(
+					await adapter.findMany({ model: "ledger_entries", where, limit: 10 }),
+				).toHaveLength(10);
+			});
+
 			it("findMany with an empty in-list returns no rows", async () => {
 				const adapter = adapterOf();
 				await expect(

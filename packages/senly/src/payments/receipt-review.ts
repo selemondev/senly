@@ -405,7 +405,7 @@ export const findHintingAttempts = async (
 	const intents = await loadIntentsMap(adapter, matching);
 	const receiptUnits = parseBigInt(receipt.asset_amount);
 	return matching
-		.sort(
+		.toSorted(
 			(a, b) =>
 				b.created_at.getTime() - a.created_at.getTime() ||
 				(a.id < b.id ? -1 : a.id > b.id ? 1 : 0),

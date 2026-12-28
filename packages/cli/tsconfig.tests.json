@@ -1,6 +1,10 @@
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["./tests", "./src"],
+  "include": [
+    "./tests",
+    "./src",
+    "../senly/tests/payments/receipt-allocations-reconciliation.integration.test.ts"
+  ],
   "exclude": ["./tests/upgrade/fixtures"],
   "compilerOptions": {
     "composite": false,

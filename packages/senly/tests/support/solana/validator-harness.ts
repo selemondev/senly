@@ -6,6 +6,10 @@ import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 
 import {
+	SOLANA_LOCAL_USDC_MINT,
+	solanaMintAccountFile,
+} from "@senly/provider/solana";
+import {
 	findAssociatedTokenPda,
 	getCreateAssociatedTokenIdempotentInstructionAsync,
 	getFreezeAccountInstruction,
@@ -37,10 +41,6 @@ import {
 	signature as toSignature,
 } from "@solana/kit";
 
-import {
-	SOLANA_LOCAL_USDC_MINT,
-	solanaMintAccountFile,
-} from "../../../src/providers/stablecoins/solana/local";
 import { chainNodeUnavailable } from "../chain-nodes";
 
 const AGAVE_BIN = join(

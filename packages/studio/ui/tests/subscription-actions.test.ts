@@ -42,11 +42,19 @@ describe("subscriptionActionsFor", () => {
 	it.each(cases)(
 		"offers a %s subscription with cancelAtPeriodEnd %s: %j",
 		(status, cancelAtPeriodEnd, expected) => {
-			expect(subscriptionActionsFor(status, cancelAtPeriodEnd)).toEqual(
+			expect(subscriptionActionsFor(status, cancelAtPeriodEnd, "JPY")).toEqual(
 				expected.map((action) => ({ action, disabledReason: null })),
 			);
 		},
 	);
+
+	it("disables only the threshold action without a plan currency", () => {
+		expect(subscriptionActionsFor("ACTIVE", false, null)).toEqual([
+			{ action: "cancel", disabledReason: null },
+			{ action: "pause", disabledReason: null },
+			{ action: "threshold", disabledReason: expect.any(String) },
+		]);
+	});
 
 	it("only treats statuses the lifecycle can cancel as modifiable", () => {
 		const cancelable: readonly string[] = subscriptionLifecycle.sources({

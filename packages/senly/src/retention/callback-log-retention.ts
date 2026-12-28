@@ -4,7 +4,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const providerCallbacksStep: RetentionPurgeStep = {
 	name: "provider_callbacks",
-	label: "M-PESA callback rows",
+	label: "Provider callback rows",
 	purgeBatch: (ctx, params) =>
 		ctx.internalAdapter.deleteProviderCallbacksBefore(
 			new Date(

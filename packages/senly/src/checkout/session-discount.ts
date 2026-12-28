@@ -1,5 +1,4 @@
 import { ApiError, type ErrorContext } from "@senly/errors";
-import { parseCurrency } from "@senly/shared";
 
 import { readTrackedDiscountRedemptionIds } from "@/core/checkout/alternate-currencies";
 import { now, realClock } from "@/core/context/clock";
@@ -26,6 +25,7 @@ import {
 } from "@/core/discounts/trial-holds";
 import type { LineTaxCalculator } from "@/core/ledger/tax-allocation";
 import type { CheckoutSessionResponse, DiscountResponse } from "@/core/schemas";
+import { parsePublishedCurrency } from "@/core/schemas/versions/2026-12-27/api/published-currency";
 import type {
 	CheckoutSessionLineAmount,
 	InternalAdapter,
@@ -297,7 +297,9 @@ export const resolveCheckoutDiscounts = async (
 					...discount,
 					percent_off: resolved.percent_off,
 					amount_off: resolved.amount_off,
-					currency: resolved.currency ? parseCurrency(resolved.currency) : null,
+					currency: resolved.currency
+						? parsePublishedCurrency(resolved.currency)
+						: null,
 					minimum_amount: resolved.minimum_amount,
 					maximum_discount_amount: resolved.maximum_discount_amount,
 				};

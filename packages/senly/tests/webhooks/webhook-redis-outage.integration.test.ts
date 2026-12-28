@@ -144,7 +144,7 @@ describe.skipIf(skip !== null)(
 			);
 
 			await Promise.race([
-				settleCallback(database, context, scenario.job),
+				settleCallback(context, scenario.job),
 				delay(30_000).then(() => {
 					throw new Error("the paid notice hung for 30 s while Redis was down");
 				}),

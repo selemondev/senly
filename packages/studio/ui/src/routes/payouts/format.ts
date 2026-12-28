@@ -27,6 +27,14 @@ export const payoutAmount = (
 	payout: Pick<PayoutSummary, "amount" | "currency">,
 ): string => formatMoney(payout.amount, payout.currency);
 
+export const hasNewBalanceReport = (
+	readAt: string | null,
+	wait: { since: string | null; requestedAt: string },
+) =>
+	readAt !== null &&
+	Date.parse(readAt) >= Date.parse(wait.requestedAt) &&
+	(wait.since === null || Date.parse(readAt) > Date.parse(wait.since));
+
 export const payoutAccountsOf = (
 	snapshot: AccountBalanceSnapshot,
 ): AccountBalanceSnapshot["accounts"] => snapshot.accounts;
@@ -39,10 +47,10 @@ export const isPayoutOutcomeUnknown = (payout: {
 	(payout.notices?.some((notice) => notice.kind === "outcome_unknown") ??
 		false);
 
-export const payoutNoticeTitle = (notice: PayoutNotice): string =>
-	notice.kind === "outcome_unknown"
-		? "outcome_unknown"
-		: "Reconciliation pending";
+export const PAYOUT_NOTICE_TITLES: Record<PayoutNotice["kind"], string> = {
+	outcome_unknown: "Payout status unknown",
+	reconciliation_pending: "Reconciliation pending",
+};
 
 export type PayoutTimelineEntry = {
 	id: "created" | "succeeded" | "failed" | "canceled";

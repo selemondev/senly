@@ -16,7 +16,7 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
-import { runWithTransaction } from "@/core/context";
+import { queueAfterTransactionHook, runWithTransaction } from "@/core/context";
 import { runWithClock } from "@/core/context/clock";
 import type { EventDataFor } from "@/core/db/adapters/internal/adapter-event-types";
 import { violatesConstraint } from "@/core/idempotency";
@@ -46,16 +46,36 @@ const portalActor = ({ sessionId, customer }: PortalActor) => ({
 	customerId: customer.id,
 });
 
+const savedPromptNetwork = (ctx: PortalRouteContext, registration: string) => {
+	if (ctx.context.version === "2026-11-26") return;
+	const methods = ctx.context.paymentRegistry.configured?.methods[registration];
+	if (!methods) return;
+	const [prompt, other] = Object.entries(methods).filter(
+		([, method]) => method.flow === "PUSH_PROMPT",
+	);
+	if (!prompt || other) return;
+	const [channel, method] = prompt;
+	const network = { id: method.network ?? channel, label: method.name };
+	return method.currencies.length === 1
+		? { ...network, currency: method.currencies[0] }
+		: network;
+};
+
 const portalPaymentMethodView = (
+	ctx: PortalRouteContext,
 	method: PaymentMethodResponse,
 	defaultId: string | null,
-): CustomerPortalPaymentMethod => ({
-	id: method.id,
-	object: "payment_method",
-	provider: method.provider,
-	phone_number: method.payer?.display ?? "",
-	is_default: method.id === defaultId,
-});
+): CustomerPortalPaymentMethod => {
+	const network = savedPromptNetwork(ctx, method.provider);
+	return {
+		id: method.id,
+		object: "payment_method",
+		provider: method.provider,
+		...(network && { network }),
+		phone_number: method.payer?.display ?? "",
+		is_default: method.id === defaultId,
+	};
+};
 
 const isPayable = (invoice: InvoiceResponse) =>
 	invoice.status === InvoiceStatus.OPEN && invoice.amount_due > 0;
@@ -170,10 +190,18 @@ export const portalSummary = async (
 	const activeCurrencies = [
 		...new Set([...dueCurrencies, ...balanceCurrencies]),
 	];
-	const primaryCurrency = activeCurrencies[0] ?? PUBLISHED_CURRENCY;
+	const confirmation =
+		ctx.context.version === "2026-12-27"
+			? ctx.context.paymentRegistry.phoneConfirmation(
+					Boolean(customer.test_clock_id),
+				)
+			: undefined;
+	const primaryCurrency =
+		activeCurrencies[0] ?? confirmation?.currency ?? PUBLISHED_CURRENCY;
 
 	return {
 		object: "customer_portal" as const,
+		...(confirmation !== undefined && { phone_confirmation: confirmation }),
 		customer: {
 			id: customer.id,
 			name: name || null,
@@ -184,7 +212,7 @@ export const portalSummary = async (
 		},
 		merchant: { name: ctx.context.appName },
 		default_payment_method: defaultMethod
-			? portalPaymentMethodView(defaultMethod, defaultId)
+			? portalPaymentMethodView(ctx, defaultMethod, defaultId)
 			: null,
 		open_invoice_count: open.count,
 		amount_due: open.amountsDue[primaryCurrency] ?? 0,
@@ -586,7 +614,9 @@ export const listPortalPaymentMethods = async (
 	const defaultId = customer.default_payment_method ?? null;
 	return {
 		object: "list" as const,
-		data: methods.map((method) => portalPaymentMethodView(method, defaultId)),
+		data: methods.map((method) =>
+			portalPaymentMethodView(ctx, method, defaultId),
+		),
 		has_more: false,
 	};
 };
@@ -601,11 +631,22 @@ const MOVABLE_SUBSCRIPTION_STATUSES = [
 
 const MOVABLE_STATUS_SET = new Set<string>(MOVABLE_SUBSCRIPTION_STATUSES);
 
+type DefaultMethodChange =
+	| {
+			portalAction: "payment_method.confirm";
+			phoneNumber: string;
+			provider: string;
+	  }
+	| {
+			portalAction: "payment_method.create" | "payment_method.default";
+			phoneNumber?: never;
+	  };
+
 const makeDefaultPaymentMethod = async (
 	ctx: PortalRouteContext,
 	portal: PortalActor,
 	methodId: string,
-	options: { phoneNumber?: string; portalAction: string },
+	options: DefaultMethodChange,
 ): Promise<{
 	method: PaymentMethodResponse;
 	events: EventResponse[];
@@ -663,11 +704,11 @@ const makeDefaultPaymentMethod = async (
 		if (method && options.portalAction === "payment_method.confirm") {
 			return { method, events };
 		}
-		if (!method && options.phoneNumber) {
+		if (!method && options.portalAction === "payment_method.confirm") {
 			method = await internalAdapter.createPaymentMethod({
 				customer_id: customerId,
 				payer: phonePayer(options.phoneNumber),
-				provider: "DARAJA",
+				provider: options.provider,
 			});
 			events.push(
 				await event(
@@ -759,7 +800,7 @@ export const commitDefaultChange = async (
 	ctx: PortalRouteContext,
 	portal: PortalActor,
 	methodId: string,
-	options: { phoneNumber?: string; portalAction: string },
+	options: DefaultMethodChange,
 ): Promise<CustomerPortalPaymentMethod> => {
 	let result: Awaited<ReturnType<typeof makeDefaultPaymentMethod>>;
 	try {
@@ -775,13 +816,15 @@ export const commitDefaultChange = async (
 		}
 	}
 	const { method, events } = result;
-	for (const event of events) {
-		await runPostCommitEffects(ctx, {
-			event,
-			scope: `customer_portal.${options.portalAction}`,
-		});
-	}
-	return portalPaymentMethodView(method, method.id);
+	await queueAfterTransactionHook(async () => {
+		for (const event of events) {
+			await runPostCommitEffects(ctx, {
+				event,
+				scope: `customer_portal.${options.portalAction}`,
+			});
+		}
+	});
+	return portalPaymentMethodView(ctx, method, method.id);
 };
 
 export const setPortalDefaultPaymentMethod = (

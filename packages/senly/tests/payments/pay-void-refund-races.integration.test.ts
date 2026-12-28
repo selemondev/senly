@@ -1,389 +1,158 @@
-import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
-import { ApiError, EndpointError } from "@senly/errors";
-import {
-	CollectionMethod,
-	Currency,
-	InvoiceStatus,
-	PaymentIntentStatus,
-} from "@senly/shared";
-import {
-	afterAll,
-	beforeAll,
-	beforeEach,
-	describe,
-	expect,
-	test,
-	vi,
-} from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
-import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import { stripPrefix } from "@/core/db/utils";
 import {
-	finalizeInvoice,
-	payInvoice,
-	voidInvoice,
-} from "@/core/api/routes/invoices/index";
-import { confirmPaymentIntent } from "@/core/api/routes/payment-intents/index";
-import { createRefund } from "@/core/api/routes/refunds/index";
-import { addPrefix, stripPrefix } from "@/core/db/utils";
-import type {
-	PaymentContext,
-	PaymentRequestContext,
-} from "@/core/types/context";
-import type {
-	InternalQueues,
-	PaymentJobData,
-} from "@/core/types/queues.interface";
-import type { RateLimiters } from "@/core/types/redis";
-import { DEFAULT_VERSION } from "@/core/utils/version";
-import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
-import type {
-	DirectEndpoint,
-	DirectEndpointInput,
-} from "@/test-support/direct-endpoint";
-import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
-import type { TestDatabase } from "@/test-support/pg-harness";
-import {
-	createTestDatabase,
-	integrationUnavailableReason,
-} from "@/test-support/pg-harness";
+	darajaRefundFixture,
+	refundUnavailable,
+} from "@/test-support/daraja-refund";
 
-const paymentRegistry = createTestPaymentRegistry();
+import { callbackFixture } from "./attempt-dual-write/callback-fixture";
 
-const skip = integrationUnavailableReason();
-const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = partialFake<RateLimiters>({
-	read: passthrough,
-	create: passthrough,
-	update: passthrough,
-	delete: passthrough,
-});
-
-describe.skipIf(skip !== null)(
-	"invoice pay, void and refund requests that arrive together (real PostgreSQL)",
+describe.skipIf(refundUnavailable !== null)(
+	"concurrent invoice and payment requests on PostgreSQL and Redis",
 	() => {
-		setDefaultTimeout(120_000);
-		let kit: TestDatabase;
-		let context: PaymentContext;
-		let pushes: string[];
-		const queuedJobIds = new Set<string>();
-
-		beforeAll(async () => {
-			stubDarajaCollectEnv();
-			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
-			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
-			kit = await createTestDatabase();
-			const queue = { add: async () => ({ id: randomUUID() }) };
-			const paymentQueue = {
-				add: async (
-					_name: string,
-					job: PaymentJobData,
-					opts: { jobId?: string } = {},
-				) => {
-					const id = opts.jobId ?? randomUUID();
-					if (job.type === "attempt_send" && !queuedJobIds.has(id)) {
-						const attempt = await kit.internalAdapter.findPaymentAttempt(
-							job.data.attempt_id,
-						);
-						if (attempt) pushes.push(stripPrefix(attempt.payment_intent_id));
-					}
-					queuedJobIds.add(id);
-					return { id };
-				},
-			};
-			context = partialFake<PaymentRequestContext>({
-				options: {
-					version: DEFAULT_VERSION,
-					redis: {
-						get: async () => null,
-						consumeAll: async (buckets) =>
-							buckets.map(() => ({
-								admitted: true,
-								count: 0,
-								remaining: 1,
-								reset: Date.now(),
-							})),
-					},
-				},
-				secret: "races-instance-secret-0123456789abcdef",
-				version: DEFAULT_VERSION,
-				appName: "test",
-				baseURL: "https://merchant.example.com",
-				tunnelURL: "",
-				adapter: kit.adapter,
-				internalAdapter: kit.internalAdapter,
-				internalQueues: partialFake<InternalQueues>({
-					payment: paymentQueue,
-					invoice: queue,
-					subscription: queue,
-					email: queue,
-				}),
-				runtimeEvents: { emit: <T>(value: T) => value },
-				requestId: "pay-void-races",
-				plugins: [],
-				pluginEvents: {},
-				logger: {
-					info: () => {},
-					warn: () => {},
-					error: () => {},
-					logWarning: () => {},
-				},
-				paymentRegistry,
-			});
-		}, 120_000);
-
-		afterAll(async () => {
-			vi.restoreAllMocks();
-			vi.unstubAllEnvs();
-			await kit?.teardown();
-		});
-
-		beforeEach(async () => {
-			await kit.reset();
-			pushes = [];
-			queuedJobIds.clear();
-		});
-
-		const call = async (
-			endpoint: DirectEndpoint,
-			input: DirectEndpointInput,
-		): Promise<string> => {
-			try {
-				await endpoint({
-					method: "POST",
-					context,
-					request: new Request("https://merchant.example.com", {
-						method: "POST",
-						headers: { "idempotency-key": randomUUID() },
-					}),
-					headers: { "idempotency-key": randomUUID() },
-					asResponse: true,
-					...input,
-				});
-				return "ok";
-			} catch (error) {
-				const cause = error instanceof EndpointError ? error.cause : error;
-				if (cause instanceof ApiError) return cause.errorCode;
-				return String(cause);
-			}
-		};
-
-		const seedCustomer = async () => {
-			const customer = await kit.internalAdapter.createCustomer({
-				email: `pv-${randomUUID()}@example.com`,
-				first_name: "Mwangi",
-				phone_number: "+254711000111",
-			});
-			const method = await kit.internalAdapter.createPaymentMethod({
-				customer_id: customer.id,
-				payer: { type: "phone", value: "+254711000111" },
-				provider: "DARAJA",
-			});
-			return { customerId: customer.id, methodId: method.id };
-		};
-
-		const seedOpenInvoice = async (customerId: string) => {
-			const draft = await kit.internalAdapter.createInvoice({
-				currency: "KES",
-				customer_id: customerId,
-				collection_method: CollectionMethod.SEND_INVOICE,
-				days_until_due: 7,
-			});
-			await kit.internalAdapter.createInvoiceItem({
-				invoice_id: draft.id,
-				description: "Consulting",
-				quantity: 1,
-				unit_amount: 30_000,
-				currency: Currency.KES,
-			});
-			const invoiceId = stripPrefix(draft.id);
-			expect(
-				await call(
-					// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
-					finalizeInvoice(rateLimiters) as DirectEndpoint,
-					{
-						params: { id: addPrefix("invoices", invoiceId) },
-						body: {},
-					},
-				),
-			).toBe("ok");
-			return invoiceId;
-		};
+		const merchant = callbackFixture();
 
 		test("pay and void of one open invoice arriving together never leave a prompt open on a voided invoice", async () => {
-			const { customerId, methodId } = await seedCustomer();
-			const invoiceIds: string[] = [];
-			for (let round = 0; round < 10; round += 1) {
-				invoiceIds.push(await seedOpenInvoice(customerId));
-			}
-
+			const h = merchant();
+			const invoices = await Promise.all(
+				Array.from({ length: 10 }, (_, i) => h.openInvoice("+25471100011" + i)),
+			);
 			const outcomes = await Promise.all(
-				invoiceIds.map((invoiceId) =>
-					Promise.all([
-						call(
-							// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
-							payInvoice(rateLimiters) as DirectEndpoint,
-							{
-								params: { id: addPrefix("invoices", invoiceId) },
-								body: { payment_method_id: methodId },
-							},
-						),
-						call(
-							// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
-							voidInvoice(rateLimiters) as DirectEndpoint,
-							{
-								params: { id: addPrefix("invoices", invoiceId) },
-								body: {},
-							},
+				invoices.map(({ invoiceId, methodId }) =>
+					Promise.allSettled([
+						h.payOpenInvoice(invoiceId, methodId),
+						h.billing.invoices.void(
+							{ id: invoiceId },
+							{ idempotencyKey: randomUUID() },
 						),
 					]),
 				),
 			);
-
-			const { rows } = await kit.pool.query<{
-				intent: string;
-				intent_status: string;
-				invoice_status: string;
-			}>(
-				`select p.id as intent, p.status as intent_status, i.status as invoice_status
-				   from payment_intents p join invoices i on i.id = p.invoice_id`,
-			);
-			const openOnVoided = rows.filter(
-				(row) =>
-					row.invoice_status === InvoiceStatus.VOID &&
-					(row.intent_status === PaymentIntentStatus.PROCESSING ||
-						pushes.includes(row.intent)),
-			);
-			expect(outcomes.flat().filter((o) => o.startsWith("Error"))).toEqual([]);
-			expect(openOnVoided).toEqual([]);
+			const expectedPrompts: string[] = [];
+			for (const [i, [pay, cancel]] of outcomes.entries()) {
+				const { invoiceId } = invoices[i]!;
+				const invoice = await h.db.internal.findInvoiceById(invoiceId);
+				const intents = await h.db.select("payment_intents", {
+					invoice_id: stripPrefix(invoiceId),
+				});
+				if (invoice?.status === "VOID") {
+					expect(cancel.status).toBe("fulfilled");
+					expect(pay).toMatchObject({
+						status: "rejected",
+						reason: { errorCode: "INVOICE_ALREADY_VOIDED" },
+					});
+					expect(
+						intents.filter((intent) => intent.status === "PROCESSING"),
+					).toEqual([]);
+				} else {
+					expect(invoice?.status).toBe("OPEN");
+					expect(pay.status).toBe("fulfilled");
+					expect(cancel).toMatchObject({
+						status: "rejected",
+						reason: { errorCode: "PAYMENT_IN_PROGRESS" },
+					});
+					expect(
+						intents.filter((intent) => intent.status === "PROCESSING"),
+					).toHaveLength(1);
+					h.pushPlans.push({ kind: "accept", checkoutRequestId: "race-" + i });
+					expectedPrompts.push("25471100011" + i);
+				}
+			}
+			await h.runInitiations();
+			expect([...h.sends].sort()).toEqual(expectedPrompts);
 		});
 
 		test("a pay request whose invoice is voided between creating and confirming its payment intent is refused as voided", async () => {
-			const { customerId, methodId } = await seedCustomer();
-			const invoiceId = await seedOpenInvoice(customerId);
-			let voided = false;
-			const voidingAdapter = {
-				...kit.internalAdapter,
-				lockInvoice: async (id: string) => {
-					if (!voided) {
-						voided = true;
-						await kit.pool.query(
-							"update payment_intents set status = 'CANCELED', canceled_at = now() where invoice_id = $1 and status = 'REQUIRES_CONFIRMATION'",
-							[invoiceId],
-						);
-						await kit.pool.query(
-							"update invoices set status = 'VOID', voided_at = now() where id = $1",
-							[invoiceId],
-						);
-					}
-					return kit.internalAdapter.lockInvoice(id);
-				},
-			};
-
-			const outcome = await call(
-				// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
-				payInvoice(rateLimiters) as DirectEndpoint,
-				{
-					params: { id: addPrefix("invoices", invoiceId) },
-					body: { payment_method_id: methodId },
-					context: { ...context, internalAdapter: voidingAdapter },
-				},
-			);
-
-			expect({ voided, outcome, pushes }).toEqual({
-				voided: true,
-				outcome: "INVOICE_ALREADY_VOIDED",
-				pushes: [],
-			});
+			const h = merchant();
+			const { invoiceId, methodId } = await h.openInvoice("+254711000121");
+			const lock = h.db.internal.lockInvoice.bind(h.db.internal);
+			const intercept = vi
+				.spyOn(h.db.internal, "lockInvoice")
+				.mockImplementationOnce(async (id) => {
+					await h.db.update(
+						"payment_intents",
+						{ status: "CANCELED", canceled_at: new Date() },
+						{
+							invoice_id: stripPrefix(invoiceId),
+							status: "REQUIRES_CONFIRMATION",
+						},
+					);
+					await h.db.update(
+						"invoices",
+						{ status: "VOID", voided_at: new Date() },
+						{ id: stripPrefix(invoiceId) },
+					);
+					return lock(id);
+				});
+			try {
+				await expect(
+					h.payOpenInvoice(invoiceId, methodId),
+				).rejects.toMatchObject({ errorCode: "INVOICE_ALREADY_VOIDED" });
+				expect(intercept).toHaveBeenCalled();
+			} finally {
+				intercept.mockRestore();
+			}
+			await h.runInitiations();
+			expect(h.sends).toEqual([]);
 		});
 
 		test("two confirms of one payment intent sent together push one STK prompt", async () => {
-			const customer = await kit.internalAdapter.createCustomer({
-				email: `confirm-race-${randomUUID()}@example.com`,
-				first_name: "Kamau",
-				phone_number: "+254700000088",
-			});
-			const intents = await Promise.all(
-				Array.from({ length: 6 }, () =>
-					kit.internalAdapter.createPaymentIntent({
-						amount: 1_000,
-						currency: Currency.KES,
-						phone_number: "+254700000088",
-						customer_id: customer.id,
-						provider: "DARAJA",
-					}),
-				),
+			const h = merchant();
+			const phones = Array.from({ length: 6 }, (_, i) => "+25470000008" + i);
+			const ids = await Promise.all(
+				phones.map((phone) => h.createIntent(phone)),
 			);
-
 			const outcomes = await Promise.all(
-				intents.map((intent) =>
-					Promise.all(
-						[0, 1].map(() =>
-							call(
-								// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
-								confirmPaymentIntent(rateLimiters) as DirectEndpoint,
-								{
-									params: { id: intent.id },
-									body: {},
-									query: {},
-								},
-							),
-						),
-					),
-				),
+				ids.map((id) => Promise.allSettled([h.confirm(id), h.confirm(id)])),
 			);
-
-			expect(outcomes.flat().filter((o) => o.startsWith("Error"))).toEqual([]);
-			expect(outcomes.flat().filter((o) => o === "ok")).toHaveLength(6);
-			expect([...pushes].sort()).toEqual(
-				intents.map((intent) => stripPrefix(intent.id)).sort(),
+			for (const [index, pair] of outcomes.entries()) {
+				expect(
+					pair.filter((result) => result.status === "fulfilled"),
+				).toHaveLength(1);
+				expect(
+					pair.find((result) => result.status === "rejected"),
+				).toMatchObject({
+					reason: { errorCode: "PAYMENT_INTENT_ALREADY_PROCESSING" },
+				});
+				expect(await h.attemptsOf(ids[index]!)).toHaveLength(1);
+				h.pushPlans.push({
+					kind: "accept",
+					checkoutRequestId: "double-" + index,
+				});
+			}
+			await h.runInitiations();
+			expect([...h.sends].sort()).toEqual(
+				phones.map((phone) => phone.slice(1)),
 			);
 		});
+	},
+);
 
-		test("two full refunds of one payment requested together create one refund", async () => {
-			const customer = await kit.internalAdapter.createCustomer({
-				email: `refund-race-${randomUUID()}@example.com`,
-				first_name: "Akinyi",
-				phone_number: "+254700000077",
-			});
-			const intent = await kit.internalAdapter.createPaymentIntent({
-				amount: 10_000,
-				currency: Currency.KES,
-				phone_number: "+254700000077",
-				customer_id: customer.id,
-				provider: "DARAJA",
-			});
-			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
-				intent.id,
-				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
-				{
-					status: PaymentIntentStatus.SUCCEEDED,
-					provider_transaction_id: `MPESA_${randomUUID().slice(0, 8)}`,
-					completed_at: new Date(),
-				},
+describe.skipIf(refundUnavailable !== null)(
+	"concurrent refunds on PostgreSQL and Redis",
+	() => {
+		const pay = darajaRefundFixture();
+		test("four full refunds of one payment requested together create one refund", async () => {
+			const sale = await pay(10_000);
+			const outcomes = await Promise.allSettled(
+				Array.from({ length: 4 }, () => sale.create()),
 			);
-
-			const outcomes = await Promise.all(
-				Array.from({ length: 4 }, () =>
-					call(
-						// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
-						createRefund(rateLimiters) as DirectEndpoint,
-						{
-							body: { payment_intent_id: intent.id },
-						},
-					),
-				),
+			expect(
+				outcomes.filter((result) => result.status === "fulfilled"),
+			).toHaveLength(1);
+			for (const result of outcomes)
+				if (result.status === "rejected")
+					expect(result.reason).toMatchObject({
+						errorCode: "REFUND_AMOUNT_EXCEEDS_PAYMENT",
+					});
+			const { rows } = await sale.database.pool.query(
+				"select amount,currency from refunds where payment_intent_id=$1",
+				[stripPrefix(sale.intent.id)],
 			);
-
-			const { rows } = await kit.pool.query<{ amount: number }>(
-				"select amount from refunds where payment_intent_id = $1",
-				[stripPrefix(intent.id)],
-			);
-			expect(outcomes.filter((o) => o.startsWith("Error"))).toEqual([]);
-			expect(outcomes.filter((o) => o === "ok")).toHaveLength(1);
-			expect(rows).toEqual([{ amount: 10_000 }]);
+			expect(rows).toEqual([{ amount: 10_000, currency: "KES" }]);
 		});
 	},
 );

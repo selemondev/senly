@@ -78,7 +78,7 @@ describe.skipIf(skip !== null)(
 				{
 					customer_id: customer.id,
 					phone_number: customer.phone_number,
-					provider: "DARAJA",
+					provider: "mobile",
 				},
 			);
 			const created = await app.request<Subscription>(

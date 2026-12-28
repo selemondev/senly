@@ -1,3 +1,9 @@
+import {
+	createSolanaTwin,
+	referenceMatchKey,
+	SOLANA_PROVIDER_ID,
+	type StablecoinTwinTransfer,
+} from "@senly/provider/stablecoins";
 import { Currency } from "@senly/shared";
 import {
 	afterAll,
@@ -16,12 +22,6 @@ import {
 } from "@/core/ledger/ledger-reconciliation";
 import { closeLiveAttempts } from "@/core/payments/attempts/attempt-rounds";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
-import {
-	createSolanaTwin,
-	referenceMatchKey,
-	SOLANA_PROVIDER_ID,
-	type StablecoinTwinTransfer,
-} from "@/core/providers/stablecoins";
 import { handleAttemptExpire } from "@/core/queue/workers/neutral-payment-jobs";
 import { handleObserve } from "@/core/queue/workers/neutral-receipts";
 import type { PaymentContext } from "@/core/types/context";

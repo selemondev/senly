@@ -1,3 +1,4 @@
+import { isAuthorizationMatchKey } from "@senly/provider";
 import { EventsEnum, PaymentIntentStatus } from "@senly/shared";
 import * as z from "zod";
 
@@ -24,7 +25,7 @@ import {
 	runDuplicateSuccessEffects,
 } from "@/core/payments/duplicate-success";
 import { ingestObservedTransfers } from "@/core/payments/inbound/observed-transfer";
-import { isAuthorizationMatchKey } from "@/core/payments/match-keys";
+import { verifyIncomingTransfer } from "@/core/payments/inbound/verify-transfer";
 import {
 	providerAmountStep,
 	quantizeToAmountStep,
@@ -1215,6 +1216,17 @@ export const handleReceiptVerify = async (
 ) => {
 	const { context, internalAdapter } = deps;
 	const receipt = await internalAdapter.findPaymentReceiptById(data.receipt_id);
+	if (receipt?.raw.verifiedIncoming) return { status: "unchanged" as const };
+	if (receipt?.raw.incoming) {
+		const credited = await verifyIncomingTransfer(
+			context,
+			receipt,
+			deps.signal,
+		);
+		return {
+			status: credited ? ("credited" as const) : ("unchanged" as const),
+		};
+	}
 	if (!receipt) {
 		if (data.callback && deps.verifyReceiptCallback) {
 			const verifyCallback = deps.verifyReceiptCallback;

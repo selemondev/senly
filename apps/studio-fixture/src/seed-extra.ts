@@ -4035,6 +4035,43 @@ const seedUsdRows = async (core: Core) => {
 	if (customer === undefined || product === undefined) return;
 	const createdAt = EPOCH - 4 * DAY_MS;
 
+	const hostedAt = createdAt + 3 * MINUTE_MS;
+	const hostedIntent = ctx.mintId(USD_INTENT, 2, hostedAt);
+	const hostedAttempt = ctx.mintId(USD_ATTEMPT, 2, hostedAt);
+	await ctx.pool.query(
+		`insert into payment_intents
+		 (id, customer_id, amount, currency, status, description, created_at, updated_at)
+		 values ($1, $2, 2500, 'USD', 'PROCESSING', 'Hosted checkout', $3, $3)`,
+		[hostedIntent, customer.id, iso(hostedAt)],
+	);
+	await ctx.pool.query(
+		`insert into payment_attempts
+		 (id, payment_intent_id, provider, network, account, flow, status,
+		  reference, provider_reference, amount, currency, asset_id, asset_symbol,
+		  asset_decimals, asset_unit, asset_amount, created_at, updated_at)
+		 values ($1, $2, 'paystack', 'card', 'studio', 'HOSTED', 'PENDING',
+		  'studio-hosted-001', 'studio-hosted-001', 2500, 'USD', 'USD', 'USD',
+		  2, 'USD', 2500, $3, $3)`,
+		[hostedAttempt, hostedIntent, iso(hostedAt)],
+	);
+	await ctx.pool.query(
+		`update payment_intents set latest_attempt_id = $2 where id = $1`,
+		[hostedIntent, hostedAttempt],
+	);
+	await ctx.pool.query(
+		`insert into transactions
+		 (id, customer_id, payment_intent_id, amount, currency, type, status,
+		  provider, provider_reference, created_at, updated_at)
+		 values ($1, $2, $3, 2500, 'USD', 'PAYMENT', 'PENDING', 'paystack',
+		  'studio-hosted-001', $4, $4)`,
+		[
+			ctx.mintId(USD_TRANSACTION, 2, hostedAt),
+			customer.id,
+			hostedIntent,
+			iso(hostedAt),
+		],
+	);
+
 	await ctx.insertRows(
 		"prices",
 		[

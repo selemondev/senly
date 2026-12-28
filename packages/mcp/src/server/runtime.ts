@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 
+import { PROVIDER_SECRET_NAMES } from "@senly/provider/catalog";
+
 import { DocsIndex, resolveDocsDirectory } from "../docs/docs-index";
 import { OperationIndex } from "../openapi/operation-index";
 import { AuditLog } from "../security/audit-log";
@@ -105,6 +107,7 @@ export const createSenlyMcpRuntime = (
 
 	const redactor = new SecretRedactor({
 		sensitiveValues: collectSensitiveEnvironmentValues(environment),
+		extraSensitiveFieldNames: [...PROVIDER_SECRET_NAMES],
 	});
 
 	const dailyBudget =

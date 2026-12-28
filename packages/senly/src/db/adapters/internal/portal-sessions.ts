@@ -79,14 +79,14 @@ const toResponse = <K extends PortalSessionKind>(
 
 export const createPortalSessionMethods = ({
 	create,
-	findMany,
+	findAll,
 	findOne,
 	update,
 	updateMany,
 	cursorPage,
 }: Pick<
 	AdapterOperations,
-	"create" | "findMany" | "findOne" | "update" | "updateMany"
+	"create" | "findAll" | "findOne" | "update" | "updateMany"
 > & { cursorPage: CursorPager }): PortalSessionMethods => {
 	const byId = (kind: PortalSessionKind, sessionId: string): Where[] => [
 		{ field: "id", value: stripPrefix(sessionId) },
@@ -141,7 +141,7 @@ export const createPortalSessionMethods = ({
 				{ field: "revoked_at", value: null },
 				{ field: "expires_at", value: at, operator: "gt" },
 			];
-			const rows = await findMany("portal_sessions", live);
+			const rows = await findAll("portal_sessions", live);
 			if (rows.length === 0) return [];
 			await updateMany("portal_sessions", live, {
 				revoked_at: at,

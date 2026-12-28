@@ -1,5 +1,8 @@
 import { MASK, maskPhoneNumber } from "@/core/payments/progress-events";
-import { tryNormalizePhoneNumber } from "@/core/providers/daraja/utils";
+
+import { storedPhone } from "./stored-phone";
+const tryNormalizePhoneNumber = (phone: string) =>
+	storedPhone(phone)?.slice(1) ?? null;
 
 export { tryNormalizePhoneNumber };
 
@@ -14,9 +17,11 @@ export const receiptPayerFitsIntentPhone = (
 	mode: "strict" | "lenient" = "strict",
 ): boolean => {
 	if (receipt.normalized_payer_phone_number) {
+		const actual = storedPhone(receipt.normalized_payer_phone_number);
 		return (
-			receipt.normalized_payer_phone_number ===
-			(intentPhone ? tryNormalizePhoneNumber(intentPhone) : null)
+			actual !== null &&
+			intentPhone !== null &&
+			actual === storedPhone(intentPhone)
 		);
 	}
 	return mode === "lenient" || !receipt.payer_is_masked;

@@ -1,5 +1,7 @@
 import {
 	ApiError,
+	PaymentInstanceModeChangedError,
+	ReceivingAccountChangedError,
 	SchemaMigratingError,
 	SchemaVersionMismatchError,
 	SenlyError,
@@ -22,6 +24,7 @@ import {
 	accountsMatch,
 	providerNetworkPinKey,
 } from "@/core/providers/account-match";
+import { changedAccount } from "@/core/providers/configured";
 import { readStoredMode, readStoredPins } from "@/core/providers/load";
 import type { PaymentContext } from "@/core/types/context";
 
@@ -80,6 +83,14 @@ const evaluateReadinessBlockers = async (
 		if (!accountDrift) {
 			signal.throwIfAborted();
 			const livePins = await readStoredPins(ctx.internalAdapter);
+			if (ctx.paymentRegistry.configured) {
+				accountDrift =
+					changedAccount(
+						ctx.paymentRegistry.configured,
+						activation,
+						livePins,
+					) !== null;
+			}
 			for (const provider of activation.providers) {
 				for (const network of provider.networks) {
 					if (network.state !== "active") continue;
@@ -104,27 +115,25 @@ const evaluateReadinessBlockers = async (
 		}
 		if (accountDrift) blockers.push("account_guard");
 
-		const inactiveNetworks = activation.providers.flatMap((provider) =>
-			provider.networks.flatMap((network) =>
-				network.state !== "active" && network.reasons.length > 0
-					? [{ provider: provider.adapterId, network: network.id }]
-					: [],
-			),
+		const active = activation.providers.flatMap((provider) =>
+			provider.networks
+				.filter((network) => network.state === "active")
+				.map((network) => ({
+					provider: provider.adapterId,
+					network: network.id,
+				})),
 		);
-		if (inactiveNetworks.length > 0) {
-			signal.throwIfAborted();
-			const since = new Date(
-				realClock.now().getTime() - READINESS_RECENT_ATTEMPT_WINDOW_MS,
-			);
-			if (
-				await ctx.internalAdapter.hasRecentProviderAttempts(
-					inactiveNetworks,
-					since,
-				)
-			) {
-				blockers.push("inactive_provider");
-			}
-		}
+		signal.throwIfAborted();
+		const since = new Date(
+			realClock.now().getTime() - READINESS_RECENT_ATTEMPT_WINDOW_MS,
+		);
+		if (
+			await ctx.internalAdapter.hasRecentProviderAttempts(
+				{ except: active },
+				since,
+			)
+		)
+			blockers.push("inactive_provider");
 	} catch {
 		return ["database_unavailable"];
 	}
@@ -165,7 +174,7 @@ export const notServingError = (
 		);
 	}
 	const error = new ApiError(
-		"Billing only stores M-PESA callbacks while senly migrate runs.",
+		"Billing only stores provider callbacks while senly migrate runs.",
 		"SERVICE_UNAVAILABLE",
 		503,
 	);
@@ -243,7 +252,19 @@ export const createReadinessProbe = (
 		const timer = setTimeout(cancel, READINESS_TIMEOUT_MS);
 		pending = { result: request.promise, cancel };
 		void inspect(controller.signal)
-			.then(request.resolve, () => request.resolve(unavailable))
+			.then(request.resolve, (error) => {
+				if (error instanceof PaymentInstanceModeChangedError)
+					return request.resolve({
+						status: "not_ready",
+						reasons: ["mode_guard"],
+					});
+				if (error instanceof ReceivingAccountChangedError)
+					return request.resolve({
+						status: "not_ready",
+						reasons: ["account_guard"],
+					});
+				request.resolve(unavailable);
+			})
 			.finally(() => {
 				clearTimeout(timer);
 				pending = undefined;

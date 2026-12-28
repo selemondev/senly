@@ -31,7 +31,6 @@ import { confirmPaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { sweepExpiredCheckoutSessions } from "@/core/checkout/expire-session";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { CheckoutSessionResponse } from "@/core/schemas";
 import {
@@ -46,12 +45,12 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import type {
 	DirectEndpoint,
 	DirectEndpointInput,
 } from "@/test-support/direct-endpoint";
 import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -59,6 +58,9 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+
+const { initiateConfiguredPrompt, settleConfiguredPrompt, settlementRegistry } =
+	await createSettlementFixture();
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
@@ -112,7 +114,7 @@ describe.skipIf(skip !== null)(
 		let context: PaymentContext;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			kit = await createTestDatabase(undefined, () => settlementRegistry);
 			redis = await createTestRedis();
 			queues = createQueues({
 				connection: redis.connection,
@@ -137,7 +139,7 @@ describe.skipIf(skip !== null)(
 					logWarning: () => {},
 					error: () => {},
 				},
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry: settlementRegistry,
 			});
 		}, 120_000);
 
@@ -255,7 +257,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: stripPrefix(customer.id),
-				provider: "DARAJA",
+				provider: "daraja",
 				metadata: { checkout_session_id: session.id },
 			});
 			await kit.internalAdapter.updateCheckoutSession(stripPrefix(session.id), {
@@ -263,8 +265,32 @@ describe.skipIf(skip !== null)(
 			});
 			await kit.pool.query(
 				"update payment_intents set status = $2 where id = $1",
-				[stripPrefix(intent.id), status],
+				[
+					stripPrefix(intent.id),
+					status === PaymentIntentStatus.FAILED
+						? PaymentIntentStatus.PROCESSING
+						: status,
+				],
 			);
+			if (
+				status === PaymentIntentStatus.FAILED ||
+				status === PaymentIntentStatus.PROCESSING
+			) {
+				const job = success(stripPrefix(intent.id));
+				await initiateConfiguredPrompt(context, job);
+				if (status === PaymentIntentStatus.FAILED) {
+					await callback({
+						...job,
+						result_code: 1032,
+						provider_event_id: "decline-" + job.provider_event_id,
+					});
+					await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
+						intent.id,
+						[PaymentIntentStatus.REQUIRES_CONFIRMATION],
+						{ status: PaymentIntentStatus.FAILED },
+					);
+				}
+			}
 			return {
 				sessionId: stripPrefix(session.id),
 				intentId: stripPrefix(intent.id),
@@ -275,7 +301,7 @@ describe.skipIf(skip !== null)(
 			intentId: string,
 			eventId = `EVT_${intentId}`,
 		): PaymentCallbackJobData => ({
-			provider: "DARAJA",
+			provider: "daraja",
 			provider_account_id: "600000",
 			payment_intent_id: intentId,
 			provider_transaction_id: `ws_CO_${intentId}`,
@@ -287,13 +313,7 @@ describe.skipIf(skip !== null)(
 		});
 
 		const callback = (data: PaymentCallbackJobData) =>
-			handlePaymentCallbackDurable(
-				data,
-				context,
-				kit.internalAdapter,
-				kit.adapter,
-				DEFAULT_VERSION,
-			);
+			settleConfiguredPrompt(context, data);
 
 		const sessionStatus = async (sessionId: string) =>
 			(await kit.internalAdapter.findCheckoutSessionById(sessionId))?.status;

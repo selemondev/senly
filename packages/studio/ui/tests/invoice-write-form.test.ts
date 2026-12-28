@@ -168,10 +168,14 @@ describe("invoiceUpdatePatch", () => {
 describe("line form", () => {
 	it("fills the description and unit amount from a picked price", () => {
 		expect(
-			withPickedPrice(emptyLineForm(), {
-				price: HARDWARE_PRICE,
-				productName: "Hardware Reader",
-			}),
+			withPickedPrice(
+				emptyLineForm(),
+				{
+					price: HARDWARE_PRICE,
+					productName: "Hardware Reader",
+				},
+				"KES",
+			),
 		).toEqual({
 			priceId: PRICE,
 			description: "Hardware Reader",
@@ -181,7 +185,9 @@ describe("line form", () => {
 	});
 
 	it("keeps the typed values when the price is unlinked", () => {
-		expect(withPickedPrice(lineFormFrom(HARDWARE_LINE), null)).toEqual({
+		expect(
+			withPickedPrice(lineFormFrom(HARDWARE_LINE, "KES"), null, "KES"),
+		).toEqual({
 			priceId: null,
 			description: "Hardware Reader",
 			quantity: "1",
@@ -214,10 +220,14 @@ describe("line form", () => {
 	it("sends the price id with a priced line", () => {
 		expect(
 			validateLineCreate(
-				withPickedPrice(emptyLineForm(), {
-					price: HARDWARE_PRICE,
-					productName: "Hardware Reader",
-				}),
+				withPickedPrice(
+					emptyLineForm(),
+					{
+						price: HARDWARE_PRICE,
+						productName: "Hardware Reader",
+					},
+					"KES",
+				),
 				"KES",
 			),
 		).toEqual({
@@ -229,6 +239,53 @@ describe("line form", () => {
 				currency: "KES",
 				price_id: PRICE,
 			},
+		});
+	});
+
+	it("keeps yen in whole units up to the invoice line limit", () => {
+		const line = {
+			...emptyLineForm(),
+			description: "Hardware",
+			unitAmount: "2,147,483,647",
+		};
+		expect(validateLineCreate(line, "JPY")).toMatchObject({
+			state: "ready",
+			input: { unit_amount: 2_147_483_647, currency: "JPY" },
+		});
+		expect(validateLineCreate({ ...line, quantity: "2" }, "JPY")).toMatchObject(
+			{
+				state: "invalid",
+				errors: { quantity: expect.stringContaining("2,147,483,647") },
+			},
+		);
+		expect(
+			validateLineCreate({ ...line, unitAmount: "1.50" }, "JPY"),
+		).toMatchObject({
+			state: "invalid",
+			errors: { unitAmount: expect.any(String) },
+		});
+	});
+
+	it("uses the invoice currency for picked prices, changes and saved amounts", () => {
+		const price = { ...HARDWARE_PRICE, currency: "KWD", unitAmount: 1_234_567 };
+		const pick = { price, productName: "Hardware Reader" };
+		const shown = lineFormFrom(
+			{ ...HARDWARE_LINE, unitAmount: 1_234_567 },
+			"KWD",
+		);
+		expect(shown.unitAmount).toBe("1234.567");
+		expect(withPickedPrice(emptyLineForm(), pick, "KWD")).toEqual(shown);
+		expect(withPickedPrice(emptyLineForm(), pick, "JPY").priceId).toBeNull();
+		const grouped = { ...shown, unitAmount: "1,234.567" };
+		expect(lineFormDirty(shown, grouped, "KWD")).toBe(false);
+		expect(lineUpdatePatch(shown, grouped, "KWD")).toEqual({
+			state: "unchanged",
+		});
+		expect(
+			lineUpdatePatch(shown, { ...shown, unitAmount: "1234.568" }, "KWD"),
+		).toEqual({
+			state: "ready",
+			input: { unit_amount: 1_234_568 },
 		});
 	});
 
@@ -306,17 +363,19 @@ describe("line form", () => {
 });
 
 describe("lineUpdatePatch", () => {
-	const shown = lineFormFrom(HARDWARE_LINE);
+	const shown = lineFormFrom(HARDWARE_LINE, "KES");
 
 	it("sends null to unlink the price, so the SDK re-taxes the line", () => {
-		expect(lineUpdatePatch(shown, withPickedPrice(shown, null))).toEqual({
+		expect(
+			lineUpdatePatch(shown, withPickedPrice(shown, null, "KES"), "KES"),
+		).toEqual({
 			state: "ready",
 			input: { price_id: null },
 		});
 	});
 
 	it("sends only the quantity when only the quantity changed", () => {
-		expect(lineUpdatePatch(shown, { ...shown, quantity: "2" })).toEqual({
+		expect(lineUpdatePatch(shown, { ...shown, quantity: "2" }, "KES")).toEqual({
 			state: "ready",
 			input: { quantity: 2 },
 		});
@@ -324,13 +383,13 @@ describe("lineUpdatePatch", () => {
 
 	it("treats the same amount typed differently as unchanged", () => {
 		expect(
-			lineUpdatePatch(shown, { ...shown, unitAmount: "8,500.00" }),
+			lineUpdatePatch(shown, { ...shown, unitAmount: "8,500.00" }, "KES"),
 		).toEqual({ state: "unchanged" });
 	});
 });
 
 describe("discarding an invoice or line sheet", () => {
-	const shown = lineFormFrom(HARDWARE_LINE);
+	const shown = lineFormFrom(HARDWARE_LINE, "KES");
 
 	it("does not ask when saving would send nothing", () => {
 		expect(
@@ -349,11 +408,18 @@ describe("discarding an invoice or line sheet", () => {
 			lineFormDirty(
 				{ ...shown, unitAmount: "8500" },
 				{ ...shown, unitAmount: "8,500.00" },
+				"KES",
 			),
 		).toBe(false);
-		expect(lineFormDirty(shown, { ...shown, quantity: " 1 " })).toBe(false);
+		expect(lineFormDirty(shown, { ...shown, quantity: " 1 " }, "KES")).toBe(
+			false,
+		);
 		expect(
-			lineFormDirty(emptyLineForm(), { ...emptyLineForm(), description: " " }),
+			lineFormDirty(
+				emptyLineForm(),
+				{ ...emptyLineForm(), description: " " },
+				"KES",
+			),
 		).toBe(false);
 	});
 
@@ -368,10 +434,14 @@ describe("discarding an invoice or line sheet", () => {
 			}),
 		).toBe(true);
 		expect(invoiceEditDirty(SEND, { ...SEND, daysUntilDue: "2.5" })).toBe(true);
-		expect(lineFormDirty(shown, { ...shown, unitAmount: "8,500.01" })).toBe(
+		expect(
+			lineFormDirty(shown, { ...shown, unitAmount: "8,500.01" }, "KES"),
+		).toBe(true);
+		expect(lineFormDirty(shown, { ...shown, quantity: "abc" }, "KES")).toBe(
 			true,
 		);
-		expect(lineFormDirty(shown, { ...shown, quantity: "abc" })).toBe(true);
-		expect(lineFormDirty(shown, withPickedPrice(shown, null))).toBe(true);
+		expect(
+			lineFormDirty(shown, withPickedPrice(shown, null, "KES"), "KES"),
+		).toBe(true);
 	});
 });

@@ -4,8 +4,10 @@ import { useRef } from "react";
 import type { ReactElement } from "react";
 
 import type { LedgerEntry } from "../../../../src/lanes/domain/contract";
+import { IdCell } from "../../components/cells";
 import { DetailActions } from "../../components/detail-actions";
-import { RawDataCard } from "../../components/detail-layout";
+import { Field, FieldGrid } from "../../components/detail-fields";
+import { RawDataCard, RecordLink } from "../../components/detail-layout";
 import {
 	DetailBackLink,
 	DetailError,
@@ -30,12 +32,14 @@ import {
 import {
 	ledgerAccountLabel,
 	ledgerSourceLabel,
+	providerLabel,
 	TRANSACTION_STATUS_LABELS,
 	TRANSACTION_TYPE_LABELS,
 } from "../../lib/domain-labels";
 import { useTransaction } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { objectRoute } from "../events/search";
+import { TRANSACTION_CHANNEL_LABELS } from "./channel";
 import { refundSourceId } from "./ledger";
 import { groupLedgerEntries, initialTransactionsSearch } from "./search";
 
@@ -47,6 +51,7 @@ const TABLE = "transactions";
 
 const SKELETON: SkeletonLayout = {
 	main: [
+		{ kind: "fields", title: "Payment details", count: 4 },
 		{ kind: "table", title: "Ledger entries", rows: 2 },
 		{ kind: "json", title: "Raw data" },
 	],
@@ -169,6 +174,10 @@ export const TransactionDetailPage = (): ReactElement => {
 	const groups = groupLedgerEntries(ledger);
 
 	const amount = formatMoney(transaction.amount, transaction.currency);
+	const receiptLabel =
+		transaction.receiptNumber === transaction.providerReference
+			? null
+			: transaction.receiptNumber;
 
 	return (
 		<DetailPage
@@ -206,12 +215,72 @@ export const TransactionDetailPage = (): ReactElement => {
 			main={
 				<>
 					<Card className="domain-card">
+						<h2 className="domain-card__title">Payment details</h2>
+						<FieldGrid>
+							<Field
+								label="Provider"
+								value={providerLabel(transaction.provider)}
+							/>
+							<Field
+								label="Flow"
+								hideWhenNull
+								value={
+									transaction.channel === null
+										? null
+										: TRANSACTION_CHANNEL_LABELS[transaction.channel]
+								}
+							/>
+							<Field
+								label="Payment intent"
+								value={
+									<RecordLink
+										link={{
+											to: "/payment-intents/$id",
+											params: { id: transaction.paymentIntentId },
+										}}
+										id={transaction.paymentIntentId}
+									/>
+								}
+							/>
+							<Field
+								label="Provider reference"
+								value={
+									<IdCell
+										value={transaction.providerReference}
+										subject="provider reference"
+									/>
+								}
+							/>
+							<Field
+								label="Receipt"
+								hideWhenNull
+								value={
+									transaction.receiptId ? (
+										<RecordLink
+											link={{
+												to: "/receipts/$id",
+												params: { id: transaction.receiptId },
+											}}
+											id={transaction.receiptId}
+											label={receiptLabel}
+										/>
+									) : (
+										receiptLabel
+									)
+								}
+							/>
+						</FieldGrid>
+					</Card>
+					<Card className="domain-card">
 						<h2 className="domain-card__title">Ledger entries</h2>
 						{groups.length === 0 ? (
 							<p className="domain-related__empty">No ledger entries.</p>
 						) : (
 							groups.map((group) => (
-								<div key={group.entryGroupId} className="domain-ledger-group">
+								<div
+									key={`${group.entryGroupId}:${group.currency}`}
+									className="domain-ledger-group"
+								>
 									<div className="domain-ledger-group__head">
 										<span
 											className="domain-ledger-group__id"

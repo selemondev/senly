@@ -2,12 +2,11 @@ import { X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { describe, expect, it } from "vitest";
-
 import {
 	PRODUCTION_CERTIFICATE,
 	SANDBOX_CERTIFICATE,
-} from "@/core/providers/daraja/certificates";
+} from "@senly/provider/daraja/credentials";
+import { describe, expect, it } from "vitest";
 
 import { checkDarajaCertificates } from "../../../scripts/check-mpesa-certificates";
 
@@ -20,7 +19,7 @@ const bundledFile = (name: string) =>
 	readFileSync(
 		resolve(
 			import.meta.dirname,
-			"../../../src/providers/daraja/certificates",
+			"../../../../provider/src/daraja/certificates",
 			name,
 		),
 	);

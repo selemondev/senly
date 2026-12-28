@@ -21,7 +21,7 @@ import {
 	lateCheckoutCreditKey,
 } from "@/core/checkout/late-payment-credit";
 import { supersededCheckoutPaymentIntent } from "@/core/checkout/superseded-payment-intents";
-import { runWithTransaction } from "@/core/context";
+import { queueAfterTransactionHook, runWithTransaction } from "@/core/context";
 import { creditableOnPayment } from "@/core/credit-notes/credit-notes";
 import {
 	creditBalance,
@@ -31,7 +31,10 @@ import {
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
-import { providerOfIntent } from "@/core/payments/attempts/intent-provider-state";
+import {
+	providerOfIntent,
+	requireIntentProvider,
+} from "@/core/payments/attempts/intent-provider-state";
 import {
 	floorToAmountStep,
 	providerAmountStep,
@@ -61,7 +64,11 @@ import {
 	runSubscriptionRestoredEffects,
 	type SubscriptionStatusChange,
 } from "@/core/subscriptions/dunning";
-import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+import type {
+	InternalAdapter,
+	PaymentContext,
+	PaymentReceiptRecord,
+} from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import { getCurrentUnixTimestamp } from "@/core/utils/time";
 
@@ -95,11 +102,12 @@ export type InvoicePaymentOutcome =
 	| InvoicePaymentRefunded
 	| null;
 
-const automaticRefundIdempotencyKey = (paymentIntentId: string) =>
+export const automaticRefundIdempotencyKey = (paymentIntentId: string) =>
 	`auto_refund_${stripPrefix(paymentIntentId)}`;
 
-export const receiptRefundIdempotencyKey = (receiptNumber: string) =>
-	`auto_refund_${receiptNumber}`;
+export const receiptRefundIdempotencyKey = (
+	receipt: Pick<PaymentReceiptRecord, "id">,
+) => `receipt_refund_${stripPrefix(receipt.id)}`;
 
 const reversibleExcess = (
 	paymentAmount: number,
@@ -204,7 +212,7 @@ export const applySucceededPaymentToInvoice = async (
 				paid.unapplied,
 				providerAmountStep(
 					options.paymentRegistry?.router(),
-					intentProvider,
+					intentProvider ?? undefined,
 					paymentIntent.currency,
 				),
 			);
@@ -291,7 +299,7 @@ export const createAutomaticRefund = async (
 		amount: options.amount ?? paymentIntent.amount,
 		currency: paymentIntent.currency,
 		reason: options.reason,
-		provider: intentProvider,
+		provider: requireIntentProvider(intentProvider),
 		description: options.description,
 		from_balance: options.fromBalance,
 		idempotency_key:
@@ -696,9 +704,11 @@ const refundCheckoutPayment = async (
 		throw error;
 	}
 	if (created === null) return;
-	await runAutomaticRefundEffects(context, created, options.providerAccountId, {
-		checkout_session_id: session.id,
-	});
+	await queueAfterTransactionHook(() =>
+		runAutomaticRefundEffects(context, created, options.providerAccountId, {
+			checkout_session_id: session.id,
+		}),
+	);
 };
 
 export type LateCheckoutOptions = {
@@ -948,18 +958,5 @@ export const resumeAutomaticRefund = (
 		context,
 		internalAdapter,
 		automaticRefundIdempotencyKey(paymentIntentId),
-		providerAccountId,
-	);
-
-export const resumeReceiptRefund = (
-	context: PaymentContext,
-	internalAdapter: InternalAdapter,
-	receiptNumber: string,
-	providerAccountId: string,
-) =>
-	resumeRefundByIdempotencyKey(
-		context,
-		internalAdapter,
-		receiptRefundIdempotencyKey(receiptNumber),
 		providerAccountId,
 	);

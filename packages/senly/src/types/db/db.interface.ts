@@ -66,7 +66,7 @@ export interface CustomAdapter {
 	findMany: <M extends ModelName>(data: {
 		model: M;
 		where?: RequiredWhere[];
-		limit: number;
+		limit?: number;
 		sortBy?: { field: string; direction: "asc" | "desc" };
 		offset?: number;
 		lock?: "share" | "update";

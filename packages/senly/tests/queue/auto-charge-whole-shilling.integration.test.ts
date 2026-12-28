@@ -37,14 +37,17 @@ import type {
 	InvoiceJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { testDarajaProvider, darajaFixtureEnv } from "@/test-support/daraja";
 import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import { createInactivePaymentRegistry } from "@/test-support/inactive-payment-registry";
 import { partialFake } from "@/test-support/partial-fake";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+import { installCatalog } from "@/test-support/provider-scope";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
 
@@ -72,8 +75,15 @@ describe.skipIf(skip !== null)(
 			detail: LogFieldInput | undefined;
 		}> = [];
 
+		let uninstall: () => void;
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			uninstall = installCatalog({
+				providers: { daraja: testDarajaProvider(darajaFixtureEnv()) },
+				transfers: [],
+				mode: "test",
+			});
+			const paymentRegistry = createTestPaymentRegistry();
+			kit = await createTestDatabase(DEFAULT_VERSION, () => paymentRegistry);
 			redis = await createTestRedis();
 			queues = createQueues({
 				connection: redis.connection,
@@ -89,6 +99,7 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: queues,
+				paymentRegistry,
 				runtimeEvents: createRuntimeEvents(),
 				plugins: [],
 				pluginEvents: {},
@@ -122,6 +133,7 @@ describe.skipIf(skip !== null)(
 		}, 120_000);
 
 		afterAll(async () => {
+			uninstall();
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
 			);
@@ -140,7 +152,7 @@ describe.skipIf(skip !== null)(
 			const method = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: phone },
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const price = await kit.internalAdapter.createPrice(
 				priceCreateSchema.parse({

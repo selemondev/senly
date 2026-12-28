@@ -1,3 +1,5 @@
+import { daraja } from "@senly/provider/daraja";
+import { simulator } from "@senly/provider/testing";
 import { BillingInterval, Currency, Price, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
@@ -15,7 +17,9 @@ describe.skipIf(skip !== null)(
 		let app: TestClockApp;
 
 		beforeAll(async () => {
-			app = await createTestClockApp({ mpesa: "inactive" });
+			app = await createTestClockApp({
+				providers: { mobile: simulator(daraja()) },
+			});
 		}, 120_000);
 
 		afterAll(async () => {

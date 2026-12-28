@@ -1,10 +1,4 @@
-import {
-	type Currency,
-	isCurrency,
-	LedgerAccount,
-	LedgerDirection,
-	parseCurrency,
-} from "@senly/shared";
+import { type Currency, LedgerAccount, LedgerDirection } from "@senly/shared";
 
 import { getAdapterOperations } from "@/core/db/hooks";
 import { joinSql, rawSql, sqlQuery } from "@/core/db/sql-query";
@@ -16,10 +10,13 @@ import {
 } from "@/core/schemas";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import { exactInteger } from "@/core/utils/exact-integer";
+import type { ApiVersion } from "@/core/utils/version";
+
+import { ledgerCurrency } from "./ledger-currency";
 
 export interface LedgerBalance {
 	account: LedgerAccount;
-	currency: string;
+	currency: Currency;
 	debit: number;
 	credit: number;
 }
@@ -27,6 +24,7 @@ export interface LedgerBalance {
 export const readLedgerBalances = async (
 	adapter: DBAdapter,
 	query: LedgerBalanceRequest = {},
+	version?: ApiVersion,
 ): Promise<LedgerBalance[]> => {
 	const rows = await getAdapterOperations(adapter).selectRows((dialect) => {
 		const conditions = [
@@ -57,9 +55,9 @@ export const readLedgerBalances = async (
 			exactInteger(row.total),
 		);
 	}
-	const currencies = [...new Set(rows.map((row) => String(row.currency)))].sort(
-		(left, right) => (left < right ? -1 : left > right ? 1 : 0),
-	);
+	const currencies = [...new Set(rows.map((row) => String(row.currency)))]
+		.map((code) => ledgerCurrency(code, version))
+		.sort();
 	return currencies.flatMap((currency) =>
 		Object.values(LedgerAccount).map((account) => ({
 			account,
@@ -74,16 +72,13 @@ export const readLedgerBalances = async (
 export const buildLedgerBalances = async (
 	adapter: DBAdapter,
 	query: LedgerBalanceRequest,
+	version?: ApiVersion,
 ): Promise<LedgerBalanceReportResponse> => {
-	const rows = (await readLedgerBalances(adapter, query)).filter((balance) =>
-		isCurrency(balance.currency),
-	);
-	const currencies: Currency[] =
+	const rows = await readLedgerBalances(adapter, query, version);
+	const currencies =
 		query.currency !== undefined
 			? [query.currency]
-			: [
-					...new Set(rows.map((balance) => parseCurrency(balance.currency))),
-				].sort();
+			: [...new Set(rows.map((balance) => balance.currency))];
 	const byCurrencyAccount = new Map(
 		rows.map((balance) => [`${balance.currency}:${balance.account}`, balance]),
 	);

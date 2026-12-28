@@ -14,24 +14,23 @@ import { runWithTransaction } from "@/core/context";
 import { now, realClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import {
+	isInitiationOutcomeUnknown,
+	outcomeUnknownMetadata,
+} from "@/core/payments/initiation-outcome";
+import {
 	paymentErrorForOwner,
 	type PaymentErrorRegistry,
 } from "@/core/payments/provider-errors";
-import { whenSendStateUnreadable } from "@/core/payments/send-state";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
-import {
-	isInitiationOutcomeUnknown,
-	outcomeUnknownMetadata,
-} from "@/core/providers/daraja/initiation-outcome";
 import {
 	currentReversalRequest,
 	REVERSAL_REQUESTED_AT,
 	retiredReversalRequests,
 	reversalSendStateFields,
-} from "@/core/providers/daraja/reversal-requests";
+} from "@/core/payments/reversal-requests";
+import { whenSendStateUnreadable } from "@/core/payments/send-state";
 import { hashProviderPayload } from "@/core/providers/provider-events";
 import {
-	enqueueRefundResult,
+	enqueueRefundCheckJob,
 	wakeRefundReceiptLookup,
 } from "@/core/queue/queues/jobs";
 import { REFUND_CONSUMING_STATUSES, type RefundResponse } from "@/core/schemas";
@@ -48,8 +47,6 @@ export const REVERSAL_FAILURE_CONFIRMED_AT = "reversal_failure_confirmed_at_ms";
 
 export const REVERSAL_CLAIMED_BY_ANOTHER_REFUND =
 	"reversal_claimed_by_another_refund";
-
-export const DARAJA_REVERSAL_ALREADY_REVERSED = "R000001";
 
 const FAILABLE_REFUND_STATUSES = refundLifecycle.sources({
 	type: "REFUND_FAILED",
@@ -112,10 +109,6 @@ export const findRefundsFlaggedAgainst = async (
 
 const claimStateSchema = z.object({
 	originator_conversation_id: z.string().min(1).optional().catch(undefined),
-	reversal_result_code: z
-		.union([z.number(), z.string()])
-		.optional()
-		.catch(undefined),
 	[REVERSAL_FAILURE_CONFIRMED_AT]: z.number().optional().catch(undefined),
 });
 
@@ -125,7 +118,6 @@ export const holdsReversalClaim = (sibling: RefundResponse) => {
 	return (
 		(sibling.status === RefundStatus.PROCESSING ||
 			sibling.status === RefundStatus.FAILED) &&
-		state.reversal_result_code !== DARAJA_REVERSAL_ALREADY_REVERSED &&
 		state[REVERSAL_FAILURE_CONFIRMED_AT] === undefined &&
 		(state.originator_conversation_id !== undefined ||
 			whenSendStateUnreadable(true, () =>
@@ -184,45 +176,14 @@ export const isReversalRecheckDue = (
 		reversalRecheckEventId(flagged, claimant),
 	);
 
-const storedReversalResultSchema = z.object({
-	reversal_result_code: z.union([z.number(), z.string()]),
-	reversal_result_desc: z.string(),
-	reversal_transaction_id: z.string().nullish(),
-	reversal_result_amount: z.number().int().optional().catch(undefined),
-});
-
 export const requeueStoredReversalResult = async (
 	queues: InternalQueues | undefined,
 	flagged: RefundResponse,
-	released: RefundResponse,
+	_released: RefundResponse,
 ) => {
-	if (!queues) {
-		throw new Error(
-			`Payment queues are not configured; refund ${flagged.id} cannot have its reversal Result decided again`,
-		);
-	}
-	const stored = storedReversalResultSchema.parse(flagged.provider_metadata);
-	const recheck = {
-		refund_id: flagged.id,
-		released_refund_id: released.id,
-		result_code: stored.reversal_result_code,
-		result_desc: stored.reversal_result_desc,
-		transaction_id: stored.reversal_transaction_id ?? null,
-		amount: stored.reversal_result_amount ?? null,
-	};
-	await enqueueRefundResult(queues, {
-		refund_id: flagged.id,
-		provider: flagged.provider,
-		provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
-		provider_event_id: reversalRecheckEventId(flagged, released),
-		provider_event_payload_hash: hashProviderPayload(recheck),
-		result_code: stored.reversal_result_code,
-		result_description: stored.reversal_result_desc,
-		provider_transaction_id: stored.reversal_transaction_id ?? undefined,
-		reversed_amount: stored.reversal_result_amount,
-	});
+	if (!queues) throw new Error("Payment queues are not configured.");
+	await enqueueRefundCheckJob(queues, { refund_id: flagged.id, attempt: 0 });
 };
-
 const sendState = reversalSendStateFields;
 
 const isReversalRequestOutstanding = (refund: {
@@ -528,7 +489,7 @@ export const wakeRefundsAwaitingReceipt = async (
 					{
 						refund_id: refund.id,
 						provider: refund.provider,
-						provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+						provider_account_id: "default",
 					},
 					refundReceiptLookupAttempt(refund),
 				),
@@ -580,7 +541,7 @@ const ATTEMPT_STATE_KEYS = new Set([
 
 const providerMetadataObjectSchema = z.looseObject({});
 
-const readProviderMetadataObject = (metadata: unknown) => {
+export const readProviderMetadataObject = (metadata: unknown) => {
 	const parsed = providerMetadataObjectSchema.safeParse(metadata);
 	return parsed.success ? parsed.data : {};
 };
@@ -698,22 +659,34 @@ export const failUnsentRefund = (
 	internalAdapter: InternalAdapter,
 	refundId: string,
 	options: {
-		provider_reference: string | null;
-		provider_metadata: ProviderMetadata;
 		apiVersion: string;
 		requestId?: string;
-	},
+	} & (
+		| { reason: "test_clocks_disabled" }
+		| { provider_reference: string | null; provider_metadata: ProviderMetadata }
+	),
 ) =>
 	atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
 		execute: async () => {
 			const current = await internalAdapter.lockRefund(refundId);
 			if (!current || !isRefundUnsent(current)) return null;
+			const send = await internalAdapter.findRefundSendState(refundId);
+			if (
+				!send ||
+				send.send_status !== ProviderRequestStatus.NOT_SENT ||
+				send.sent_at !== null ||
+				current.provider_receipt !== null ||
+				current.review_required_at !== null ||
+				current.transfer_status !== null ||
+				("reason" in options && !current.test_clock_id)
+			)
+				return null;
 			const lastError = paymentErrorForOwner(
 				registry,
 				{ provider: current.provider },
-				"refund_initiation_failed",
-				realClock.now(),
+				"reason" in options ? options.reason : "refund_initiation_failed",
+				"reason" in options ? now() : realClock.now(),
 			);
 			const refund = await internalAdapter.updateRefundStatusIfCurrent(
 				refundId,
@@ -723,8 +696,10 @@ export const failUnsentRefund = (
 					send_status: ProviderRequestStatus.EXHAUSTED,
 					failed_at: now(),
 					last_error: lastError,
-					provider_reference: options.provider_reference,
-					provider_metadata: options.provider_metadata,
+					...("provider_reference" in options && {
+						provider_reference: options.provider_reference,
+						provider_metadata: options.provider_metadata,
+					}),
 				},
 			);
 			return refund ? { refund, lastError } : null;

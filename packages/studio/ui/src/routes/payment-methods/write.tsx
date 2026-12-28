@@ -47,6 +47,7 @@ import type { ChangeEvent, ReactElement, RefObject } from "react";
 
 import {
 	paymentMethodCreateInputSchema,
+	phoneNetworks,
 	paymentMethodUpdateInputSchema,
 } from "../../../../src/lanes/domain/contract";
 import type {
@@ -111,6 +112,7 @@ const duplicatePhoneRefusal = (error: Error | null): string | undefined =>
 		: undefined;
 
 type CreateValues = {
+	testClock: boolean;
 	customerId: string | null;
 	network: string;
 	phone: string;
@@ -124,24 +126,21 @@ type CreateErrors = {
 
 const validateCreate = (
 	values: CreateValues,
+	network: ReturnType<typeof phoneNetworks>[number] | undefined,
 ):
 	| { state: "invalid"; errors: CreateErrors }
 	| { state: "ready"; input: PaymentMethodCreateInput } => {
 	const errors: CreateErrors = {};
 	if (values.customerId === null) errors.customer = PICK_CUSTOMER;
-	const contact = {
+	if (network === undefined)
+		return { state: "invalid", errors: { network: "Choose a network" } };
+	const parsed = paymentMethodCreateInputSchema.safeParse({
 		customer_id: values.customerId,
 		phone_number: values.phone.trim(),
-	};
-	const parsed = paymentMethodCreateInputSchema.safeParse(
-		values.network === ""
-			? contact
-			: {
-					...contact,
-					type: "mobile_money",
-					network: values.network,
-				},
-	);
+		type: "mobile_money",
+		provider: network.provider,
+		network: network.slug,
+	});
 	if (parsed.success) return { state: "ready", input: parsed.data };
 	for (const issue of parsed.error.issues) {
 		if (issue.path[0] === "customer_id") errors.customer ??= PICK_CUSTOMER;
@@ -161,7 +160,7 @@ const CustomerField = ({
 	value: string | null;
 	error: string | undefined;
 	disabled: boolean;
-	onChange: (id: string | null) => void;
+	onChange: (id: string | null, testClock: boolean) => void;
 }): ReactElement => (
 	<Field name="customer" invalid={error !== undefined} required>
 		<FieldLabel>Customer</FieldLabel>
@@ -172,7 +171,9 @@ const CustomerField = ({
 			value={value}
 			invalid={error !== undefined}
 			disabled={disabled}
-			onValueChange={onChange}
+			onValueChange={(id, _label, customer) =>
+				onChange(id, !!customer?.testClock)
+			}
 		/>
 		<FieldError match={error !== undefined}>{error}</FieldError>
 	</Field>
@@ -182,36 +183,45 @@ export const PaymentMethodCreateSheet = ({
 	open,
 	onOpenChange,
 	customerId,
+	testClock = false,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	customerId?: string;
+	testClock?: boolean;
 }): ReactElement => {
 	const client = useDomainClient();
 	const navigate = useNavigate();
 	const report = useProviderReport(client);
-	const networks = useMemo(
-		() =>
-			(report.data?.providers ?? []).flatMap((provider) =>
-				provider.networks
-					.filter((network) => network.rail === "mobile_money")
-					.map((network) => ({
-						slug: network.slug,
-						name: network.name,
-						logo: networkLogo(network),
-					})),
-			),
-		[report.data],
-	);
 	const fresh = (): CreateValues => ({
 		customerId: customerId ?? null,
+		testClock,
 		network: "",
 		phone: "",
 	});
 	const [values, setValues] = useState<CreateValues>(fresh);
+	const available =
+		report.data &&
+		!report.isError &&
+		phoneNetworks(report.data).length +
+			phoneNetworks(report.data, true).length >
+			0;
+	const networks = useMemo(
+		() =>
+			report.data === undefined || report.isError
+				? []
+				: phoneNetworks(report.data, values.testClock).map((network) => ({
+						...network,
+						key: JSON.stringify([network.provider, network.slug]),
+						logo: networkLogo(network),
+					})),
+		[report.data, report.isError, values.testClock],
+	);
 	const selectedNetwork =
-		networks.find((network) => network.slug === values.network) ?? networks[0];
-	const effectiveValues = { ...values, network: selectedNetwork?.slug ?? "" };
+		values.network === ""
+			? networks[0]
+			: networks.find((network) => network.key === values.network);
+
 	const create = useCreatePaymentMethod(client, open ? "inline" : "toast");
 	const locked = customerId !== undefined;
 	const dialog = useWriteDialog({
@@ -219,10 +229,10 @@ export const PaymentMethodCreateSheet = ({
 		onOpenChange,
 		dirty:
 			values.phone !== "" ||
-			(values.network !== "" && values.network !== networks[0]?.slug) ||
+			(values.network !== "" && values.network !== networks[0]?.key) ||
 			(!locked && values.customerId !== null),
-		values: effectiveValues,
-		check: (next) => verdictErrors(validateCreate(next), {}),
+		values,
+		check: (next) => verdictErrors(validateCreate(next, selectedNetwork), {}),
 		noErrors: {},
 		resetRequests: create.reset,
 		seed: () => setValues(fresh()),
@@ -233,12 +243,12 @@ export const PaymentMethodCreateSheet = ({
 	const [seededCustomer, setSeededCustomer] = useState(customerId);
 	if (seededCustomer !== customerId) {
 		setSeededCustomer(customerId);
-		setValues((current) => ({ ...current, customerId: customerId ?? null }));
+		setValues(fresh());
 	}
 
 	const submit = (): void => {
 		if (pending) return;
-		const verdict = validateCreate(effectiveValues);
+		const verdict = validateCreate(values, selectedNetwork);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
 			return;
@@ -276,103 +286,139 @@ export const PaymentMethodCreateSheet = ({
 				<SheetHeader>
 					<SheetTitle>Add payment method</SheetTitle>
 				</SheetHeader>
-				<WriteForm submit={submit} explicit>
+				{!available ? (
 					<div className="customer-sheet__body">
-						<div className="customer-sheet__section">
-							<CustomerField
-								value={values.customerId}
-								error={errors.customer}
-								disabled={pending || locked}
-								onChange={(id) =>
-									setValues((current) => ({ ...current, customerId: id }))
-								}
-							/>
-							{networks.length > 0 ? (
-								<Field
-									name="network"
-									invalid={errors.network !== undefined}
-									required
-								>
-									<FieldLabel>Network</FieldLabel>
-									<Select
-										value={selectedNetwork?.slug ?? null}
-										disabled={pending}
-										onValueChange={(next) => {
-											if (next !== null) {
-												setValues((current) => ({ ...current, network: next }));
-											}
-										}}
-									>
-										<SelectTrigger aria-label="Payment network">
-											<SelectValue>
-												{selectedNetwork === undefined ? null : (
-													<NetworkOption
-														name={selectedNetwork.name}
-														logo={selectedNetwork.logo}
-													/>
-												)}
-											</SelectValue>
-										</SelectTrigger>
-										<SelectContent>
-											{networks.map((network) => (
-												<SelectItem key={network.slug} value={network.slug}>
-													<NetworkOption
-														name={network.name}
-														logo={network.logo}
-													/>
-												</SelectItem>
-											))}
-										</SelectContent>
-									</Select>
-									<FieldError match={errors.network !== undefined}>
-										{errors.network}
-									</FieldError>
-								</Field>
-							) : null}
-							<Field
-								name="phone_number"
-								invalid={phoneError !== undefined}
-								required
-							>
-								<FieldLabel>Phone number</FieldLabel>
-								<FieldControl
-									type="tel"
-									inputMode="tel"
-									value={values.phone}
-									placeholder="+254712345678"
-									disabled={pending}
-									autoComplete="off"
-									spellCheck={false}
-									translate="no"
-									onChange={(event: ChangeEvent<HTMLInputElement>) => {
-										const phone = normalizePhoneInput(event.target.value);
-										if (phoneRefusal !== undefined) dialog.dismissFailure();
-										setValues((current) => ({ ...current, phone }));
-									}}
-								/>
-								{phoneError === undefined ? (
-									<FieldDescription>
-										Kenyan mobile numbers only. Use +254 followed by 9 digits.
-									</FieldDescription>
-								) : null}
-								<FieldError match={phoneError !== undefined}>
-									{phoneError}
-								</FieldError>
-							</Field>
-						</div>
-						<SheetError
-							error={phoneRefusal === undefined ? create.error : null}
-						/>
+						{report.isError ? (
+							<SheetError error={report.error} />
+						) : (
+							<SheetDescription>
+								{report.isPending
+									? "Loading payment networks…"
+									: "No active mobile money network accepts saved phone numbers."}
+							</SheetDescription>
+						)}
 					</div>
-					<SheetFooter>
-						<SheetClose render={<Button variant="outline" size="sm" />}>
-							Cancel
-						</SheetClose>
-						<Button size="sm" pending={pending} type="submit">
-							Add payment method
-						</Button>
-					</SheetFooter>
-				</WriteForm>
+				) : (
+					<WriteForm submit={submit} explicit>
+						<div className="customer-sheet__body">
+							<div className="customer-sheet__section">
+								<CustomerField
+									value={values.customerId}
+									error={errors.customer}
+									disabled={pending || locked}
+									onChange={(id, onClock) =>
+										setValues((current) => ({
+											...current,
+											customerId: id,
+											testClock: onClock,
+											network: "",
+										}))
+									}
+								/>
+								{!networks.length ? (
+									<SheetDescription role="status">
+										{values.customerId
+											? "No payment network accepts saved phone numbers for this customer."
+											: "Select a test clock customer to see available networks."}
+									</SheetDescription>
+								) : (
+									<>
+										<Field
+											name="network"
+											invalid={errors.network !== undefined}
+											required
+										>
+											<FieldLabel>Network</FieldLabel>
+											<Select
+												value={selectedNetwork?.key ?? null}
+												disabled={pending}
+												onValueChange={(next) => {
+													if (next !== null) {
+														setValues((current) => ({
+															...current,
+															network: next,
+														}));
+													}
+												}}
+											>
+												<SelectTrigger aria-label="Payment network">
+													<SelectValue>
+														{selectedNetwork === undefined ? null : (
+															<NetworkOption
+																name={selectedNetwork.name}
+																logo={selectedNetwork.logo}
+															/>
+														)}
+													</SelectValue>
+												</SelectTrigger>
+												<SelectContent>
+													{networks.map((network) => (
+														<SelectItem key={network.key} value={network.key}>
+															<NetworkOption
+																name={network.name}
+																logo={network.logo}
+															/>
+														</SelectItem>
+													))}
+												</SelectContent>
+											</Select>
+											<FieldError match={errors.network !== undefined}>
+												{errors.network}
+											</FieldError>
+										</Field>
+										<Field
+											name="phone_number"
+											invalid={phoneError !== undefined}
+											required
+										>
+											<FieldLabel>Phone number</FieldLabel>
+											<FieldControl
+												type="tel"
+												inputMode="tel"
+												value={values.phone}
+												placeholder="+14155550123"
+												disabled={pending}
+												autoComplete="off"
+												spellCheck={false}
+												translate="no"
+												onChange={(event: ChangeEvent<HTMLInputElement>) => {
+													const phone = normalizePhoneInput(event.target.value);
+													if (phoneRefusal !== undefined)
+														dialog.dismissFailure();
+													setValues((current) => ({ ...current, phone }));
+												}}
+											/>
+											{phoneError === undefined ? (
+												<FieldDescription>
+													Include the country code.
+												</FieldDescription>
+											) : null}
+											<FieldError match={phoneError !== undefined}>
+												{phoneError}
+											</FieldError>
+										</Field>
+									</>
+								)}
+							</div>
+							<SheetError
+								error={phoneRefusal === undefined ? create.error : null}
+							/>
+						</div>
+						<SheetFooter>
+							<SheetClose render={<Button variant="outline" size="sm" />}>
+								Cancel
+							</SheetClose>
+							<Button
+								size="sm"
+								pending={pending}
+								type="submit"
+								disabled={!networks.length}
+							>
+								Add payment method
+							</Button>
+						</SheetFooter>
+					</WriteForm>
+				)}
 				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
@@ -480,7 +526,9 @@ type PaymentMethodMetadataSource = Pick<
 const metadataFormFor = (
 	paymentMethod: PaymentMethodMetadataSource,
 ): MetadataForm => {
-	const shown = metadataRows(paymentMethod.metadata);
+	const shown = metadataRows(paymentMethod.metadata).filter(
+		(row) => row.key !== "network",
+	);
 	return { shown, values: shown };
 };
 

@@ -1618,7 +1618,10 @@ describe("wallet sources", () => {
 
 	it("never requests wallet message signing or shows exchange-rate quotes in Checkout sources", () => {
 		const forbidden =
-			/personal_sign|eth_sign\b|signMessage|Confirm the sending wallet|\bquote\b/i;
+			/personal_sign|eth_sign\b|signMessage|Confirm the sending wallet|(?:exchange|fx|conversion)[_ -]?(?:rate|quote)|(?:rate|quote)[_ -]?of[_ -]?exchange/i;
+		expect(forbidden.test("Exchange rate")).toBe(true);
+		expect(forbidden.test("fx_quote")).toBe(true);
+		expect(forbidden.test("network.quote")).toBe(false);
 		for (const name of ["billing-core", "react", "vue", "svelte"]) {
 			const files = sourceFiles(join(packagesDir, name, "src")).filter(
 				(file) => !file.includes("/vendor/"),

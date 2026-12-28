@@ -1,10 +1,11 @@
+import { daraja } from "@senly/provider/daraja";
+import { evm, EVM_PROVIDER_ID } from "@senly/provider/evm";
+import { EVM_LOCAL_NETWORK_ID as LOCAL_NETWORK_ID } from "@senly/provider/stablecoins";
+import { STABLECOIN_CATALOG } from "@senly/provider/stablecoins/catalog";
 import { Currency, Price, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { describeProviders } from "@/core/providers/catalog";
-import { DARAJA_PROVIDER_ID } from "@/core/providers/daraja/provider-id";
-import { EVM_PROVIDER_ID } from "@/core/providers/stablecoins/evm/settings";
-import { EVM_LOCAL_NETWORK_ID as LOCAL_NETWORK_ID } from "@/core/providers/stablecoins/registry";
 import type { BuyerPaymentOption } from "@/core/schemas";
 import type { JsonValue } from "@/core/utils/metadata";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -21,7 +22,7 @@ const RECEIVING_ADDRESS = "0x8ba1f109551bD432803012645Ac136ddd64DBA72";
 
 const SLUG_VARIABLES = [
 	...new Set(
-		describeProviders().flatMap((provider) =>
+		describeProviders(STABLECOIN_CATALOG).flatMap((provider) =>
 			provider.networks.flatMap((network) =>
 				network.variables.filter((name) => name.startsWith("SENLY_")),
 			),
@@ -29,10 +30,17 @@ const SLUG_VARIABLES = [
 	),
 ];
 
-const UNSET: Record<string, undefined> = Object.fromEntries(
-	SLUG_VARIABLES.map((name) => [name, undefined]),
-);
+const UNSET = {
+	DARAJA_CALLBACK_TOKEN_SECRET:
+		"test-callback-secret-for-local-payment-fixture",
+	...Object.fromEntries(SLUG_VARIABLES.map((name) => [name, undefined])),
+};
 
+const store = {
+	providers: { daraja: daraja(), evm: evm() },
+	baseURL: "https://store.example",
+	binding: "pool",
+} as const;
 const LOCAL_CHAIN_SET = {
 	...UNSET,
 	SENLY_EVM_LOCAL_ADDRESS: RECEIVING_ADDRESS,
@@ -43,7 +51,13 @@ const MPESA_ONLY_KES: BuyerPaymentOption[] = [
 	{
 		type: "mobile_money",
 		currency: Currency.KES,
-		networks: [{ id: "mpesa", name: "M-PESA" }],
+		networks: [
+			{
+				id: "mpesa",
+				name: "M-PESA",
+				quote: expect.stringMatching(/^[a-f0-9]{64}$/),
+			},
+		],
 	},
 ];
 
@@ -120,11 +134,16 @@ describe.skipIf(skip !== null)(
 
 		const openSession = async (usdAmount: number | null) => {
 			seq += 1;
-			const clock = await app.clock(`slug variables ${seq}`, START);
-			const customer = await app.customer(
-				clock.id,
-				`25471400${String(seq).padStart(4, "0")}`,
-			);
+			const customer =
+				usdAmount === null
+					? await created<{ id: string }>("/customers", {
+							email: `kes-${seq}@example.com`,
+							first_name: "Sam",
+						})
+					: await app.customer(
+							(await app.clock(`slug variables ${seq}`, START)).id,
+							`25471400${String(seq).padStart(4, "0")}`,
+						);
 			const product = await created<{ id: string }>("/products", {
 				name: `Pro Plan ${seq}`,
 				type: Product.SERVICE,
@@ -160,7 +179,7 @@ describe.skipIf(skip !== null)(
 		beforeAll(async () => {
 			database = await createTestDatabase();
 			app = await createTestClockApp({
-				binding: "pool",
+				...store,
 				database,
 				env: LOCAL_CHAIN_SET,
 			});
@@ -225,11 +244,22 @@ describe.skipIf(skip !== null)(
 				},
 			);
 			expect(pay.status, JSON.stringify(pay.json)).toBe(202);
+			const router = app.context.paymentRegistry.router();
+			const liveAccount =
+				router.byNetwork(LOCAL_NETWORK_ID)?.network.accounts[0];
+			const clockAccount = router.byNetwork(LOCAL_NETWORK_ID, {
+				testClock: true,
+			})?.network.accounts[0];
+			expect(liveAccount?.toLowerCase()).toBe(RECEIVING_ADDRESS.toLowerCase());
+			expect(clockAccount).toBeTruthy();
+			expect(clockAccount?.toLowerCase()).not.toBe(liveAccount?.toLowerCase());
 			const attempts = await database.pool.query<{
 				provider: string;
 				network: string;
-			}>("select provider, network from payment_attempts");
+				account: string;
+			}>("select provider, network, account from payment_attempts");
 			expect(attempts.rows).toContainEqual({
+				account: clockAccount,
 				provider: EVM_PROVIDER_ID,
 				network: LOCAL_NETWORK_ID,
 			});
@@ -238,23 +268,17 @@ describe.skipIf(skip !== null)(
 			const schemaBefore = await readSchema();
 
 			await app.teardown();
-			app = await createTestClockApp({ binding: "pool", database, env: UNSET });
+			app = await createTestClockApp({ ...store, database, env: UNSET });
 
-			expect(app.context.paymentRegistry.ids()).toEqual([DARAJA_PROVIDER_ID]);
+			expect(app.context.paymentRegistry.ids()).not.toContain(EVM_PROVIDER_ID);
 			expect(await readSchema()).toEqual(schemaBefore);
 			expect(
-				liveOptions().map(({ type, network, currency }) => ({
-					type,
-					network,
-					currency,
-				})),
-			).toEqual([
-				{ type: "mobile_money", network: "mpesa", currency: Currency.KES },
-			]);
+				liveOptions().filter((option) => option.type === "stablecoin"),
+			).toEqual([]);
 
 			const kesOnlyAfter = await paymentOptions(await openSession(null));
 			expect(kesOnlyAfter.options).toEqual(MPESA_ONLY_KES);
-			expect(kesOnlyAfter.options).toEqual(kesOnlyBefore.options);
+			expect(kesOnlyBefore.options).toEqual(MPESA_ONLY_KES);
 		}, 180_000);
 	},
 );

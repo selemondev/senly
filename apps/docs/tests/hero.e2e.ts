@@ -1,4 +1,5 @@
 import { test } from "@e2e-dev/web";
+import { DEFAULT_VERSION } from "@senly/core";
 import { expect } from "e2e";
 
 function captureClipboard() {
@@ -40,7 +41,7 @@ test("the hero and closing section copy setup for new and existing projects", as
 			"empty folder without a package.json",
 			"Enter the new project folder",
 			"Grok Build / Cursor (cursor)",
-			'version: "2026-11-26"',
+			`version: "${DEFAULT_VERSION}"`,
 			"UPSTASH_REDIS_REST_URL",
 			"queueConnection",
 			'testClocks: process.env.NODE_ENV === "development"',
@@ -62,6 +63,8 @@ test("the hero and closing section copy setup for new and existing projects", as
 			"bun add -D @senlys/cli",
 			"senly init --dry-run --no-migrate",
 			"@senlys/core",
+			"@senlys/provider/testing",
+			"simulator(daraja())",
 			"senly migrate --dry-run",
 			"senly trigger invoice.paid",
 			"Never assume mobile money only",
@@ -184,7 +187,7 @@ for (const width of [360, 1440]) {
 			);
 		const initial = await height();
 		for (const [file, snippet] of [
-			["billing.ts", 'version: "2026-11-26"'],
+			["billing.ts", `version: "${DEFAULT_VERSION}"`],
 			["auth.ts", "betterAuth("],
 			["db.ts", "new Pool("],
 			["checkout.ts", "billing.checkout.sessions.create("],

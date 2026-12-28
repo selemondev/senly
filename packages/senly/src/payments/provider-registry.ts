@@ -4,21 +4,28 @@ import {
 	SenlyError,
 } from "@senly/errors";
 import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
-import type { Currency } from "@senly/shared";
+import type {
+	PaymentProvider,
+	ProviderRegistry as ConfiguredRegistry,
+} from "@senly/provider";
+import { parseCurrency, type Currency } from "@senly/shared";
 
 import {
 	createProviderCalls,
 	type ProviderCallOptions,
 	type ProviderCalls,
 } from "@/core/circuit-breaker/provider-call-policy";
-import { PROVIDER_CATALOG } from "@/core/providers/catalog";
+import { currentCatalog } from "@/core/providers/catalog";
 import type {
 	ProviderReport,
 	ProvidersReport,
 	Reason,
 } from "@/core/providers/types";
 
+import { ClockPrompt } from "./clock-prompt";
+import { ConfiguredPrompt } from "./configured-prompt";
 import type {
+	BalanceReports,
 	InboundRoute,
 	PaymentProviderAdapter,
 	ProviderNetwork,
@@ -31,6 +38,25 @@ import {
 	type PaymentMethodRouter,
 } from "./payment-method-router";
 import type { PaymentErrorAdapter } from "./provider-errors";
+
+type PayoutAdapter = {
+	id: string;
+	policy: NonNullable<PaymentProviderAdapter["payoutPolicy"]>;
+};
+
+type BalanceTarget = {
+	app: string;
+	provider: string;
+	purpose: "collect" | "payout";
+	available: boolean;
+} & (
+	| {
+			kind: "configured";
+			source: ConfiguredRegistry["balanceSources"][number];
+			registry: ConfiguredRegistry;
+	  }
+	| { kind: "adapter"; reports: BalanceReports; active: boolean }
+);
 
 export type FlowPort =
 	| "collect.send"
@@ -84,8 +110,21 @@ interface Served {
 	routes: readonly (InboundRoute & { currency: Currency | null })[];
 }
 
-const served = (adapter: PaymentProviderAdapter): Served => {
+const served = (
+	adapter: PaymentProviderAdapter,
+	configured: ConfiguredRegistry | undefined,
+): Served => {
 	const ports = new Set<FlowPort>();
+	if (adapter instanceof ConfiguredPrompt && adapter.registry === configured) {
+		ports.add("collect.send");
+		ports.add("collect.query");
+		if (
+			configured.callbacks.some(
+				(route) => route.registration === adapter.id && route.kind === "event",
+			)
+		)
+			ports.add("inbound");
+	}
 	if (adapter.collect?.send) ports.add("collect.send");
 	if (adapter.collect?.query) ports.add("collect.query");
 	if (adapter.inbound) ports.add("inbound");
@@ -168,6 +207,13 @@ const paymentMethodInactiveError = (
 			{ provider: provider.key },
 		);
 	}
+	if (provider.testClockOnly)
+		return new ApiError(
+			`${provider.name} is available only on test clocks.`,
+			"PAYMENT_METHOD_INACTIVE",
+			400,
+			{ provider: provider.key },
+		);
 	const reasons = inactiveReasonPhrases(provider);
 	const error = new ApiError(
 		`${provider.name} is inactive on this server: ${reasons.join(" | ")}. Senly sent nothing to the provider.`,
@@ -179,8 +225,15 @@ const paymentMethodInactiveError = (
 	return error;
 };
 
-export const assertCatalogProvider = (id: string): void => {
-	if (PROVIDER_CATALOG.some(({ adapterId }) => adapterId === id)) return;
+export const assertCatalogProvider = (
+	id: string,
+	registered?: ConfiguredRegistry,
+	catalog = currentCatalog(),
+): void => {
+	const known =
+		registered?.sources.some(({ registration }) => registration === id) ||
+		catalog.some(({ adapterId }) => adapterId === id);
+	if (known) return;
 	throw new ApiError(
 		`Provider ${id} is not supported`,
 		"PAYMENT_PROVIDER_NOT_SUPPORTED",
@@ -188,27 +241,33 @@ export const assertCatalogProvider = (id: string): void => {
 	);
 };
 
+type WordingOwner = PaymentErrorAdapter & { id: string };
+
 export class ProviderRegistry {
+	private readonly inactive = new Map<string, PaymentProviderAdapter>();
 	private readonly adapters = new Map<string, PaymentProviderAdapter>();
 	private readonly twins = new Map<string, PaymentProviderAdapter>();
 	private readonly retired = new Map<string, PaymentProviderAdapter>();
 	private readonly watchOnly = new Map<string, PaymentProviderAdapter>();
-	private readonly wording = new Map<string, PaymentErrorAdapter>();
+	private readonly wording = new Map<string, WordingOwner>();
 	private readonly providerCalls = new Map<
 		PaymentProviderAdapter,
 		ProviderCalls
 	>();
 	private readonly served: Served[] = [];
+	private readonly simulated: Served[] = [];
 	private sealed: PaymentMethodRouter | null = null;
 
 	constructor(
 		readonly activation: ProvidersReport | null = null,
 		private readonly callOptions: ProviderCallOptions = {},
+		readonly configured?: ConfiguredRegistry,
+		readonly catalog = currentCatalog(),
 	) {}
 
 	register(adapter: PaymentProviderAdapter): this {
-		this.assertOpen(adapter.id);
-		this.admit(served(adapter));
+		this.assertOpen(adapter);
+		this.admit(served(adapter, this.configured));
 		this.adapters.set(adapter.id, adapter);
 		this.registerWording(adapter);
 		this.callsFor(adapter);
@@ -216,25 +275,40 @@ export class ProviderRegistry {
 	}
 
 	registerTwin(twin: PaymentProviderAdapter): this {
-		this.assertOpen(twin.id);
-		const candidate = served(twin);
-		this.assertFlowPorts(candidate);
-		this.assertInboundRouteCurrencies(candidate);
+		this.assertOpen(twin);
+		if (
+			[this.adapters, this.inactive, this.retired, this.watchOnly].some(
+				(group) => group.get(twin.id) === twin,
+			)
+		)
+			throw new ProviderRegistrationError(
+				"PROVIDER_ID_DUPLICATE",
+				twin.id,
+				"a test clock needs its own adapter instance.",
+			);
+		this.admit(served(twin, undefined), twin);
 		this.twins.set(twin.id, twin);
 		this.registerWording(twin);
 		return this;
 	}
 
+	registerInactive(adapter: PaymentProviderAdapter): this {
+		this.assertOpen(adapter);
+		this.registerWording(adapter);
+		this.inactive.set(adapter.id, adapter);
+		return this;
+	}
+
 	registerRetired(adapter: PaymentProviderAdapter): this {
-		this.assertOpen(adapter.id);
-		this.assertInboundRouteCurrencies(served(adapter));
+		this.assertOpen(adapter);
+		this.assertInboundRouteCurrencies(served(adapter, undefined));
 		this.retired.set(adapter.id, adapter);
 		this.registerWording(adapter);
 		return this;
 	}
 
 	registerWatchOnly(adapter: PaymentProviderAdapter): this {
-		this.assertOpen(adapter.id);
+		this.assertOpen(adapter);
 		this.watchOnly.set(adapter.id, adapter);
 		this.registerWording(adapter);
 		this.callsFor(adapter);
@@ -245,8 +319,25 @@ export class ProviderRegistry {
 		return [...this.watchOnly.values()];
 	}
 
-	registerWording(adapter: PaymentErrorAdapter & { id: string }): this {
-		if (!this.wording.has(adapter.id)) this.wording.set(adapter.id, adapter);
+	private assertWordingOwner(adapter: WordingOwner): void {
+		for (const id of [adapter.id, adapter.errors?.providerId]) {
+			if (id === undefined) continue;
+			const existing = this.wording.get(id);
+			if (existing && existing.id !== adapter.id)
+				throw new ProviderRegistrationError(
+					"PROVIDER_ID_DUPLICATE",
+					adapter.id,
+					`provider error ID ${id} belongs to ${existing.id}.`,
+				);
+		}
+	}
+
+	registerWording(adapter: WordingOwner): this {
+		this.assertWordingOwner(adapter);
+		const owner = this.wording.get(adapter.id) ?? adapter;
+		this.wording.set(adapter.id, owner);
+		const alias = adapter.errors?.providerId;
+		if (alias !== undefined) this.wording.set(alias, owner);
 		return this;
 	}
 
@@ -266,9 +357,7 @@ export class ProviderRegistry {
 		port: "payout" | "collect",
 		scope: { testClock: boolean } = { testClock: false },
 	): PaymentProviderAdapter | null {
-		const candidates = scope.testClock
-			? [...this.adapters.values(), ...this.twins.values()]
-			: [...this.adapters.values()];
+		const candidates = (scope.testClock ? this.twins : this.adapters).values();
 		for (const candidate of candidates) {
 			if (!candidate.inbound) continue;
 			if (port === "payout" && candidate.payout !== undefined) return candidate;
@@ -278,8 +367,143 @@ export class ProviderRegistry {
 		return null;
 	}
 
+	private balanceTargets(): BalanceTarget[] {
+		const registry = this.configured;
+		if (registry)
+			return registry.balanceSources
+				.filter((source) => source.testClock === null)
+				.map((source) => ({
+					kind: "configured",
+					registry,
+					source,
+					app: source.registration,
+					provider: source.registration,
+					purpose: "payout",
+					available: true,
+				}));
+		const targets: BalanceTarget[] = [];
+		for (const adapter of [
+			...this.adapters.values(),
+			...this.inactive.values(),
+		]) {
+			const reports = adapter.balanceReports;
+			if (!reports) continue;
+			const active = this.adapters.get(adapter.id) === adapter;
+			const accounts = active
+				? adapter.balance?.accounts(reports.network)
+				: undefined;
+			for (const purpose of ["collect", "payout"] as const) {
+				targets.push({
+					kind: "adapter",
+					reports,
+					active,
+					provider: adapter.id,
+					purpose,
+					app: reports.apps[purpose],
+					available: !!accounts?.some((account) => account.purpose === purpose),
+				});
+			}
+		}
+		return targets;
+	}
+
+	resolveBalance(app?: string): BalanceTarget {
+		const matches = this.balanceTargets().filter((target) =>
+			app === undefined ? target.purpose === "payout" : target.app === app,
+		);
+		if (matches.length === 1) return matches[0]!;
+		if (!matches.length && app !== undefined)
+			throw new ApiError("Unknown balance account.", "VALIDATION_ERROR", 400, {
+				param: "app",
+			});
+		throw new ApiError(
+			matches.length
+				? "Choose a unique balance account using app."
+				: "No provider offers a balance request.",
+			"PAYMENT_CAPABILITY_UNSUPPORTED",
+			409,
+		);
+	}
+
+	accountBalanceApps() {
+		const targets = this.balanceTargets().filter((target) => target.available);
+		const first = targets[0];
+		if (!first || targets.some((target) => target.provider !== first.provider))
+			return null;
+		const collect =
+			targets.find((target) => target.purpose === "collect")?.app ?? null;
+		const payout =
+			targets.find((target) => target.purpose === "payout")?.app ?? null;
+		if (collect === payout) return null;
+		return { provider: first.provider, collect, payout };
+	}
+
+	refundPolicy(
+		id: string,
+		testClockId: string | null,
+	): PaymentProviderAdapter["refundPolicy"] {
+		const adapter =
+			this.find(id, testClockId) ??
+			(testClockId === null ? this.inactive.get(id) : undefined);
+		return adapter?.refundPolicy;
+	}
+	payoutAdapter(currency: Currency): PayoutAdapter {
+		const policies = [
+			...this.adapters.values(),
+			...this.inactive.values(),
+		].filter((adapter) => adapter.payoutPolicy);
+		const candidates =
+			policies.length === 1
+				? policies
+				: policies.filter(
+						(adapter) => adapter.describe().customerPayoutCurrency === currency,
+					);
+		if (candidates.length !== 1 || !candidates[0]?.payoutPolicy)
+			throw new ApiError(
+				"A payout requires one provider for the selected currency.",
+				"PAYMENT_CAPABILITY_UNSUPPORTED",
+				409,
+			);
+		return { id: candidates[0].id, policy: candidates[0].payoutPolicy };
+	}
+	customerPayout(scope: { testClock: boolean; provider?: string }) {
+		if (!scope.testClock && this.configured?.sources.length) {
+			const sources = this.configured.payoutSources.filter(
+				(source) => !scope.provider || source.registration === scope.provider,
+			);
+			const first = sources[0];
+			if (sources.length !== 1 || !first || first.currencies.length !== 1)
+				return null;
+			return {
+				provider: first.registration,
+				currency: first.currencies[0]!,
+				step: 1,
+				min: 1,
+				max: Number.MAX_SAFE_INTEGER,
+				...first.rules?.[first.currencies[0]!],
+			};
+		}
+		const candidates = (scope.testClock ? this.twins : this.adapters).values();
+		for (const adapter of candidates) {
+			if (scope.provider !== undefined && adapter.id !== scope.provider)
+				continue;
+			if (!scope.testClock && !adapter.payout) continue;
+			const currency = adapter.describe().customerPayoutCurrency;
+			if (!currency) continue;
+			const rules = this.router().amountRulesForProvider(
+				adapter.id,
+				currency,
+				scope,
+			);
+			if (rules) return { provider: adapter.id, currency, ...rules };
+		}
+		return null;
+	}
+
 	payoutPortProviders(): ReadonlySet<string> {
-		const providers = new Set<string>();
+		const providers = new Set<string>(
+			this.configured?.payoutSources.map((source) => source.registration),
+		);
 		for (const adapter of this.adapters.values()) {
 			if (adapter.payout !== undefined) providers.add(adapter.id);
 		}
@@ -302,7 +526,9 @@ export class ProviderRegistry {
 	}
 
 	timing(id: string, testClockId: string | null = null): ProviderTiming | null {
-		const adapter = this.find(id, testClockId) ?? this.retired.get(id);
+		const adapter =
+			this.find(id, testClockId) ??
+			(testClockId === null ? this.retired.get(id) : undefined);
 		return adapter ? adapter.describe().timing : null;
 	}
 
@@ -311,8 +537,26 @@ export class ProviderRegistry {
 		network: string,
 		testClockId: string | null = null,
 	): string | null {
+		if (testClockId !== null)
+			return (
+				this.find(id, testClockId)
+					?.describe()
+					.networks.find((item) => item.id === network)?.accounts[0] ?? null
+			);
+		const source = this.configured?.sources.find((s) => s.registration === id);
+		if (source) {
+			if (
+				!this.activation?.providers.some(
+					(provider) =>
+						provider.adapterId === id &&
+						provider.networks.some((entry) => entry.id === network),
+				)
+			)
+				return null;
+			return source.account;
+		}
 		for (const candidate of [
-			this.find(id, testClockId),
+			this.adapters.get(id),
 			this.watchOnly.get(id),
 			this.retired.get(id),
 		]) {
@@ -372,7 +616,7 @@ export class ProviderRegistry {
 		testClockId: string | null = null,
 	): PaymentProviderAdapter {
 		const adapter = this.adapter(id, testClockId);
-		if (!served(adapter).ports.has(port)) {
+		if (!served(adapter, this.configured).ports.has(port)) {
 			throw new ApiError(
 				`Provider ${id} does not support ${port}`,
 				"PAYMENT_CAPABILITY_UNSUPPORTED",
@@ -382,24 +626,85 @@ export class ProviderRegistry {
 		return adapter;
 	}
 
-	router(): PaymentMethodRouter {
-		this.sealed ??= createPaymentMethodRouter({
-			live: [...this.adapters.values()],
-			twins: [...this.twins.values()],
-			retired: [...this.retired.values()],
-			watchOnly: [...this.watchOnly.values()],
+	phoneConfirmation(testClock: boolean) {
+		const adapters = testClock ? this.twins : this.adapters;
+		const [choice, other] = [...adapters.values()].flatMap((adapter) =>
+			adapter
+				.describe()
+				.networks.flatMap((network) =>
+					network.flow === "PUSH_PROMPT" && network.payer.type === "phone"
+						? [{ provider: adapter.id, network }]
+						: [],
+				),
+		);
+		if (!choice || other) return null;
+		const { network, provider } = choice;
+		const preferences = new Set(
+			Object.entries(this.configured?.methods[provider] ?? {}).flatMap(
+				([channel, method]) =>
+					method.flow === "PUSH_PROMPT" &&
+					(method.network ?? channel) === network.id &&
+					method.confirmationCurrency
+						? [method.confirmationCurrency]
+						: [],
+			),
+		);
+		const [asset, extra] = network.assets.filter(
+			(asset) =>
+				!preferences.size || preferences.has(parseCurrency(asset.unit)),
+		);
+		if (!asset || extra) return null;
+		const currency = parseCurrency(asset.unit);
+		const rules = this.router().amountRulesForProvider(provider, currency, {
+			testClock,
 		});
+		if (!rules) return null;
+		const step = BigInt(rules.step);
+		const amount = Number(
+			((BigInt(Math.max(1, rules.min)) + step - 1n) / step) * step,
+		);
+		if (
+			!Number.isSafeInteger(amount) ||
+			(rules.max !== null && amount > rules.max)
+		)
+			return null;
+		return {
+			provider,
+			network: network.id,
+			label: network.name,
+			currency,
+			amount,
+		};
+	}
+
+	router(): PaymentMethodRouter {
+		this.sealed ??= createPaymentMethodRouter(
+			{
+				live: [...this.adapters.values()],
+				twins: [...this.twins.values()],
+				retired: [...this.retired.values()],
+				watchOnly: [...this.watchOnly.values()],
+			},
+			this.configured?.payments.amountStep,
+		);
 		return this.sealed;
 	}
 
-	private assertOpen(id: string): void {
+	private assertOpen(adapter: WordingOwner): void {
 		if (this.sealed) {
 			throw new ProviderRegistrationError(
 				"REGISTRY_SEALED",
-				id,
+				adapter.id,
 				"the payment-method router is already built; register every provider before the first payment.",
 			);
 		}
+		if (this.twins.get(adapter.id) === adapter)
+			throw new ProviderRegistrationError(
+				"PROVIDER_ID_DUPLICATE",
+				adapter.id,
+				"this adapter instance is already registered for test clocks.",
+			);
+		this.assertWordingOwner(adapter);
 	}
 
 	shutdown(): void {
@@ -410,9 +715,8 @@ export class ProviderRegistry {
 		id: string,
 		testClockId: string | null,
 	): PaymentProviderAdapter | undefined {
-		return (
-			this.adapters.get(id) ?? (testClockId ? this.twins.get(id) : undefined)
-		);
+		if (testClockId === null) return this.adapters.get(id);
+		return testClockId ? this.twins.get(id) : undefined;
 	}
 
 	refusal(id: string, audience: RefusalAudience = "buyer"): ApiError {
@@ -427,11 +731,12 @@ export class ProviderRegistry {
 		);
 	}
 
-	private admit(served: Served): void {
+	private admit(served: Served, twin?: PaymentProviderAdapter): void {
+		const registrations = twin ? this.simulated : this.served;
 		const refuse = (code: ProviderRegistrationCode, message: string) =>
 			new ProviderRegistrationError(code, served.id, message);
 
-		if (this.activation) {
+		if (!twin && this.activation) {
 			const report = this.activation.providers.find(
 				(provider) => provider.adapterId === served.id,
 			);
@@ -454,17 +759,17 @@ export class ProviderRegistry {
 			}
 		}
 
-		if (this.served.some(({ id }) => id === served.id)) {
+		if (registrations.some(({ id }) => id === served.id)) {
 			throw refuse(
 				"PROVIDER_ID_DUPLICATE",
 				"a provider with this id is already registered.",
 			);
 		}
 
-		this.assertFlowPorts(served);
+		this.assertFlowPorts(served, twin instanceof ClockPrompt);
 
 		const networkIds = new Set(
-			this.served.flatMap(({ networks }) => networks.map(({ id }) => id)),
+			registrations.flatMap(({ networks }) => networks.map(({ id }) => id)),
 		);
 		for (const network of served.networks) {
 			if (networkIds.has(network.id)) {
@@ -478,7 +783,7 @@ export class ProviderRegistry {
 
 		this.assertInboundRouteCurrencies(served);
 		const routes = new Set(
-			this.served.flatMap(({ routes }) => routes.map(routeKey)),
+			registrations.flatMap(({ routes }) => routes.map(routeKey)),
 		);
 		for (const route of served.routes) {
 			const key = routeKey(route);
@@ -491,7 +796,7 @@ export class ProviderRegistry {
 			routes.add(key);
 		}
 
-		this.served.push(served);
+		registrations.push(served);
 	}
 
 	private assertInboundRouteCurrencies(served: Served): void {
@@ -506,9 +811,10 @@ export class ProviderRegistry {
 		}
 	}
 
-	private assertFlowPorts(served: Served): void {
+	private assertFlowPorts(served: Served, simulatedPrompt = false): void {
 		for (const network of served.networks) {
 			for (const port of FLOW_PORTS[network.flow]) {
+				if (simulatedPrompt && port === "inbound") continue;
 				if (!served.ports.has(port)) {
 					throw new ProviderRegistrationError(
 						"FLOW_PORT_MISSING",
@@ -526,4 +832,32 @@ export class ProviderRegistry {
 			}
 		}
 	}
+}
+
+export function createPaymentRegistry(
+	{
+		registry,
+		report,
+	}: { registry: ConfiguredRegistry; report: ProvidersReport },
+	providers: Readonly<Record<string, PaymentProvider>>,
+	catalog = currentCatalog(),
+) {
+	const payments = new ProviderRegistry(report, {}, registry, catalog);
+	for (const [id, provider] of Object.entries(providers)) {
+		if (!provider.paymentErrors) continue;
+		const networks = Object.entries(provider.methods).map(
+			([channel, method]) => ({
+				id: method.network ?? channel,
+				name: method.name,
+			}),
+		);
+		payments.registerWording({
+			id,
+			errors: { ...provider.paymentErrors(), providerId: id },
+			describe: () => ({ networks }),
+		});
+	}
+	for (const prompt of ConfiguredPrompt.from(registry, providers))
+		payments.register(prompt);
+	return payments;
 }

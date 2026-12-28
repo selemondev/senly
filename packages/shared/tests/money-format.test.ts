@@ -22,6 +22,19 @@ describe("formatMoney", () => {
 	});
 
 	it("refuses a currency missing from the currency table", () => {
-		expect(() => formatMoney(money(100, "XYZ"))).toThrow(RangeError);
+		expect(() => formatMoney({ amount: 100, currency: "XYZ" })).toThrow(
+			RangeError,
+		);
 	});
+});
+
+it("uses the ISO minor units, including currencies whose display defaults differ", () => {
+	expect(formatMoney(money(12345, "JPY"))).toBe("JPY 12,345");
+	expect(formatMoney(money(12345, "NGN"))).toBe("NGN 123.45");
+	expect(formatMoney(money(12345, "IQD"))).toBe("IQD 12.345");
+	expect(formatMoney(money(12345, "CLF"))).toBe("CLF 1.2345");
+	expect(
+		formatMoney(money(-1234500, "KWD"), "en-KE", { useGrouping: false }),
+	).toBe("-KWD 1234.500");
+	expect(formatMoney(money(-1234500, "KWD"))).toBe("-KWD 1,234.500");
 });

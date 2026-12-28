@@ -1,7 +1,7 @@
 import { redactStringValue } from "@senly/logger";
+import { PROVIDER_CATALOG } from "@senly/provider/catalog";
 import { describe, expect, test } from "vitest";
 
-import { PROVIDER_CATALOG } from "@/core/providers/catalog";
 import { registerInstanceSecrets } from "@/core/runtime/logging";
 
 describe("registerInstanceSecrets", () => {

@@ -1,211 +1,160 @@
+import type { ConnectedProvider } from "@senly/provider";
 import { describe, expect, test } from "vitest";
 
 import { createProviderCalls } from "@/core/circuit-breaker/provider-call-policy";
-import type {
-	CollectPort,
-	PaymentProviderAdapter,
-} from "@/core/payments/contract";
+import { ConfiguredPrompt } from "@/core/payments/configured-prompt";
+import type { PaymentProviderAdapter } from "@/core/payments/contract";
 import {
-	type AdapterConformanceHarness,
-	adapterConformanceCases,
-	type ProviderFault,
-} from "@/test-support/conformance/adapter";
-import { darajaConformanceHarness } from "@/test-support/mpesa/conformance";
+	createDarajaRegistry,
+	darajaFixtureEnv,
+	testDarajaProvider,
+} from "@/test-support/daraja";
+import {
+	darajaConformanceCases,
+	type DarajaMutation,
+} from "@/test-support/mpesa/conformance";
+import { partialFake } from "@/test-support/partial-fake";
 
-const withCollect = (
-	patch: (collect: CollectPort) => Partial<CollectPort>,
-): AdapterConformanceHarness => ({
-	...darajaConformanceHarness,
-	create: () => {
-		const { adapter, provider } = darajaConformanceHarness.create();
-		const collect = adapter.collect;
-		if (collect === undefined)
-			throw new Error("The harness has no collect port.");
-		const patched: PaymentProviderAdapter = {
-			...adapter,
-			collect: { ...collect, ...patch(collect) },
-		};
-		return { adapter: patched, provider };
-	},
+type Collection = NonNullable<ConnectedProvider["collect"]>;
+const withCollect = (patch: Partial<Collection>): DarajaMutation => ({
+	patch: (provider) => ({
+		...provider,
+		collect: { ...provider.collect!, ...patch },
+	}),
 });
 
-const resendingUnder = (
-	resendFault: ProviderFault,
-): AdapterConformanceHarness => ({
-	...darajaConformanceHarness,
-	create: () => {
-		const { adapter, provider } = darajaConformanceHarness.create();
-		const collect = adapter.collect;
-		const send = collect?.send;
-		if (collect === undefined || send === undefined)
-			throw new Error("The harness has no send.");
-		let current: ProviderFault = "none";
-		const patched: PaymentProviderAdapter = {
-			...adapter,
-			collect: {
-				...collect,
-				send: async (input, signal) => {
-					if (current !== resendFault) return send(input, signal);
-					await send(input, signal).catch(() => undefined);
-					return send(input, signal);
-				},
-			},
-		};
-		return {
-			adapter: patched,
-			provider: {
-				...provider,
-				fault: (fault) => {
-					current = fault;
-					provider.fault(fault);
-				},
-			},
-		};
-	},
-});
-
-const runCase = (harness: AdapterConformanceHarness, prefix: string) => {
-	const found = adapterConformanceCases(harness).find((entry) =>
+const runCase = (mutation: DarajaMutation, prefix: string) => {
+	const found = darajaConformanceCases(mutation).find((entry) =>
 		entry.name.startsWith(prefix),
 	);
-	if (found === undefined) throw new Error(`No conformance case "${prefix}".`);
+	if (!found) throw Error("Unknown conformance case " + prefix);
 	return found.run();
 };
 
-describe("adapter conformance kit", () => {
-	test("fails an adapter that throws an error other than ProviderUnavailableError", async () => {
-		const throwing = withCollect(() => ({
+describe("configured provider conformance kit", () => {
+	test("rejects an adapter that throws an unexpected error", async () => {
+		const throwing = withCollect({
 			query: async () => {
 				throw new TypeError("socket hang up");
 			},
-		}));
-
+		});
 		await expect(runCase(throwing, "error model")).rejects.toThrow(
 			"collect.query: TypeError",
 		);
 	});
 
-	test("fails an adapter that puts an option value in a raw field", async () => {
-		const leaking = withCollect(() => ({
+	test("detects provider credentials inside a raw field", async () => {
+		const leaking = withCollect({
 			query: async () => ({
 				status: "pending",
 				raw: { consumerSecret: "cs-conformance-91bd44" },
 			}),
-		}));
-
+		});
 		await expect(runCase(leaking, "no option value")).rejects.toThrow(
 			"cs-conformance-91bd44",
 		);
 	});
 
-	test("fails an adapter that sends a payment prompt a second time after a lost response", async () => {
-		await expect(
-			runCase(resendingUnder("lost_response"), "call policy: send"),
-		).rejects.toThrow("collect.send under lost_response");
-	});
+	for (const fault of ["lost_response", "server_error"] as const) {
+		test("rejects a duplicate prompt after " + fault, async () => {
+			await expect(
+				runCase(
+					{
+						patch(provider, current) {
+							const collect = provider.collect!;
+							return {
+								...provider,
+								collect: {
+									...collect,
+									async send(input, signal) {
+										if (current() === fault) await collect.send(input, signal);
+										return collect.send(input, signal);
+									},
+								},
+							};
+						},
+					},
+					"call policy: collect",
+				),
+			).rejects.toThrow("collect.send under " + fault);
+		});
+	}
 
-	test("fails an adapter that resends a payment prompt after a 5xx answer", async () => {
-		await expect(
-			runCase(resendingUnder("server_error"), "call policy: send"),
-		).rejects.toThrow("collect.send under server_error");
-	});
-
-	test("counts a non-ProviderUnavailableError throw as a breaker failure", async () => {
-		const throwing = withCollect(() => ({
-			query: async () => {
-				throw new TypeError("unexpected transport bug");
+	test("counts a defective query as a breaker failure", async () => {
+		const registry = await createDarajaRegistry();
+		const [prompt] = ConfiguredPrompt.from(registry.configured!, {
+			daraja: testDarajaProvider(darajaFixtureEnv()),
+		});
+		if (!prompt) throw Error("Missing configured prompt");
+		const adapter = partialFake<PaymentProviderAdapter>({
+			id: prompt.id,
+			describe: () => prompt.describe(),
+			collect: {
+				query: async () => {
+					throw new TypeError("unexpected transport bug");
+				},
 			},
-		}));
-		const { adapter } = throwing.create();
-		const network = adapter.describe().networks[0];
-		if (network === undefined) throw new Error("No network declared.");
+		});
 		const calls = createProviderCalls(adapter, {
-			settings: {
-				retries: 0,
-				breaker: { volumeThreshold: 1_000 },
-			},
+			settings: { retries: 0, breaker: { volumeThreshold: 1000 } },
 		});
 		try {
 			const outcome = await calls.query({
 				reference: "ref-defect",
-				network: network.id,
+				network: "mpesa",
 				providerReference: "ws_CO_defect",
 				events: [],
-				now: new Date("2026-11-20T09:00:00.000Z"),
+				now: new Date(),
 			});
 			expect(outcome).toEqual({
 				ok: false,
 				attempts: 1,
 				failure: { kind: "defect", errorClass: "TypeError" },
 			});
-			expect(calls.breaker(network.id).stats.failures).toBe(1);
+			expect(calls.breaker("mpesa").stats.failures).toBe(1);
 		} finally {
 			calls.shutdown();
+			await registry.configured?.shutdown();
 		}
 	});
 
-	test("fails a conformance case when core invariants are violated at the end of a case", async () => {
-		const unbalanced: AdapterConformanceHarness = {
-			...darajaConformanceHarness,
-			create: () => {
-				const { adapter, provider } = darajaConformanceHarness.create();
-				return {
-					adapter,
-					provider: {
-						...provider,
-						snapshot: () => ({
-							ledgerLegs: [
-								{
-									entryGroupId: "grp_unbalanced",
-									account: "MPESA_CLEARING",
-									direction: "DEBIT",
-									amount: 1_000,
-									currency: "KES",
-									sourceType: "PAYMENT_INTENT",
-									sourceId: "pi_unbalanced",
-								},
-							],
-						}),
-					},
-				};
-			},
-		};
-
-		await expect(runCase(unbalanced, "describe:")).rejects.toThrow(
-			"I1_CONSERVATION",
-		);
-	});
-
-	test("fails an adapter that reports an unrecognised refund acknowledgement code as refused", async () => {
-		const refusingUnknown: AdapterConformanceHarness = {
-			...darajaConformanceHarness,
-			create: () => {
-				const { adapter, provider } = darajaConformanceHarness.create();
-				const refund = adapter.refund;
-				if (refund === undefined) {
-					throw new Error("The harness has no refund port.");
-				}
-				return {
-					adapter: {
-						...adapter,
-						refund: {
-							...refund,
-							start: async () => ({
-								kind: "refused",
-								providerCode: "99999",
-							}),
-						},
-					},
-					provider,
-				};
-			},
-		};
-
+	test("fails the case if the resulting ledger does not balance", async () => {
 		await expect(
 			runCase(
-				refusingUnknown,
-				"refund.start reports outcome_unknown for an unrecognised",
+				{
+					snapshot: () => ({
+						ledgerLegs: [
+							{
+								entryGroupId: "grp_unbalanced",
+								account: "MPESA_CLEARING",
+								direction: "DEBIT",
+								amount: 1000,
+								currency: "KES",
+								sourceType: "PAYMENT_INTENT",
+								sourceId: "pi_unbalanced",
+							},
+						],
+					}),
+				},
+				"describe:",
 			),
-		).rejects.toThrow();
+		).rejects.toThrow("I1_CONSERVATION");
+	});
+
+	test("rejects treating an unknown refund acknowledgement as a refusal", async () => {
+		await expect(
+			runCase(
+				{
+					patch: (provider) => ({
+						...provider,
+						refund: {
+							...provider.refund!,
+							send: async () => ({ kind: "refused", providerCode: "99999" }),
+						},
+					}),
+				},
+				"refund.send reports outcome_unknown",
+			),
+		).rejects.toThrow("outcome_unknown");
 	});
 });

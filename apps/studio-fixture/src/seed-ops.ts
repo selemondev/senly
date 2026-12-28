@@ -2221,7 +2221,7 @@ const seedProviderCallbacks = async () => {
 					? "payout_settled"
 					: "payout_failed",
 			resultCode: succeeded || interim ? "0" : "2001",
-			reference: payout.conversation_id,
+			reference: payout.originator_conversation_id,
 			receipt: payout.provider_reference,
 			amount: payout.amount,
 			intentId: null,

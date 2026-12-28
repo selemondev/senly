@@ -32,6 +32,10 @@ describe("CLI @senly/mcp integration", () => {
 			REDIS_URL: "redis://:pw@localhost:6379",
 			STRIPE_SECRET_KEY: "sk_live_strip_me",
 			MPESA_CONSUMER_SECRET: "mpesa_strip_me",
+			DARAJA_B2C_SECURITY_CREDENTIAL: "daraja_b2c_strip_me",
+			DARAJA_CONSUMER_SECRET: "daraja_strip_me",
+			PAYSTACK_SECRET_KEY: "paystack_strip_me",
+			PAYSTACK_WEBHOOK_SECRET: "paystack_webhook_strip_me",
 			RESEND_API_KEY: "re_strip_me",
 		});
 
@@ -45,6 +49,10 @@ describe("CLI @senly/mcp integration", () => {
 		expect(sanitized.STRIPE_SECRET_KEY).toBeUndefined();
 		expect(sanitized.MPESA_CONSUMER_SECRET).toBeUndefined();
 		expect(sanitized.RESEND_API_KEY).toBeUndefined();
+		expect(sanitized.DARAJA_B2C_SECURITY_CREDENTIAL).toBeUndefined();
+		expect(sanitized.DARAJA_CONSUMER_SECRET).toBeUndefined();
+		expect(sanitized.PAYSTACK_SECRET_KEY).toBeUndefined();
+		expect(sanitized.PAYSTACK_WEBHOOK_SECRET).toBeUndefined();
 	});
 
 	it("merges @senly/mcp into existing .mcp.json without overwriting other servers", () => {

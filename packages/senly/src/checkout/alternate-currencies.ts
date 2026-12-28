@@ -1,6 +1,7 @@
 import { ApiError } from "@senly/errors";
 import {
 	CheckoutSessionStatus,
+	isActiveCurrency,
 	type Currency,
 	parseCurrency,
 } from "@senly/shared";
@@ -18,19 +19,16 @@ import { requireDiscountAmountsIn } from "@/core/discounts/currency-options";
 import { sessionDiscountRefs } from "@/core/discounts/stored-stack";
 import {
 	priceAmountIn,
-	priceFromRows,
+	loadPriceInputs,
 	type PriceWithCurrencyOptions,
 } from "@/core/prices/currency-options";
-import { publishedCurrencySchema } from "@/core/schemas/versions/2026-11-26/api/published-currency";
+import { publishedCurrencySchema } from "@/core/schemas/versions/2026-12-27/api/published-currency";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
 import type {
 	DbCheckoutSession,
 	DbCheckoutSessionLineItem,
 	DbDiscount,
 	DbPrice,
-	DbPriceCurrencyOption,
-	DbPriceTier,
-	DbPriceTierCurrencyOption,
 } from "@/core/types/db/schema/db";
 import { exactInteger } from "@/core/utils/exact-integer";
 import type { Metadata } from "@/core/utils/metadata";
@@ -106,15 +104,7 @@ const lineAmountInCurrency = (
 	const resolved = priceAmountIn(priceInput, currency);
 	if (!resolved) return null;
 	if (resolved.kind === "tiered") {
-		const tiers: DbPriceTier[] = resolved.tiers.map((tier) => ({
-			id: tier.id,
-			price_id: price.id,
-			up_to: tier.up_to,
-			unit_amount: tier.unit_amount,
-			flat_amount: tier.flat_amount,
-			currency,
-		}));
-		return meteredLineAmount(price, quantity, tiers).amount;
+		return meteredLineAmount(price, quantity, resolved.tiers).amount;
 	}
 	return unitLineAmount(price, quantity, resolved.unit_amount).amount;
 };
@@ -128,45 +118,18 @@ const offersAlternateCurrencies = (
 	session.expires_at.getTime() > now().getTime();
 
 export interface CheckoutPriceRows {
-	prices: DbPrice[];
-	options: DbPriceCurrencyOption[];
-	tiers: DbPriceTier[];
-	tierOptions: DbPriceTierCurrencyOption[];
+	prices: readonly DbPrice[];
+	inputs: ReadonlyMap<string, PriceWithCurrencyOptions>;
 }
 
 const loadCheckoutPriceRows = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 	priceIds: readonly string[],
 ): Promise<CheckoutPriceRows> => {
-	const { findMany } = getAdapterOperations(adapter);
-	const prices = await findMany(
-		"prices",
-		[{ field: "id", value: [...priceIds], operator: "in" }],
-		{ limit: priceIds.length },
-	);
-	const options = await findMany("price_currency_options", [
-		{ field: "price_id", value: [...priceIds], operator: "in" },
+	const prices = await getAdapterOperations(adapter).findAll("prices", [
+		{ field: "id", value: [...priceIds], operator: "in" },
 	]);
-	const tieredPriceIds = prices
-		.filter((price) => price.model === "TIERED" || price.model === "VOLUME")
-		.map((price) => price.id);
-	const tiers =
-		tieredPriceIds.length > 0
-			? await findMany("price_tiers", [
-					{ field: "price_id", value: tieredPriceIds, operator: "in" },
-				])
-			: [];
-	const tierOptions =
-		tiers.length > 0
-			? await findMany("price_tier_currency_options", [
-					{
-						field: "price_tier_id",
-						value: tiers.map((tier) => tier.id),
-						operator: "in",
-					},
-				])
-			: [];
-	return { prices, options, tiers, tierOptions };
+	return { prices, inputs: await loadPriceInputs(adapter, prices) };
 };
 
 /** Loads the price rows of every session that can offer another currency, once for the whole page. */
@@ -204,35 +167,18 @@ export const computeCheckoutAlternateCurrencies = async (
 	const pricesById = new Map(priceRows.map((price) => [price.id, price]));
 	if (pricesById.size !== uniquePriceIds.length) return [];
 
-	const { options: priceOptions, tiers, tierOptions } = rows;
-	const tierPriceById = new Map(tiers.map((tier) => [tier.id, tier.price_id]));
-	const currenciesByPrice = new Map<string, Set<string>>();
-	for (const price of priceRows) {
-		currenciesByPrice.set(price.id, new Set([price.currency]));
-	}
-	for (const option of priceOptions) {
-		currenciesByPrice.get(option.price_id)?.add(option.currency);
-	}
-	for (const tierOption of tierOptions) {
-		const priceId = tierPriceById.get(tierOption.price_tier_id);
-		if (priceId) currenciesByPrice.get(priceId)?.add(tierOption.currency);
-	}
-	const priceInputs = new Map(
-		priceRows.map((price) => [
-			price.id,
-			priceFromRows(price, {
-				options: priceOptions.filter((option) => option.price_id === price.id),
-				tiers: tiers.filter((tier) => tier.price_id === price.id),
-				tierOptions: tierOptions.filter(
-					(option) => tierPriceById.get(option.price_tier_id) === price.id,
-				),
-			}),
-		]),
-	);
-
+	const priceInputs = rows.inputs;
 	let intersection: Set<string> | null = null;
 	for (const priceId of uniquePriceIds) {
-		const supported = currenciesByPrice.get(priceId) ?? new Set<string>();
+		const price = priceInputs.get(priceId);
+		if (!price) return [];
+		const supported = new Set([price.currency]);
+		for (const option of price.currency_options ?? [])
+			supported.add(option.currency);
+		for (const tier of price.tiers ?? []) {
+			for (const option of tier.currency_options ?? [])
+				supported.add(option.currency);
+		}
 		if (intersection === null) {
 			intersection = new Set(supported);
 		} else {
@@ -247,7 +193,8 @@ export const computeCheckoutAlternateCurrencies = async (
 
 	const candidates: Currency[] = [];
 	for (const candidate of intersection) {
-		if (candidate === session.currency) continue;
+		if (candidate === session.currency || !isActiveCurrency(candidate))
+			continue;
 		const parsed = publishedCurrencySchema.safeParse(candidate);
 		if (parsed.success) candidates.push(parsed.data);
 	}

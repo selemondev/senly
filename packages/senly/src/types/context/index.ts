@@ -73,7 +73,7 @@ import type { Violation } from "@/core/invariants";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
 import type { VatBasis } from "@/core/ledger/tax-allocation";
 import type { MeterRollupRebuild } from "@/core/metering/rollups";
-import type { StkSendPhase } from "@/core/payments/attempts/attempt-rounds";
+import type { PromptSendPhase } from "@/core/payments/attempts/attempt-rounds";
 import type { AttemptWindowMs } from "@/core/payments/attempts/windows";
 import type { NextActionBody } from "@/core/payments/contract";
 import type { PayerIdentifier } from "@/core/payments/payer-identifier";
@@ -371,10 +371,9 @@ export type TestClockDueEvent =
 	| { type: "invoice_finalize"; at: Date; invoice_id: string }
 	| { type: "invoice_reminder"; at: Date; invoice_id: string }
 	| { type: "checkout_expiry"; at: Date; checkout_session_id: string }
-	| { type: "payment_status_check"; at: Date; payment_intent_id: string }
 	| { type: "refund_recheck"; at: Date; refund_id: string }
-	| { type: "refund_status_check"; at: Date; refund_id: string }
 	| { type: "refund_transfer_check"; at: Date; refund_id: string }
+	| { type: "payment_status_check"; at: Date; attempt_id: string }
 	| { type: "payout_status_check"; at: Date; payout_id: string };
 
 export interface PaymentReceiptRecord {
@@ -382,6 +381,7 @@ export interface PaymentReceiptRecord {
 	provider: string;
 	provider_transaction_id: string;
 	payment_reference: string;
+	currency: Currency;
 	amount: number;
 	provider_transaction_time: string;
 	receiver_reference: string | null;
@@ -424,6 +424,8 @@ export type PaymentReceiptReviewReason =
 	| "relocated_transfer";
 
 export type PaymentAttemptFlow =
+	| "HOSTED"
+	| "POPUP"
 	| "PUSH_PROMPT"
 	| "PAYER_TRANSFER"
 	| "UNSOLICITED";
@@ -905,6 +907,11 @@ export type PluginHookDeliveryRecord = {
 	claimed_at: Date | null;
 };
 
+export interface ProviderReference {
+	provider: string;
+	reference: string;
+}
+
 export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	extends
 		PortalSessionMethods,
@@ -931,7 +938,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	): Promise<AdapterList<AgentIdentityListResponse>>;
 
 	createAgentAuthorizationPolicy(
-		policy: AgentAuthorizationPolicyCreateRequest,
+		policy: AgentAuthorizationPolicyCreateRequest &
+			Pick<AgentAuthorizationPolicyResponse, "allowed_providers">,
 	): Promise<AgentAuthorizationPolicyRecord>;
 	findAgentAuthorizationPolicyById(
 		policy_id: string,
@@ -1634,7 +1642,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	findPaymentIntentsBySubscription(
 		subscription_id: string,
 	): Promise<PaymentIntentResponse[]>;
-	findPaymentIntentsAwaitingStkResult(
+	findPaymentIntentsAwaitingPromptResult(
 		phone_numbers: string[],
 		since: Date,
 	): Promise<PaymentIntentResponse[]>;
@@ -1674,6 +1682,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		currency: Currency;
 		reason?: RefundReason;
 		provider: string;
+		configured_refund?: string;
 		reference?: string;
 		description?: string;
 		idempotency_key?: string;
@@ -1698,6 +1707,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	}): Promise<RefundResponse>;
 	findRefundDestination(refund_id: string): Promise<string | null>;
 	findRefundSendState(refund_id: string): Promise<{
+		configured?: string;
 		send_status: ProviderRequestStatus;
 		sent_at: Date | null;
 		reference: string;
@@ -1705,7 +1715,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	findRefundById(refund_id: string): Promise<RefundResponse | null>;
 	findRefundByIdempotencyKey(key: string): Promise<RefundResponse | null>;
 	findRefundByProviderReference(
-		provider_reference: string,
+		input: ProviderReference,
 	): Promise<RefundResponse | null>;
 	findRefundsByPaymentIntent(
 		payment_intent_id: string,
@@ -1715,10 +1725,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		statuses: RefundStatus[],
 		exclude_refund_id?: string,
 	): Promise<number>;
-	sumReversedShillingsByPaymentIntent(
+	sumReversedStepUnitsByPaymentIntent(
 		payment_intent_id: string,
 		exclude_refund_id: string,
-		step?: number,
+		step: number,
 	): Promise<number>;
 	findSucceededPaymentIntentsCompletedBetween(
 		from: Date,
@@ -1742,14 +1752,15 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		| {
 				claimed: false;
 				paymentIntent: PaymentIntentResponse | null;
-				phase: StkSendPhase;
+				phase: PromptSendPhase;
 		  }
 	>;
 	lockRefund(refund_id: string): Promise<RefundResponse | null>;
 	findStaleProcessingRefunds(
 		before: Date,
 		limit: number,
-	): Promise<RefundResponse[]>;
+		providers: readonly string[],
+	): Promise<Array<{ id: string; action: "send" | "check" }>>;
 	findCheckingRecordedRefunds(limit: number): Promise<RefundResponse[]>;
 	findRefundTransferClock(
 		refund_id: string,
@@ -1782,7 +1793,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			send_status?: ProviderRequestStatus;
 			sent_at?: Date | null;
 			provider_metadata?: ProviderMetadata;
-			last_error?: PaymentError | null;
+			last_error?: RefundResponse["last_error"];
 			succeeded_at?: Date | null;
 			failed_at?: Date | null;
 			canceled_at?: Date | null;
@@ -1804,6 +1815,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	): Promise<AdapterList<RefundListResponse>>;
 
 	createPayout(payout: {
+		provider: string;
+		configured_payout?: string;
 		customer_id: string;
 		amount: number;
 		currency: Currency;
@@ -1815,6 +1828,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		from_balance?: boolean;
 	}): Promise<PayoutRecord>;
 	findPayoutSendState(payout_id: string): Promise<{
+		configured?: string;
 		send_status: ProviderRequestStatus;
 		sent_at: Date | null;
 		reference: string;
@@ -1823,6 +1837,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	findPayoutByIdempotencyKey(key: string): Promise<PayoutRecord | null>;
 	findPayoutByOriginatorConversationId(
 		originator_conversation_id: string,
+		provider: string,
 	): Promise<PayoutRecord | null>;
 	lockPayout(payout_id: string): Promise<PayoutRecord | null>;
 	findStaleProcessingPayouts(
@@ -1854,7 +1869,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			send_status?: ProviderRequestStatus;
 			sent_at?: Date | null;
 			provider_metadata?: ProviderMetadata;
-			last_error?: PaymentError | null;
+			last_error?: PayoutRecord["last_error"];
 			fee?: number | null;
 			succeeded_at?: Date | null;
 			failed_at?: Date | null;
@@ -2601,7 +2616,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		transaction_id: string,
 	): Promise<TransactionResponse | null>;
 	findTransactionByProviderReference(
-		reference: string,
+		input: ProviderReference,
 	): Promise<TransactionResponse | null>;
 	listTransactions(
 		limit?: number,
@@ -2660,7 +2675,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		options?: { window?: AttemptWindowMs },
 	): Promise<PaymentAttemptRecord>;
 	findPaymentAttempt(attempt_id: string): Promise<PaymentAttemptRecord | null>;
-	findDueLivePaymentAttempts(
+	findDuePaymentAttemptChecks(
 		now: Date,
 		limit: number,
 	): Promise<PaymentAttemptRecord[]>;
@@ -2728,7 +2743,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	holdsPaymentsOffTestClock(): Promise<boolean>;
 	holdsProviderRecords(provider: string): Promise<boolean>;
 	hasRecentProviderAttempts(
-		targets: readonly { provider: string; network: string }[],
+		filter: { except: readonly { provider: string; network: string }[] },
 		since: Date,
 	): Promise<boolean>;
 	findProviderNetworkAccount(
@@ -3278,9 +3293,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			facts: Record<string, string | number | boolean | null>;
 		}>
 	>;
-	findQueueDownStkCallbackReceipts(
-		checkout_request_id: string,
-	): Promise<string[]>;
 	deleteProviderCallbacksBefore(before: Date, limit: number): Promise<number>;
 	/** Compare-and-set on `expected_statuses` and, when given, `expected_attempts`; null on a lost race. */
 	updateWebhookDeliveryStatusIfCurrent(
@@ -3359,7 +3371,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		kind: TestClockOutcomeKind,
 		network?: string,
 	): Promise<TestClockOutcomeName | null>;
-	/** `pushedAt` is the clock time of the STK push. */
+	/** `pushedAt` is the time the provider sent the prompt. */
 	recordSimulatedResult(
 		id: string,
 		providerTransactionId: string,

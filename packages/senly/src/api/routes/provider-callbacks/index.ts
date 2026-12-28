@@ -32,7 +32,7 @@ export const retrieveProviderCallback = (rateLimiter: RateLimiters) =>
 					summary: "Retrieve a provider callback",
 					tags: ["Provider Callbacks"],
 					description:
-						"Retrieve one stored M-PESA callback request with its headers, redacted body, outcome, and the payment intent, refund and payment receipt it touched.",
+						"Retrieve one stored provider callback request with its headers, redacted body, outcome, and the payment intent, refund and payment receipt it touched.",
 					responses: {
 						"200": {
 							description: "Provider callback retrieved",
@@ -74,7 +74,7 @@ export const listProviderCallbacks = (rateLimiter: RateLimiters) =>
 					summary: "List provider callbacks",
 					tags: ["Provider Callbacks"],
 					description:
-						"List stored M-PESA callback requests newest first, with optional filters by outcome, kind, payment intent and creation time.",
+						"List stored provider callback requests newest first, with optional filters by outcome, kind, payment intent and creation time.",
 					responses: {
 						"200": {
 							description: "Provider callbacks listed",

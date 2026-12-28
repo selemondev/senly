@@ -234,9 +234,16 @@ export const defineTable = <
 		table.mutationGuard = mutationGuard;
 	}
 
-	const tableBuilder: TableBuilder<NormalizeColumns<TColumnsInput>> = {
-		...table,
-		$ir: () => immutableSnapshot(table),
+	return tableFromIR(table);
+};
+
+export const tableFromIR = <TColumns extends Record<string, ColumnIR>>(
+	table: TableIR<TColumns>,
+): TableBuilder<TColumns> => {
+	const snapshot = immutableSnapshot(table);
+	const tableBuilder: TableBuilder<TColumns> = {
+		...snapshot,
+		$ir: () => snapshot,
 	};
 	return immutableSnapshot(tableBuilder);
 };

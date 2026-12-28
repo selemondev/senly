@@ -1,4 +1,4 @@
-import { stkCallbackReceiptNumber } from "@senly/core/daraja";
+import { stkCallbackReceiptNumber } from "@senly/provider/daraja";
 import type { QueryFn } from "@senly/schema/engine";
 
 import type { SqlDialect } from "../../commands/database";

@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import type { DomainContext } from "../src/lanes/domain";
-import { readPayoutDetail, readPayouts } from "../src/lanes/domain/read";
+import {
+	readCustomerPayoutTerms,
+	readPayoutDetail,
+	readPayouts,
+} from "../src/lanes/domain/read";
 import type { DomainWhere, PayoutRow } from "../src/lanes/domain/read";
 import { payoutNoticesOf } from "../src/lanes/domain/read";
 import { MPESA_REGISTRY } from "./support/payment-registry";
@@ -55,6 +59,7 @@ const contextOver = (
 		last_name: string | null;
 	}> = [],
 	callbacks: Array<{
+		provider: string;
 		provider_reference: string | null;
 		outcome_code: string | null;
 	}> = [],
@@ -67,7 +72,16 @@ const contextOver = (
 		adapter: {
 			findMany: async (data: FindManyCall) => {
 				if (data.model === "provider_callbacks") {
-					return callbacks;
+					const after = data.where?.find(
+						(condition) =>
+							condition.field === "id" && condition.operator === "gt",
+					)?.value;
+					const page = callbacks.map((callback, index) => ({
+						id: uuid(100 + index),
+						...callback,
+					}));
+					const start = page.findIndex((callback) => callback.id === after) + 1;
+					return page.slice(start).slice(0, data.limit);
 				}
 				calls.push(data);
 				if (data.model === "customers") return customers;
@@ -161,7 +175,12 @@ describe("readPayouts", () => {
 		expect(where).toEqual([
 			{
 				field: "recipient_identifier",
-				value: term === "0712" ? "712" : "712345678",
+				value:
+					term === "0712"
+						? "712"
+						: term.startsWith("0")
+							? "712345678"
+							: "254712345678",
 				operator: "contains",
 			},
 		]);
@@ -229,6 +248,63 @@ describe("readPayouts", () => {
 		});
 	});
 
+	it("keeps a final result after a long sequence of timeouts", async () => {
+		const timeout = {
+			provider: "DARAJA",
+			provider_reference: "orig-1",
+			outcome_code: "timeout",
+		};
+		const { ctx } = contextOver(
+			[row(1)],
+			[],
+			[
+				...Array.from({ length: 105 }, () => timeout),
+				{ ...timeout, outcome_code: null },
+			],
+		);
+		expect((await readPayouts(ctx, { limit: 25 })).data[0]?.callback).toBe(
+			"result",
+		);
+	});
+	it("does not wait for a provider callback until processing starts", async () => {
+		const { ctx } = contextOver([
+			row(1, {
+				status: "PENDING",
+				send_status: "not_sent",
+				updated_at: new Date(),
+			}),
+		]);
+		expect((await readPayouts(ctx, { limit: 25 })).data[0]?.callback).toBe(
+			"none",
+		);
+	});
+	it("allows Core to verify an existing customer payout key after the recipient changes", async () => {
+		const { ctx } = contextOver([]);
+		const previous = { customer_id: CUSTOMER_ID, amount: 500, currency: "KES" };
+		const original = {
+			customerId: CUSTOMER_ID,
+			expectedPhoneNumber: "+254712345678",
+			amount: 500,
+			currency: "KES" as const,
+			idempotencyKey: "existing",
+		};
+		const changed = {
+			...ctx,
+			internalAdapter: {
+				...ctx.internalAdapter,
+				findPayoutByIdempotencyKey: async (key: string) =>
+					key === "existing" ? previous : null,
+				findCustomerById: async () => null,
+			},
+		};
+		expect(await readCustomerPayoutTerms(changed, original)).toBe("replay");
+		await expect(
+			readCustomerPayoutTerms(changed, {
+				...original,
+				customerId: `cus_${uuid(7)}`,
+			}),
+		).rejects.toThrow();
+	});
 	it("reports which callback a payout has received", async () => {
 		const { ctx } = contextOver(
 			[
@@ -238,8 +314,17 @@ describe("readPayouts", () => {
 			],
 			[],
 			[
-				{ provider_reference: "orig-1", outcome_code: null },
-				{ provider_reference: "orig-2", outcome_code: "timeout" },
+				{ provider: "OTHER", provider_reference: "orig-3", outcome_code: null },
+				{
+					provider: "DARAJA",
+					provider_reference: "orig-1",
+					outcome_code: null,
+				},
+				{
+					provider: "DARAJA",
+					provider_reference: "orig-2",
+					outcome_code: "timeout",
+				},
 			],
 		);
 
@@ -280,6 +365,29 @@ describe("readPayouts", () => {
 });
 
 describe("readPayoutDetail", () => {
+	it("uses the stored provider to process an existing payout even after the creation limit drops", async () => {
+		const { ctx } = contextOver([row(5, { status: "PENDING" })]);
+		const terms = {
+			provider: "DARAJA",
+			currency: "KES",
+			step: 100,
+			min: 100,
+			max: 25000000,
+		};
+		const detail = await readPayoutDetail(
+			{
+				...ctx,
+				options: { payouts: { maxAmount: [{ currency: "KES", amount: 100 }] } },
+				paymentRegistry: {
+					...ctx.paymentRegistry,
+					customerPayout: (scope) =>
+						scope.provider === "DARAJA" ? terms : null,
+				},
+			},
+			`po_${uuid(5)}`,
+		);
+		expect(detail.payout.canProcess).toBe(true);
+	});
 	it("maps the failure reason, notices, fee and every timeline time", async () => {
 		const { ctx } = contextOver([
 			row(5, {
@@ -332,6 +440,7 @@ describe("readPayoutDetail", () => {
 			kind: "b2c_result",
 			outcome: "processed",
 			outcome_code: null,
+			currency: "KES",
 			provider_code: "0",
 			provider: "DARAJA",
 			amount: 150_000,

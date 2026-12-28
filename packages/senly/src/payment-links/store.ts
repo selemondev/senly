@@ -1,9 +1,5 @@
 import { ApiError } from "@senly/errors";
-import {
-	CheckoutSessionStatus,
-	type Currency,
-	parseCurrency,
-} from "@senly/shared";
+import { CheckoutSessionStatus, type Currency } from "@senly/shared";
 
 import { createCheckoutSessionForVisitor } from "@/core/checkout/visitor-session";
 import { realClock } from "@/core/context/clock";
@@ -13,6 +9,7 @@ import type {
 	PaymentLinkListResponse,
 	PaymentLinkResponse,
 } from "@/core/schemas";
+import { parsePublishedCurrency } from "@/core/schemas/versions/2026-12-27/api/published-currency";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { DbPaymentLink } from "@/core/types/db/schema/db";
 import type { Metadata } from "@/core/utils/metadata";
@@ -32,7 +29,7 @@ export const paymentLinkResponse = (
 	object: "payment_link",
 	// SAFETY: payment_links.mode is persisted only from PaymentLinkMode values.
 	mode: row.mode as PaymentLinkMode,
-	currency: parseCurrency(row.currency),
+	currency: parsePublishedCurrency(row.currency),
 	active: row.active,
 	token: row.public_token,
 	url: row.url,

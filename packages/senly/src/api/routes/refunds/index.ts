@@ -16,9 +16,7 @@ import {
 	AuditActor,
 	CreditNoteStatus,
 	EventsEnum,
-	formatMoney,
 	InvoiceStatus,
-	money,
 	PaymentIntentStatus,
 	RefundReason,
 	RefundStatus,
@@ -62,10 +60,12 @@ import {
 	settleIdempotencyFailure,
 	violatesConstraint,
 } from "@/core/idempotency";
+import { ClockPrompt } from "@/core/payments/clock-prompt";
 import {
-	isOnAmountStep,
-	providerAmountStep,
-} from "@/core/payments/money-scale";
+	configuredRefundSource,
+	processConfiguredRefund,
+} from "@/core/payments/configured-refund";
+import { providerAmountStep } from "@/core/payments/money-scale";
 import {
 	operatorApprovalReasons,
 	operatorWriterOf,
@@ -91,6 +91,7 @@ import {
 	isReversalFailureUnconfirmed,
 	newAttemptMetadata,
 	nextProcessingAttempt,
+	refundProcessingAttempt,
 	previousAttemptMetadata,
 	requeueStoredReversalResult,
 } from "@/core/payments/refund-reversal-claim";
@@ -98,14 +99,11 @@ import {
 	checkRecordedRefundTransfer,
 	recordedRefundRecheckMs,
 } from "@/core/payments/refund-transfer-check";
-import { refuseRefundOfKeptX402Payment } from "@/core/payments/x402/keep";
-import { findRefundBalanceShortfall } from "@/core/providers/daraja/last-account-balance";
 import {
 	currentReversalRequest,
 	recordRetiredReversalRequest,
-} from "@/core/providers/daraja/reversal-requests";
-import { darajaOptions } from "@/core/providers/daraja/settings";
-import { isDarajaTransactionStatusConfigured } from "@/core/providers/daraja/utils";
+} from "@/core/payments/reversal-requests";
+import { refuseRefundOfKeptX402Payment } from "@/core/payments/x402/keep";
 import {
 	enqueueRefundCheckJob,
 	enqueueRefundSendJob,
@@ -121,6 +119,7 @@ import type {
 } from "@/core/schemas";
 import {
 	refundCancelRequestSchema,
+	publishedCurrencySchema,
 	refundCreateRequestSchema,
 	refundListRequestSchema,
 	refundProcessRequestSchema,
@@ -201,7 +200,7 @@ const requireRefundQueues = (ctx: RefundRouteContext): InternalQueues => {
 
 const unconfirmedReversalError = (refundId: string) =>
 	new ApiError(
-		`Refund ${refundId} failed after its reversal request reached M-PESA, and M-PESA has not yet confirmed through Transaction Status that the reversal failed`,
+		`Refund ${refundId} failed after the provider received the reversal request. The provider has not confirmed that the reversal failed.`,
 		"REFUND_REVERSAL_UNCONFIRMED",
 		409,
 	);
@@ -259,6 +258,8 @@ export const refundResponseOpenApiSchema = {
 		object: { type: "string", enum: ["refund"] },
 		payment_intent_id: { type: "string" },
 		amount: { type: "integer" },
+		currency: { type: "string", enum: publishedCurrencySchema.options },
+		provider: { type: "string", minLength: 1 },
 		from_balance: {
 			type: "boolean",
 			description:
@@ -275,7 +276,7 @@ export const refundResponseOpenApiSchema = {
 				"TRANSFER_MISSING",
 			],
 			description:
-				"EXTERNAL_REVERSAL marks an M-PESA reversal recorded through POST /payment_intents/:id/external_reversals. TRANSFER_MISSING marks a chain payment whose settled transfer the recheck found missing, recorded through the same route",
+				"EXTERNAL_REVERSAL marks a provider reversal recorded through POST /payment_intents/:id/external_reversals. TRANSFER_MISSING marks a chain payment whose settled transfer the recheck found missing, recorded through the same route",
 		},
 		provider_reference: { type: "string", nullable: true },
 		status: {
@@ -287,7 +288,7 @@ export const refundResponseOpenApiSchema = {
 			type: "object",
 			nullable: true,
 			description:
-				"M-PESA reversal references: originator_conversation_id, conversation_id, reversal_ack (response_code, response_description), reversal_result_code, reversal_result_desc, reversal_transaction_id and provider_callback_id, plus reversal state such as processing_attempt, conflicting_refund_id and reconciliation. A refund that M-PESA confirmed after other refunds used the payment also holds review (reason, refund_amount, refundable_amount, flagged_at_ms). Holds no payer name, phone number or raw Result body; GET /provider_callbacks/{id} returns the redacted body.",
+				"Provider references and reversal details vary by provider. The metadata can include processing_attempt, conflicting_refund_id, reconciliation and provider_callback_id. If the provider confirms a refund after other refunds used the balance, review includes reason, refund_amount, refundable_amount and flagged_at_ms. GET /provider_callbacks/{id} returns the redacted callback body.",
 		},
 		test_clock_id: {
 			type: "string",
@@ -366,9 +367,8 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						"Create a refund for a succeeded payment intent. Requires an " +
 						"Idempotency-Key header. The refund starts in PENDING status and " +
 						"must be processed via POST /refunds/:id/process to trigger the " +
-						"mobile money reversal. M-PESA reverses whole shillings only, so " +
-						"a partial amount must be a multiple of 100 unless it is the full " +
-						"remaining refundable balance. A refund of a credited paybill " +
+						"refund through the original provider. A partial refund must follow " +
+						"the provider's rules for payment increments. A refund of a credited " +
 						"receipt's payment intent sets from_balance and debits the " +
 						"customer balance when created; a balance below the amount " +
 						"returns 409 CUSTOMER_BALANCE_INSUFFICIENT. A failed refund with " +
@@ -410,7 +410,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						},
 						"400": errorResponseOpenApi(
 							400,
-							"Invalid request or Idempotency-Key, the payment intent has not succeeded, a partial M-PESA amount is not in whole shillings, a recorded refund has no valid actor, reason or destination, the destination is refused, or a destination other than the paying address has no destination_override",
+							"Invalid request or Idempotency-Key, the payment intent has not succeeded, the refund amount falls outside the provider's allowed increments, a recorded refund has no valid actor, reason or destination, the destination is refused, or a destination other than the paying address has no destination_override",
 							[
 								"IDEMPOTENCY_KEY_REQUIRED",
 								"IDEMPOTENCY_KEY_TOO_LONG",
@@ -446,7 +446,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						]),
 						"409": errorResponseOpenApi(
 							409,
-							"A refund is already in flight, M-PESA has not yet confirmed that an earlier refund's reversal failed, the amount exceeds the refundable balance, an M-PESA payment is refunded with no initiator and security credential configured, the last M-PESA account balance that Senly read is lower than the refund amount, the customer balance does not cover a balance-funded refund, the payment intent pays for a kept x402 payment, or a request with this Idempotency-Key is in progress, expired or lost its lock",
+							"A refund is already in flight, the provider has not yet confirmed that an earlier refund's reversal failed, the amount exceeds the refundable balance, the original provider account cannot issue the refund, the last known provider account balance is lower than the refund amount, the customer balance does not cover a balance-funded refund, the payment intent pays for a kept x402 payment, or a request with this Idempotency-Key is in progress, expired or lost its lock",
 							[
 								"CUSTOMER_BALANCE_INSUFFICIENT",
 								"IDEMPOTENCY_IN_PROGRESS",
@@ -474,7 +474,8 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 										},
 										account: {
 											type: "string",
-											description: "The M-PESA account that the refund debits",
+											description:
+												"The provider account that the refund debits",
 										},
 										available_amount: {
 											type: "integer",
@@ -569,49 +570,62 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 								400,
 							);
 						}
-						const intentProvider =
-							(
-								await ctx.context.internalAdapter.findPaymentIntentPayer(
-									intent.id,
-								)
-							)?.provider ?? "DARAJA";
+						const registry = ctx.context.paymentRegistry;
+						const intentProvider = (
+							await ctx.context.internalAdapter.findPaymentIntentPayer(
+								intent.id,
+							)
+						)?.provider;
+						if (!intentProvider)
+							throw new ApiError(
+								"The original payment provider is unknown.",
+								"PAYMENT_CAPABILITY_UNSUPPORTED",
+								409,
+							);
+						const clock = intent.test_clock_id ?? null;
+						const simulated =
+							clock &&
+							registry.has(intentProvider, clock) &&
+							registry.adapter(intentProvider, clock) instanceof ClockPrompt;
+						const configured =
+							simulated ||
+							registry.configured?.sources.some(
+								(s) => s.registration === intentProvider,
+							)
+								? await configuredRefundSource(ctx.context, intent)
+								: null;
 						const recorded =
-							refundModeOf(
-								ctx.context.paymentRegistry,
-								intentProvider,
-								intent.test_clock_id ?? null,
-							) === "recorded"
+							!configured &&
+							refundModeOf(registry, intentProvider, clock) === "recorded"
 								? recordedRefundRequest(ctx.body)
 								: null;
+						const policy = configured
+							? undefined
+							: registry.refundPolicy(intentProvider, clock);
 						if (
-							intentProvider === "DARAJA" &&
-							!intent.test_clock_id &&
-							!isDarajaTransactionStatusConfigured()
+							!configured &&
+							!recorded &&
+							!policy &&
+							registry.has(intentProvider, clock) &&
+							!registry.adapter(intentProvider, clock).refund
 						) {
 							throw new ApiError(
-								"Refunds of M-PESA payments need DARAJA_INITIATOR_NAME and a security credential (DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD); neither is configured",
+								"The payment provider does not support refunds.",
 								"PAYMENT_CAPABILITY_UNSUPPORTED",
 								409,
 							);
 						}
 						if (
-							recorded === null &&
-							intentProvider !== "DARAJA" &&
-							ctx.context.paymentRegistry.has(
-								intentProvider,
-								intent.test_clock_id ?? null,
-							) &&
-							ctx.context.paymentRegistry.adapter(
-								intentProvider,
-								intent.test_clock_id ?? null,
-							).refund === undefined
-						) {
+							configured &&
+							(ctx.body.destination !== undefined ||
+								ctx.body.destination_override ||
+								isBalanceFundingIntent(intent))
+						)
 							throw new ApiError(
-								`Provider ${intentProvider} neither sends nor records refunds`,
+								"Refund this payment to its original payment method.",
 								"PAYMENT_CAPABILITY_UNSUPPORTED",
 								409,
 							);
-						}
 						await refuseRefundOfVoidPaidReturned(
 							ctx.context.adapter,
 							intent,
@@ -721,45 +735,39 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 											{ refundable_amount: refundable },
 										);
 									}
-									const step = providerAmountStep(
-										ctx.context.paymentRegistry.router(),
-										intentProvider,
-										intent.currency,
-									);
-									if (
-										intentProvider === "DARAJA" &&
-										requestedAmount !== refundable &&
-										!isOnAmountStep(requestedAmount, step)
-									) {
-										throw new ApiError(
-											`M-PESA reverses whole shillings only: refund amount ${requestedAmount} must be a multiple of ${step}, or the full refundable balance ${refundable}`,
-											"REFUND_AMOUNT_OFF_STEP",
-											400,
-										);
-									}
-									if (intentProvider === "DARAJA" && !intent.test_clock_id) {
-										const shortfall = await findRefundBalanceShortfall(
-											ctx.context.options.redis,
-											{
-												amount: requestedAmount,
-												options: darajaOptions(),
-											},
-										);
-										if (shortfall) {
-											throw new ApiError(
-												`The M-PESA ${shortfall.account} held ${formatMoney(money(shortfall.available, intent.currency))} when it was last read at ${new Date(shortfall.recorded_at).toISOString()}, which is less than the refund of ${formatMoney(money(requestedAmount, intent.currency))}`,
-												"REFUND_PROVIDER_BALANCE_INSUFFICIENT",
-												409,
-												{
-													account: shortfall.account,
-													available_amount: shortfall.available,
-													balance_read_at: new Date(
-														shortfall.recorded_at,
-													).toISOString(),
-												},
+									if (configured) {
+										const current =
+											await ctx.context.internalAdapter.findPaymentIntentById(
+												intent.id,
 											);
-										}
+										if (
+											!current ||
+											current.latest_attempt?.id !==
+												intent.latest_attempt?.id ||
+											current.status !== PaymentIntentStatus.SUCCEEDED ||
+											current.customer_id !== intent.customer_id ||
+											current.currency !== intent.currency ||
+											current.amount_received !== intent.amount_received
+										)
+											throw new ApiError(
+												"The payment changed before the refund.",
+												"PAYMENT_CAPABILITY_UNSUPPORTED",
+												409,
+											);
 									}
+									await policy?.({
+										redis: ctx.context.options.redis,
+										requestedAmount,
+										currency: intent.currency,
+										refundable,
+										step: providerAmountStep(
+											registry.router(),
+											intentProvider,
+											intent.currency,
+										),
+										testClock: !!clock,
+									});
+									const prepared = await configured?.prepare(requestedAmount);
 									const approvalReasons =
 										recorded === null
 											? []
@@ -782,6 +790,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 											// SAFETY: refundCreateRequestSchema validates reason against RefundReason values.
 											reason: reason as RefundReason | undefined,
 											provider: intentProvider,
+											...prepared,
 											description,
 											idempotency_key: idempotencyKey,
 											metadata,
@@ -1007,7 +1016,9 @@ const attachRecordedRefundTransfer = async (
 			{ param: "external_transfer", location: "body" },
 		);
 	}
-	const owner = paymentRegistry.router().byNetwork(transfer.network);
+	const owner = paymentRegistry
+		.router()
+		.byNetwork(transfer.network, { testClock: existing.test_clock_id != null });
 	if (!owner || owner.adapter.id !== existing.provider) {
 		throw new ApiError(
 			`Network ${transfer.network} is not served for ${existing.provider} refunds on this server`,
@@ -1177,9 +1188,9 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 					description:
 						"Process a PENDING refund (or retry a FAILED one). Transitions the " +
 						"refund to PROCESSING and starts the provider reversal. A FAILED " +
-						"refund whose reversal request reached M-PESA is refused with 409 " +
-						"REFUND_REVERSAL_UNCONFIRMED until M-PESA Transaction Status confirms " +
-						"the reversal failed; the refusal starts that status check. A FAILED " +
+						"refund whose reversal request reached the provider is refused with 409 " +
+						"REFUND_REVERSAL_UNCONFIRMED until the provider confirms " +
+						"the reversal failed. The refusal starts that status check. A FAILED " +
 						"refund with from_balance is retried with its balance debit still held. " +
 						"A recorded refund takes external_transfer (network and reference) " +
 						"of the transfer the merchant sent, and optional source_override; " +
@@ -1211,8 +1222,9 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 						]),
 						"409": errorResponseOpenApi(
 							409,
-							"The refund changed status, another refund on the payment intent is in flight, the amount exceeds the refundable balance, the recorded refund waits for approval, the transfer is attached to another refund, or the payment intent pays for a kept x402 payment",
+							"The original provider account cannot refund the payment, the refund changed status, another refund on the payment intent is in flight, the amount exceeds the refundable balance, the recorded refund waits for approval, the transfer is attached to another refund, or the payment intent pays for a kept x402 payment",
 							[
+								"PAYMENT_CAPABILITY_UNSUPPORTED",
 								"REFUND_ALREADY_IN_FLIGHT",
 								"REFUND_ALREADY_PROCESSING",
 								"REFUND_AMOUNT_EXCEEDS_PAYMENT",
@@ -1334,11 +1346,8 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 					: ({ type: "PROCESS" } as const);
 			// SAFETY: refunds.status is stored as a RefundStatus enum value.
 			transitionRefund(existing.status as RefundStatus, event);
-			ctx.context.paymentRegistry.assertActive(
-				existing.provider,
-				"operator",
-				existing.test_clock_id,
-			);
+			const queues = requireRefundQueues(ctx);
+			const prepared = await processConfiguredRefund(ctx.context, existing);
 			if (isReversalFailureUnconfirmed(existing)) {
 				await refuseUnconfirmedReversal(ctx.context, existing);
 			}
@@ -1392,6 +1401,22 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 							existing.payment_intent_id,
 						);
 						const locked = await ctx.context.internalAdapter.lockRefund(id);
+						if (
+							prepared &&
+							(!locked ||
+								locked.amount !== existing.amount ||
+								locked.currency !== existing.currency ||
+								locked.provider !== existing.provider ||
+								locked.customer_id !== existing.customer_id ||
+								locked.payment_intent_id !== existing.payment_intent_id ||
+								refundProcessingAttempt(locked) !==
+									refundProcessingAttempt(existing))
+						)
+							throw new ApiError(
+								"The approved refund changed.",
+								"REFUND_ALREADY_PROCESSING",
+								409,
+							);
 						if (locked && isReversalFailureUnconfirmed(locked)) {
 							throw unconfirmedReversalError(id);
 						}
@@ -1406,10 +1431,20 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 									sent_at: null,
 									last_error: null,
 									provider_reference: null,
-									provider_metadata: newAttemptMetadata(
-										existing,
-										processingAttempt,
-									),
+									...(prepared
+										? {
+												reference: prepared.reference,
+												provider_metadata: {
+													configured_refund: prepared.configured_refund,
+													processing_attempt: processingAttempt,
+												},
+											}
+										: {
+												provider_metadata: newAttemptMetadata(
+													existing,
+													processingAttempt,
+												),
+											}),
 								},
 							);
 						if (!transitioned) {
@@ -1491,30 +1526,36 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 			);
 
 			try {
-				await enqueueRefundSendJob(requireRefundQueues(ctx), {
+				await enqueueRefundSendJob(queues, {
 					refund_id: result.id,
 				});
 			} catch (error) {
-				const failed = await failUnsentRefund(
-					ctx.context.paymentRegistry,
-					ctx.context.adapter,
-					ctx.context.internalAdapter,
-					result.id,
-					{
-						provider_reference: existing.provider_reference ?? null,
-						provider_metadata: previousAttemptMetadata(
-							existing,
-							processingAttempt,
-						),
-						apiVersion: ctx.context.version,
-						requestId: ctx.context.requestId,
-					},
-				);
-				await runPostCommitEffects(ctx, {
-					event: failed.event,
-					scope: "refund.failed",
-				});
-				throw error;
+				if (prepared) {
+					ctx.context.logger.warn(
+						"The refund sweep will queue the pending request.",
+					);
+				} else {
+					const failed = await failUnsentRefund(
+						ctx.context.paymentRegistry,
+						ctx.context.adapter,
+						ctx.context.internalAdapter,
+						result.id,
+						{
+							provider_reference: existing.provider_reference ?? null,
+							provider_metadata: previousAttemptMetadata(
+								existing,
+								processingAttempt,
+							),
+							apiVersion: ctx.context.version,
+							requestId: ctx.context.requestId,
+						},
+					);
+					await runPostCommitEffects(ctx, {
+						event: failed.event,
+						scope: "refund.failed",
+					});
+					throw error;
+				}
 			}
 
 			await runPostCommitEffects(ctx, {
@@ -1562,7 +1603,7 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 					summary: "Cancel a refund",
 					tags: ["Refunds"],
 					description:
-						"Cancel a refund. Only PENDING or FAILED refunds, and PROCESSING refunds whose reversal another refund claims (provider_metadata.conflicting_refund_id set), can be canceled. A FAILED refund whose reversal request reached M-PESA is refused with 409 REFUND_REVERSAL_UNCONFIRMED until M-PESA Transaction Status confirms the reversal failed; the refusal queues that status check.",
+						"Cancel a refund. Only PENDING or FAILED refunds, and PROCESSING refunds whose reversal another refund claims (provider_metadata.conflicting_refund_id set), can be canceled. A FAILED refund whose reversal request reached the provider is refused with 409 REFUND_REVERSAL_UNCONFIRMED until the provider confirms the reversal failed. The refusal queues that status check.",
 					responses: {
 						"200": {
 							description: "Refund canceled",

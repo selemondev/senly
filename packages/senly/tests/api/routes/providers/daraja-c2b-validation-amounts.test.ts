@@ -1,76 +1,91 @@
-import { InvoiceStatus } from "@senly/shared";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 
-import { processC2BValidation } from "@/core/providers/daraja/process";
-import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
-
-const invoice = {
-	id: "inv_cents",
-	number: "INV-000101",
-	customer_id: "cus_1",
-	status: InvoiceStatus.OPEN,
-	amount_due: 10_050,
-	total: 10_050,
-	amount_paid: 0,
-	partial_payments: null,
-};
-
-const validation = (transAmount: string) => ({
-	TransactionType: "Pay Bill",
-	TransID: "QKVALID001",
-	TransTime: "20261105120000",
-	TransAmount: transAmount,
-	BusinessShortCode: "600000",
-	BillRefNumber: invoice.number,
-	InvoiceNumber: "",
-	OrgAccountBalance: "",
-	ThirdPartyTransID: "",
-	MSISDN: "254700000001",
-	FirstName: "Wanjiru",
-	MiddleName: "",
-	LastName: "",
+import { darajaFixtureEnv, testDarajaProvider } from "@/test-support/daraja";
+const connect = () =>
+	testDarajaProvider({
+		...darajaFixtureEnv(),
+		DARAJA_BUSINESS_SHORT_CODE: "600000",
+		DARAJA_C2B_ENABLED: "true",
+	}).connect({
+		mode: "test",
+		key: "mobile",
+		baseURL: "https://merchant.example/api/billing",
+	});
+const request = (amount: string, reference = "INV-000101") => ({
+	query: new URLSearchParams(),
+	headers: new Headers(),
+	receivedAt: new Date(),
+	sourceIp: "196.201.214.200",
+	body: new TextEncoder().encode(
+		JSON.stringify({
+			TransactionType: "Pay Bill",
+			TransID: "QKVALID001",
+			TransTime: "20261105120000",
+			TransAmount: amount,
+			BusinessShortCode: "600000",
+			BillRefNumber: reference,
+			InvoiceNumber: "",
+			OrgAccountBalance: "",
+			ThirdPartyTransID: "",
+			MSISDN: "254700000001",
+			FirstName: "Wanjiru",
+			MiddleName: "",
+			LastName: "",
+		}),
+	),
 });
-
-// SAFETY: processC2BValidation reads only findHeldPaymentAttemptMatchKey, findInvoiceByNumber, options.redis, options.invoices and secret.
-const context = {
-	internalAdapter: {
-		findHeldPaymentAttemptMatchKey: async () => null,
-		findInvoiceByNumber: async (number: string) =>
-			number === invoice.number ? invoice : null,
-	},
-	options: {
-		redis: {
-			setIfAbsent: async () => true,
-			get: async () => null,
-		},
-	},
-	secret: "x".repeat(64),
-} as never;
-
+const signal = new AbortController().signal;
 describe("Daraja C2B validation amounts", () => {
-	beforeEach(() => {
-		stubDarajaCollectEnv();
-	});
-
-	afterEach(() => {
-		vi.unstubAllEnvs();
-	});
-
-	test("accepts the whole-shilling amount due of an invoice whose amount due has cents", async () => {
-		const result = await processC2BValidation(context, validation("101"));
-
-		expect(result.validation_response).toEqual({
-			ResultCode: "0",
-			ResultDesc: "Accepted",
-		});
-	});
-
-	test("rejects a TransAmount with cents as C2B00013 even when it equals the amount due", async () => {
-		const result = await processC2BValidation(context, validation("100.50"));
-
-		expect(result.validation_response).toEqual({
-			ResultCode: "C2B00013",
-			ResultDesc: "Rejected",
-		});
-	});
+	test.each([
+		["101", "INV-000101"],
+		["250000.00", "ACC-7KQ4M2XD"],
+		["500", "acc-7kq4m2xd"],
+	])(
+		"accepts a whole-shilling payment of %s KES to %s",
+		async (amount, reference) => {
+			const provider = await connect();
+			const result = await provider.callbacks
+				.find((c) => c.name === "c2bValidation")!
+				.dispatch(request(amount, reference), signal);
+			if (result.kind !== "validation")
+				throw new Error("Expected a validation response");
+			expect(await result.response.json()).toEqual({
+				ResultCode: "0",
+				ResultDesc: "Accepted",
+			});
+		},
+	);
+	test.each([
+		["100.50", 10050n],
+		["250001", 25000100n],
+	] as const)(
+		"declines validation of %s KES without discarding a payment that already arrived",
+		async (amount, baseUnits) => {
+			const provider = await connect();
+			const validation = await provider.callbacks
+				.find((c) => c.name === "c2bValidation")!
+				.dispatch(request(amount), signal);
+			if (validation.kind !== "validation")
+				throw new Error("Expected a validation response");
+			expect(await validation.response.json()).toEqual({
+				ResultCode: "C2B00013",
+				ResultDesc: "Rejected",
+			});
+			expect(
+				await provider.callbacks
+					.find((c) => c.name === "c2bConfirmation")!
+					.dispatch(request(amount), signal),
+			).toMatchObject({
+				kind: "event",
+				facts: [
+					{
+						kind: "transfer",
+						trust: "seen",
+						reference: "INV-000101",
+						value: { baseUnits, currency: "KES", decimals: 2 },
+					},
+				],
+			});
+		},
+	);
 });

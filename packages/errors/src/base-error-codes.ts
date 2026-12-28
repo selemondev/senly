@@ -1,3 +1,5 @@
+import { PAYMENT_REFUSAL_MESSAGES } from "@senly/shared";
+
 import { defineErrorCodes } from "./types/error-codes";
 export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	INTERNAL_SERVER_ERROR: "An unexpected internal error occurred",
@@ -50,7 +52,7 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	INVALID_PHONE_NUMBER: "Invalid phone number format",
 	PHONE_NUMBER_ALREADY_IN_USE:
 		"Phone number is already in use by another customer",
-	INVALID_PROVIDER: "Invalid payment provider. Must be DARAJA",
+	INVALID_PROVIDER: "Select an enabled payment provider",
 	INVALID_API_VERSION: "Invalid API version",
 	INVALID_EVENT_TYPE: "Invalid or unrecognized event type",
 	INVALID_QUANTITY: "Quantity must be a positive integer",
@@ -173,9 +175,9 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	PAYMENT_RECEIPT_ALREADY_CLAIMED:
 		"Payment receipt is already claimed by another payment intent",
 	PAYMENT_RECEIPT_UNVERIFIED:
-		"Payment receipt is not yet confirmed with Safaricom",
+		"Payment receipt is not yet confirmed with the payment provider",
 	PAYMENT_RECEIPT_CONFLICTING:
-		"Payment receipt has conflicting confirmations from Safaricom",
+		"Payment receipt has conflicting confirmations from the payment provider",
 	EXTERNAL_REVERSAL_TRANSFER_NOT_MISSING:
 		"A reversal of a chain payment needs a settled receipt that the recheck found missing from the chain",
 	PAYMENT_INTENT_ALREADY_REVERSED:
@@ -191,12 +193,14 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"The credit note amount is more than is left to credit",
 	CREDIT_NOTE_LINE_NOT_FOUND: "The invoice item is not on this invoice",
 	CREDIT_NOTE_REFUND_UNAVAILABLE:
-		"The invoice has no M-PESA payment left to refund for this amount",
+		"The invoice has no payment left to refund for this amount",
 	CREDIT_NOTE_NOT_VOIDABLE: "The credit note cannot be voided",
 	VAT_RELIEF_NOT_AVAILABLE:
 		"VAT bad-debt relief is only available once on an UNCOLLECTIBLE accrual-basis invoice with unpaid VAT",
 	REFUND_PROVIDER_REFERENCE_IN_USE:
 		"Another refund already holds this provider reference",
+	...PAYMENT_REFUSAL_MESSAGES,
+	INVALID_PAYMENT_METHOD: "Check the payment selection.",
 	PAYMENT_METHOD_NOT_FOUND: "Payment method not found",
 	PAYMENT_PROMPT_FAILED: "Payment prompt initiation failed",
 	PAYMENT_FAILED: "Payment processing failed",
@@ -256,7 +260,7 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	INVALID_TEST_CLOCK_OUTCOME:
 		"Unknown payment outcome. Use one of the allowed outcomes.",
 	TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK:
-		"This paybill account belongs to a customer outside this clock. Use an account on this clock, or an unknown account to test unmatched payments.",
+		"This payment account belongs to a customer outside this clock. Use an account on this clock, or an unknown account to test unmatched payments.",
 	TEST_CLOCK_ADVANCE_FAILED:
 		"The test clock stopped at an event that failed. See the cause, fix it, and advance again to resume.",
 	TEST_CLOCK_WAIT_TIMEOUT:
@@ -368,7 +372,7 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Invoice has no line items. Add at least one before finalizing.",
 	NO_PAYMENT_METHOD: "Invoice has no payment method to charge",
 	PAYMENT_PROVIDER_NOT_SUPPORTED:
-		"Payment provider is not supported for invoice STK push payments",
+		"Payment provider is not supported for invoice payment prompts",
 	LICENSE_KEY_ACTIVATION_LIMIT: "License key has reached its activation limit",
 	LICENSE_KEY_NOT_FOUND: "License key not found",
 	LICENSE_KEY_REVOKED_IMMUTABLE:
@@ -384,9 +388,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	PAYMENT_INTENT_STATUS_CHANGED:
 		"Payment intent status changed before the cancellation; retry cancellation",
 	CALLBACK_SOURCE_IP_MISSING:
-		"Could not determine the callback source IP. Set trustedIpHeaders in createSenly to the header the proxy or tunnel writes the client IP to, or set trustSocketAddress when the server is reached without a proxy and passes its connection to billing.handler. See https://senly.dev/docs/mpesa-callbacks#proxy-only-access",
+		"Could not determine the callback source IP. Set trustedIpHeaders in createSenly to the header the proxy or tunnel writes the client IP to, or set trustSocketAddress when the server is reached without a proxy and passes its connection to billing.handler.",
 	CALLBACK_SOURCE_IP_FORBIDDEN: "Callback source IP is not allowed",
-	DARAJA_CALLBACK_TOKEN_INVALID: "Invalid or missing callback token",
 	PAYMENT_METHOD_ALREADY_EXISTS:
 		"A payment method with this phone number already exists for this customer",
 	PAYMENT_METHOD_DEFAULT_CONFLICT:
@@ -403,12 +406,10 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	PRODUCT_NAME_TAKEN: "A product with this name already exists",
 	PRODUCT_HAS_ACTIVE_PRICES:
 		"Cannot delete an active product with active prices. Deactivate the product or all its prices first.",
-	C2B_CONFIRMATION_INVOICE_MISSING:
-		"Matched C2B confirmation is missing an invoice id.",
 	INVALID_PROVIDER_STATE_TRANSITION:
 		"Payment intent cannot be completed from its current state",
 	REFUND_REVERSAL_UNCONFIRMED:
-		"Refund failed after its reversal request reached M-PESA, and M-PESA has not yet confirmed through Transaction Status that the reversal failed",
+		"The payment provider has not confirmed whether the reversal failed",
 	REFUND_PAYMENT_RETURNED_TO_BALANCE:
 		"Payment was returned to the customer balance when its invoice was voided",
 	REFUND_PAYMENT_INTENT_NOT_SUCCEEDED:
@@ -417,8 +418,6 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"The provider account that the refund debits held less than the refund amount at the last account balance read",
 	REFUND_AMOUNT_EXCEEDS_PAYMENT:
 		"Refund amount exceeds the refundable balance of the payment intent",
-	REFUND_AMOUNT_OFF_STEP:
-		"The refund amount must be a multiple of the provider's amount step, or the full refundable balance",
 	REFUND_ALREADY_IN_FLIGHT:
 		"A refund is already in flight for this payment intent",
 	REFUND_NOT_FOUND: "Refund not found",
@@ -527,10 +526,15 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Event timestamp falls before the open billing period, which is already invoiced",
 	RECORDED_AT_IN_INVOICED_PERIOD:
 		"recorded_at falls before the open billing period, which is already invoiced",
+	LEDGER_CURRENCY_INVALID: "A ledger entry has an unknown currency",
+	LEDGER_CURRENCY_UNSUPPORTED:
+		"The API version cannot represent a ledger currency",
 	LEDGER_GROUP_INVALID: "The ledger entries of a group are invalid",
 	LEDGER_GROUP_UNBALANCED: "The ledger entries of a group do not balance",
 	SEND_STATE_UNREADABLE:
 		"The send state in provider_metadata is unreadable. Senly sent nothing.",
+	ACCOUNT_BALANCE_CONFLICT:
+		"The provider reported conflicting balances for the same account, currency and time.",
 	PAYMENT_CAPABILITY_UNSUPPORTED:
 		"Payment provider does not support this capability",
 	PAYMENT_METHOD_INACTIVE:

@@ -116,7 +116,8 @@
   },
   "dependencies": {
     "@senly/shared": "workspace:*",
-    "xstate": "^5.33.3"
+    "xstate": "^5.33.3",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@solana-mobile/wallet-standard-mobile": "0.7.1",

@@ -1,3 +1,5 @@
+import { readAgentGuidance } from "@senly/shared";
+
 import { API_ERROR_GUIDANCE } from "./api-error-agent";
 import {
 	PAYMENT_ERROR_DEFINITIONS,
@@ -5,6 +7,7 @@ import {
 	type PaymentErrorDefinition,
 	type PaymentErrorSource,
 	type ProviderErrorContext,
+	type ProviderErrors,
 	renderPaymentErrorDefinition,
 } from "./payment-error-definitions";
 import { SERVED_PAYMENT_ERROR_CODES } from "./served-payment-error-codes";
@@ -40,7 +43,12 @@ const definitionFor = (
 	}
 	const definitions: Readonly<Record<string, PaymentErrorDefinition>> =
 		source.errors.definitions ?? {};
-	return Object.hasOwn(definitions, code) ? definitions[code] : undefined;
+	const definition = Object.hasOwn(definitions, code)
+		? definitions[code]
+		: undefined;
+	if (!definition || definition.code !== code) return undefined;
+	const agent = readAgentGuidance(definition.agent);
+	return agent && { ...definition, agent };
 };
 
 /** The definition a payment error code takes for this source; unknown codes take `unknown_error`. */
@@ -127,6 +135,19 @@ export const guidanceForErrorCode = (
 	const definition =
 		source === undefined ? undefined : definitionFor(code, source);
 	if (definition) return { action: definition.action, agent: definition.agent };
+	return apiGuidanceForErrorCode(code, source?.errors);
+};
+
+export const apiGuidanceForErrorCode = (
+	code: string,
+	errors?: ProviderErrors,
+): ErrorGuidance | undefined => {
+	const guidance = errors?.apiGuidance;
+	if (guidance && Object.hasOwn(guidance, code)) {
+		const entry = guidance[code];
+		const agent = readAgentGuidance(entry?.agent);
+		if (entry && agent) return { action: entry.action, agent };
+	}
 	return Object.hasOwn(API_ERROR_GUIDANCE, code)
 		? API_ERROR_GUIDANCE[code]
 		: undefined;

@@ -1,7 +1,7 @@
 import type { EventsEnum } from "@senly/shared";
 
 import type { UnknownRecord } from "@/core/db/adapters/internal/adapter-types";
-import type { EventDataMap } from "@/core/schemas/versions/2026-11-26/api/event-data.schema";
+import type { EventDataMap } from "@/core/schemas/versions/2026-12-27/api/event-data.schema";
 
 export type { EventDataMap };
 

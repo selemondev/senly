@@ -5,7 +5,7 @@ import * as z from "zod";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
-import { announceRevokedGrant } from "@/core/benefits/grant-service";
+import { announceRefundRevocations } from "@/core/benefits/grant-service";
 import { now } from "@/core/context/clock";
 import { fromBaseUnits } from "@/core/payments/asset-amount";
 import type { ProviderAsset, TransferFact } from "@/core/payments/contract";
@@ -203,9 +203,7 @@ const announceOutcome = async (
 					}),
 				});
 
-				for (const revoked of settled.revokedGrants) {
-					await announceRevokedGrant(context, revoked);
-				}
+				await announceRefundRevocations(context, settled.revokedGrants);
 			},
 		},
 	);

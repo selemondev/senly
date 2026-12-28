@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { benefitDeliveryJobId } from "@/core/plugins/job-ids";
 import {
 	enqueueEmail,
-	enqueuePaymentStatusCheck,
+	enqueueAttemptCheckJob,
 	enqueueSubscriptionRenewal,
 	enqueueTestClockAdvance,
 } from "@/core/queue/queues/jobs";
@@ -86,15 +86,14 @@ describe.skipIf(skip !== null)("custom job ids (real Redis + BullMQ)", () => {
 	);
 
 	it("adds a payment status check", async () => {
-		const job = await enqueuePaymentStatusCheck(queues, {
-			payment_intent_id: "pi_01a13180-f046-7ed4-968b-28aff8815cfc",
-			provider: "DARAJA",
-			provider_account_id: "daraja",
-			provider_transaction_id: "ws_CO_123",
+		const job = await enqueueAttemptCheckJob(queues, {
+			attempt_id: "pat_01a13180-f046-7ed4-968b-28aff8815cfc",
+			network: "mpesa",
 			attempt: 1,
-			max_attempts: 3,
 		});
-		expect(job.id).toMatch(/^sc-pi_01a13180-f046-7ed4-968b-28aff8815cfc-\d+$/);
+		expect(job.id).toBe(
+			"attempt-check-pat_01a13180-f046-7ed4-968b-28aff8815cfc",
+		);
 		expect(await queues.payment.getJob(job.id!)).toBeDefined();
 	});
 

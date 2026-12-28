@@ -252,7 +252,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 						},
 						"400": errorResponseOpenApi(
 							400,
-							"Invalid request or Idempotency-Key, a price that is inactive, not recurring or on a different interval, or a proration charge that is invalid or above the M-PESA limit",
+							"Invalid request or Idempotency-Key, a price that is inactive, not recurring or on a different interval, or a proration charge that is invalid or above the provider's limit",
 							[
 								"BILLING_THRESHOLDS_NOT_SUPPORTED",
 								"IDEMPOTENCY_KEY_REQUIRED",
@@ -596,7 +596,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 						},
 						"400": errorResponseOpenApi(
 							400,
-							"Invalid request, a price that is inactive, not recurring or on a different interval, or a proration charge that is invalid or above the M-PESA limit",
+							"Invalid request, a price that is inactive, not recurring or on a different interval, or a proration charge that is invalid or above the provider's limit",
 							[
 								"BILLING_THRESHOLDS_NOT_SUPPORTED",
 								"INVOICE_TOTAL_NEGATIVE",
@@ -927,7 +927,7 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 						},
 						"400": errorResponseOpenApi(
 							400,
-							"Invalid request, or the proration charge is invalid or above the M-PESA limit",
+							"Invalid request, or the proration charge is invalid or above the provider's limit",
 							["INVOICE_TOTAL_NEGATIVE", "PAYMENT_AMOUNT_EXCEEDS_LIMIT"],
 						),
 						"404": errorResponseOpenApi(404, "Subscription item not found", [

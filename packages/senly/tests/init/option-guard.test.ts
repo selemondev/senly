@@ -1,8 +1,12 @@
 import { SecretInOptionsError } from "@senly/errors";
+import { env } from "@senly/provider";
+import { daraja } from "@senly/provider/daraja";
+import { evm } from "@senly/provider/evm";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { createPaymentContext } from "@/core/context/create-payment-context";
 import { initSenly } from "@/core/init/base";
+import { guardSenlyOptions } from "@/core/init/option-guard";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import { partialFake } from "@/test-support/partial-fake";
@@ -34,6 +38,21 @@ const refusalOf = <Extra>(extra: Extra) => {
 };
 
 describe("createSenly option guard", () => {
+	test("accepts transfer metadata and rejects an inline RPC credential", () => {
+		const provider = evm();
+		expect(() =>
+			guardSenlyOptions(
+				partialFake<SenlyOptions>({ providers: { evm: provider } }),
+			),
+		).not.toThrow();
+		const invalid = { ...provider, rpcUrl: "https://example.invalid/private" };
+		expect(() =>
+			guardSenlyOptions(
+				partialFake<SenlyOptions>({ providers: { evm: invalid } }),
+			),
+		).toThrow(SecretInOptionsError);
+	});
+
 	beforeEach(() => {
 		// SAFETY: the runtime scope is written only by runtime/instance.ts, always as { warned: Set<string> }.
 		(globalThis as Record<symbol, { warned: Set<string> }>)[
@@ -123,29 +142,52 @@ describe("createSenly option guard", () => {
 		});
 	});
 
-	test("the removed daraja option names the Daraja variables", () => {
+	test("an unregistered provider gets no environment hint", () => {
 		expect(refusalOf({ daraja: {} }).context).toEqual({
 			path: "daraja",
 			reason: "unknown_option",
-			env: [
-				"DARAJA_TRANSACTION_TYPE",
-				"DARAJA_TILL_NUMBER",
-				"DARAJA_CALLBACK_SOURCE_IPS",
-			],
+			env: null,
 		});
+		const error = refusalOf({ consumerKey: "private-value" });
+		expect(error.context).toEqual({
+			path: "consumerKey",
+			reason: "secret_name",
+			env: null,
+		});
+		expect(error.message).not.toContain("private-value");
 	});
 
-	test("a consumerKey option names DARAJA_CONSUMER_KEY", () => {
-		const error = refusalOf({ consumerKey: "ck" });
-
+	test("the registered provider declares the environment variable for an inline secret", () => {
+		const error = refusalOf({
+			consumerKey: "private-value",
+			providers: { mobile: daraja() },
+		});
 		expect(error.context).toEqual({
 			path: "consumerKey",
 			reason: "secret_name",
 			env: "DARAJA_CONSUMER_KEY",
 		});
-		expect(error.message).toBe(
-			"The createSenly option consumerKey holds a secret. Set DARAJA_CONSUMER_KEY in the environment and remove consumerKey from createSenly, then restart the server.",
-		);
+		expect(error.message).not.toContain("private-value");
+	});
+
+	test("nested options use a unique provider hint and never guess between providers", () => {
+		const shop = {
+			...daraja(),
+			config: { consumerKey: env.secret("SHOP_CONSUMER_KEY") },
+		};
+		const legacy = { billing: { consumer_key: "private-value" } };
+		expect(refusalOf({ providers: { shop }, ...legacy }).context).toEqual({
+			path: "billing.consumer_key",
+			reason: "secret_name",
+			env: "SHOP_CONSUMER_KEY",
+		});
+		expect(
+			refusalOf({ providers: { shop, mobile: daraja() }, ...legacy }).context,
+		).toEqual({
+			path: "billing.consumer_key",
+			reason: "secret_name",
+			env: null,
+		});
 	});
 
 	test.each([

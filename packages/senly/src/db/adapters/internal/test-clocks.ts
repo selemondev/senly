@@ -3,6 +3,7 @@ import {
 	CheckoutSessionStatus,
 	CollectionMethod,
 	InvoiceStatus,
+	PaymentIntentStatus,
 	PayoutStatus,
 	RefundStatus,
 	SubscriptionStatus,
@@ -11,21 +12,14 @@ import {
 
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
-import {
-	PAYMENT_STATUS_CHECK_DELAY_MS,
-	TEST_CLOCK_EVENT_ORDER,
-} from "@/core/db/adapters/internal/adapter-constants";
+import { TEST_CLOCK_EVENT_ORDER } from "@/core/db/adapters/internal/adapter-constants";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
 import {
 	createTimestampPair,
 	earliestDue,
 } from "@/core/db/adapters/internal/adapter-shared";
-import {
-	DELETABLE_TEST_CLOCK_STATUSES,
-	NON_TERMINAL_PAYMENT_INTENT_STATUSES,
-} from "@/core/db/adapters/internal/adapter-statuses";
+import { DELETABLE_TEST_CLOCK_STATUSES } from "@/core/db/adapters/internal/adapter-statuses";
 import type { DueRenewal } from "@/core/db/adapters/internal/adapter-types";
-import { payoutResponse } from "@/core/db/adapters/internal/payouts";
 import {
 	loadPriceCurrencyOptionsMap,
 	refundResponse,
@@ -40,13 +34,11 @@ import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { nextReminderCheckAt } from "@/core/payments/dunning-cadence";
 import {
 	conflictingRefundId,
-	isRefundStatusCheckDue,
 	isReversalRecheckDue,
-	REFUND_STATUS_STALE_AFTER_MS,
 } from "@/core/payments/refund-reversal-claim";
 import { testClockRefundTransferCheckAt } from "@/core/payments/refund-transfer-clock";
 import {
-	isPayoutStatusCheckDue,
+	isPayoutReconciliationPending,
 	PAYOUT_STATUS_STALE_AFTER_MS,
 } from "@/core/payouts/send-state";
 import { INCOMPLETE_SUBSCRIPTION_EXPIRY_MS } from "@/core/subscriptions/billing-period";
@@ -66,7 +58,7 @@ import {
 import { resolveBillingTimeZone } from "@/core/subscriptions/zoned-time";
 import type { InternalAdapter, TestClockDueEvent } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
-import type { DbInvoice, DbPaymentIntent } from "@/core/types/db/schema/db";
+import type { DbInvoice } from "@/core/types/db/schema/db";
 
 type TestClocksMethodKeys =
 	| "createTestClock"
@@ -225,13 +217,13 @@ export const createTestClocksMethods = (
 				},
 			);
 			if (!result) return null;
-			const items = await findMany("subscription_items", [
+			const items = await findAll("subscription_items", [
 				{ field: "subscription_id", value: result.id },
 				{ field: "ended_at", value: null },
 			]);
 			const prices =
 				items.length > 0
-					? await findMany("prices", [
+					? await findAll("prices", [
 							{
 								field: "id",
 								operator: "in",
@@ -240,7 +232,7 @@ export const createTestClocksMethods = (
 						])
 					: [];
 			const priceOptions = await loadPriceCurrencyOptionsMap(
-				findMany,
+				findAll,
 				prices.map((p) => p.id),
 			);
 			return subscriptionResponse(
@@ -348,6 +340,75 @@ export const createTestClocksMethods = (
 			const unskipped = (due: DueRenewal[]) =>
 				due.filter(({ id, at }) => !isSkipped("renewal", id, at));
 			await Promise.all([
+				(async () => {
+					const attempts = await findAll("payment_attempts", [
+						{
+							field: "payment_intent_id",
+							operator: "in",
+							value: {
+								model: "payment_intents",
+								field: "id",
+								where: [
+									onClock,
+									{ field: "status", value: PaymentIntentStatus.PROCESSING },
+								],
+							},
+						},
+						{ field: "status", value: "PENDING" },
+						{ field: "flow", value: "PUSH_PROMPT" },
+						{ field: "next_check_at", operator: "lte", value: notAfter },
+					]);
+					const due = earliestDue(
+						attempts.flatMap((row) =>
+							row.account !== "simulation:" + row.provider ||
+							isSkipped("payment_status_check", row.id, row.next_check_at)
+								? []
+								: [{ id: row.id, at: row.next_check_at }],
+						),
+						notAfter,
+					);
+					if (due)
+						candidates.push({
+							type: "payment_status_check",
+							at: due.at,
+							attempt_id: addPrefix("payment_attempts", due.id),
+						});
+				})(),
+				(async () => {
+					const payouts = await findAll("payouts", [
+						onClock,
+						{ field: "status", value: PayoutStatus.PROCESSING },
+					]);
+					if (!payouts.length) return;
+					const results = simulatedResultsOf(
+						await findOne("test_clocks", liveTestClock(testClockId)),
+					);
+					const due = earliestDue(
+						payouts.flatMap((row) => {
+							const result = results[row.originator_conversation_id];
+							if (
+								result?.outcome !== "no_response" ||
+								isPayoutReconciliationPending({
+									provider_metadata: row.provider_metadata,
+								})
+							)
+								return [];
+							const at = new Date(
+								result.pushed_at * 1000 + PAYOUT_STATUS_STALE_AFTER_MS,
+							);
+							return isSkipped("payout_status_check", row.id, at)
+								? []
+								: [{ row, id: row.id, at }];
+						}),
+						notAfter,
+					);
+					if (due)
+						candidates.push({
+							type: "payout_status_check",
+							at: due.at,
+							payout_id: addPrefix("payouts", due.id),
+						});
+				})(),
 				(async () => {
 					const renewal = earliestDue(
 						unskipped(
@@ -469,7 +530,7 @@ export const createTestClocksMethods = (
 					}
 				})(),
 				(async () => {
-					const pastDue = await findMany("subscriptions", [
+					const pastDue = await findAll("subscriptions", [
 						onClock,
 						{ field: "status", value: SubscriptionStatus.PAST_DUE },
 					]);
@@ -531,7 +592,7 @@ export const createTestClocksMethods = (
 								: undefined) ?? dunning;
 						const reminder = earliestDue(
 							(
-								await findMany("invoices", [
+								await findAll("invoices", [
 									{
 										field: "subscription_id",
 										value: pastDue.map((subscription) => subscription.id),
@@ -592,7 +653,7 @@ export const createTestClocksMethods = (
 				})(),
 				(async () => {
 					const drafts = await withoutPausedSubscriptions(
-						await findMany("invoices", [
+						await findAll("invoices", [
 							onClock,
 							{ field: "status", value: InvoiceStatus.DRAFT },
 							{ field: "auto_advance", value: true },
@@ -625,7 +686,7 @@ export const createTestClocksMethods = (
 				})(),
 				(async () => {
 					const sendInvoices = await withoutPausedSubscriptions(
-						await findMany("invoices", [
+						await findAll("invoices", [
 							onClock,
 							{ field: "status", value: InvoiceStatus.OPEN },
 							{
@@ -797,143 +858,15 @@ export const createTestClocksMethods = (
 					}
 				})(),
 				(async () => {
-					const clock = await findOne("test_clocks", [
-						{ field: "id", value: testClockId },
-					]);
-					const simulated = simulatedResultsOf(clock);
-					const checkAt = (providerTransactionId: string | null) => {
-						const pushedAt = providerTransactionId
-							? simulated[providerTransactionId]?.pushed_at
-							: undefined;
-						return pushedAt === undefined
-							? null
-							: new Date(pushedAt * 1000 + PAYMENT_STATUS_CHECK_DELAY_MS);
-					};
-					const pushed = Object.keys(simulated).filter(
-						(providerTransactionId) => {
-							const at = checkAt(providerTransactionId);
-							return at !== null && at.getTime() <= notAfter.getTime();
-						},
-					);
-					if (pushed.length) {
-						const CHUNK = 500;
-						const intentIdSet = new Set<string>();
-						for (let offset = 0; offset < pushed.length; offset += CHUNK) {
-							const chunk = pushed.slice(offset, offset + CHUNK);
-							const matched = await findAll("payment_attempts", [
-								{
-									field: "provider_reference",
-									value: chunk,
-									operator: "in",
-								},
-							]);
-							for (const attempt of matched) {
-								intentIdSet.add(attempt.payment_intent_id);
-							}
-						}
-						const intentIds = [...intentIdSet];
-						const intents: DbPaymentIntent[] = [];
-						for (let offset = 0; offset < intentIds.length; offset += CHUNK) {
-							const chunk = intentIds.slice(offset, offset + CHUNK);
-							intents.push(
-								...(await findMany(
-									"payment_intents",
-									[
-										onClock,
-										{ field: "id", value: chunk, operator: "in" },
-										{
-											field: "status",
-											value: NON_TERMINAL_PAYMENT_INTENT_STATUSES,
-											operator: "in",
-										},
-									],
-									{ limit: chunk.length },
-								)),
-							);
-						}
-						const latestAttemptIds = [
-							...new Set(
-								intents.flatMap((row) =>
-									row.latest_attempt_id === null ? [] : [row.latest_attempt_id],
-								),
-							),
-						];
-						const refByIntent = new Map<string, string>();
-						for (
-							let offset = 0;
-							offset < latestAttemptIds.length;
-							offset += CHUNK
-						) {
-							const chunk = latestAttemptIds.slice(offset, offset + CHUNK);
-							const latestAttempts = await findMany(
-								"payment_attempts",
-								[{ field: "id", value: chunk, operator: "in" }],
-								{ limit: chunk.length },
-							);
-							for (const attempt of latestAttempts) {
-								if (attempt.provider_reference) {
-									refByIntent.set(
-										attempt.payment_intent_id,
-										attempt.provider_reference,
-									);
-								}
-							}
-						}
-						const statusCheck = earliestDue(
-							intents.flatMap((row) => {
-								const at = checkAt(refByIntent.get(row.id) ?? null);
-								return isSkipped("payment_status_check", row.id, at)
-									? []
-									: [{ row, id: row.id, at }];
-							}),
-							notAfter,
-						);
-						if (statusCheck) {
-							candidates.push({
-								type: "payment_status_check",
-								at: statusCheck.at,
-								payment_intent_id: addPrefix(
-									"payment_intents",
-									statusCheck.row.id,
-								),
-							});
-						}
-					}
-
 					const processingRefunds = (
-						await findMany("refunds", [
+						await findAll("refunds", [
 							onClock,
 							{ field: "status", value: RefundStatus.PROCESSING },
 						])
 					).map((row) => refundResponse(row));
-					const refundCheck = earliestDue(
-						processingRefunds.flatMap((refund) => {
-							const pushedAt =
-								isRefundStatusCheckDue(refund) && refund.provider_reference
-									? simulated[refund.provider_reference]?.pushed_at
-									: undefined;
-							if (pushedAt === undefined) return [];
-							const id = stripPrefix(refund.id);
-							const at = new Date(
-								pushedAt * 1000 + REFUND_STATUS_STALE_AFTER_MS,
-							);
-							return isSkipped("refund_status_check", id, at)
-								? []
-								: [{ row: refund, id, at }];
-						}),
-						notAfter,
-					);
-					if (refundCheck) {
-						candidates.push({
-							type: "refund_status_check",
-							at: refundCheck.at,
-							refund_id: refundCheck.row.id,
-						});
-					}
-
 					const transferCheck = earliestDue(
 						(
-							await findMany("refunds", [
+							await findAll("refunds", [
 								onClock,
 								{ field: "status", value: RefundStatus.PROCESSING },
 								{ field: "transfer_status", value: "checking" },
@@ -967,7 +900,7 @@ export const createTestClocksMethods = (
 					if (flaggedRefunds.length) {
 						const claimants = new Map(
 							(
-								await findMany("refunds", [
+								await findAll("refunds", [
 									{
 										field: "id",
 										value: flaggedRefunds.map(({ claimantId }) =>
@@ -1002,36 +935,6 @@ export const createTestClocksMethods = (
 								refund_id: recheck.row.id,
 							});
 						}
-					}
-
-					const processingPayouts = (
-						await findMany("payouts", [
-							onClock,
-							{ field: "status", value: PayoutStatus.PROCESSING },
-						])
-					).map((row) => payoutResponse(row));
-					const payoutCheck = earliestDue(
-						processingPayouts.flatMap((payout) => {
-							const pushedAt = isPayoutStatusCheckDue(payout)
-								? simulated[payout.originator_conversation_id]?.pushed_at
-								: undefined;
-							if (pushedAt === undefined) return [];
-							const id = stripPrefix(payout.id);
-							const at = new Date(
-								pushedAt * 1000 + PAYOUT_STATUS_STALE_AFTER_MS,
-							);
-							return isSkipped("payout_status_check", id, at)
-								? []
-								: [{ row: payout, id, at }];
-						}),
-						notAfter,
-					);
-					if (payoutCheck) {
-						candidates.push({
-							type: "payout_status_check",
-							at: payoutCheck.at,
-							payout_id: payoutCheck.row.id,
-						});
 					}
 				})(),
 			]);

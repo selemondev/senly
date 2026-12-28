@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
+import { PROVIDER_CATALOG } from "@senly/provider/catalog";
 import {
 	afterAll,
 	afterEach,
@@ -14,7 +15,6 @@ import {
 } from "vitest";
 
 import { activate } from "@/core/providers/activation";
-import { PROVIDER_CATALOG } from "@/core/providers/catalog";
 import { readStoredPins } from "@/core/providers/load";
 import { schemaWithout } from "@/test-support/migrated-database";
 import type { TestDatabase } from "@/test-support/pg-harness";

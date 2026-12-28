@@ -9,8 +9,6 @@ import {
 	CALLBACK_OUTCOME_LABELS,
 	CALLBACK_OUTCOME_TONES,
 	callbackKindLabel,
-	callbackResponseOf,
-	providerResultOf,
 } from "../lib/callback-labels";
 import { formatDuration } from "../lib/domain-format";
 import { providerLabel } from "../lib/domain-labels";
@@ -51,30 +49,23 @@ const CALLBACK_COLUMNS: ReadonlyArray<DomainColumn<ProviderCallbackListRow>> = [
 		cell: (callback) => providerLabel(callback.provider),
 	},
 	{
+		id: "handled",
+		header: "Handled",
+		kind: "status",
+		priority: 1,
+		cell: (callback) => (
+			<CallbackOutcomeBadge
+				outcome={callback.outcome}
+				code={callback.outcomeCode}
+			/>
+		),
+	},
+	{
 		id: "kind",
 		header: "Kind",
 		kind: "text",
 		priority: 1,
 		cell: (callback) => callbackKindLabel(callback.kind),
-	},
-	{
-		id: "outcome",
-		header: "Outcome",
-		kind: "status",
-		priority: 1,
-		cell: (callback) => {
-			const result = providerResultOf(callback.providerCode);
-			return result === null ? (
-				<EmptyCell />
-			) : (
-				<StatusBadge
-					tone={result.tone}
-					title={callback.resultDescription ?? undefined}
-				>
-					{result.label}
-				</StatusBadge>
-			);
-		},
 	},
 	{
 		id: "providerCode",
@@ -101,33 +92,16 @@ const CALLBACK_COLUMNS: ReadonlyArray<DomainColumn<ProviderCallbackListRow>> = [
 			),
 	},
 	{
-		id: "handled",
-		header: "Handled",
-		kind: "status",
-		priority: 1,
-		cell: (callback) => (
-			<CallbackOutcomeBadge
-				outcome={callback.outcome}
-				code={callback.outcomeCode}
-			/>
-		),
-	},
-	{
 		id: "response",
-		header: "Response",
+		header: "HTTP response",
 		kind: "text",
 		priority: 3,
-		cell: (callback) => {
-			const response = callbackResponseOf(callback);
-			return response === null ? (
+		cell: (callback) =>
+			callback.httpStatus === null ? (
 				<EmptyCell />
 			) : (
-				<span>
-					{response.status}
-					{response.verdict === null ? null : ` · ${response.verdict}`}
-				</span>
-			);
-		},
+				<span>{callback.httpStatus}</span>
+			),
 	},
 	{
 		id: "amount",
@@ -147,9 +121,7 @@ const CALLBACK_COLUMNS: ReadonlyArray<DomainColumn<ProviderCallbackListRow>> = [
 		kind: "id",
 		priority: 3,
 		title: (callback) =>
-			callback.phone === null
-				? undefined
-				: "Stored masked when the provider masks identifiers",
+			callback.phone === null ? undefined : "Masked payer number",
 		cell: (callback) => <TextCell value={callback.phone} identifier />,
 	},
 	{
@@ -197,7 +169,6 @@ const SECONDARY_COLUMNS: ReadonlySet<string> = new Set([
 	"response",
 	"phone",
 	"correlation",
-	"provider",
 ]);
 
 export const CALLBACK_TABLE_COLUMNS: RelatedColumn<ProviderCallbackListRow>[] =

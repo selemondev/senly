@@ -42,6 +42,7 @@ export const createWebhookEndpointsMethods = (
 		create,
 		cursorPage,
 		failQueuedDeliveries,
+		findAll,
 		findMany,
 		findOne,
 		increment,
@@ -84,7 +85,7 @@ export const createWebhookEndpointsMethods = (
 		},
 
 		findWebhookEndpointsForEvent: async (eventType: string) => {
-			const results = await findMany("webhook_endpoints", [
+			const results = await findAll("webhook_endpoints", [
 				{ field: "is_active", value: true },
 				{ field: "deleted", value: false },
 				{
@@ -321,7 +322,7 @@ export const createWebhookEndpointsMethods = (
 		},
 
 		findActiveWebhookEndpoints: async () => {
-			const results = await findMany("webhook_endpoints", [
+			const results = await findAll("webhook_endpoints", [
 				{ field: "deleted", value: false },
 				{ field: "is_active", value: true },
 			]);

@@ -1,122 +1,41 @@
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { CollectionMethod } from "@senly/shared";
-import { Redis } from "ioredis";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 
-import { settleC2BConfirmationBody } from "@/core/api/routes/providers/daraja-c2b";
 import { stripPrefix } from "@/core/db/utils";
-import type { C2BCallbackBody } from "@/core/providers/daraja/types";
-import type { PaymentContext } from "@/core/types/context";
-import { DEFAULT_VERSION } from "@/core/utils/version";
-import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
-import { partialFake } from "@/test-support/partial-fake";
-import type { TestDatabase } from "@/test-support/pg-harness";
 import {
-	createTestDatabase,
-	integrationUnavailableReason,
-} from "@/test-support/pg-harness";
-import type { TestRedis } from "@/test-support/redis-harness";
-import { createTestRedis } from "@/test-support/redis-harness";
-import { confirmedBy } from "@/test-support/settle-check";
+	paybill,
+	paybillUnavailable,
+	usePaybill,
+} from "@/test-support/configured-paybill";
 
-const skip = integrationUnavailableReason();
-const SUBSCRIBER = "712345678";
-
-describe.skipIf(skip !== null)(
+describe.skipIf(paybillUnavailable !== null)(
 	"personal data kept in a settled paybill receipt (real PostgreSQL + Redis)",
 	() => {
-		let kit: TestDatabase;
-		let redis: TestRedis;
-		let raw: Redis;
-		let context: PaymentContext;
-
-		beforeAll(async () => {
-			kit = await createTestDatabase();
-			redis = await createTestRedis();
-			raw = new Redis({
-				host: redis.host,
-				port: redis.port,
-				lazyConnect: true,
-			});
-			await raw.connect();
-			stubDarajaCollectEnv();
-			context = partialFake<PaymentContext & { requestId: string }>({
-				options: {
-					version: DEFAULT_VERSION,
-					redis: ioRedisAdapter({
-						// SAFETY: ioRedisAdapter takes an ioredis client matching its structural interface.
-						client: raw as never,
-						keyPrefix: `c2b-pii-${Date.now()}:`,
-					}),
-				},
-				version: DEFAULT_VERSION,
-				appName: "test",
-				secret: "c2b-test-instance-secret-0123456789",
-				baseURL: "https://merchant.example.com",
-				tunnelURL: "",
-				adapter: kit.adapter,
-				internalAdapter: kit.internalAdapter,
-				runtimeEvents: { emit: <T>(value: T) => value },
-				plugins: [],
-				pluginEvents: {},
-				requestId: "req_c2b_pii",
-				logger: {
-					info: () => {},
-					warn: () => {},
-					error: () => {},
-				},
-			});
-		}, 120_000);
-
-		afterAll(async () => {
-			vi.unstubAllEnvs();
-			raw?.disconnect();
-			await redis?.teardown();
-			await kit?.teardown();
-		});
-
+		const SUBSCRIBER = "712345678";
+		const fixture = usePaybill();
 		test("a settled paybill receipt keeps no full payer MSISDN inside raw", async () => {
-			const customer = await kit.internalAdapter.createCustomer({
+			const customer = await fixture().kit.internalAdapter.createCustomer({
 				email: `c2b-pii-${Date.now()}@example.com`,
 				first_name: "Wanjiru",
 				phone_number: `+254${SUBSCRIBER}`,
 			});
-			const invoice = await kit.internalAdapter.createInvoice({
+			const invoice = await fixture().kit.internalAdapter.createInvoice({
 				currency: "KES",
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 			});
-			await kit.pool.query(
+			await fixture().kit.pool.query(
 				`update invoices
 				   set status = 'OPEN', subtotal = 10000, total = 10000, amount_due = 10000,
-				       number = 'PII-000001', finalized_at = now(), updated_at = now()
+				       number = 'PII-000001', created_at = $2, finalized_at = $2, updated_at = now()
 				 where id = $1`,
-				[stripPrefix(invoice.id)],
+				[stripPrefix(invoice.id), fixture().time],
 			);
-			const body: C2BCallbackBody = {
-				TransactionType: "Pay Bill",
-				TransID: "QKPII00001",
-				TransTime: "20261105120000",
-				TransAmount: "100",
-				BusinessShortCode: "600000",
-				BillRefNumber: "PII-000001",
-				InvoiceNumber: "",
-				OrgAccountBalance: "",
-				ThirdPartyTransID: "",
-				MSISDN: `254${SUBSCRIBER}`,
-				FirstName: "Wanjiru",
-				MiddleName: "Akinyi",
-				LastName: "Otieno",
-			};
-
-			// SAFETY: settleC2BConfirmationBody reads only ctx.context and ctx.body from the endpoint context.
-			await settleC2BConfirmationBody(
-				{ context, body } as never,
-				body,
-				confirmedBy("transaction_status"),
+			await fixture().settle(
+				paybill("QKPII00001", "PII-000001", "100", "254" + SUBSCRIBER),
 			);
 
-			const { rows } = await kit.pool.query<{
+			const { rows } = await fixture().kit.pool.query<{
 				matched: boolean;
 				raw: unknown;
 			}>(

@@ -1,6 +1,6 @@
-import type { AgentGuidance } from "@senly/core/errors";
 import { tunnelEventsToken } from "@senly/core/security";
 import type { TunnelStatus } from "@senly/machines/tunnel/tunnel.machine";
+import { readAgentGuidance, type AgentGuidance } from "@senly/shared";
 
 import { type CancelReport, reportCancel, withRunSignal } from "./abort";
 import type { LoadedConfig } from "./config";
@@ -86,12 +86,6 @@ const isObject = (value: unknown): value is object =>
 
 const isString = (value: unknown): value is string =>
 	Object.prototype.toString.call(value) === "[object String]";
-
-const isBoolean = (value: unknown): value is boolean =>
-	Object.prototype.toString.call(value) === "[object Boolean]";
-
-const isNumber = (value: unknown): value is number =>
-	Object.prototype.toString.call(value) === "[object Number]";
 
 // STRUCTURAL: extracts a human-readable connection failure message from any thrown error or AggregateError.
 export const connectionFailure = (error: unknown): string => {
@@ -187,15 +181,7 @@ export const apiErrorMessage = (response: Response, body: unknown): string => {
 	return `The app answered HTTP ${response.status}.`;
 };
 
-const RETRIES: Record<AgentGuidance["retry"], true> = {
-	same_request: true,
-	new_attempt: true,
-	new_request: true,
-	after_wait: true,
-	none: true,
-};
-
-// STRUCTURAL: extracts validated AgentGuidance from an untyped HTTP JSON error payload.
+// STRUCTURAL: The CLI receives untyped HTTP JSON error bodies.
 export const apiErrorAgent = (body: unknown): AgentGuidance | undefined => {
 	if (
 		!isObject(body) ||
@@ -204,21 +190,7 @@ export const apiErrorAgent = (body: unknown): AgentGuidance | undefined => {
 		!("agent" in body.error)
 	)
 		return undefined;
-	const { agent } = body.error;
-	if (
-		!isObject(agent) ||
-		!("retry" in agent) ||
-		!isString(agent.retry) ||
-		!Object.hasOwn(RETRIES, agent.retry) ||
-		!("needs_customer" in agent) ||
-		!isBoolean(agent.needs_customer) ||
-		!("instruction" in agent) ||
-		!isString(agent.instruction) ||
-		("wait_seconds" in agent && !isNumber(agent.wait_seconds))
-	)
-		return undefined;
-	// SAFETY: every AgentGuidance field was checked above.
-	return agent as AgentGuidance;
+	return readAgentGuidance(body.error.agent);
 };
 
 export const isTunnelStatus = (value: unknown): value is TunnelStatus => {

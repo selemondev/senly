@@ -39,20 +39,28 @@ import {
 } from "../../components/payment-record-cells";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
+import { billingCurrencies } from "../../lib/billing-currencies";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatListTime } from "../../lib/domain-format";
+import { providerLabel } from "../../lib/domain-labels";
 import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useFacetCounts, useListTotal, usePayoutList } from "../../lib/queries";
+import {
+	useProviderReport,
+	useFacetCounts,
+	useListTotal,
+	usePayoutList,
+} from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
+import { DomainErrorPanel } from "../customers/errors";
 
 import "../domain.css";
-import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
+import { PayoutBalanceStrip } from "./balance";
 import { PAYOUT_STATUS_LABELS, PAYOUT_STATUS_TONES } from "./format";
 import { payoutQueryFromSearch } from "./search";
 import type { PayoutsSearch } from "./search";
@@ -94,6 +102,13 @@ const PAYOUT_COLUMNS: ReadonlyArray<DomainColumn<PayoutSummary>> = [
 				{PAYOUT_STATUS_LABELS[payout.status]}
 			</StatusBadge>
 		),
+	},
+	{
+		id: "provider",
+		header: "Provider",
+		kind: "text",
+		priority: 2,
+		cell: (payout) => providerLabel(payout.provider),
 	},
 	{
 		id: "reconciliation",
@@ -196,11 +211,37 @@ export const PayoutsListPage = (): ReactElement => {
 	const navigate = route.useNavigate();
 	const client = useDomainClient();
 	const { handshake } = useConnection();
+	const report = useProviderReport(client);
+	const { currencies } = billingCurrencies(handshake.apiVersion, []);
+	const available = report.isError ? undefined : report.data;
+	const routes = available?.payouts;
+	const balances =
+		available?.balanceApps ??
+		(available?.balanceProvider
+			? [{ provider: available.balanceProvider }]
+			: []);
+	const regular =
+		routes?.regular.filter((terms) => currencies.includes(terms.currency)) ??
+		[];
+	const testClock =
+		routes?.testClock.filter((terms) => currencies.includes(terms.currency)) ??
+		[];
+	const createReason = handshake.readOnly
+		? READ_ONLY_REASON
+		: report.isPending
+			? "Checking payout providers…"
+			: report.isError
+				? "Could not load payout providers"
+				: !regular.length && !testClock.length
+					? "No payout currency is available"
+					: null;
 	const [creating, setCreating] = useState(false);
 
 	const query = useMemo(() => payoutQueryFromSearch(search), [search]);
 	const list = usePayoutList(client, query);
-	const { refresh, refreshing } = useRefresh(list.refetch);
+	const { refresh, refreshing } = useRefresh(() =>
+		Promise.all([list.refetch(), report.refetch()]),
+	);
 	const customerLabel = useCustomerLabel(search.customer);
 
 	const setSearch = (patch: Partial<PayoutsSearch>): void => {
@@ -222,9 +263,10 @@ export const PayoutsListPage = (): ReactElement => {
 		resource: "payouts",
 		search: { ref: searchInput, label: "Search payouts" },
 		hasRows: list.error === null && rows.length > 0,
-		create: handshake.readOnly
-			? undefined
-			: { label: "Create payout", run: () => setCreating(true) },
+		create:
+			createReason !== null
+				? undefined
+				: { label: "Create payout", run: () => setCreating(true) },
 	});
 
 	const statusCounts = useFacetCounts(client, "payouts", "status");
@@ -285,11 +327,12 @@ export const PayoutsListPage = (): ReactElement => {
 				<div className="domain-list__primary">
 					<Button
 						className="domain-list__new"
-						disabled={handshake.readOnly}
+						title={createReason ?? undefined}
+						disabled={createReason !== null}
 						focusableWhenDisabled
 						aria-label={
-							handshake.readOnly
-								? disabledActionLabel("Create payout", READ_ONLY_REASON)
+							createReason
+								? disabledActionLabel("Create payout", createReason)
 								: "Create payout"
 						}
 						onClick={() => setCreating(true)}
@@ -300,6 +343,17 @@ export const PayoutsListPage = (): ReactElement => {
 				</div>
 			</div>
 
+			{balances.map((balance) => (
+				<PayoutBalanceStrip
+					key={balance.provider}
+					route={balance}
+					name={
+						available?.providers.find(
+							(provider) => provider.adapterId === balance.provider,
+						)?.name
+					}
+				/>
+			))}
 			<DataTableToolbar
 				search={
 					<InputGroup className="domain-search">
@@ -453,7 +507,7 @@ export const PayoutsListPage = (): ReactElement => {
 									title="No payouts yet"
 									body="Each payout lists its amount, status, account, customer, recipient and receipt."
 									action={
-										handshake.readOnly ? undefined : (
+										createReason !== null ? undefined : (
 											<Button
 												variant="outline"
 												size="sm"
@@ -489,7 +543,14 @@ export const PayoutsListPage = (): ReactElement => {
 				</>
 			)}
 
-			<PayoutSheet open={creating} onOpenChange={setCreating} />
+			<PayoutSheet
+				regular={regular}
+				balances={balances}
+				providers={report.data?.providers ?? []}
+				testClock={testClock}
+				open={creating && createReason === null}
+				onOpenChange={setCreating}
+			/>
 		</div>
 	);
 };

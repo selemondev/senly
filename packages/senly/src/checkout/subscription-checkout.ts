@@ -40,6 +40,7 @@ import {
 } from "@/core/invoices/void-invoice";
 import { phonePayer } from "@/core/payments/payer-identifier";
 import type { PaymentRoute } from "@/core/payments/payment-method-router";
+import { promptProvider } from "@/core/providers/catalog";
 import { currencySupportsPushPrompt } from "@/core/providers/catalog";
 import type {
 	CheckoutSessionResponse,
@@ -163,7 +164,7 @@ export const startCheckoutSubscription = async (
 			paymentMethod = await internalAdapter.createPaymentMethod({
 				customer_id: session.customer_id,
 				payer: phonePayer(input.phoneNumber),
-				provider: "DARAJA",
+				provider: promptProvider(session.currency),
 				metadata: { checkout_session_id: session.id },
 			});
 			events.push(

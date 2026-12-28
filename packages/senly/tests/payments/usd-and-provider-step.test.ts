@@ -171,6 +171,37 @@ const recordingLedgerAdapter = (overrides?: {
 describe("USD step=1 and multi-provider KES provider-scoped step", () => {
 	const registry = createMultiProviderRegistry();
 
+	test("refuses to post a capture with no recorded provider", async () => {
+		const { adapter, created } = recordingLedgerAdapter();
+		const internalAdapter = partialFake<InternalAdapter>({
+			findPaymentIntentPayer: async () => ({
+				phone_number: null,
+				provider: null,
+			}),
+			findTransactionsByPaymentIntent: async () => [],
+			findCheckoutSessionByPaymentIntentId: async () => null,
+			lockX402PaymentByIntent: async () => null,
+		});
+		await expect(
+			postPaymentCapture(
+				adapter,
+				internalAdapter,
+				partialFake<PaymentContext>({
+					options: {},
+					logger: { warn: vi.fn() },
+					paymentRegistry: registry,
+				}),
+				{
+					id: "pi_unassigned",
+					amount: 1050,
+					currency: Currency.USD,
+					effective_at: new Date(0),
+				},
+			),
+		).rejects.toMatchObject({ errorCode: "PAYMENT_METHOD_INACTIVE" });
+		expect(created).toEqual([]);
+	});
+
 	test("USD $10.50 capture posts zero settlement excess", async () => {
 		const { adapter, created } = recordingLedgerAdapter();
 		const internalAdapter = partialFake<InternalAdapter>({
@@ -246,7 +277,7 @@ describe("USD step=1 and multi-provider KES provider-scoped step", () => {
 				phone_number: null,
 				provider: "USDC_BASE",
 			}),
-			sumReversedShillingsByPaymentIntent: async () => 0,
+			sumReversedStepUnitsByPaymentIntent: async () => 0,
 		});
 
 		const excess = await resolveReturnedSettlementExcess(
@@ -318,6 +349,56 @@ describe("USD step=1 and multi-provider KES provider-scoped step", () => {
 				currency: Currency.USD,
 			}),
 		);
+	});
+
+	test("applies a manual payment without assigning a refund provider", async () => {
+		const invoice = {
+			id: "in_manual",
+			currency: Currency.USD,
+			subscription_id: null,
+			payment_method_id: null,
+		};
+		const internalAdapter = partialFake<InternalAdapter>({
+			lockInvoiceWithOwners: async () => {},
+			findInvoiceById: async () => ({
+				...invoice,
+				status: InvoiceStatus.OPEN,
+				amount_due: 1050,
+			}),
+			findEventByIdempotencyKey: async () => null,
+			payInvoiceIfCurrent: async () => ({
+				invoice: {
+					...invoice,
+					status: InvoiceStatus.PAID,
+					amount_due: 0,
+					amount_paid: 1050,
+				},
+				unapplied: 0,
+			}),
+			createEvent: async () => ({ id: "evt_manual" }),
+			createAuditLog: async () => ({}),
+			findPaymentIntentPayer: async () => ({
+				phone_number: null,
+				provider: null,
+			}),
+		});
+		const outcome = await applySucceededPaymentToInvoice(
+			internalAdapter,
+			partialFake<PaymentIntentResponse>({
+				id: "pi_manual",
+				amount: 1050,
+				currency: Currency.USD,
+				invoice_id: invoice.id,
+				customer_id: "cus_manual",
+			}),
+			{
+				apiVersion: "2026-11-26",
+				requestId: "req_manual",
+				refundUnapplied: false,
+				paymentRegistry: registry,
+			},
+		);
+		expect(outcome).toMatchObject({ kind: "applied", excessRefund: null });
 	});
 
 	test("USD $0.50 overpayment on a $10.50 invoice creates a 50-cent excess refund", async () => {
@@ -414,7 +495,7 @@ describe("USD step=1 and multi-provider KES provider-scoped step", () => {
 				phone_number: null,
 				provider: "DARAJA",
 			}),
-			sumReversedShillingsByPaymentIntent: async () => 0,
+			sumReversedStepUnitsByPaymentIntent: async () => 0,
 		});
 		const context = partialFake<
 			Pick<PaymentContext, "options" | "logger" | "paymentRegistry">

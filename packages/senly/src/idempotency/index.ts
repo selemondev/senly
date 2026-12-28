@@ -9,7 +9,11 @@ import {
 } from "@senly/errors";
 import { IdempotencyRecordStatus } from "@senly/machines/idempotency_record/idempotency_record.machine";
 
-import { errorResponse, StoredErrorResponse } from "../api/error-response";
+import {
+	errorResponse,
+	type ErrorResponseOptions,
+	StoredErrorResponse,
+} from "../api/error-response";
 import { newRequestId } from "../api/middlewares/request-id";
 import { realClock } from "../context/clock";
 import { runInSavepoint } from "../context/transaction";
@@ -49,6 +53,7 @@ export interface IdempotencyStoreContext {
 
 export type IdempotencySettleContext = IdempotencyStoreContext & {
 	logger: Pick<PublicLogger, "error">;
+	paymentRegistry?: ErrorResponseOptions["paymentRegistry"];
 };
 
 const DEFAULT_LOCK_MS = 5 * 60 * 1000;
@@ -387,6 +392,7 @@ export const settleIdempotencyFailure = async (
 	const response = errorResponse(
 		params.error,
 		params.requestId ?? newRequestId(),
+		{ paymentRegistry: ctx.paymentRegistry },
 	);
 	const retry = response.body.error.agent?.retry;
 	const releasesKey =

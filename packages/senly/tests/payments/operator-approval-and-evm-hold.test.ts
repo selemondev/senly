@@ -1,3 +1,4 @@
+import { createEvmTwin, findEvmNetworkById } from "@senly/provider/stablecoins";
 import { RefundStatus } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
@@ -6,10 +7,6 @@ import {
 	reversalAssetAmount,
 } from "@/core/payments/operator-controls";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
-import {
-	createEvmTwin,
-	findEvmNetworkById,
-} from "@/core/providers/stablecoins";
 import type { InternalAdapter } from "@/core/types/context";
 import { partialFake } from "@/test-support/partial-fake";
 

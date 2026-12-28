@@ -37,7 +37,6 @@ import {
 } from "@/core/api/routes/payment-intents";
 import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
 import { stripPrefix } from "@/core/db/utils";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import {
 	createRuntimeEvents,
 	type SenlyRuntimeEvent,
@@ -58,15 +57,17 @@ import type { JsonValue } from "@/core/schemas/response-snapshot";
 import type { PaymentContext } from "@/core/types/context";
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
-import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+
+const { settleConfiguredPrompt, settlementRegistry } =
+	await createSettlementFixture();
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
@@ -145,7 +146,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 	let emittedEvents: SenlyRuntimeEvent[];
 
 	beforeAll(async () => {
-		kit = await createTestDatabase();
+		kit = await createTestDatabase(undefined, () => settlementRegistry);
 		emittedEvents = [];
 		const runtimeEvents = createRuntimeEvents();
 		runtimeEvents.subscribe((event) => {
@@ -167,7 +168,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 			adapter: kit.adapter,
 			internalAdapter: kit.internalAdapter,
 			runtimeEvents,
-			paymentRegistry: createTestPaymentRegistry(),
+			paymentRegistry: settlementRegistry,
 			internalQueues: {
 				payment: {
 					add: async () => ({}),
@@ -199,7 +200,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		const paymentMethod = await kit.internalAdapter.createPaymentMethod({
 			customer_id: customer.id,
 			payer: { type: "phone", value: "+254700000000" },
-			provider: "DARAJA",
+			provider: "daraja",
 		});
 		const product = await kit.internalAdapter.createProduct(
 			productCreateRequestSchema.parse({
@@ -228,6 +229,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 					body: {
 						agent_identity_id: identity.id,
 						name: `Approval policy ${suffix}`,
+						allowed_providers: ["daraja"],
 						limits: [{ currency: Currency.KES, max_amount: 1_000 }],
 						required_approvals: options?.requiredApprovals ?? 1,
 						approval_window_minutes: options?.approvalWindowMinutes ?? 60,
@@ -241,6 +243,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 					body: {
 						agent_identity_id: identity.id,
 						customer_id: customer.id,
+						provider: "daraja",
 						authorization_policy_id: policy.id,
 						line_items: [{ price_id: price.id, quantity: 1 }],
 					},
@@ -274,7 +277,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		const paymentMethod = await kit.internalAdapter.createPaymentMethod({
 			customer_id: customer.id,
 			payer: { type: "phone", value: "+254700000000" },
-			provider: "DARAJA",
+			provider: "daraja",
 		});
 		const cancellationRaceIntent =
 			await kit.internalAdapter.createPaymentIntent({
@@ -282,7 +285,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 				currency: Currency.KES,
 				phone_number: "+254700000000",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 		let injectedConfirmation = false;
 		const racingInternalAdapter: typeof kit.internalAdapter = {
@@ -386,6 +389,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 					body: {
 						agent_identity_id: identity.id,
 						name: "Purchase policy",
+						allowed_providers: ["daraja"],
 						limits: [{ currency: Currency.KES, max_amount: 1_000 }],
 					},
 				})
@@ -397,13 +401,14 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 					body: {
 						agent_identity_id: identity.id,
 						customer_id: customer.id,
+						provider: "daraja",
 						authorization_policy_id: policy.id,
 						line_items: [{ price_id: price.id, quantity: 2 }],
 					},
 				})
 			).json(),
 		);
-		expect(quote.provider).toBe("DARAJA");
+		expect(quote.provider).toBe("daraja");
 		expect(quote.approval_required).toBe(true);
 
 		const order = agentOrderResponseSchema.parse(
@@ -487,7 +492,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		if (!paymentIntentId) throw new Error("Agent order has no payment intent");
 		const paymentIntentPayer =
 			await kit.internalAdapter.findPaymentIntentPayer(paymentIntentId);
-		expect(paymentIntentPayer?.provider).toBe("DARAJA");
+		expect(paymentIntentPayer?.provider).toBe("daraja");
 
 		const second = checkoutResultSchema.parse(
 			await (
@@ -591,7 +596,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		});
 		const providerTransactionId = `agent-txn-${Date.now()}`;
 		const callback: PaymentCallbackJobData = {
-			provider: "DARAJA",
+			provider: "daraja",
 			provider_account_id: "600000",
 			payment_intent_id: paymentIntentId,
 			provider_transaction_id: providerTransactionId,
@@ -601,41 +606,26 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 			result_description: "Processed",
 			amount: order.total_amount,
 		};
-		let transactionCalls = 0;
-		const rollbackAfterCheckoutAdapter: typeof kit.adapter = {
-			...kit.adapter,
-			transaction: async (callback) => {
-				transactionCalls += 1;
-				if (transactionCalls !== 2) {
-					return kit.adapter.transaction(callback);
-				}
-				return kit.adapter.transaction(async (transaction) => {
-					await callback(transaction);
+		const rollbackOnCompletion: typeof kit.internalAdapter = {
+			...kit.internalAdapter,
+			async createAuditLog(input) {
+				if (input.object_type === "agent_order")
 					throw new Error("forced checkout completion rollback");
-				});
+				return kit.internalAdapter.createAuditLog(input);
 			},
 		};
 		emittedEvents.length = 0;
 		await expect(
-			handlePaymentCallbackDurable(
+			settleConfiguredPrompt(
+				{ ...context, internalAdapter: rollbackOnCompletion },
 				callback,
-				context,
-				kit.internalAdapter,
-				rollbackAfterCheckoutAdapter,
-				DEFAULT_VERSION,
 			),
 		).rejects.toThrow("forced checkout completion rollback");
 		expect(
 			emittedEvents.some((event) => event.type === "agent_order.updated"),
 		).toBe(false);
 
-		await handlePaymentCallbackDurable(
-			callback,
-			context,
-			kit.internalAdapter,
-			kit.adapter,
-			DEFAULT_VERSION,
-		);
+		await settleConfiguredPrompt(context, callback);
 		const succeededPaymentIntent =
 			await kit.internalAdapter.findPaymentIntentById(paymentIntentId);
 		expect(succeededPaymentIntent?.status).toBe(PaymentIntentStatus.SUCCEEDED);
@@ -668,13 +658,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 				},
 			);
 		expect(failedBenefit?.status).toBe(BenefitGrantStatus.FAILED);
-		await handlePaymentCallbackDurable(
-			callback,
-			context,
-			kit.internalAdapter,
-			kit.adapter,
-			DEFAULT_VERSION,
-		);
+		await settleConfiguredPrompt(context, callback);
 		const retriedBenefit = await kit.internalAdapter.findBenefitGrantByScope(
 			benefit.id,
 			customer.id,
@@ -691,13 +675,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 			"insert into product_benefits (id, product_id, benefit_id) values ($1, $2, $3)",
 			[2, stripPrefix(product.id), stripPrefix(lateBenefit.id)],
 		);
-		await handlePaymentCallbackDurable(
-			callback,
-			context,
-			kit.internalAdapter,
-			kit.adapter,
-			DEFAULT_VERSION,
-		);
+		await settleConfiguredPrompt(context, callback);
 		const retroactiveGrant = await kit.internalAdapter.findBenefitGrantByScope(
 			lateBenefit.id,
 			customer.id,
@@ -722,12 +700,9 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 			},
 		};
 		await expect(
-			handlePaymentCallbackDurable(
+			settleConfiguredPrompt(
+				{ ...context, internalAdapter: failingAuditInternalAdapter },
 				callback,
-				context,
-				failingAuditInternalAdapter,
-				kit.adapter,
-				DEFAULT_VERSION,
 			),
 		).rejects.toThrow("forced repair audit rollback");
 		const orderAfterRepairRollback =
@@ -735,13 +710,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		expect(orderAfterRepairRollback?.status).toBe(
 			AgentOrderStatus.CHECKOUT_CREATED,
 		);
-		await handlePaymentCallbackDurable(
-			callback,
-			context,
-			kit.internalAdapter,
-			kit.adapter,
-			DEFAULT_VERSION,
-		);
+		await settleConfiguredPrompt(context, callback);
 		const repairedCompleteOrder = await kit.internalAdapter.findAgentOrderById(
 			order.id,
 		);
@@ -760,13 +729,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 			"update agent_orders set status = $2 where id = $1",
 			[stripPrefix(order.id), AgentOrderStatus.CHECKOUT_CREATED],
 		);
-		await handlePaymentCallbackDurable(
-			callback,
-			context,
-			kit.internalAdapter,
-			kit.adapter,
-			DEFAULT_VERSION,
-		);
+		await settleConfiguredPrompt(context, callback);
 		const reconciledSession =
 			await kit.internalAdapter.findCheckoutSessionByAgentOrderId(order.id);
 		expect(reconciledSession?.status).toBe(CheckoutSessionStatus.COMPLETE);
@@ -780,6 +743,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 					body: {
 						agent_identity_id: identity.id,
 						customer_id: customer.id,
+						provider: "daraja",
 						authorization_policy_id: policy.id,
 						line_items: [{ price_id: price.id, quantity: 1 }],
 					},
@@ -1164,6 +1128,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 					body: {
 						agent_identity_id: pending.identity.id,
 						customer_id: pending.customer.id,
+						provider: "daraja",
 						authorization_policy_id: pending.policy.id,
 						line_items: [{ price_id: price.id, quantity: 1 }],
 					},
@@ -1279,6 +1244,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 					body: {
 						agent_identity_id: pending.identity.id,
 						customer_id: pending.customer.id,
+						provider: "daraja",
 						authorization_policy_id: pending.policy.id,
 						line_items: pending.quote.line_items.map((item) => ({
 							price_id: item.price_id,
@@ -1373,6 +1339,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		const policyBody = {
 			agent_identity_id: pending.identity.id,
 			name: "Retry policy",
+			allowed_providers: ["daraja"],
 			limits: [{ currency: Currency.KES, max_amount: 1_000 }],
 		};
 		const firstPolicy = await send(
@@ -1392,6 +1359,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		const quoteBody = {
 			agent_identity_id: pending.identity.id,
 			customer_id: pending.customer.id,
+			provider: "daraja",
 			authorization_policy_id: pending.policy.id,
 			line_items: pending.quote.line_items.map((item) => ({
 				price_id: item.price_id,
@@ -1706,6 +1674,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 					body: {
 						agent_identity_id: firstIdentity.id,
 						name: "Owner policy",
+						allowed_providers: ["daraja"],
 						limits: [{ currency: Currency.KES, max_amount: 1_000 }],
 					},
 				})
@@ -1737,6 +1706,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 				body: {
 					agent_identity_id: secondIdentity.id,
 					customer_id: customer.id,
+					provider: "daraja",
 					authorization_policy_id: policy.id,
 					line_items: [{ price_id: price.id, quantity: 1 }],
 				},
@@ -1750,6 +1720,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 			body: {
 				agent_identity_id: "agi_01923f3a-7c2e-7000-8000-000000000001",
 				customer_id: "cus_01923f3a-7c2e-7000-8000-000000000004",
+				provider: "daraja",
 				authorization_policy_id: "agp_01923f3a-7c2e-7000-8000-000000000002",
 				line_items: Array.from(
 					{ length: MAX_CHECKOUT_SESSION_LINE_ITEMS + 1 },

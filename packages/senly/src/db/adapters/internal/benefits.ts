@@ -248,7 +248,7 @@ export const createBenefitsMethods = (
 				return link.id;
 			};
 			const linkedBenefitIds = (
-				await findMany("product_benefits", [
+				await findAll("product_benefits", [
 					{ field: "product_id", value: productId },
 				])
 			).map((link) => link.benefit_id);
@@ -256,7 +256,7 @@ export const createBenefitsMethods = (
 				linkedBenefitIds.length === 0
 					? []
 					: (
-							await findMany("benefits", [
+							await findAll("benefits", [
 								{ field: "id", value: linkedBenefitIds, operator: "in" },
 								{ field: "deleted", value: true },
 							])
@@ -284,7 +284,7 @@ export const createBenefitsMethods = (
 			const benefits =
 				links.length === 0
 					? []
-					: await findMany("benefits", [
+					: await findAll("benefits", [
 							{
 								field: "id",
 								value: links.map((link) => link.benefit_id),
@@ -637,18 +637,18 @@ export const createBenefitsMethods = (
 		},
 
 		findBenefitFulfillmentsByGrant: async (grantId) => {
-			const results = await findMany("benefit_fulfillments", [
+			const results = await findAll("benefit_fulfillments", [
 				{ field: "benefit_grant_id", value: grantId },
 			]);
 			return results.map(benefitFulfillmentResponse);
 		},
 
 		findBenefitFulfillmentsByCustomer: async (customerId) => {
-			const grants = await findMany("benefit_grants", [
+			const grants = await findAll("benefit_grants", [
 				{ field: "customer_id", value: customerId },
 			]);
 			if (grants.length === 0) return [];
-			const results = await findMany("benefit_fulfillments", [
+			const results = await findAll("benefit_fulfillments", [
 				{
 					field: "benefit_grant_id",
 					value: grants.map((grant) => grant.id),
@@ -791,7 +791,7 @@ export const createBenefitsMethods = (
 		},
 
 		findBenefitOauthLinkProviders: async (customerId) => {
-			const results = await findMany("benefit_oauth_links", [
+			const results = await findAll("benefit_oauth_links", [
 				{ field: "customer_id", value: customerId },
 			]);
 			return results.map((link) => link.provider);
@@ -813,7 +813,7 @@ export const createBenefitsMethods = (
 		},
 
 		findBenefitFilesByBenefit: async (benefitId) => {
-			const results = await findMany("benefit_files", [
+			const results = await findAll("benefit_files", [
 				{ field: "benefit_id", value: benefitId },
 			]);
 			return results.map(benefitFileResponse);

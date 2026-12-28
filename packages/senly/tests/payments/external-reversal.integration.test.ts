@@ -1,107 +1,120 @@
-import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
-import {
-	Currency,
-	EventsEnum,
-	PaymentIntentStatus,
-	Transaction,
-	TransactionStatus,
-} from "@senly/shared";
-import {
-	afterAll,
-	beforeAll,
-	beforeEach,
-	describe,
-	expect,
-	test,
-} from "vitest";
+import { Currency, EventsEnum, TransactionStatus } from "@senly/shared";
+import { beforeEach, describe, expect, test } from "vitest";
 
 import { lateCheckoutCreditKey } from "@/core/checkout/late-payment-credit";
 import { creditBalance } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
 import type { InternalAdapter } from "@/core/types/context";
-import type { TestDatabase } from "@/test-support/pg-harness";
+import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
-	createTestDatabase,
-	integrationUnavailableReason,
-} from "@/test-support/pg-harness";
-
-const skip = integrationUnavailableReason();
-
-const writer = { apiVersion: "2026-11-26", requestId: "external-reversal" };
-
-describe.skipIf(skip !== null)(
+	darajaRefundFixture,
+	refundUnavailable,
+} from "@/test-support/daraja-refund";
+describe.skipIf(refundUnavailable !== null)(
 	"recordExternalReversal (real PostgreSQL)",
 	() => {
-		setDefaultTimeout(60_000);
-		let kit: TestDatabase;
-
-		beforeAll(async () => {
-			kit = await createTestDatabase();
-		}, 120_000);
-
-		afterAll(async () => {
-			await kit?.teardown();
-		});
-
-		beforeEach(async () => {
-			await kit.reset();
-		});
-
-		const seedPaidIntent = async (amount: number) => {
-			const customer = await kit.internalAdapter.createCustomer({
-				email: `reversal-${randomUUID()}@example.com`,
-				first_name: "Achieng",
-				phone_number: "+254700000002",
-			});
-			const intent = await kit.internalAdapter.createPaymentIntent({
-				amount,
-				currency: Currency.KES,
-				phone_number: "+254700000002",
-				customer_id: customer.id,
-				provider: "DARAJA",
-			});
-			const receipt = `MPESA_${randomUUID().slice(0, 8)}`;
-			const succeeded =
-				await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
-					intent.id,
-					[PaymentIntentStatus.REQUIRES_CONFIRMATION],
-					{
-						status: PaymentIntentStatus.SUCCEEDED,
-						provider_transaction_id: receipt,
-						completed_at: new Date(),
-					},
-				);
-			expect(succeeded).toBeTruthy();
-			const payment = await kit.internalAdapter.createTransaction({
-				currency: "KES",
-				customer_id: customer.id,
-				payment_intent_id: intent.id,
-				amount,
-				type: Transaction.PAYMENT,
-				status: TransactionStatus.COMPLETED,
-				provider: "DARAJA",
-				provider_reference: receipt,
-			});
-			return { intent, payment };
+		const pay = darajaRefundFixture();
+		let sale: Awaited<ReturnType<typeof pay>>;
+		const writer = {
+			apiVersion: DEFAULT_VERSION,
+			requestId: "external-reversal",
 		};
-
+		beforeEach(async () => {
+			sale = await pay(1000);
+		}, 60000);
+		async function paid() {
+			const { intent } = sale;
+			const [payment] =
+				await sale.ctx.internalAdapter.findTransactionsByPaymentIntent(
+					intent.id,
+				);
+			if (!payment) throw new Error("Expected a captured payment");
+			return { intent, payment };
+		}
 		const transactionStatus = async (id: string) => {
-			const { rows } = await kit.pool.query<{ status: string }>(
+			const { rows } = await sale.database.pool.query<{ status: string }>(
 				"select status from transactions where id = $1",
 				[stripPrefix(id)],
 			);
 			return rows[0]?.status;
 		};
 
+		test("uses the latest attempt provider and keeps the updated payer phone", async () => {
+			const { intent } = await paid();
+			await sale.database.unguardedQuery(
+				["payment_intents"],
+				`update payment_intents set metadata=coalesce(metadata, '{}'::jsonb) || $2::jsonb where id=$1`,
+				[
+					stripPrefix(intent.id),
+					JSON.stringify({
+						_senly_provider: "previous",
+						_senly_phone_number: "+254711111222",
+					}),
+				],
+			);
+			const store = sale.ctx.internalAdapter;
+			expect(await store.findPaymentIntentPayer(intent.id)).toEqual({
+				provider: "mobile",
+				phone_number: "+254711111222",
+			});
+			const result = await recordExternalReversal(
+				store,
+				sale.ctx.adapter,
+				{ paymentIntentId: intent.id, providerReference: "RVS_OWNER" },
+				writer,
+			);
+			expect(result.refund.provider).toBe("mobile");
+		});
+
+		test("keeps an external reversal local to the provider that owns its reference", async () => {
+			const first = await paid();
+			const second = await sale.purchase(1000);
+			const reference = "shared-reference";
+			await sale.database.pool.query(
+				`insert into refunds (id,payment_intent_id,customer_id,provider,provider_reference,reason,amount,currency,status,succeeded_at) values ($1,$2,$3,'other',$4,'EXTERNAL_REVERSAL',1000,'KES','SUCCEEDED',now())`,
+				[
+					randomUUID(),
+					stripPrefix(first.intent.id),
+					stripPrefix(first.intent.customer_id),
+					reference,
+				],
+			);
+			const record = () =>
+				recordExternalReversal(
+					sale.ctx.internalAdapter,
+					sale.ctx.adapter,
+					{ paymentIntentId: second.intent.id, providerReference: reference },
+					writer,
+				);
+			const reversal = await record();
+			expect(reversal.created).toBe(true);
+			expect(reversal.refund.provider).toBe("mobile");
+			expect(await record()).toMatchObject({
+				created: false,
+				refund: { id: reversal.refund.id },
+			});
+			expect(
+				await sale.ctx.internalAdapter.findRefundByProviderReference({
+					provider: "other",
+					reference,
+				}),
+			).toMatchObject({ payment_intent_id: first.intent.id });
+			expect(
+				await sale.ctx.internalAdapter.findRefundByProviderReference({
+					provider: "missing",
+					reference,
+				}),
+			).toBeNull();
+		});
 		test("marks the completed payment REVERSED when the reversal covers the whole intent", async () => {
-			const { intent, payment } = await seedPaidIntent(1000);
+			const { intent, payment } = await paid();
 
 			const reversal = await recordExternalReversal(
-				kit.internalAdapter,
-				kit.adapter,
+				sale.ctx.internalAdapter,
+				sale.ctx.adapter,
 				{ paymentIntentId: intent.id, providerReference: "RVS_FULL" },
 				writer,
 			);
@@ -118,15 +131,15 @@ describe.skipIf(skip !== null)(
 		});
 
 		test("leaves the payment alone when another writer moved it off COMPLETED after the read", async () => {
-			const { intent, payment } = await seedPaidIntent(1000);
+			const { intent, payment } = await paid();
 			const racing: InternalAdapter = {
-				...kit.internalAdapter,
+				...sale.ctx.internalAdapter,
 				findTransactionsByPaymentIntent: async (paymentIntentId) => {
 					const rows =
-						await kit.internalAdapter.findTransactionsByPaymentIntent(
+						await sale.ctx.internalAdapter.findTransactionsByPaymentIntent(
 							paymentIntentId,
 						);
-					await kit.pool.query(
+					await sale.database.pool.query(
 						"update transactions set status = 'FAILED' where id = $1",
 						[stripPrefix(payment.id)],
 					);
@@ -136,7 +149,7 @@ describe.skipIf(skip !== null)(
 
 			const reversal = await recordExternalReversal(
 				racing,
-				kit.adapter,
+				sale.ctx.adapter,
 				{ paymentIntentId: intent.id, providerReference: "RVS_RACE" },
 				writer,
 			);
@@ -151,10 +164,10 @@ describe.skipIf(skip !== null)(
 		});
 
 		test("reverses only what a late-payment credit left refundable", async () => {
-			const { intent } = await seedPaidIntent(1000);
+			const { intent } = await paid();
 			await creditBalance(
-				kit.internalAdapter,
-				kit.adapter,
+				sale.ctx.internalAdapter,
+				sale.ctx.adapter,
 				{
 					customerId: intent.customer_id,
 					type: "ADJUSTMENT",
@@ -167,8 +180,8 @@ describe.skipIf(skip !== null)(
 			);
 
 			const whole = await recordExternalReversal(
-				kit.internalAdapter,
-				kit.adapter,
+				sale.ctx.internalAdapter,
+				sale.ctx.adapter,
 				{
 					paymentIntentId: intent.id,
 					providerReference: "RVS_WHOLE",
@@ -180,8 +193,8 @@ describe.skipIf(skip !== null)(
 				(error: { errorCode?: string }) => error.errorCode,
 			);
 			const rest = await recordExternalReversal(
-				kit.internalAdapter,
-				kit.adapter,
+				sale.ctx.internalAdapter,
+				sale.ctx.adapter,
 				{ paymentIntentId: intent.id, providerReference: "RVS_REST" },
 				writer,
 			);

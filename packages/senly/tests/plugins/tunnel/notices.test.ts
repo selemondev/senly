@@ -43,7 +43,7 @@ describe("reportRelayNotice", () => {
 		expect(report.type).toBe("tunnel.callback_refused");
 		expect(report.timestamp).toBe(arrivedAt);
 		expect(report.message).toBe(
-			"Refused callback /cb from 203.0.113.5 at 2026-11-13T09:15:02.000Z. The source IP is not a Safaricom address.",
+			"Refused callback /cb from 203.0.113.5 at 2026-11-13T09:15:02.000Z. This callback does not allow that source IP.",
 		);
 	});
 
@@ -70,7 +70,7 @@ describe("reportRelayNotice", () => {
 		expect(report.level).toBe("warn");
 		expect(report.type).toBe("tunnel.callback_dropped");
 		expect(report.message).toBe(
-			"Dropped callback /cb that arrived at 2026-11-13T09:15:02.000Z. The queue was full.",
+			"Refused callback /cb at 2026-11-13T09:15:02.000Z with HTTP 503. The queue was full.",
 		);
 	});
 

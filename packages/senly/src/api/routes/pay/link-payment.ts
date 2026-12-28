@@ -1,10 +1,6 @@
 import { ApiError } from "@senly/errors";
 import type { ErrorGuidance } from "@senly/errors/types";
-import {
-	AuditActor,
-	PaymentIntentStatus,
-	toKenyanPhoneNumber,
-} from "@senly/shared";
+import { AuditActor, PaymentIntentStatus } from "@senly/shared";
 import { z } from "zod";
 
 import {
@@ -26,9 +22,12 @@ import {
 	readAttemptRound,
 	type AttemptRoundReader,
 } from "@/core/payments/attempts/attempt-rounds";
+import { normalizePromptPhone } from "@/core/payments/phone";
+import { PAYMENT_PROMPT_LIMIT_EXCEEDED } from "@/core/payments/phone-prompt-limit";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
-import { PAYMENT_PROMPT_LIMIT_EXCEEDED } from "@/core/payments/stk-prompt-limit";
-import { hasStkStatusCheckEnded } from "@/core/payments/stk-status-check";
+import { hasPromptStatusCheckEnded } from "@/core/payments/prompt-status-check";
+import { storedPhone } from "@/core/payments/stored-phone";
+import type { Catalog } from "@/core/providers/types";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type {
 	CheckoutSessionLineAmount,
@@ -93,7 +92,7 @@ export const isPaymentAttemptOpen = async (
 	nowMs: number,
 ) =>
 	!(await isRetryableIntent(reader, intent)) &&
-	!(await hasStkStatusCheckEnded(reader, intent, nowMs));
+	!(await hasPromptStatusCheckEnded(reader, intent, nowMs));
 
 export const isPromptInFlight = async (
 	reader: AttemptRoundReader,
@@ -119,7 +118,7 @@ export const supersedeEndedPrompt = async (
 				const live = await internalAdapter.findPaymentIntentById(intent.id);
 				if (
 					!live ||
-					!(await hasStkStatusCheckEnded(
+					!(await hasPromptStatusCheckEnded(
 						internalAdapter,
 						live,
 						now().getTime(),
@@ -185,17 +184,18 @@ export const refusePromptOnOtherPhone = async (
 };
 
 export const refuseOtherPromptPhone = (
-	storedPhone: string | null | undefined,
+	storedNumber: string | null | undefined,
 	phoneNumber: string,
 	payable: { noun: string; guidance: ErrorGuidance },
 ) => {
 	if (
-		!storedPhone ||
-		(toKenyanPhoneNumber(storedPhone) ?? storedPhone) === phoneNumber
+		!storedNumber ||
+		(storedPhone(storedNumber) ?? storedNumber) ===
+			(storedPhone(phoneNumber) ?? phoneNumber)
 	) {
 		return;
 	}
-	const phone = maskPhoneNumber(storedPhone);
+	const phone = maskPhoneNumber(storedNumber);
 	const error = new ApiError(
 		`A payment prompt for this ${payable.noun} is already waiting on another phone (${phone}).`,
 		"PAYMENT_IN_PROGRESS",
@@ -208,6 +208,8 @@ export const refuseOtherPromptPhone = (
 
 export const requirePaymentPhoneNumber = (
 	body: { phone_number?: unknown } | undefined,
+	currency?: string,
+	catalog?: Catalog,
 ): string => {
 	const parsedPhoneNumber = z.string().safeParse(body?.phone_number);
 	const rawPhoneNumber = parsedPhoneNumber.success
@@ -222,10 +224,10 @@ export const requirePaymentPhoneNumber = (
 		);
 	}
 
-	const phoneNumber = toKenyanPhoneNumber(rawPhoneNumber);
+	const phoneNumber = normalizePromptPhone(rawPhoneNumber, currency, catalog);
 	if (phoneNumber === null) {
 		throw new ApiError(
-			"The phone number is not a Kenyan M-PESA number. Send it as 07XXXXXXXX, 01XXXXXXXX or 2547XXXXXXXX.",
+			"Enter a mobile number supported by the payment provider, including its country code.",
 			"INVALID_PHONE_NUMBER",
 			400,
 		);
@@ -257,7 +259,7 @@ export const paymentPhoneNumberRequestBody = {
 					phone_number: {
 						type: "string",
 						description:
-							"Kenyan M-PESA number in any common shape (07…, 01…, 254…, +254…).",
+							"Mobile number with its country code, or a local number the payment provider accepts.",
 					},
 				},
 				required: ["phone_number"],

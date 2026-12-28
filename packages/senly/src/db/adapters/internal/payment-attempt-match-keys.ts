@@ -1,4 +1,5 @@
 import { SenlyError } from "@senly/errors";
+import { isAuthorizationMatchKey } from "@senly/provider";
 
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
@@ -9,7 +10,6 @@ import {
 } from "@/core/db/adapters/internal/adapter-shared";
 import { addPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
-import { isAuthorizationMatchKey } from "@/core/payments/match-keys";
 import type {
 	InternalAdapter,
 	PaymentAttemptMatchKeyRecord,

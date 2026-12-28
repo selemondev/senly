@@ -14,6 +14,8 @@ import { createSenly } from "@/core/init";
 import { resetRedis } from "@/core/redis";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
+import { DEFAULT_VERSION } from "@/core/utils/version";
+import { emptyAdapterFactory } from "@/test-support/empty-adapter";
 import type { TestRedis } from "@/test-support/redis-harness";
 import {
 	createTestRedis,
@@ -21,27 +23,6 @@ import {
 } from "@/test-support/redis-harness";
 
 const describeRedis = redisUnavailableReason() ? describe.skip : describe;
-
-const studioAdapterFactory = () => ({
-	async create() {
-		throw new Error("studio boot test never reads");
-	},
-	async findOne() {
-		throw new Error("studio boot test never reads");
-	},
-	async findMany() {
-		return { rows: [], total: 0 };
-	},
-	async update() {
-		throw new Error("studio boot test never writes");
-	},
-	async delete() {
-		throw new Error("studio boot test never deletes");
-	},
-	async transaction(fn: () => Promise<void>) {
-		await fn();
-	},
-});
 
 describeRedis("studio-mode boot", () => {
 	const savedStudio = process.env.SENLY_STUDIO;
@@ -88,17 +69,15 @@ describeRedis("studio-mode boot", () => {
 	});
 
 	it("boots the context without registering schedulers", async () => {
-		// SAFETY: the stub adapter implements only the factory shape, which a studio boot never invokes.
 		senly = await createSenly<SenlyOptions>({
-			version: "2026-11-26",
+			version: DEFAULT_VERSION,
 			appName: "studio-boot-test",
 			baseURL: "http://127.0.0.1:0",
-			database: studioAdapterFactory,
+			database: emptyAdapterFactory,
 			redis: ioRedisAdapter({
-				// SAFETY: ioredis' overloaded signatures don't fit the adapter's structural client type, but the client is compatible.
-				client: client as never,
+				client,
 			}),
-		} as never);
+		});
 
 		const queues = await senly.$queues;
 		expect(queues).toBeDefined();
@@ -115,14 +94,13 @@ describeRedis("studio-mode boot", () => {
 			if (nodeEnv === undefined) delete process.env.NODE_ENV;
 			else process.env.NODE_ENV = nodeEnv;
 			expect(() =>
-				// SAFETY: the stub adapter implements only the factory shape; validation refuses before it is used.
 				createSenly<SenlyOptions>({
-					version: "2026-11-26",
+					version: DEFAULT_VERSION,
 					appName: "studio-boot-test",
 					baseURL: "https://billing.example.co.ke",
-					database: studioAdapterFactory,
-					redis: ioRedisAdapter({ client: client as never }),
-				} as never),
+					database: emptyAdapterFactory,
+					redis: ioRedisAdapter({ client }),
+				}),
 			).toThrow(/No client IP source is configured/);
 		},
 	);

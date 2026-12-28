@@ -1,4 +1,8 @@
-import { runAdapterConformance } from "@/test-support/conformance/adapter";
-import { darajaConformanceHarness } from "@/test-support/mpesa/conformance";
+import { describe, test } from "vitest";
 
-runAdapterConformance(darajaConformanceHarness);
+import { darajaConformanceCases } from "@/test-support/mpesa/conformance";
+
+describe("Configured M-PESA provider conformance", () => {
+	for (const entry of darajaConformanceCases())
+		test(entry.name, entry.run, 60_000);
+});

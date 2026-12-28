@@ -35,45 +35,25 @@ import {
 	invoiceArithmetic,
 	taxLiability,
 } from "@/core/invariants";
-import { quantizeToShillingMinorUnits } from "@/core/providers/daraja/money-scale";
 import { handleInvoiceDunningSweep } from "@/core/queue/workers/invoices";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
-import {
-	handleRefundInitiation,
-	handleRefundResult,
-} from "@/core/queue/workers/refunds";
 import { resolveDunningConfig } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import {
-	createDarajaRegistry,
-	createPassThroughBreakers,
-	createTestDarajaAdapter,
-	shutdownBreakers,
-	testDarajaAdapterFor,
-} from "@/test-support/daraja";
-import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
-import {
-	createTestDatabase,
-	integrationUnavailableReason,
-} from "@/test-support/pg-harness";
+import { integrationUnavailableReason } from "@/test-support/pg-harness";
 import type { JsonObject } from "@/test-support/test-clock-harness";
 
-const mpesa = createTestDarajaAdapter({
-	reversalRequest: async () => ({
-		OriginatorConversationID: `oc_${randomUUID()}`,
-		ConversationID: `c_${randomUUID()}`,
-		ResponseCode: "0",
-		ResponseDescription: "Accept the service request successfully.",
-	}),
-});
-const paymentRegistry = createDarajaRegistry(mpesa);
-const breakers = createPassThroughBreakers();
+const {
+	settlementRegistry: paymentRegistry,
+	createSettlementDatabase,
+	settleConfiguredPrompt,
+	settleConfiguredRefund,
+} = await createSettlementFixture("wallet");
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
@@ -84,7 +64,7 @@ const rateLimiters = partialFake<RateLimiters>({
 	delete: passthrough,
 });
 const HOUR_MS = 60 * 60 * 1000;
-const WAVES = 100;
+const WAVES = 200;
 
 const seededRandom = (seed: number) => {
 	let state = seed >>> 0;
@@ -119,10 +99,8 @@ describe.skipIf(skip !== null)(
 		let context: PaymentContext;
 
 		beforeAll(async () => {
-			stubDarajaCollectEnv();
-			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
-			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
-			kit = await createTestDatabase();
+			const secret = randomUUID();
+			kit = await createSettlementDatabase(() => context, secret);
 			await kit.internalAdapter.ensureInvoiceNumberSequence();
 			const queue = { add: async () => ({ id: randomUUID() }) };
 			context = partialFake<PaymentContext & { requestId: string }>({
@@ -136,7 +114,7 @@ describe.skipIf(skip !== null)(
 				},
 				version: DEFAULT_VERSION,
 				appName: "test",
-				secret: "test-instance-secret-0123456789abcdef",
+				secret,
 				dunning: resolveDunningConfig(undefined),
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
@@ -164,8 +142,7 @@ describe.skipIf(skip !== null)(
 
 		afterAll(async () => {
 			vi.restoreAllMocks();
-			vi.unstubAllEnvs();
-			shutdownBreakers(breakers);
+
 			await kit?.teardown();
 		});
 
@@ -292,7 +269,7 @@ describe.skipIf(skip !== null)(
 				const method = await kit.internalAdapter.createPaymentMethod({
 					customer_id: customer.id,
 					payer: { type: "phone", value: phone },
-					provider: "DARAJA",
+					provider: "wallet",
 				});
 				customers.push({ customer, methodId: method.id });
 			}
@@ -382,23 +359,17 @@ describe.skipIf(skip !== null)(
 						: `EVT_${intent.id}_${eventSeq}_${random() < 0.65 ? "ok" : "ko"}`;
 				usedEvents.set(intent.id, [...previous, finalEventId]);
 				const success = finalEventId.endsWith("_ok");
-				await handlePaymentCallbackDurable(
-					{
-						provider: "DARAJA",
-						provider_account_id: "600000",
-						payment_intent_id: intent.id,
-						provider_transaction_id: `ws_CO_${intent.id}`,
-						provider_event_id: finalEventId,
-						provider_event_payload_hash: `hash_${finalEventId}`,
-						result_code: success ? 0 : 1032,
-						result_description: success ? "Success" : "Cancelled",
-						amount: quantizeToShillingMinorUnits(intent.amount),
-					},
-					context,
-					kit.internalAdapter,
-					kit.adapter,
-					DEFAULT_VERSION,
-				);
+				await settleConfiguredPrompt(context, {
+					provider: "wallet",
+					provider_account_id: "600000",
+					payment_intent_id: intent.id,
+					provider_transaction_id: `ws_CO_${intent.id}`,
+					provider_event_id: finalEventId,
+					provider_event_payload_hash: `hash_${finalEventId}`,
+					result_code: success ? 0 : 1032,
+					result_description: success ? "Success" : "Cancelled",
+					amount: intent.amount,
+				});
 			};
 
 			const refund = async (
@@ -426,39 +397,12 @@ describe.skipIf(skip !== null)(
 			};
 
 			const settleRefund = async (refundId: string) => {
-				await handleRefundInitiation(
-					{
-						refund_id: refundId,
-						provider: "DARAJA",
-						provider_account_id: "600000",
-					},
+				await settleConfiguredRefund(
 					context,
-					kit.internalAdapter,
-					kit.adapter,
-					DEFAULT_VERSION,
-					breakers,
-					testDarajaAdapterFor(mpesa),
-				);
-				const success = random() < 0.7;
-				const eventId = `REV_${refundId}_${success ? "ok" : randomUUID()}`;
-				await handleRefundResult(
-					{
-						refund_id: refundId,
-						provider: "DARAJA",
-						provider_account_id: "600000",
-						provider_event_id: eventId,
-						provider_event_payload_hash: `hash_${eventId}`,
-						result_code: success ? 0 : 1,
-						result_description: success ? "Success" : "Declined",
-						provider_transaction_id: success ? `REV_${refundId}` : undefined,
-					},
-					context,
-					kit.internalAdapter,
-					kit.adapter,
-					DEFAULT_VERSION,
+					refundId,
+					random() < 0.7 ? "succeeded" : "failed",
 				);
 			};
-
 			const sweep = async () => {
 				await handleInvoiceDunningSweep(
 					context,

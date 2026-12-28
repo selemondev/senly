@@ -6,24 +6,16 @@ import {
 	Product,
 	SubscriptionStatus,
 } from "@senly/shared";
-import {
-	afterAll,
-	afterEach,
-	beforeAll,
-	describe,
-	expect,
-	it,
-	vi,
-} from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import * as simulatorFetch from "@/core/providers/daraja/simulator/fetch";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import {
-	createTestClockApp,
 	testClockUnavailable,
 	type TestClockApp,
 } from "@/test-support/test-clock-harness";
+
+import { createClockBillingApp } from "./clock-prompts";
 
 const skip = testClockUnavailable();
 const PRO = 150_000;
@@ -31,16 +23,6 @@ const START = new Date("2030-01-01T07:00:00Z");
 const PERIOD_END = new Date("2030-02-01T07:00:00Z");
 const RENEWED_AT = new Date("2030-02-01T07:00:01Z");
 const HOUR_MS = 60 * 60 * 1000;
-const STK_PUSH_PATH = "/mpesa/stkpush/v1/processrequest";
-const INVALID_CREDENTIALS = {
-	data: null,
-	error: {
-		status: 400,
-		statusText: "Bad Request",
-		errorCode: "400.008.01",
-		errorMessage: "Invalid credentials",
-	},
-};
 
 type Subscription = { id: string; status: string };
 type InvoiceRow = {
@@ -59,20 +41,10 @@ describe.skipIf(skip !== null)(
 		let refused = 0;
 
 		beforeAll(async () => {
-			app = await createTestClockApp();
-			const original = simulatorFetch.createSimulatorFetch;
-			vi.spyOn(simulatorFetch, "createSimulatorFetch").mockImplementation(
-				(deps) => {
-					const inner = original(deps);
-					return async (path: string, init?: { body?: string }) => {
-						if (refusePrompts && path === STK_PUSH_PATH) {
-							refused += 1;
-							return INVALID_CREDENTIALS;
-						}
-						return inner(path, init);
-					};
-				},
-			);
+			app = await createClockBillingApp(undefined, () => {
+				if (refusePrompts) refused += 1;
+				return refusePrompts;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -112,7 +84,7 @@ describe.skipIf(skip !== null)(
 				{
 					customer_id: customer.id,
 					phone_number: phone,
-					provider: "DARAJA",
+					provider: "daraja",
 				},
 			);
 			expect(method.status, JSON.stringify(method.json)).toBeLessThan(300);

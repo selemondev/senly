@@ -22,12 +22,6 @@
       ],
       "@senlys/core/errors": ["../../packages/senly/dist/errors/index.d.ts"],
       "@senlys/core/logger": ["../../packages/senly/dist/logger/index.d.ts"],
-      "@senlys/core/daraja": [
-        "../../packages/senly/dist/providers/daraja/register-paybill-urls.d.ts"
-      ],
-      "@senlys/core/dev-chains": [
-        "../../packages/senly/dist/providers/stablecoins/solana/local.d.ts"
-      ],
       "@senlys/core/security": [
         "../../packages/senly/dist/security/index.d.ts"
       ],
@@ -72,6 +66,21 @@
       "@senlys/mcp": ["../../packages/mcp/dist/index.d.ts"],
       "@senlys/react": ["../../packages/react/dist/index.d.ts"],
       "@senlys/react/wallets/*": ["../../packages/react/dist/wallets/*.d.ts"],
+      "@senlys/provider/daraja": [
+        "../../packages/provider/dist/daraja/index.d.ts"
+      ],
+      "@senlys/provider/paystack": [
+        "../../packages/provider/dist/paystack/index.d.ts"
+      ],
+      "@senlys/provider/testing": ["../../packages/provider/dist/testing.d.ts"],
+      "@senlys/provider/evm": ["../../packages/provider/dist/evm/index.d.ts"],
+      "@senlys/provider/solana": [
+        "../../packages/provider/dist/solana/index.d.ts"
+      ],
+      "@senlys/provider/tron": ["../../packages/provider/dist/tron/index.d.ts"],
+      "@senlys/provider/dev-chains": [
+        "../../packages/provider/dist/stablecoins/solana/local.d.ts"
+      ],
       "@senlys/redis": ["../../packages/redis/dist/index.d.ts"],
       "@senlys/redis/ioredis-adapter": [
         "../../packages/redis/dist/ioredis-adapter.d.ts"

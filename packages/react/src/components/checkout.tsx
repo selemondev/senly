@@ -488,6 +488,24 @@ function clientPaymentMethods(
 ): CheckoutPaymentMethod[] {
 	const methods: CheckoutPaymentMethod[] = [];
 	for (const option of options) {
+		if (option.type === "free") {
+			methods.push({
+				id: "free",
+				kind: "free",
+				label: CHECKOUT_DEFAULTS.noPaymentRequiredTitle,
+				currency: option.currency,
+			});
+			continue;
+		}
+		if (option.type === "hosted") {
+			methods.push({
+				id: option.id,
+				kind: "hosted",
+				label: option.label,
+				currency: option.currency,
+			});
+			continue;
+		}
 		const kind = option.type === "mobile_money" ? "mobile-money" : "stablecoin";
 		if (methods.some((method) => method.kind === kind)) continue;
 		const label = checkoutMethodLabel(
@@ -864,6 +882,10 @@ export function Checkout({
 	useLayoutEffect(() => {
 		if (!client) sendFlow(PAYMENT_FLOW_STATUS_EVENT[status]);
 	}, [client, status, sendFlow]);
+	useEffect(() => {
+		if (client && clientOptions?.pending)
+			submission.resume(client, updateSubmission);
+	}, [client, clientOptions?.pending, submission]);
 	const mobileAttempt =
 		clientSnapshot?.attempt?.type === "mobile_money"
 			? clientSnapshot.attempt
@@ -1800,7 +1822,9 @@ export function Checkout({
 															</span>
 														) : null}
 													</label>
-													{method.kind === "saved" ? null : method.kind ===
+													{method.kind === "saved" ||
+													method.kind === "hosted" ||
+													method.kind === "free" ? null : method.kind ===
 													  "stablecoin" ? (
 														client ? (
 															<MethodCollapse open={open}>
@@ -2022,6 +2046,7 @@ export function Checkout({
 												{paymentMethodLabel ??
 													stablecoinReceipt?.paidWith ??
 													paidWith ??
+													clientOptions?.pending?.label ??
 													selectedMethod.label}
 											</dd>
 										</div>

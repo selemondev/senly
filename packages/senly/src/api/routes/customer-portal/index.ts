@@ -42,7 +42,6 @@ import {
 	customerPortalPaymentMethodConfirmationResponseSchema,
 	customerPortalPaymentMethodCreateRequestSchema,
 	customerPortalPaymentMethodRequestSchema,
-	customerPortalPaymentMethodResponseSchema,
 	customerPortalSessionCreateRequestSchema,
 	customerPortalSessionCreateResponseSchema,
 	customerPortalSessionListRequestSchema,
@@ -573,10 +572,10 @@ export const listCustomerPortalPaymentMethods = (rateLimiter: RateLimiters) =>
 			metadata: {
 				public: true,
 				openapi: openapi({
-					summary: "List the customer's M-PESA numbers",
+					summary: "List the customer's payment phone numbers",
 					tags: [TAG],
 					description:
-						"List the customer's saved M-PESA numbers, masked, and mark the default.",
+						"List the customer's saved phone numbers in masked form and identify the default.",
 					parameters: [tokenParameter],
 					responses: {
 						"200": {
@@ -609,19 +608,20 @@ export const createCustomerPortalPaymentMethod = (rateLimiter: RateLimiters) =>
 				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as CustomerPortalPaymentMethodCreateRequest },
 				openapi: openapi({
-					summary: "Add an M-PESA number",
+					summary: "Add a payment phone number",
 					tags: [TAG],
 					description:
-						"Add an M-PESA number. A number already saved becomes the default again at once. A new number gets a KES 1 STK push that the phone owner approves. Subscriptions charged automatically keep their current number until the approval, then move to the new number, which becomes the default. GET /customer_portal/:token/payment_methods lists the number once approved.",
+						"A saved phone number becomes the default immediately. For a new number, the phone owner must approve a payment. The response includes the amount and currency. After approval, the number becomes the default, subscriptions with automatic charges switch to it, and GET /customer_portal/:token/payment_methods lists it.",
 					parameters: [tokenParameter],
 					responses: {
 						"201": {
-							description: "Saved M-PESA number made the default",
+							description: "Saved phone number made the default",
 							headers: { ...commonHeaders },
-							content: inline(customerPortalPaymentMethodResponseSchema),
+							content: ref("CustomerPortalPaymentMethod"),
 						},
 						"202": {
-							description: "KES 1 STK push sent to the new number",
+							description:
+								"Payment confirmation pending for the new phone number",
 							headers: { ...commonHeaders },
 							content: inline(
 								customerPortalPaymentMethodConfirmationResponseSchema,
@@ -629,7 +629,7 @@ export const createCustomerPortalPaymentMethod = (rateLimiter: RateLimiters) =>
 						},
 						"400": errorResponseOpenApi(
 							400,
-							"The phone number is missing or invalid, or M-PESA is inactive on this server",
+							"The phone number is missing or invalid, or the payment method is inactive on this server",
 							[
 								"PHONE_NUMBER_REQUIRED",
 								"INVALID_PHONE_NUMBER",
@@ -666,14 +666,14 @@ export const setCustomerPortalDefaultPaymentMethod = (
 			metadata: {
 				public: true,
 				openapi: openapi({
-					summary: "Make an M-PESA number the default",
+					summary: "Choose the default payment phone number",
 					tags: [TAG],
 					description:
-						"Make one of the customer's saved M-PESA numbers the default. Subscriptions charged automatically move to it.",
+						"Make one of the customer's saved phone numbers the default. Subscriptions charged automatically move to it.",
 					parameters: [tokenParameter],
 					responses: {
 						"200": {
-							description: "Default M-PESA number changed",
+							description: "Default payment phone number changed",
 							headers: { ...commonHeaders },
 							content: ref("CustomerPortalPaymentMethod"),
 						},

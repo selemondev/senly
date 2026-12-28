@@ -27,8 +27,8 @@ const VERSION_ORDER = Object.keys(SCHEMA_VERSION_REGISTRY).sort((left, right) =>
 	left.localeCompare(right),
 ) as ApiVersion[];
 
-export const LATEST_VERSION: ApiVersion = VERSION_ORDER.at(-1)!;
-export const DEFAULT_VERSION: ApiVersion = LATEST_VERSION;
+export const LATEST_VERSION = "2026-12-27" satisfies ApiVersion;
+export const DEFAULT_VERSION = LATEST_VERSION;
 
 export const isValidVersion = (version: string): version is ApiVersion =>
 	VERSION_ORDER.some((supported) => supported === version);
@@ -46,6 +46,6 @@ export const assertSupportedApiVersion = (
 	}
 	if (isValidVersion(version)) return version;
 	throw new SenlyError(
-		`Unsupported API version "${version}". This version of Senly serves API version "${LATEST_VERSION}" only. See the Senly upgrade guide before updating options.version to "${LATEST_VERSION}".`,
+		`Unsupported API version "${version}". Supported API versions: ${VERSION_ORDER.join(", ")}. See the Senly upgrade guide before updating options.version to "${LATEST_VERSION}".`,
 	);
 };

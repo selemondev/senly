@@ -1,10 +1,9 @@
-import { describe, expect, it } from "vitest";
-
 import {
 	darajaCallbackSourceIps,
 	PROVIDER_CATALOG,
-} from "@/core/providers/catalog";
-import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
+} from "@senly/provider/catalog";
+import { isAllowedDarajaCallbackIp } from "@senly/provider/daraja/protocol";
+import { describe, expect, it } from "vitest";
 
 const BUILT_IN = "196.201.214.200";
 const ADDED = "196.201.214.210";
@@ -132,7 +131,7 @@ describe("DARAJA_API_URL and callback source addresses", () => {
 				DARAJA_ENVIRONMENT: "production",
 				DARAJA_API_URL: "https://daraja-proxy.acme.test",
 			}),
-		).toEqual([]);
+		).toMatchObject([{ code: "DARAJA_API_URL_INVALID" }]);
 	});
 
 	it.each(["not a url", "ftp://127.0.0.1", "http://user:pass@127.0.0.1:8989"])(

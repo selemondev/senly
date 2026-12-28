@@ -1,151 +1,93 @@
-import { setDefaultTimeout } from "bun:test";
+import { randomUUID } from "node:crypto";
 
-import {
-	afterAll,
-	beforeAll,
-	beforeEach,
-	describe,
-	expect,
-	test,
-	vi,
-} from "vitest";
+import { Currency } from "@senly/shared";
+import { describe, expect, test } from "vitest";
 
-import { ProviderRegistry } from "@/core/payments/provider-registry";
+import { addPortalPaymentMethod } from "@/core/customer-portal/payment-method-confirmation";
+import { createPortalSession } from "@/core/customer-portal/session";
 import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
-import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
-import { DEFAULT_VERSION } from "@/core/utils/version";
-import {
-	createTestDarajaAdapter,
-	TEST_DARAJA_SETTINGS,
-} from "@/test-support/daraja";
 import { MIGRATED_ENGINES } from "@/test-support/migrated-database";
 import { integrationUnavailableReason } from "@/test-support/mysql-harness";
+import { redisUnavailableReason } from "@/test-support/redis-harness";
 
-import type { StkHarness } from "./stk-harness";
-import { AMOUNT, startStkHarness } from "./stk-harness";
+import { promptMerchant } from "./configured-stk";
 
-const PHONE = "+254708374149";
-const BUSINESS_SHORT_CODE = "600321";
-const TILL = "5123456";
-const QUERY_RECEIPT = "TKTILLSQ01";
-
-const tillRegistry = () => {
-	const daraja = createTestDarajaAdapter(undefined, {
-		...TEST_DARAJA_SETTINGS,
-		stkTarget: { transactionType: "till", tillNumber: TILL },
-		collect: {
-			...TEST_DARAJA_SETTINGS.collect,
-			businessShortCode: BUSINESS_SHORT_CODE,
-		},
-	});
-	if (!daraja.collect) {
-		throw new Error("the Daraja test adapter has no collect port");
-	}
-	return new ProviderRegistry().register({
-		...daraja,
-		collect: {
-			...daraja.collect,
-			query: async () => ({
-				status: "succeeded",
-				receipt: QUERY_RECEIPT,
-				amount: BigInt(AMOUNT),
-				payer: PHONE.slice(1),
-				raw: {},
-			}),
-		},
-	});
-};
-
-describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
+describe
+	.skipIf((integrationUnavailableReason() ?? redisUnavailableReason()) !== null)
+	.each(MIGRATED_ENGINES)(
 	"a till merchant's M-PESA rows carry the business short code on %s",
 	(engine) => {
-		setDefaultTimeout(60_000);
-		let h: StkHarness;
-
-		beforeAll(async () => {
-			h = await startStkHarness(engine, "till-account", tillRegistry());
-			vi.stubEnv("DARAJA_TRANSACTION_TYPE", "till");
-			vi.stubEnv("DARAJA_TILL_NUMBER", TILL);
-		}, 300_000);
-
-		afterAll(async () => {
-			await h?.teardown();
-		}, 60_000);
-
-		beforeEach(async () => {
-			await h.reset();
-		});
-
-		const receiverOf = async (receipt: string) =>
-			(
-				await h.db.internal.findPaymentReceiptByProviderTransactionId(
-					"DARAJA",
-					"mpesa",
-					receipt,
-				)
-			)?.account;
-
-		test("an invoice prompt attempt and its verified callback receipt carry the business short code, not the till", async () => {
-			const checkoutRequestId = "ws_CO_TILL_CALLBACK";
-			const receipt = "TKTILLCB01";
-			const { invoiceId, methodId } = await h.openInvoice(PHONE);
-			await h.payOpenInvoice(invoiceId, methodId);
-			h.pushPlans.push({ kind: "accept", checkoutRequestId });
-			await h.runInitiations();
-			const [intent] =
-				await h.db.internal.findPaymentIntentsByInvoice(invoiceId);
-			const [attempt] = await h.attemptsOf(intent!.id);
-			expect(attempt?.account).toBe(BUSINESS_SHORT_CODE);
-
-			const callback: PaymentCallbackJobData = {
-				provider: "DARAJA",
-				provider_account_id: BUSINESS_SHORT_CODE,
-				payment_intent_id: intent!.id,
-				provider_transaction_id: checkoutRequestId,
-				provider_event_id: `EVT_${checkoutRequestId}`,
-				provider_event_payload_hash: `hash_${checkoutRequestId}`,
-				provider_receipt_number: receipt,
-				amount: AMOUNT,
-				result_code: 0,
-				result_description: "Success",
-			};
-			for (const data of [callback, { ...callback, receipt_verified: true }]) {
-				await handlePaymentCallbackDurable(
-					data,
-					h.context,
-					h.db.internal,
-					h.db.adapter,
-					DEFAULT_VERSION,
-				);
-			}
-
-			expect(await receiverOf(receipt)).toBe(BUSINESS_SHORT_CODE);
-		});
-
-		test("an API confirm attempt and its status-query receipt carry the business short code, not the till", async () => {
-			const id = await h.createIntent(PHONE);
-			await h.confirm(id);
-			h.pushPlans.push({
-				kind: "accept",
-				checkoutRequestId: "ws_CO_TILL_QUERY",
+		const merchant = promptMerchant(engine, "600321", "5123456");
+		test("an invoice prompt and its verified callback receipt carry the business short code", async () => {
+			await merchant().settle("invoice", "+254708374149", "TKTILLCB01");
+		}, 60000);
+		test("an API confirm and its query-confirmed receipt carry the business short code", async () => {
+			await merchant().settle("intent", "+254708374150", "TKTILLSQ01");
+		}, 60000);
+		test("a verified portal prompt saves one new default and a retry respects a later change", async () => {
+			const { context, createCustomer, answer, deps } = merchant();
+			const store = context.internalAdapter;
+			const customer = await createCustomer("+254708374151");
+			const old = await store.createPaymentMethod({
+				customer_id: customer.id,
+				payer: { type: "phone", value: "+254708374151" },
+				provider: "daraja",
 			});
-			await h.runInitiations();
-			const [attempt] = await h.attemptsOf(id);
-			expect(attempt?.account).toBe(BUSINESS_SHORT_CODE);
-
-			await handleAttemptCheck(
-				{ attempt_id: attempt!.id, network: "mpesa" },
+			await store.updateCustomer(customer.id, {
+				default_payment_method: old.id,
+			});
+			const current = async () =>
+				(await store.findCustomerById(customer.id))?.default_payment_method;
+			const session = await createPortalSession(
+				{ context },
 				{
-					context: h.context,
-					adapter: h.db.adapter,
-					internalAdapter: h.db.internal,
-					queues: h.queues,
-					apiVersion: DEFAULT_VERSION,
+					customer_id: customer.id,
+					expires_in: 900,
 				},
 			);
-
-			expect(await receiverOf(QUERY_RECEIPT)).toBe(BUSINESS_SHORT_CODE);
-		});
+			const phone = "+254708374152";
+			const pending = await addPortalPaymentMethod(
+				{ context },
+				{ customer, sessionId: session.id, expiresAt: session.expires_at },
+				{ phone_number: phone },
+			);
+			if (pending.status !== 202)
+				throw new Error("Missing confirmation prompt");
+			expect(await current()).toBe(old.id);
+			const id = pending.body.payment_intent_id;
+			await answer(id, "ws_CO_TILLPORTAL", phone, "TKTILLPM01");
+			const saved = await store.findPaymentMethodByCustomerPayer(customer.id, {
+				type: "phone",
+				value: phone,
+			});
+			expect(saved?.provider).toBe("daraja");
+			expect(await current()).toBe(saved?.id);
+			await store.updateCustomer(customer.id, {
+				default_payment_method: old.id,
+			});
+			const attempt = (await store.findPaymentIntentById(id))!.latest_attempt!;
+			await handleAttemptCheck(
+				{ attempt_id: attempt.id, network: "mpesa" },
+				deps,
+			);
+			expect(await current()).toBe(old.id);
+			expect(
+				await store.findPaymentMethodsByCustomer(customer.id),
+			).toHaveLength(2);
+		}, 60000);
+		test("API payments cannot impersonate portal confirmations through metadata", async () => {
+			const { billing, createCustomer } = merchant();
+			const customer = await createCustomer("+254708374153");
+			const intent = await billing.paymentIntents.create(
+				{
+					customer_id: customer.id,
+					currency: Currency.KES,
+					amount: 100,
+					metadata: { kind: "payment_method_confirmation", order: "A-7" },
+				},
+				{ idempotencyKey: randomUUID() },
+			);
+			expect(intent.metadata).toEqual({ order: "A-7" });
+		}, 60000);
 	},
 );

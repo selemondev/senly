@@ -8,6 +8,7 @@ import {
 
 import type { DomainContext } from "../src/lanes/domain";
 import {
+	DETAIL_RELATED_LIMIT,
 	deliveryListQuerySchema,
 	eventListQuerySchema,
 	paymentIntentListQuerySchema,
@@ -18,6 +19,7 @@ import {
 	readCustomerDetail,
 	readEventDetail,
 	readEvents,
+	readRefundTarget,
 	readPaymentIntentDetail,
 	readPaymentIntents,
 	readTransactionDetail,
@@ -571,13 +573,89 @@ describe.skipIf(skip !== null)(
 			expect(back.hasMore).toBe(false);
 		});
 
+		it("uses only the configured network and settled asset to allow refunds", async () => {
+			const configured = (
+				assetId: string,
+				refunds: "recorded" | "provider" | "none",
+				partialRefunds: boolean,
+				step = 100n,
+				decimals = 2,
+				externalReversals = true,
+			): DomainContext => ({
+				...ctx,
+				paymentRegistry: {
+					...MPESA_REGISTRY,
+					has: (provider, clock) => provider === "DARAJA" && clock === null,
+					adapter: () => ({
+						describe: () => ({
+							refunds,
+							partialRefunds,
+							networks: [
+								{
+									id: "mpesa",
+									externalReversals,
+									assets: [
+										{ id: assetId, symbol: "KES", unit: "KES", step, decimals },
+									],
+								},
+							],
+						}),
+					}),
+				},
+			});
+			const id = `pi_${INTENT[0]}`;
+			const read = (...args: Parameters<typeof configured>) =>
+				readPaymentIntentDetail(configured(...args), id);
+			const registered = configured("KES", "provider", true);
+			const page = await readPaymentIntents(
+				registered,
+				paymentIntentListQuerySchema.parse({}),
+			);
+			expect(page.data.find((row) => row.id === id)?.supportsRefunds).toBe(
+				true,
+			);
+			expect((await readRefundTarget(registered, id))?.mode).toBe("provider");
+			expect(
+				await readRefundTarget(
+					{
+						...registered,
+						internalAdapter: {
+							...registered.internalAdapter,
+							findPaymentIntentPayer: async () => ({ provider: "OTHER" }),
+						},
+					},
+					id,
+				),
+			).toBeNull();
+			expect(
+				(await read("KES", "provider", true, 15n, 3)).refundTarget?.step,
+			).toBe(3);
+			expect(
+				(await read("KES", "provider", true, 100n, 2, false)).refundTarget
+					?.externalReversal,
+			).toBe(false);
+			expect((await read("USD", "provider", true)).refundTarget).toBeNull();
+			expect((await read("KES", "none", true)).refundTarget).toBeNull();
+			expect((await read("KES", "recorded", false)).refundTarget).toMatchObject(
+				{ mode: "recorded", partialRefunds: false, externalReversal: false },
+			);
+			expect((await read("KES", "provider", true)).refundTarget).toMatchObject({
+				mode: "provider",
+				step: 100,
+				partialRefunds: true,
+				externalReversal: true,
+			});
+		});
+
 		it("joins the intent detail: timeline events, transactions, no refunds", async () => {
 			const detail = await readPaymentIntentDetail(ctx, `pi_${INTENT[0]}`);
 
 			expect(detail.intent.id).toBe(`pi_${INTENT[0]}`);
 			expect(detail.intent.status).toBe("SUCCEEDED");
+			expect(detail.refundTarget).toBeNull();
 			expect(detail.intent.completedAt).not.toBeNull();
 			expect(detail.intent.currency).toBe("KES");
+			expect(detail.attempts[0]?.payer?.display).toBe("07••••0001");
 
 			expect(detail.events).toHaveLength(1);
 			expect(detail.events[0]?.type).toBe("payment_intent.succeeded");
@@ -592,6 +670,74 @@ describe.skipIf(skip !== null)(
 			expect(detail.refunds).toEqual([]);
 			expect(detail.invoice).toBeNull();
 			expect(detail.checkoutSessionId).toBeNull();
+		});
+
+		it("keeps a hosted reference separate from chain facts and payment actions", async () => {
+			const id = uuid("1901");
+			const createdAt = at(5 * HOUR);
+			await kit.pool.query(
+				`insert into payment_intents
+				 (id, customer_id, amount, currency, status, created_at, updated_at)
+				 select $1, customer_id, 2500, 'USD', 'PROCESSING', $2, $2 from payment_intents where id = $3`,
+				[id, createdAt, INTENT[0]],
+			);
+			await kit.pool.query(
+				`insert into payment_attempts
+				 (id, payment_intent_id, provider, network, account, flow, status, provider_reference,
+				  amount, currency, asset_id, asset_symbol, asset_decimals, asset_unit, asset_amount,
+				  asset_amount_received, raw, next_action, created_at, updated_at)
+				 values ($1, $1, 'gateway', 'card', 'studio', 'HOSTED', 'PENDING', 'order-42',
+				  2500, 'USD', 'USD', 'USD', 2, 'USD', 2500, 2500, $2, $3, $4, $4)`,
+				[
+					id,
+					JSON.stringify({
+						transaction: "txn-42",
+						sender: "private",
+						explorer_url: "https://example.org",
+					}),
+					JSON.stringify({ type: "popup", accessCode: "secret" }),
+					createdAt,
+				],
+			);
+			await kit.pool.query(
+				`insert into payment_attempts
+				 (id, payment_intent_id, provider, network, account, flow, status, amount, currency,
+				  asset_id, asset_symbol, asset_decimals, asset_unit, asset_amount, created_at, updated_at)
+				 select gen_random_uuid(), $1, 'old', 'phone', 'studio', 'PUSH_PROMPT', 'FAILED',
+				  2500, 'USD', 'USD', 'USD', 2, 'USD', 2500, $2::timestamp - n * interval '1 minute', $2
+				 from generate_series(1, $3::int) n`,
+				[id, createdAt, DETAIL_RELATED_LIMIT],
+			);
+			const detail = await readPaymentIntentDetail(ctx, `pi_${id}`);
+			expect(detail.attempts.at(-1)).toMatchObject({
+				providerReference: "order-42",
+				payer: null,
+				transactionHash: null,
+				disputeFacts: null,
+				paymentLine: { text: "order-42", explorerUrl: null },
+			});
+			expect(JSON.stringify(detail.attempts)).not.toContain("secret");
+			expect(detail.attemptsTruncated).toBe(true);
+			expect(detail.attempts).toHaveLength(DETAIL_RELATED_LIMIT);
+			await kit.pool.query(
+				`update payment_attempts set status = 'SUCCEEDED', provider_reference = 'first-success', raw = $2
+				 where id = (select id from payment_attempts where payment_intent_id = $1 order by created_at limit 1)`,
+				[
+					id,
+					JSON.stringify({
+						checkout_request_id: "first-success",
+						merchant_request_id: "request-1",
+						configured_charge: "sealed-action",
+					}),
+				],
+			);
+			const retried = await readPaymentIntentDetail(ctx, `pi_${id}`);
+			expect(retried.attempts[0]?.providerReference).toBe("first-success");
+			expect(retried.attempts.at(-1)?.providerReference).toBe("order-42");
+			expect(retried.intent.providerMetadata).toMatchObject({
+				merchant_request_id: "request-1",
+			});
+			expect(JSON.stringify(retried)).not.toContain("sealed-action");
 		});
 
 		it("reads a chain attempt's transaction hash, links it to the network's explorer and shows the receiving address the buyer was given", async () => {
@@ -622,7 +768,11 @@ describe.skipIf(skip !== null)(
 				  $2::jsonb, $3::jsonb, $4, $4)`,
 				[
 					chainIntent,
-					JSON.stringify({ receipt: `${hash}:0`, transaction: hash }),
+					JSON.stringify({
+						receipt: `${hash}:0`,
+						transaction: hash,
+						explorer_url: "https://untrusted.example",
+					}),
 					JSON.stringify({
 						type: "send_transfer",
 						network: "base",
@@ -636,6 +786,11 @@ describe.skipIf(skip !== null)(
 					createdAt,
 				],
 			);
+			const withoutExplorer = await readPaymentIntentDetail(
+				ctx,
+				`pi_${chainIntent}`,
+			);
+			expect(withoutExplorer.attempts[0]?.paymentLine?.explorerUrl).toBeNull();
 			const detail = await readPaymentIntentDetail(
 				{
 					...ctx,
@@ -664,6 +819,92 @@ describe.skipIf(skip !== null)(
 					explorerUrl: `https://basescan.org/tx/${hash}`,
 				},
 			});
+		});
+
+		it("keeps each transaction tied to its own attempt across providers and retries", async () => {
+			const id = uuid("1910");
+			const buyer = await kit.internalAdapter.createCustomer({
+				email: "retry@example.com",
+				first_name: "Studio",
+				last_name: "Buyer",
+			});
+			const customer = buyer.id.slice("cus_".length);
+			await kit.pool.query(
+				`insert into payment_intents (id, customer_id, amount, currency, status, completed_at, created_at, updated_at)
+				 values ($1, $2, 700, 'USD', 'SUCCEEDED', $3, $3, $3)`,
+				[id, customer, at(6 * HOUR)],
+			);
+			const flows = [
+				"HOSTED",
+				"POPUP",
+				"PAYER_TRANSFER",
+				"UNSOLICITED",
+			] as const;
+			for (const [i, flow] of flows.entries()) {
+				const key = uuid(String(1911 + i));
+				const gateway = i === 0 ? "paystack" : "other";
+				const ref = `ORDER0000${i}`;
+				const time = at(6 * HOUR + i * MINUTE);
+				await kit.pool.query(
+					`insert into payment_attempts (id, payment_intent_id, provider, network, account, flow, status,
+					  provider_reference, amount, currency, asset_id, asset_symbol, asset_decimals, asset_unit,
+					  asset_amount, payer_type, payer_identifier, created_at, updated_at)
+					 values ($1, $2, $3, 'checkout', 'studio', $4, $5, $6, 700, 'USD', 'USD', 'USD', 2, 'USD',
+					  700, $7, $8, $9, $9)`,
+					[
+						key,
+						id,
+						gateway,
+						flow,
+						i === 3 ? "SUCCEEDED" : "FAILED",
+						ref,
+						i === 2 ? "address" : null,
+						i === 2 ? "0x1234567890" : null,
+						time,
+					],
+				);
+				await kit.pool.query(
+					`insert into transactions (id, customer_id, payment_intent_id, amount, currency, type, status,
+					  provider, provider_reference, created_at, updated_at)
+					 values ($1, $2, $3, 700, $8, 'PAYMENT', $4, $5, $6, $7, $7)`,
+					[
+						key,
+						customer,
+						id,
+						i === 3 ? "COMPLETED" : "FAILED",
+						gateway,
+						ref,
+						time,
+						i === 0 ? "JPY" : "USD",
+					],
+				);
+			}
+			await kit.pool.query(
+				`update payment_intents set latest_attempt_id = $1 where id = $2`,
+				[uuid("1914"), id],
+			);
+			await kit.pool.query(
+				`insert into provider_callbacks
+				 (currency, id, provider, route, kind, headers, outcome, provider_reference, payment_intent_id, created_at, updated_at)
+				 values ('USD', $1, 'other', '/callbacks/other', 'stk', '{}', 'processed', 'ORDER00001', $2, $3, $3)`,
+				[uuid("1915"), id, at(7 * HOUR)],
+			);
+			const page = await readTransactions(
+				ctx,
+				transactionListQuerySchema.parse({}),
+			);
+			for (const [i, flow] of flows.entries()) {
+				const transaction = page.data.find(
+					(row) => row.id === `txn_${uuid(String(1911 + i))}`,
+				);
+				expect(transaction).toMatchObject({
+					channel: flow.toLowerCase(),
+					callbackId: i === 1 ? `pcb_${uuid("1915")}` : null,
+					phoneNumber: null,
+					receiptNumber: null,
+					currency: i === 0 ? "JPY" : "USD",
+				});
+			}
 		});
 
 		it("answers the transaction detail with one balanced ledger group", async () => {

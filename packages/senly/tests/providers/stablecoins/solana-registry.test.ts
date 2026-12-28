@@ -1,22 +1,19 @@
-import { describe, expect, it } from "vitest";
-
-import { activate } from "@/core/providers/activation";
-import {
-	describeProviders,
-	loadCatalogPeer,
-	PROVIDER_CATALOG,
-	solanaCatalogEntry,
-} from "@/core/providers/catalog";
+import { solanaSimulatedAccount } from "@senly/provider/solana";
 import {
 	createConfiguredStablecoinAdapters,
 	createStablecoinAdapterForCheck,
-} from "@/core/providers/stablecoins";
-import {
 	checkSolanaRegistryRow,
 	SOLANA_NETWORKS,
 	type SolanaRegistryNetwork,
-} from "@/core/providers/stablecoins/registry";
-import { solanaSimulatedAccount } from "@/core/providers/stablecoins/solana/address";
+} from "@senly/provider/stablecoins";
+import {
+	STABLECOIN_CATALOG,
+	solanaCatalogEntry,
+} from "@senly/provider/stablecoins/catalog";
+import { describe, expect, it } from "vitest";
+
+import { activate } from "@/core/providers/activation";
+import { describeProviders, loadCatalogPeer } from "@/core/providers/catalog";
 import type { NetworkReport } from "@/core/providers/types";
 import type { JsonValue } from "@/core/utils/metadata";
 
@@ -27,7 +24,7 @@ const LOADED = { kind: "loaded" } as const;
 
 const report = (env: Record<string, string>) =>
 	activate({
-		catalog: PROVIDER_CATALOG,
+		catalog: STABLECOIN_CATALOG,
 		env: Object.freeze({ NODE_ENV: "test", ...env }),
 		baseURL: null,
 		storedMode: null,
@@ -217,7 +214,9 @@ describe("solana catalogue entry", () => {
 	});
 
 	it("describes every SENLY_SOLANA_* variable with a summary and a secret mark", () => {
-		const solana = describeProviders().find((entry) => entry.key === "solana");
+		const solana = describeProviders(STABLECOIN_CATALOG).find(
+			(entry) => entry.key === "solana",
+		);
 		expect(solana?.variables.map(({ name, secret }) => [name, secret])).toEqual(
 			[
 				["SENLY_SOLANA_ADDRESS", false],
@@ -240,7 +239,7 @@ describe("solana catalogue entry", () => {
 describe("solana runtime adapters", () => {
 	const env = { NODE_ENV: "test", ...MAINNET_ENV };
 	const loadPeer = (providerKey: string, peerName?: string) =>
-		loadCatalogPeer(providerKey, undefined, peerName);
+		loadCatalogPeer(providerKey, STABLECOIN_CATALOG, peerName);
 	const rpc =
 		(genesisHash: string | null) =>
 		async (_url: string | URL | Request, init?: RequestInit) => {
@@ -305,7 +304,7 @@ describe("solana runtime adapters", () => {
 		const pinned = solanaSimulatedAccount(new TextEncoder().encode("pinned"));
 		const pins = { [`SOLANA:${MAINNET}`]: pinned };
 		const providers = activate({
-			catalog: PROVIDER_CATALOG,
+			catalog: STABLECOIN_CATALOG,
 			env: Object.freeze(env),
 			baseURL: null,
 			storedMode: null,

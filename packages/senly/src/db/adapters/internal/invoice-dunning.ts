@@ -44,19 +44,19 @@ export const createInvoiceDunningMethods = (
 	const {
 		adapter,
 		anyDunningOverride,
+		findAll,
 		findMany,
 		findOne,
 		subscriptionDunning,
 		update,
 		withoutPausedSubscriptions,
 	} = ctx;
-	const runningMode = ctx.options.runningPaymentMode;
 
 	const hydrateInvoice = async (row: DbInvoice) =>
 		buildInvoiceResponseWithLines(
 			row,
 			findMany,
-			runningMode,
+			ctx.options,
 			await hydrateReporting(adapter, "invoice", row.id),
 		);
 
@@ -64,7 +64,7 @@ export const createInvoiceDunningMethods = (
 		buildInvoiceResponsesWithLines(
 			rows,
 			findMany,
-			runningMode,
+			ctx.options,
 			await hydrateReportingMap(
 				adapter,
 				"invoice",
@@ -74,7 +74,7 @@ export const createInvoiceDunningMethods = (
 
 	return {
 		findInvoicesForRetry: async (before) => {
-			const results = await findMany("invoices", [
+			const results = await findAll("invoices", [
 				{ field: "next_payment_attempt", value: before, operator: "lte" },
 				{ field: "status", value: "OPEN" },
 			]);
@@ -289,7 +289,7 @@ export const createInvoiceDunningMethods = (
 				const pastDue = new Map(
 					subscriptionIds.length
 						? (
-								await findMany("subscriptions", [
+								await findAll("subscriptions", [
 									{ field: "id", value: subscriptionIds, operator: "in" },
 									{ field: "status", value: SubscriptionStatus.PAST_DUE },
 									{ field: "test_clock_id", value: null },

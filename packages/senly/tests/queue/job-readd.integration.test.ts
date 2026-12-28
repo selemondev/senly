@@ -6,8 +6,8 @@ import {
 	enqueueInvoiceAutoCharge,
 	enqueueInvoiceFinalize,
 	enqueueInvoiceVoid,
-	enqueuePaymentCallback,
-	enqueueRefundResult,
+	enqueueAttemptCheckJob,
+	enqueueRefundCheckJob,
 	enqueueSubscriptionCancel,
 	enqueueSubscriptionPause,
 	enqueueSubscriptionRenewal,
@@ -29,17 +29,6 @@ type Enqueue = (
 	opts?: JobsOptions,
 ) => Promise<Job | undefined>;
 
-const callback = (key: string) => ({
-	provider: "DARAJA",
-	provider_account_id: "daraja",
-	payment_intent_id: `pi_${key}`,
-	provider_transaction_id: `ws_CO_${key}`,
-	provider_event_id: `evt_${key}`,
-	provider_event_payload_hash: "hash",
-	result_code: 0,
-	result_description: "ok",
-});
-
 const cases: ReadonlyArray<[string, keyof InternalQueues, Enqueue]> = [
 	[
 		"webhook reconciliation",
@@ -47,25 +36,22 @@ const cases: ReadonlyArray<[string, keyof InternalQueues, Enqueue]> = [
 		(queues, _key, opts) => enqueueWebhookReconciliation(queues, opts),
 	],
 	[
-		"payment callback",
-		"payment",
-		(queues, key, opts) => enqueuePaymentCallback(queues, callback(key), opts),
-	],
-	[
-		"refund result",
+		"payment callback check",
 		"payment",
 		(queues, key, opts) =>
-			enqueueRefundResult(
+			enqueueAttemptCheckJob(
 				queues,
-				{
-					refund_id: `re_${key}`,
-					provider: "DARAJA",
-					provider_account_id: "daraja",
-					provider_event_id: `evt_${key}`,
-					provider_event_payload_hash: "hash",
-					result_code: 0,
-					result_description: "ok",
-				},
+				{ attempt_id: `pat_${key}`, network: "mpesa" },
+				opts,
+			),
+	],
+	[
+		"refund result check",
+		"payment",
+		(queues, key, opts) =>
+			enqueueRefundCheckJob(
+				queues,
+				{ refund_id: `re_${key}`, attempt: 0 },
 				opts,
 			),
 	],
@@ -152,6 +138,7 @@ describe.skipIf(skip !== null)("re-adding a job (real Redis + BullMQ)", () => {
 	let failing: InternalQueues;
 	let idle: InternalQueues;
 	const workers: Worker[] = [];
+	const executions = new Map<string, number>();
 
 	const stateOf = (queue: Queue, id: string | undefined) =>
 		queue.getJobState(id ?? "");
@@ -175,7 +162,9 @@ describe.skipIf(skip !== null)("re-adding a job (real Redis + BullMQ)", () => {
 			workers.push(
 				new Worker(
 					queue.name,
-					async (): Promise<void> => {
+					async (job: Job): Promise<void> => {
+						const key = queue.name + "/" + job.id;
+						executions.set(key, (executions.get(key) ?? 0) + 1);
 						throw new Error("handler failed");
 					},
 					{ connection: redis.connection },
@@ -208,9 +197,15 @@ describe.skipIf(skip !== null)("re-adding a job (real Redis + BullMQ)", () => {
 
 			const again = await enqueue(failing, key, { attempts: 1 });
 
-			expect(again?.id).not.toBe(first?.id);
+			if (queueKey === "payment") expect(again?.id).toBe(first?.id);
+			else expect(again?.id).not.toBe(first?.id);
 			await vi.waitFor(
-				async () => expect(await stateOf(queue, again?.id)).toBe("failed"),
+				async () => {
+					expect(await stateOf(queue, again?.id)).toBe("failed");
+					expect(executions.get(queue.name + "/" + again?.id)).toBe(
+						queueKey === "payment" ? 2 : 1,
+					);
+				},
 				{ timeout: 10_000 },
 			);
 		},

@@ -4,6 +4,7 @@ import { buildSchema, toSchemaIR } from "@senly/schema/engine";
 import { describe, expect, it } from "vitest";
 
 import { SENLY_TABLES_VERSION, senlySchema } from "@/core/db/schema";
+import { paymentAttemptFlow } from "@/core/generated/drizzle/pg/enums";
 import type { TableVersionLayer } from "@/core/schema-registry";
 import {
 	compileSchemaAtVersion,
@@ -36,6 +37,19 @@ const requireTable = (tables: SchemaIR["tables"], name: string) => {
 };
 
 describe("the running pin", () => {
+	it("offers provider checkout flows in the registry and Drizzle after the December release", () => {
+		const flows = (version: string) =>
+			requireTable(
+				compileSenlySchemaAtVersion(version).tables,
+				"payment_attempts",
+			).columns.flow?.enumValues;
+		const original = ["PUSH_PROMPT", "PAYER_TRANSFER", "UNSOLICITED"];
+		const expanded = [...original, "HOSTED", "POPUP"];
+		expect(flows("2026-11-26")).toEqual(original);
+		expect(flows(SENLY_TABLES_VERSION)).toEqual(expanded);
+		expect(paymentAttemptFlow.enumValues).toEqual(expanded);
+	});
+
 	it("resolves to the exact table set of the authoritative definition", () => {
 		const resolved = resolveSenlyTablesAtVersion(SENLY_TABLES_VERSION);
 		const resolvedSchema = compileSenlySchemaAtVersion(SENLY_TABLES_VERSION);
@@ -59,7 +73,7 @@ describe("the running pin", () => {
 
 describe("the 2026-11-26 release layer", () => {
 	it("records audit_logs, benefit_grants, events, operator_approvals, payment_attempts, payment_receipts, provider_network_health, refunds, sequences, subscription_seats, vat_bad_debt_reliefs, and x402_payments from 2026-11-26 and unchanged tables from 2026-08-27", () => {
-		const resolved = resolveSenlyTablesAtVersion(SENLY_TABLES_VERSION);
+		const resolved = resolveSenlyTablesAtVersion("2026-11-26");
 		for (const [tableName, sourceVersion] of Object.entries(
 			resolved.sourceVersionByTableName,
 		)) {

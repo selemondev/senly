@@ -12,7 +12,7 @@ import {
 	recordCreatedSteps,
 	runPendingSteps,
 	type StepRun,
-	schemaTablesOf,
+	schemaScopeOf,
 	stepsBeforeDiff,
 	stepsWithoutTables,
 } from "../migrations/run-steps";
@@ -40,7 +40,7 @@ const stepRunFor = (
 	query,
 	dialect,
 	steps: MIGRATION_STEPS,
-	schemaTables: schemaTablesOf(loaded),
+	...schemaScopeOf(loaded),
 	rerun,
 	instanceSecret: instanceSecret(process.env, loaded) ?? undefined,
 });

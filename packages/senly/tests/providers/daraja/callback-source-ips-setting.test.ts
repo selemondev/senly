@@ -1,11 +1,11 @@
-import { describe, expect, it } from "vitest";
-
-import { activate } from "@/core/providers/activation";
 import {
 	darajaCallbackSourceIps,
 	PROVIDER_CATALOG,
-} from "@/core/providers/catalog";
-import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
+} from "@senly/provider/catalog";
+import { isAllowedDarajaCallbackIp } from "@senly/provider/daraja/protocol";
+import { describe, expect, it } from "vitest";
+
+import { activate } from "@/core/providers/activation";
 import type { EnvSnapshot } from "@/core/providers/types";
 
 const COLLECT = {

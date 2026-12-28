@@ -776,7 +776,6 @@ describe("studio domain discount state on the lane's clock", () => {
 			findDiscountProductIds: none,
 			findDiscountPriceIds: none,
 			findDiscountCustomerIds: none,
-			listDiscountRedemptions: empty,
 			listEvents: empty,
 		};
 		// SAFETY: discount reads only access findMany on adapter and the stubbed discount methods on internalAdapter.

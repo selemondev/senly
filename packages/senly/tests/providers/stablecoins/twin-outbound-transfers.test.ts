@@ -1,3 +1,8 @@
+import {
+	createEvmTwin,
+	createSolanaTwin,
+	createTronTwin,
+} from "@senly/provider/stablecoins";
 import { describe, expect, test } from "vitest";
 
 import type {
@@ -5,11 +10,6 @@ import type {
 	PaymentProviderAdapter,
 	TestOutboundTransferInput,
 } from "@/core/payments/contract";
-import {
-	createEvmTwin,
-	createSolanaTwin,
-	createTronTwin,
-} from "@/core/providers/stablecoins";
 
 const occurredAt = new Date("2031-03-01T09:00:00.000Z");
 

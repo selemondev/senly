@@ -1,4 +1,6 @@
 import { TestClockAdvanceFailedError } from "@senly/errors";
+import { definePaymentProvider, defineProviderError } from "@senly/provider";
+import { daraja } from "@senly/provider/daraja";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import {
 	CollectionMethod,
@@ -11,9 +13,15 @@ import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { apiErrorType } from "@/core/api/utils/error-type";
+import { fixedClock, runWithClock } from "@/core/context/clock";
 import type { JsonRecordValue } from "@/core/db/adapters/internal/adapter-types";
 import { stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
+import { attemptSendJobId } from "@/core/queue/queues/jobs";
+import {
+	handleAttemptCheck,
+	handleAttemptSend,
+} from "@/core/queue/workers/neutral-payment-jobs";
 import { resetRedis } from "@/core/redis";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import { tunnelEventsToken } from "@/core/security";
@@ -34,8 +42,79 @@ import {
 	redisUnavailableReason,
 } from "@/test-support/redis-harness";
 
+const walletErrors = defineProviderError("wallet", {
+	cancelled: {
+		code: "transaction_cancelled",
+		message: "Payment cancelled.",
+		action: "Retry.",
+		match: { collect: ["cancel"] },
+	},
+});
+const simulatedWallet = definePaymentProvider({
+	id: "wallet",
+	name: "Wallet",
+	version: 1,
+	errors: walletErrors,
+	paymentErrors: () => ({
+		providerId: "wallet",
+		codes: walletErrors.codes,
+		fallback: "unknown_error",
+	}),
+	methods: {
+		bank: {
+			network: "cashbank",
+			type: "bank",
+			name: "Bank",
+			currencies: ["KES"],
+			flow: "HOSTED",
+		},
+		phonewallet: {
+			network: "phonewallet",
+			type: "mobile_money",
+			name: "Wallet prompt",
+			currencies: ["UGX", "KES"],
+			flow: "PUSH_PROMPT",
+			simulation: {
+				transfer: {
+					accepted: "ok",
+					invalidAccount: "missing",
+					invalidAmount: "amount",
+				},
+				outcome: () => "success",
+				failures: {
+					insufficient_funds: "funds",
+					no_response: "timeout",
+					cancelled: "cancel",
+					wrong_pin: "pin",
+				},
+			},
+		},
+	},
+	callbacks: { event: { kind: "event", path: "/event", method: "POST" } },
+	create() {
+		return {
+			account: "real-wallet",
+			collect: {
+				async send() {
+					throw new Error("A clock reached the real send port.");
+				},
+				async query() {
+					throw new Error("A clock reached the real query port.");
+				},
+			},
+			callbacks: {
+				event: {
+					verify: async () => false,
+					handle: async () => {
+						throw new Error("Unexpected event");
+					},
+				},
+			},
+		};
+	},
+});
 const unavailable = integrationUnavailableReason() ?? redisUnavailableReason();
-const BASE_URL = "http://localhost:3000";
+const BASE_URL = "https://merchant.example";
 const JAN_1_2030 = Date.UTC(2030, 0, 1) / 1000;
 const DAY = 86_400;
 
@@ -44,6 +123,7 @@ const ENV_OVERRIDES = {
 	SENLY_STUDIO: undefined,
 	SENLY_SECRET:
 		"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
+	DARAJA_CALLBACK_TOKEN_SECRET: "test-only-token-secret-for-this-clock",
 	DARAJA_CONSUMER_KEY: "test-consumer-key",
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
@@ -62,12 +142,16 @@ describe.skipIf(unavailable !== null)(
 		let senly: Payment<SenlyOptions>;
 		let context: PaymentContext;
 
+		const blockedRequest = vi.fn(async () => {
+			throw new Error("No provider network calls on test clocks.");
+		});
 		beforeAll(async () => {
 			for (const [key, value] of Object.entries(ENV_OVERRIDES)) {
 				savedEnv[key] = process.env[key];
 				if (value === undefined) delete process.env[key];
 				else process.env[key] = value;
 			}
+			vi.stubGlobal("fetch", blockedRequest);
 			database = await createTestDatabase();
 			redis = await createTestRedis();
 			client = new Redis({
@@ -84,6 +168,7 @@ describe.skipIf(unavailable !== null)(
 				version: DEFAULT_VERSION,
 				database: () => database.adapter,
 				redis: ioRedisAdapter({ client }),
+				providers: { mobile: daraja(), wallet: simulatedWallet() },
 				testClocks: true,
 			});
 			context = await senly.$context;
@@ -95,19 +180,26 @@ describe.skipIf(unavailable !== null)(
 			client?.disconnect();
 			await redis?.teardown();
 			await database?.teardown();
+			vi.unstubAllGlobals();
 			for (const [key, value] of Object.entries(savedEnv)) {
 				if (value === undefined) delete process.env[key];
 				else process.env[key] = value;
 			}
+			expect(blockedRequest).not.toHaveBeenCalled();
 		}, 120_000);
 
-		const request = async (method: string, path: string, body?: Body) => {
+		const request = async (
+			method: string,
+			path: string,
+			body?: Body,
+			key: string = crypto.randomUUID(),
+		) => {
 			const response = await senly.handler(
 				new Request(`${BASE_URL}/api/billing${path}`, {
 					method,
 					headers: {
 						"content-type": "application/json",
-						"idempotency-key": crypto.randomUUID(),
+						"idempotency-key": key,
 						authorization: `Bearer ${tunnelEventsToken("5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a")}`,
 					},
 					...(body !== undefined && { body: JSON.stringify(body) }),
@@ -458,7 +550,7 @@ describe.skipIf(unavailable !== null)(
 			const invoice = await seedOpenInvoice(clocked.id, "INVCLOCK001", 10_000);
 			const paid = await request("POST", `/test_clocks/${clock.id}/transfers`, {
 				network: "mpesa",
-				account: "INVCLOCK001",
+				account: "invclock001",
 				amount: 10_000,
 				payer: "254708000001",
 			});
@@ -499,6 +591,479 @@ describe.skipIf(unavailable !== null)(
 				invoice_id: null,
 			});
 		}, 60_000);
+
+		it("credits a normalized account once per clock and refuses changed details", async () => {
+			const clock = await createClock();
+			const other = await createClock();
+			const customer = await seedCustomer(clock.id);
+			const account = customer.account_reference!.toLowerCase();
+			const transfer = (id: string, amount: number) =>
+				request(
+					"POST",
+					"/test_clocks/" + id + "/transfers",
+					{ network: "mpesa", account, amount, payer: "254708000001" },
+					"account-replay",
+				);
+			const [first, second] = await Promise.all([
+				transfer(clock.id, 500),
+				transfer(clock.id, 500),
+			]);
+			expect(first.json).toMatchObject({
+				accepted: true,
+				matched: false,
+				invoice_id: null,
+			});
+			expect(second.json).toEqual(first.json);
+			expect((await transfer(clock.id, 600)).status).toBe(422);
+			expect((await transfer(other.id, 500)).json).toMatchObject({
+				error: { code: "TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK" },
+			});
+			expect(
+				(
+					await database.pool.query(
+						"select amount::int,currency,simulated,extract(epoch from occurred_at)::int as at from payment_receipts where provider_transaction_id=$1",
+						[first.json.trans_id],
+					)
+				).rows,
+			).toEqual([
+				{ amount: 500, currency: "KES", simulated: true, at: JAN_1_2030 },
+			]);
+			expect(
+				(
+					await database.pool.query(
+						"select id from payment_intents where customer_id=$1 and test_clock_id=$2",
+						[stripPrefix(customer.id), stripPrefix(clock.id)],
+					)
+				).rowCount,
+			).toBe(1);
+		}, 30000);
+		it("binds an incoming transfer key to one network across providers", async () => {
+			const clock = await createClock();
+			const customer = await seedCustomer(clock.id);
+			const body = {
+				account: customer.account_reference!,
+				amount: 500,
+				payer: "+254708000001",
+				asset: "KES",
+			};
+			const path = "/test_clocks/" + clock.id + "/transfers";
+			const deposit = await request(
+				"POST",
+				path,
+				{ ...body, network: "mpesa" },
+				"mixed-transfer",
+			);
+			expect(deposit.json).toMatchObject({ accepted: true });
+			const conflicting = await request(
+				"POST",
+				path,
+				{ ...body, network: "phonewallet" },
+				"mixed-transfer",
+			);
+			expect(conflicting.status, JSON.stringify(conflicting.json)).toBe(422);
+			expect(
+				(await context.internalAdapter.findCustomerById(customer.id))?.balances,
+			).toMatchObject({ KES: 500 });
+		});
+		it("replays a rejected incoming transfer even after the account appears", async () => {
+			const clock = await createClock();
+			const customer = await seedCustomer(clock.id);
+			const submit = () =>
+				request(
+					"POST",
+					"/test_clocks/" + clock.id + "/transfers",
+					{
+						network: "mpesa",
+						account: "INVKEYRETRY",
+						amount: 500,
+						payer: "254708000001",
+					},
+					"rejected-transfer",
+				);
+			const rejected = await submit();
+			expect(rejected.json).toMatchObject({
+				accepted: false,
+				provider_code: "C2B00012",
+			});
+			const invoice = await seedOpenInvoice(customer.id, "INVKEYRETRY", 500);
+			expect((await submit()).json).toEqual(rejected.json);
+			expect(
+				(await context.internalAdapter.findInvoiceById(invoice.id))?.amount_due,
+			).toBe(500);
+		});
+		it("keeps incoming transfer notifications on the same frozen clock after commit", async () => {
+			const clock = await createClock();
+			const customer = await seedCustomer(clock.id);
+			const { currentClock } = await import("@/core/context/clock");
+			const seen = new Set<string | null>();
+			const lookup = context.internalAdapter.findWebhookDeliveriesByEvent;
+			const hook = vi
+				.spyOn(context.internalAdapter, "findWebhookDeliveriesByEvent")
+				.mockImplementation(async (id) => {
+					seen.add(currentClock().testClockId);
+					return lookup(id);
+				});
+			try {
+				const reply = await request(
+					"POST",
+					"/test_clocks/" + clock.id + "/transfers",
+					{
+						network: "mpesa",
+						account: customer.account_reference!,
+						amount: 500,
+						payer: "254708000001",
+					},
+				);
+				expect(reply.json).toMatchObject({ accepted: true });
+				expect([...seen]).toEqual([clock.id]);
+			} finally {
+				hook.mockRestore();
+			}
+		});
+		it("refuses a partial transfer and preserves the earlier deposit on full payment", async () => {
+			const clock = await createClock();
+			const customer = await seedCustomer(clock.id);
+			const pay = (account: string, amount: number) =>
+				request("POST", "/test_clocks/" + clock.id + "/transfers", {
+					network: "mpesa",
+					account,
+					amount,
+					payer: "254708000001",
+				});
+			expect((await pay(customer.account_reference!, 500)).json).toMatchObject({
+				accepted: true,
+			});
+			const invoice = await seedOpenInvoice(customer.id, "INVPARTIAL", 1000);
+			expect((await pay("INVPARTIAL", 300)).json).toMatchObject({
+				accepted: false,
+				provider_code: "C2B00013",
+			});
+			expect(
+				await context.internalAdapter.findInvoiceById(invoice.id),
+			).toMatchObject({ amount_due: 1000, amount_paid: 0, status: "OPEN" });
+			expect(
+				(await context.internalAdapter.findCustomerById(customer.id))?.balances,
+			).toMatchObject({ KES: 500 });
+			expect((await pay("INVPARTIAL", 1100)).json).toMatchObject({
+				accepted: false,
+				provider_code: "C2B00013",
+			});
+			expect((await pay("INVPARTIAL", 1000)).json).toMatchObject({
+				accepted: true,
+				matched: true,
+				invoice_id: invoice.id,
+			});
+			expect((await pay("INVPARTIAL", 1000)).json).toMatchObject({
+				accepted: false,
+				provider_code: "C2B00014",
+			});
+			expect(
+				(await context.internalAdapter.findCustomerById(customer.id))?.balances,
+			).toMatchObject({ KES: 500 });
+		});
+		it("refuses an off-step transfer without posting money", async () => {
+			const clock = await createClock();
+			const customer = await seedCustomer(clock.id);
+			const reply = await request(
+				"POST",
+				"/test_clocks/" + clock.id + "/transfers",
+				{
+					network: "mpesa",
+					account: customer.account_reference!,
+					amount: 501,
+					payer: "254708000001",
+				},
+			);
+			expect(reply.json).toMatchObject({
+				accepted: false,
+				provider_code: "C2B00013",
+				matched: false,
+			});
+			expect(
+				(
+					await database.pool.query(
+						"select id from payment_receipts where provider_transaction_id=$1",
+						[reply.json.trans_id],
+					)
+				).rowCount,
+			).toBe(0);
+		});
+		it.each([
+			["success", "mobile", "mpesa"],
+			["cancelled", "mobile", "mpesa"],
+			["success", "wallet", "phonewallet"],
+			["cancelled", "wallet", "phonewallet"],
+		] as const)(
+			"runs the queued %s outcome for %s on %s",
+			async (outcome, provider, network) => {
+				const clock = await createClock();
+				const customer = await seedCustomer(clock.id);
+				const method = await context.internalAdapter.createPaymentMethod({
+					customer_id: customer.id,
+					payer: {
+						type: "phone",
+						value: outcome === "success" ? "+254708000004" : "+254708000001",
+					},
+					provider,
+				});
+				const invoice = await seedOpenInvoice(
+					customer.id,
+					"PROMPT" + seq,
+					10000,
+				);
+				await context.internalAdapter.pushTestClockOutcomes(clock.id, [
+					{ kind: "payment", network, outcome },
+				]);
+				const paid = await request("POST", "/invoices/" + invoice.id + "/pay", {
+					payment_method_id: method.id,
+				});
+				expect(paid.status, JSON.stringify(paid.json)).toBe(200);
+				const intentId = paid.json.payment_intent_id;
+				expect(intentId).toBeTruthy();
+				await vi.waitFor(
+					async () => {
+						const intent =
+							await context.internalAdapter.findPaymentIntentById(intentId);
+						expect(intent?.test_clock_id).toBe(clock.id);
+						if (outcome === "cancelled")
+							expect(intent?.latest_attempt?.last_error).toMatchObject({
+								code: "transaction_cancelled",
+								provider_code: provider === "wallet" ? "cancel" : "1032",
+							});
+						expect(intent?.status).toBe(
+							outcome === "success" ? "SUCCEEDED" : "REQUIRES_CONFIRMATION",
+						);
+					},
+					{ timeout: 6500, interval: 100 },
+				);
+				expect(
+					(await context.internalAdapter.findTestClockById(clock.id))
+						?.outcome_queue,
+				).toHaveLength(0);
+				expect(
+					(await context.internalAdapter.findInvoiceById(invoice.id))?.status,
+				).toBe(outcome === "success" ? "PAID" : "OPEN");
+				const receipts = await database.pool.query(
+					"select amount::int,currency,simulated,extract(epoch from occurred_at)::int as at from payment_receipts where payment_intent_id=$1",
+					[stripPrefix(intentId)],
+				);
+				expect(receipts.rows).toEqual(
+					outcome === "success"
+						? [
+								{
+									amount: 10000,
+									currency: "KES",
+									simulated: true,
+									at: JAN_1_2030,
+								},
+							]
+						: [],
+				);
+			},
+			30000,
+		);
+
+		it.each([
+			["2", "insufficient_funds", "1"],
+			["3", "customer_unreachable", "1037"],
+			["4", "transaction_cancelled", "1032"],
+			["5", "invalid_pin", "2001"],
+		] as const)(
+			"uses the registered %s phone outcome and permits a successful retry after %s",
+			async (suffix, code, provider_code) => {
+				const clock = await createClock();
+				const customer = await seedCustomer(clock.id);
+				const store = context.internalAdapter;
+				const method = await store.createPaymentMethod({
+					customer_id: customer.id,
+					payer: { type: "phone", value: "+25470800000" + suffix },
+					provider: "mobile",
+				});
+				const invoice = await seedOpenInvoice(
+					customer.id,
+					"DEFAULT" + seq,
+					10000,
+				);
+				const pay = () =>
+					request("POST", "/invoices/" + invoice.id + "/pay", {
+						payment_method_id: method.id,
+					});
+				const first = await pay();
+				expect(first.status).toBe(200);
+				const read = () =>
+					store.findPaymentIntentById(first.json.payment_intent_id);
+				if (suffix === "3") {
+					await vi.waitFor(
+						async () => {
+							expect((await read())?.latest_attempt?.status).toBe("PENDING");
+						},
+						{ timeout: 4500, interval: 100 },
+					);
+					await senly.testClocks.advanceAndWait(clock.id, {
+						to: clock.frozen_time + 5 * 60,
+						timeoutMs: 10_000,
+					});
+				}
+				await vi.waitFor(
+					async () => {
+						const failed = await read();
+						expect(failed?.latest_attempt?.last_error).toMatchObject({
+							code,
+							provider_code,
+						});
+						expect(failed?.status).toBe("REQUIRES_CONFIRMATION");
+					},
+					{ timeout: 4500, interval: 100 },
+				);
+				await store.pushTestClockOutcomes(clock.id, [
+					{ kind: "payment", network: "mpesa", outcome: "success" },
+				]);
+				const retry = await pay();
+				expect(retry.status, JSON.stringify(retry.json)).toBe(200);
+				expect(retry.json.payment_intent_id).toBe(first.json.payment_intent_id);
+				await vi.waitFor(
+					async () => {
+						expect((await store.findInvoiceById(invoice.id))?.status).toBe(
+							"PAID",
+						);
+					},
+					{ timeout: 4500, interval: 100 },
+				);
+			},
+			30000,
+		);
+
+		it.each(["issue", "query", "wrong-clock"] as const)(
+			"recovers a simulated send interrupted at %s",
+			async (stage) => {
+				const queue = context.internalQueues!.payment;
+				const store = context.internalAdapter;
+				const clock = await createClock();
+				const customer = await seedCustomer(clock.id);
+				const method = await store.createPaymentMethod({
+					customer_id: customer.id,
+					payer: { type: "phone", value: "+254708000004" },
+					provider: "mobile",
+				});
+				const invoice = await seedOpenInvoice(
+					customer.id,
+					"RETRY" + seq,
+					10000,
+				);
+				await store.pushTestClockOutcomes(clock.id, [
+					{ kind: "payment", network: "mpesa", outcome: "success" },
+					{ kind: "payment", network: "mpesa", outcome: "cancelled" },
+				]);
+				await queue.pause();
+				try {
+					const paid = await request(
+						"POST",
+						"/invoices/" + invoice.id + "/pay",
+						{ payment_method_id: method.id },
+					);
+					const intent = await store.findPaymentIntentById(
+						paid.json.payment_intent_id,
+					);
+					const attempt = intent!.latest_attempt!;
+					const queued = await queue.getJob(attemptSendJobId(attempt.id));
+					if (queued?.data.type !== "attempt_send")
+						throw new Error("Missing prompt job");
+					const job = queued.data.data;
+					const dispatch = () =>
+						handleAttemptSend(job, {
+							context,
+							adapter: context.adapter,
+							internalAdapter: store,
+							apiVersion: DEFAULT_VERSION,
+						});
+					if (stage === "issue") {
+						const update =
+							store.updatePaymentAttemptStatusIfCurrent.bind(store);
+						const fault = vi
+							.spyOn(store, "updatePaymentAttemptStatusIfCurrent")
+							.mockImplementation(async (id, from, change) => {
+								if (change.provider_reference)
+									throw new Error("issue interrupted");
+								return update(id, from, change);
+							});
+						try {
+							await expect(dispatch()).rejects.toThrow("issue interrupted");
+						} finally {
+							fault.mockRestore();
+						}
+					} else if (stage === "query") {
+						const fault = vi
+							.spyOn(context.paymentRegistry, "callsFor")
+							.mockImplementationOnce(() => {
+								throw new Error("query interrupted");
+							});
+						try {
+							await expect(dispatch()).rejects.toThrow("query interrupted");
+						} finally {
+							fault.mockRestore();
+						}
+					} else {
+						const other = await createClock();
+						const check = () =>
+							handleAttemptCheck(
+								{
+									attempt_id: attempt.id,
+									network: attempt.network,
+									provider_reference: "wrong-clock",
+								},
+								{
+									context,
+									adapter: context.adapter,
+									internalAdapter: store,
+									apiVersion: DEFAULT_VERSION,
+								},
+							);
+						await expect(
+							runWithClock(
+								fixedClock(other.id, new Date(JAN_1_2030 * 1000)),
+								check,
+							),
+						).rejects.toThrow("clock");
+						expect(
+							(await store.findPaymentAttempt(attempt.id))?.provider_reference,
+						).toBeNull();
+						await expect(
+							runWithClock(
+								fixedClock(other.id, new Date(JAN_1_2030 * 1000)),
+								dispatch,
+							),
+						).rejects.toThrow("clock");
+					}
+					expect(
+						(await store.findTestClockById(clock.id))?.outcome_queue,
+					).toHaveLength(stage === "query" ? 1 : 2);
+					expect((await store.findPaymentAttempt(attempt.id))?.status).toBe(
+						stage === "query" ? "PENDING" : "STARTED",
+					);
+					await dispatch();
+					await dispatch();
+					expect((await store.findInvoiceById(invoice.id))?.status).toBe(
+						"PAID",
+					);
+					expect(
+						(await store.findTestClockById(clock.id))?.outcome_queue,
+					).toEqual([
+						{ kind: "payment", network: "mpesa", outcome: "cancelled" },
+					]);
+					expect(
+						(
+							await database.pool.query(
+								"select id from payment_receipts where payment_intent_id=$1",
+								[stripPrefix(intent!.id)],
+							)
+						).rowCount,
+					).toBe(1);
+				} finally {
+					await queue.resume();
+				}
+			},
+			30000,
+		);
 
 		it("advanceAndWait resolves with the READY clock once the worker finishes", async () => {
 			const clock = await createClock();

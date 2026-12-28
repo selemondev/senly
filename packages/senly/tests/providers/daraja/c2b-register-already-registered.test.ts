@@ -1,13 +1,13 @@
 import { ApiError } from "@senly/errors";
-import { afterEach, describe, expect, test, vi } from "vitest";
-
 import {
 	createDarajaClient,
-	type DarajaFetch,
-} from "@/core/providers/daraja/client";
-import { NO_CANCEL, TEST_DARAJA_SETTINGS } from "@/test-support/daraja";
+	type DarajaClientOptions,
+} from "@senly/provider/daraja/client";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
-const fetchMock = vi.fn<DarajaFetch>();
+import { NO_CANCEL, darajaClientOptions } from "@/test-support/daraja";
+
+const fetchMock = vi.fn<DarajaClientOptions["request"]>();
 
 afterEach(() => {
 	fetchMock.mockReset();
@@ -26,11 +26,7 @@ describe("C2B URL registration refused by Daraja", () => {
 			error: providerError,
 		});
 
-		const error = await createDarajaClient({
-			baseURL: "https://merchant.example.com/api/billing",
-			fetch: fetchMock,
-			settings: () => TEST_DARAJA_SETTINGS,
-		})
+		const error = await createDarajaClient(darajaClientOptions(fetchMock))
 			.registerC2BUrls({ response_type: "Completed" }, NO_CANCEL)
 			.catch((cause: unknown) => cause);
 

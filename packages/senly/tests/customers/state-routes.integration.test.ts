@@ -59,7 +59,7 @@ describe.skipIf(skip !== null)("customers.state routes", () => {
 			currency: Currency.KES,
 			phone_number: "+254700000002",
 			customer_id: customerId,
-			provider: "DARAJA",
+			provider: "mobile",
 		});
 		await grantBenefitsForPurchase(app.context, {
 			customerId,

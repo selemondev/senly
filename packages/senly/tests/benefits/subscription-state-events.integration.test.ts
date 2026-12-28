@@ -36,7 +36,6 @@ import type { JsonRecordValue } from "@/core/db/adapters/internal/adapter-types"
 import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handleBenefitFulfillmentSweep } from "@/core/queue/workers/benefit-fulfillment";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import {
 	handleSubscriptionCancel,
 	handleSubscriptionDunning,
@@ -59,9 +58,9 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -69,6 +68,9 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+
+const { settleConfiguredPrompt, settlementRegistry } =
+	await createSettlementFixture();
 
 const skip = integrationUnavailableReason();
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -117,7 +119,7 @@ describe.skipIf(skip !== null)(
 		let context: PaymentContext;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			kit = await createTestDatabase(undefined, () => settlementRegistry);
 			redis = await createTestRedis();
 			queues = createQueues({
 				email: true,
@@ -143,7 +145,7 @@ describe.skipIf(skip !== null)(
 					warn: () => {},
 					error: () => {},
 				},
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry: settlementRegistry,
 			});
 		}, 120_000);
 
@@ -291,7 +293,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: seeded.customer.phone_number ?? "+254700000000",
 				customer_id: seeded.customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				invoice_id: seeded.invoiceId,
 				subscription_id: seeded.key,
 			});
@@ -307,24 +309,17 @@ describe.skipIf(skip !== null)(
 		};
 
 		const paymentCallback = (intentId: string, resultCode: number) =>
-			handlePaymentCallbackDurable(
-				{
-					provider: "DARAJA",
-					provider_account_id: "600000",
-					payment_intent_id: intentId,
-					provider_transaction_id: `ws_CO_${intentId}`,
-					provider_event_id: `EVT_${intentId}`,
-					provider_event_payload_hash: `hash_${intentId}`,
-					result_code: resultCode,
-					result_description:
-						resultCode === 0 ? "Success" : "Request cancelled",
-					amount: AMOUNT,
-				},
-				context,
-				kit.internalAdapter,
-				kit.adapter,
-				DEFAULT_VERSION,
-			);
+			settleConfiguredPrompt(context, {
+				provider: "daraja",
+				provider_account_id: "600000",
+				payment_intent_id: intentId,
+				provider_transaction_id: `ws_CO_${intentId}`,
+				provider_event_id: `EVT_${intentId}`,
+				provider_event_payload_hash: `hash_${intentId}`,
+				result_code: resultCode,
+				result_description: resultCode === 0 ? "Success" : "Request cancelled",
+				amount: AMOUNT,
+			});
 
 		const subscriptionStatus = async (key: string) => {
 			const { rows } = await kit.pool.query<{ status: string }>(
@@ -576,7 +571,7 @@ describe.skipIf(skip !== null)(
 						currency: Currency.KES,
 						phone_number: customer.phone_number ?? "+254700000000",
 						customer_id: customer.id,
-						provider: "DARAJA",
+						provider: "daraja",
 					});
 					await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
 						intent.id,

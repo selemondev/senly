@@ -29,7 +29,7 @@ export const retrieveReceiptPdfByToken = (rateLimiter: RateLimiters) =>
 					summary: "Download a payment receipt PDF",
 					tags: ["Pay"],
 					description:
-						"Returns the receipt of a paid invoice as an A4 PDF, found by its public payment token. The receipt shows the customer's name and masked phone number and lists the M-PESA receipt number of each payment.",
+						"Returns the receipt of a paid invoice as an A4 PDF, found by its public payment token. The receipt shows the customer's name and masked phone number and lists the receipt reference for each payment.",
 					responses: {
 						"200": pdfOpenApiResponse("The receipt as a PDF"),
 						"404": errorResponseOpenApi(

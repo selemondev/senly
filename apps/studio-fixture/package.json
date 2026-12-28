@@ -17,6 +17,7 @@
   "dependencies": {
     "@senly/billing-core": "workspace:*",
     "@senly/core": "workspace:*",
+    "@senly/provider": "workspace:*",
     "@senly/redis": "workspace:*",
     "bullmq": "^6.7.0",
     "ioredis": "^6.0.0",

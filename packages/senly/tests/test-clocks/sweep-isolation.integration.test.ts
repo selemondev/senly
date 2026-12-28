@@ -7,17 +7,51 @@ import {
 } from "@senly/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { senlySchema } from "@/core/db/schema";
 import { stripPrefix } from "@/core/db/utils";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
+import {
+	MIGRATED_ENGINES,
+	startMigratedDatabase,
+} from "@/test-support/migrated-database";
+import { integrationUnavailableReason as mysqlUnavailable } from "@/test-support/mysql-harness";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
 
+const { settlementRegistry } = await createSettlementFixture("wallet");
 const skip = integrationUnavailableReason();
 
 const DAY_MS = 86_400_000;
+
+function seedAttempt(
+	store: TestDatabase["internalAdapter"],
+	intent: Awaited<
+		ReturnType<TestDatabase["internalAdapter"]["createPaymentIntent"]>
+	>,
+	nextCheck: Date,
+) {
+	return store.createPaymentAttempt({
+		payment_intent_id: intent.id,
+		provider: "wallet",
+		network: "wallet",
+		account: intent.test_clock_id ? "simulation:wallet" : "600000",
+		flow: "PUSH_PROMPT",
+		status: "PENDING",
+		provider_reference: "prompt-" + stripPrefix(intent.id),
+		amount: intent.amount,
+		currency: intent.currency,
+		asset_id: intent.currency,
+		asset_symbol: intent.currency,
+		asset_decimals: 2,
+		asset_unit: intent.currency,
+		asset_amount: BigInt(intent.amount),
+		next_check_at: nextCheck,
+	});
+}
 
 describe.skipIf(skip !== null)(
 	"real-time sweeps skip clocked rows (real PostgreSQL)",
@@ -26,7 +60,7 @@ describe.skipIf(skip !== null)(
 		let seq = 0;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			kit = await createTestDatabase(undefined, () => settlementRegistry);
 		}, 120_000);
 
 		afterAll(async () => {
@@ -115,7 +149,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: "+254700000001",
 					customer_id: customerId,
-					provider: "DARAJA",
+					provider: "wallet",
 				});
 			return {
 				real: await intent(real.id),
@@ -258,9 +292,7 @@ describe.skipIf(skip !== null)(
 				"status = 'PROCESSING'",
 			);
 			for (const intent of [pair.real, pair.clocked]) {
-				await kit.internalAdapter.updatePaymentIntent(intent.id, {
-					provider_transaction_id: `ws_CO_${stripPrefix(intent.id)}`,
-				});
+				await seedAttempt(kit.internalAdapter, intent, new Date());
 			}
 			await set(
 				"payment_intents",
@@ -281,7 +313,8 @@ describe.skipIf(skip !== null)(
 					customer_id: intent.customer_id,
 					amount: 500,
 					currency: Currency.KES,
-					provider: "DARAJA",
+					configured_refund: "sealed",
+					provider: "wallet",
 				});
 			const pair = {
 				real: await refund(intents.real),
@@ -296,6 +329,7 @@ describe.skipIf(skip !== null)(
 				await kit.internalAdapter.findStaleProcessingRefunds(
 					new Date(Date.now() - DAY_MS / 2),
 					100,
+					["wallet"],
 				),
 				pair,
 			);
@@ -322,7 +356,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254700000001",
 				customer_id: clocked.id,
-				provider: "DARAJA",
+				provider: "wallet",
 			});
 			const session = await kit.internalAdapter.createCheckoutSession({
 				currency: "KES",
@@ -338,7 +372,7 @@ describe.skipIf(skip !== null)(
 				customer_id: clocked.id,
 				amount: 500,
 				currency: Currency.KES,
-				provider: "DARAJA",
+				provider: "wallet",
 			});
 			for (const row of [subscription, invoice, intent, session, refund]) {
 				expect(row.test_clock_id).toBe(clock.id);
@@ -353,3 +387,66 @@ describe.skipIf(skip !== null)(
 		});
 	},
 );
+
+describe.each(MIGRATED_ENGINES)("payment attempt sweep on %s", (engine) => {
+	it.skipIf(
+		engine === "postgres:16" ? skip !== null : mysqlUnavailable() !== null,
+	)(
+		"an earlier clocked attempt cannot consume the only live sweep slot",
+		async () => {
+			const db = await startMigratedDatabase(engine, senlySchema, {
+				paymentRegistry: () => settlementRegistry,
+			});
+			try {
+				const store = db.internal;
+				const now = new Date("2030-01-02T00:00:00Z");
+				const clock = await store.createTestClock({
+					name: "sweep isolation",
+					frozen_time: now,
+				});
+				async function due(label: string, offset: number, clockId?: string) {
+					const customer = await store.createCustomer({
+						email: label + "@example.test",
+						first_name: "Njeri",
+						test_clock_id: clockId,
+					});
+					const intent = await store.createPaymentIntent({
+						customer_id: customer.id,
+						amount: 1000,
+						currency: Currency.KES,
+						provider: "wallet",
+						phone_number: "+254700000001",
+					});
+					return seedAttempt(store, intent, new Date(now.getTime() + offset));
+				}
+				await due("clocked", -2000, clock.id);
+				const live = await due("live", -1000);
+				await due("upcoming", 1000);
+				const closed = await due("closed", -1500);
+				const simulated = await due("closed-clock", -2500, clock.id);
+				const unrelated = await due("closed-unmarked", -3000);
+				for (const attempt of [closed, simulated, unrelated]) {
+					await store.updatePaymentAttemptStatusIfCurrent(
+						attempt.id,
+						["PENDING"],
+						{
+							status: "SUPERSEDED",
+							reconciliation_required_at:
+								attempt.id === unrelated.id ? null : now,
+						},
+					);
+				}
+				const found = await store.findDuePaymentAttemptChecks(now, 1);
+				expect(found.map((attempt) => attempt.id)).toEqual([closed.id]);
+				expect(
+					(await store.findDuePaymentAttemptChecks(now, 10)).map(
+						(attempt) => attempt.id,
+					),
+				).toEqual([closed.id, live.id]);
+			} finally {
+				await db.teardown();
+			}
+		},
+		120000,
+	);
+});

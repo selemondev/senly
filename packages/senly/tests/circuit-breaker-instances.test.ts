@@ -7,8 +7,6 @@ import {
 	WEBHOOK_BREAKER_IDLE_MS,
 } from "@/core/circuit-breaker/webhook-circuit-breaker";
 
-import { createDarajaBreakers } from "./support/daraja";
-
 afterEach(() => {
 	vi.useRealTimers();
 });
@@ -60,20 +58,19 @@ test("a webhook breaker logs open, half-open and closed for its endpoint", async
 });
 
 test("shutting down one instance's webhook breakers leaves another instance's breakers working", async () => {
-	const replaced = createDarajaBreakers();
-	const current = createDarajaBreakers();
-	const currentBreaker = current.webhook.get("we_shared");
-	replaced.webhook.get("we_shared");
-
-	replaced.webhook.shutdown();
-	replaced.providers.shutdown();
-
-	expect(current.webhook.get("we_shared")).toBe(currentBreaker);
-	await expect(currentBreaker.fire(async () => "delivered")).resolves.toBe(
-		"delivered",
-	);
-	current.webhook.shutdown();
-	current.providers.shutdown();
+	const replaced = createWebhookCircuitBreakers();
+	const current = createWebhookCircuitBreakers();
+	try {
+		const currentBreaker = current.get("we_shared");
+		replaced.get("we_shared");
+		replaced.shutdown();
+		expect(current.get("we_shared")).toBe(currentBreaker);
+		await expect(currentBreaker.fire(async () => "delivered")).resolves.toBe(
+			"delivered",
+		);
+	} finally {
+		current.shutdown();
+	}
 });
 
 test("the webhook breaker map never holds more than its limit and shuts down the least recently used breaker", async () => {

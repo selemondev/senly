@@ -10,6 +10,9 @@ import {
 } from "@/core/schemas";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
 import type { DbLedgerEntry } from "@/core/types/db/schema/db";
+import type { ApiVersion } from "@/core/utils/version";
+
+import { ledgerCurrency } from "./ledger-currency";
 
 export type LedgerEntryFilter = {
 	account?: PublishedLedgerAccount | undefined;
@@ -72,6 +75,15 @@ export const ledgerEntryResponse = (
 	),
 });
 
+const validatePageCurrencies = (
+	rows: DbLedgerEntry[],
+	version?: ApiVersion,
+) => {
+	for (const currency of new Set(rows.map((row) => row.currency))) {
+		ledgerCurrency(currency, version);
+	}
+};
+
 export const listLedgerEntryPage = async (
 	adapter: DBAdapter,
 	filter: LedgerEntryFilter,
@@ -80,6 +92,7 @@ export const listLedgerEntryPage = async (
 		starting_after?: string | undefined;
 		ending_before?: string | undefined;
 	},
+	version?: ApiVersion,
 ): Promise<LedgerEntryListResponse> => {
 	const { rows, hasMore } = await createCursorPager(
 		getAdapterOperations(adapter),
@@ -88,6 +101,7 @@ export const listLedgerEntryPage = async (
 		startingAfter: page.starting_after && stripPrefix(page.starting_after),
 		endingBefore: page.ending_before && stripPrefix(page.ending_before),
 	});
+	validatePageCurrencies(rows, version);
 	return {
 		object: "list",
 		data: rows.map(ledgerEntryResponse),
@@ -136,13 +150,17 @@ const csvRow = (row: DbLedgerEntry): string => {
 		.join(",")}\r\n`;
 };
 
-export const ledgerEntriesCsv = (
+export const ledgerEntriesCsv = async (
 	adapter: DBAdapter,
 	filter: LedgerEntryFilter,
-): ReadableStream<Uint8Array> => {
-	const { findMany } = getAdapterOperations(adapter);
-	const encoder = new TextEncoder();
+	version?: ApiVersion,
+): Promise<ReadableStream<Uint8Array>> => {
+	const { countBy, findMany } = getAdapterOperations(adapter);
 	const where = filterWhere(filter);
+	for (const { key } of await countBy("ledger_entries", "currency", where)) {
+		ledgerCurrency(String(key), version);
+	}
+	const encoder = new TextEncoder();
 	let lastId: string | undefined;
 	let headerSent = false;
 	return new ReadableStream<Uint8Array>({
@@ -160,6 +178,7 @@ export const ledgerEntriesCsv = (
 				{ limit: EXPORT_PAGE_SIZE, sortBy: { field: "id", direction: "asc" } },
 			);
 			if (rows.length > 0) {
+				validatePageCurrencies(rows, version);
 				controller.enqueue(encoder.encode(rows.map(csvRow).join("")));
 				lastId = rows.at(-1)!.id;
 			}

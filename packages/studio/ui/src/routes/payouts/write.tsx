@@ -40,33 +40,35 @@ import {
 import { Switch } from "@senly/ui/react/switch";
 import { Textarea } from "@senly/ui/react/textarea";
 import { toast } from "@senly/ui/react/toast";
-import { useId, useMemo, useState } from "react";
+import { useId, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import {
 	PAYOUT_DESCRIPTION_MAX,
 	PAYOUT_DESCRIPTION_MIN,
-	publishedCurrencySchema,
 } from "../../../../src/lanes/domain/contract";
-import type { PayoutSummary } from "../../../../src/lanes/domain/contract";
+import type {
+	BalanceApp,
+	PayoutSummary,
+	PayoutTerms,
+} from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
 import { verdictErrors } from "../../components/field-errors";
 import { SheetError } from "../../components/sheet-error";
 import { useWriteDialog } from "../../components/use-write-dialog";
 import { WriteForm } from "../../components/write-form";
 import { isStalePayoutWrite } from "../../lib/domain-errors";
-import { shortId } from "../../lib/domain-format";
+import { formatMoney, shortId } from "../../lib/domain-format";
+import { providerLabel } from "../../lib/domain-labels";
 import {
 	useCancelPayout,
 	useCreatePayout,
 	usePayoutBalance,
 	useProcessPayout,
-	useProviderReport,
 } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { DiscardGuard } from "../customers/write";
 import {
-	CURRENCY_REQUIRED,
 	emptyPayoutForm,
 	payoutAccountNames,
 	payoutFormDirty,
@@ -76,41 +78,42 @@ import type { PayoutFormValues } from "./form";
 import { payoutAmount } from "./format";
 
 export const PayoutSheet = ({
+	regular,
+	testClock,
+	providers,
+	balances,
 	open,
 	onOpenChange,
 }: {
+	regular: PayoutTerms[];
+	testClock: PayoutTerms[];
+	providers: readonly { adapterId: string; name: string }[];
+	balances: readonly BalanceApp[];
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const report = useProviderReport(client);
-	const balance = usePayoutBalance(client, false);
-	const currencies = useMemo(() => {
-		const seen = new Set<string>();
-		for (const currency of report.data?.currencies ?? []) {
-			seen.add(currency.toUpperCase());
-		}
-		for (const account of balance.data?.accounts ?? []) {
-			seen.add(account.currency.toUpperCase());
-		}
-		return publishedCurrencySchema.options.filter((currency) =>
-			seen.has(currency),
-		);
-	}, [report.data, balance.data]);
-	const defaultCurrency = currencies[0] ?? "";
+	const defaultCurrency = regular[0]?.currency ?? "";
 	const create = useCreatePayout(client, open ? "inline" : "toast");
 	const [values, setValues] = useState<PayoutFormValues>(() =>
 		emptyPayoutForm(defaultCurrency),
 	);
-	const activeCurrency =
-		values.currency === "" ? defaultCurrency : values.currency;
-	const currencyOptions =
-		currencies.length > 0 &&
-		(!activeCurrency || currencies.some((code) => code === activeCurrency))
-			? currencies
-			: publishedCurrencySchema.options;
+	const choices = values.testClock ? testClock : regular;
+	const terms =
+		choices.find((option) => option.currency === values.currency) ?? null;
+	const providerName = terms
+		? (providers.find((provider) => provider.adapterId === terms.provider)
+				?.name ?? providerLabel(terms.provider))
+		: null;
+	const activeCurrency = values.currency;
+	const accountProvider =
+		open && !values.testClock && values.customerId !== null
+			? (balances.find((balance) => balance.provider === terms?.provider) ??
+				null)
+			: null;
+	const balance = usePayoutBalance(client, accountProvider, false);
 	const accounts = payoutAccountNames(
-		balance.data?.accounts ?? [],
+		accountProvider && !balance.isError ? (balance.data?.accounts ?? []) : [],
 		activeCurrency,
 	);
 	const activeAccount = accounts.includes(values.account) ? values.account : "";
@@ -124,7 +127,7 @@ export const PayoutSheet = ({
 		onOpenChange,
 		dirty: payoutFormDirty(effectiveValues, defaultCurrency),
 		values: effectiveValues,
-		check: (next) => verdictErrors(validatePayout(next), {}),
+		check: (next) => verdictErrors(validatePayout(next, terms), {}),
 		noErrors: {},
 		resetRequests: create.reset,
 		seed: () => setValues(emptyPayoutForm(defaultCurrency)),
@@ -132,8 +135,8 @@ export const PayoutSheet = ({
 	});
 	const { errors, setErrors, pending } = dialog;
 
-	const currencyId = useId();
 	const accountId = useId();
+	const currencyId = useId();
 	const amountId = useId();
 	const descriptionId = useId();
 
@@ -145,7 +148,7 @@ export const PayoutSheet = ({
 
 	const submit = (): void => {
 		if (pending) return;
-		const verdict = validatePayout(effectiveValues);
+		const verdict = validatePayout(effectiveValues, terms);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
 			return;
@@ -173,7 +176,8 @@ export const PayoutSheet = ({
 				<SheetHeader>
 					<SheetTitle>Create payout</SheetTitle>
 					<SheetDescription>
-						The payout stays pending until you process it. No funds move yet.
+						Processing sends the payout. A balance payout reserves funds when
+						created.
 					</SheetDescription>
 				</SheetHeader>
 				<WriteForm submit={submit} explicit>
@@ -192,40 +196,72 @@ export const PayoutSheet = ({
 									value={values.customerId}
 									invalid={errors.customer !== undefined}
 									disabled={pending}
-									onValueChange={(next) => update({ customerId: next })}
+									onValueChange={(id, _label, customer) => {
+										const onClock = !!customer?.testClock;
+										const selected = onClock ? testClock : regular;
+										const currency = selected[0]?.currency ?? "";
+										update({
+											customerId: id,
+											expectedPhoneNumber: customer?.phoneNumber ?? null,
+											testClock: onClock,
+											currency,
+											amount: activeCurrency === currency ? values.amount : "",
+											account:
+												activeCurrency === currency && !onClock
+													? values.account
+													: "",
+										});
+									}}
 								/>
+								<FieldDescription>
+									{values.customerId === null
+										? !regular.length
+											? "Only test clock customers can receive payouts."
+											: "Select a customer to review the recipient."
+										: !terms
+											? "No payout currency is available for this customer."
+											: values.expectedPhoneNumber
+												? `${values.testClock ? "Test clock · " : ""}${providerName} · ${values.expectedPhoneNumber}`
+												: "This customer has no phone number."}
+								</FieldDescription>
 								<FieldError match={errors.customer !== undefined}>
 									{errors.customer}
 								</FieldError>
 							</Field>
-							<Field
-								name="currency"
-								invalid={errors.currency !== undefined}
-								required
-							>
-								<FieldLabel htmlFor={currencyId}>Currency</FieldLabel>
-								<Select
-									value={activeCurrency || null}
-									disabled={pending}
-									onValueChange={(next) => {
-										if (next !== null) update({ currency: next, account: "" });
-									}}
+							{choices.length > 1 && values.customerId ? (
+								<Field
+									name="currency"
+									required
+									invalid={errors.currency !== undefined}
 								>
-									<SelectTrigger id={currencyId} aria-label="Currency">
-										<SelectValue placeholder={CURRENCY_REQUIRED} />
-									</SelectTrigger>
-									<SelectContent>
-										{currencyOptions.map((code) => (
-											<SelectItem key={code} value={code}>
-												{code}
-											</SelectItem>
-										))}
-									</SelectContent>
-								</Select>
-								<FieldError match={errors.currency !== undefined}>
-									{errors.currency}
-								</FieldError>
-							</Field>
+									<FieldLabel htmlFor={currencyId}>Currency</FieldLabel>
+									<Select
+										value={terms?.currency ?? null}
+										disabled={pending}
+										onValueChange={(currency) => {
+											if (currency && currency !== activeCurrency)
+												update({ currency, account: "", amount: "" });
+										}}
+									>
+										<SelectTrigger id={currencyId}>
+											<SelectValue placeholder="Choose a currency" />
+										</SelectTrigger>
+										<SelectContent>
+											{choices.map((choice) => (
+												<SelectItem
+													key={choice.currency}
+													value={choice.currency}
+												>
+													{choice.currency}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+									<FieldError match={errors.currency !== undefined}>
+										{errors.currency}
+									</FieldError>
+								</Field>
+							) : null}
 							{accounts.length > 0 ? (
 								<Field name="account">
 									<FieldLabel htmlFor={accountId}>
@@ -265,7 +301,7 @@ export const PayoutSheet = ({
 										inputMode="decimal"
 										value={values.amount}
 										placeholder="1,500"
-										disabled={pending}
+										disabled={pending || !terms}
 										autoComplete="off"
 										spellCheck={false}
 										onChange={(event: ChangeEvent<HTMLInputElement>) =>
@@ -280,7 +316,9 @@ export const PayoutSheet = ({
 								</InputGroup>
 								{errors.amount === undefined ? (
 									<FieldDescription>
-										Enter the amount in major currency units.
+										{terms
+											? `From ${formatMoney(terms.min, terms.currency)} to ${formatMoney(terms.max, terms.currency)} in steps of ${formatMoney(terms.step, terms.currency)}.`
+											: "Select a customer to see the payout currency."}
 									</FieldDescription>
 								) : null}
 								<FieldError match={errors.amount !== undefined}>
@@ -336,7 +374,16 @@ export const PayoutSheet = ({
 						<SheetClose render={<Button variant="outline" size="sm" />}>
 							Cancel
 						</SheetClose>
-						<Button size="sm" pending={pending} type="submit">
+						<Button
+							size="sm"
+							pending={pending}
+							disabled={
+								!terms ||
+								!values.expectedPhoneNumber ||
+								terms.currency !== activeCurrency
+							}
+							type="submit"
+						>
 							Create payout
 						</Button>
 					</SheetFooter>

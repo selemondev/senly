@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import type { DomainContext } from "../src/lanes/domain";
 import { refundIdSchema } from "../src/lanes/domain/contract";
-import { readRefundDetail } from "../src/lanes/domain/read";
+import {
+	hasUnknownRefundReference,
+	readRefundDetail,
+} from "../src/lanes/domain/read";
 import type { RefundRow } from "../src/lanes/domain/read";
 import { MPESA_REGISTRY } from "./support/payment-registry";
 import { rejection } from "./support/rejection";
@@ -43,6 +46,7 @@ const callbackRow = {
 	kind: "reversal",
 	outcome: "processed",
 	outcome_code: null,
+	currency: "KES",
 	provider_code: "0",
 	provider: "DARAJA",
 	amount: 50_000,
@@ -51,14 +55,25 @@ const callbackRow = {
 	created_at: new Date("2026-11-13T12:02:00.000Z"),
 };
 
-const contextOver = (refunds: RefundRow[]) => {
+const contextOver = (
+	refunds: RefundRow[],
+	attempts: { provider: string; network: string; status: string }[] = [],
+) => {
 	const reads: Array<{ model: string; where: unknown }> = [];
 	// SAFETY: partial DomainContext test double implementing only adapter.findMany, internalAdapter and paymentRegistry used by readRefundDetail.
 	const ctx: DomainContext = {
 		adapter: {
-			findMany: async (data: { model: string; where?: unknown }) => {
+			findMany: async (data: {
+				model: string;
+				where?: unknown;
+				limit?: number;
+				offset?: number;
+			}) => {
 				reads.push({ model: data.model, where: data.where });
-				if (data.model === "refunds") return refunds;
+				if (data.model === "refunds")
+					return refunds.slice(data.offset ?? 0).slice(0, data.limit);
+				if (data.model === "payment_attempts")
+					return attempts.slice(0, data.limit);
 				if (data.model === "provider_callbacks") return [callbackRow];
 				return [];
 			},
@@ -120,6 +135,100 @@ describe("readRefundDetail", () => {
 		]);
 	});
 
+	it("uses the winning settlement for an unassigned transfer and refuses another provider's network", async () => {
+		const attempts = [
+			{ provider: "OTHER", network: "later", status: "SUCCEEDED_LATE" },
+			{ provider: "CHAIN", network: "base", status: "SUCCEEDED" },
+		];
+		const read = async (provider: string) => {
+			const { ctx } = contextOver(
+				[
+					refundRow({
+						provider,
+						network: null,
+						transfer_status: "awaiting_transfer",
+						status: "PENDING",
+					}),
+				],
+				attempts,
+			);
+			return (await readRefundDetail(ctx, `ref_${uuid(1)}`)).refund;
+		};
+		expect((await read("CHAIN")).network).toBe("base");
+		expect((await read("OTHER")).network).toBeNull();
+	});
+	it("requires current provider support even for a historical provider refund", async () => {
+		const { ctx } = contextOver([refundRow({ status: "PENDING" })]);
+		const { refund } = await readRefundDetail(ctx, `ref_${uuid(1)}`);
+		expect(refund.mode).toBe("provider");
+		expect(refund.supportedMode).toBeNull();
+	});
+	it("uses the original checkout network to process a configured refund and keeps the stored binding private", async () => {
+		const { ctx } = contextOver(
+			[
+				refundRow({
+					status: "PENDING",
+					provider: "north",
+					provider_metadata: {
+						configured_refund: "private",
+						reference: "ref-42",
+					},
+				}),
+			],
+			[{ provider: "north", network: "desk", status: "SUCCEEDED" }],
+		);
+		const configured = {
+			sources: [{ registration: "north" }],
+			methods: {
+				north: {
+					desk: {
+						name: "Desk card",
+						type: "card",
+						flow: "HOSTED",
+						currencies: ["KES"],
+					},
+				},
+			},
+			callbacks: [],
+			payoutSources: [],
+			refundSources: [
+				{
+					registration: "north",
+					providerId: "acquirer",
+					mode: "test",
+					account: "acme",
+					merchant: "merchant",
+					testClock: null,
+				},
+			],
+			balanceSources: [],
+			refundSteps: { north: { KES: 25 } },
+		} as const;
+		const { refund } = await readRefundDetail(
+			{ ...ctx, paymentRegistry: { ...MPESA_REGISTRY, configured } },
+			`ref_${uuid(1)}`,
+		);
+		expect(refund.supportedMode).toBe("provider");
+		expect(refund.providerMetadata).toEqual({ reference: "ref-42" });
+	});
+	it("checks operator and generated references beyond the first page of refunds", async () => {
+		const unknown = refundRow({
+			reference: "generated",
+			metadata: { reference: "operator" },
+			send_status: "outcome_unknown",
+		});
+		const { ctx } = contextOver([
+			...Array.from({ length: 100 }, () => refundRow()),
+			unknown,
+		]);
+		for (const ref of ["generated", "operator"])
+			expect(await hasUnknownRefundReference(ctx, ref, `pi_${uuid(2)}`)).toBe(
+				true,
+			);
+		expect(
+			await hasUnknownRefundReference(ctx, "different", `pi_${uuid(2)}`),
+		).toBe(false);
+	});
 	it("reads the callbacks linked to the refund by id", async () => {
 		const { ctx, reads } = contextOver([refundRow()]);
 

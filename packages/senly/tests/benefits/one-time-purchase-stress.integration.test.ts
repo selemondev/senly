@@ -6,19 +6,19 @@ import {
 	BenefitType,
 	Currency,
 	LicenseKeyStatus,
-	PaymentIntentStatus,
+	CheckoutSessionMode,
+	Price,
+	Product,
 	RefundStatus,
 	UsageAggregation,
 } from "@senly/shared";
 import {
 	afterAll,
-	afterEach,
 	beforeAll,
 	beforeEach,
 	describe,
 	expect,
 	test,
-	vi,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -26,34 +26,27 @@ import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
 import { grantBenefitsForPurchase } from "@/core/benefits/grant-service";
 import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
-import { postLedgerGroup } from "@/core/ledger/ledger-writer";
-import { paymentCapturedPosting } from "@/core/ledger/postings";
-import { quantizeToShillingMinorUnits } from "@/core/providers/daraja/money-scale";
 import {
-	handleRefundInitiation,
-	handleRefundResult,
-} from "@/core/queue/workers/refunds";
-import { meterCreateSchema } from "@/core/schemas";
+	meterCreateSchema,
+	priceCreateSchema,
+	productCreateRequestSchema,
+} from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import {
-	createPassThroughBreakers,
-	stubDarajaReversal,
-	testDarajaAdapterFor,
-} from "@/test-support/daraja";
-import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
-import { KES_MPESA } from "@/test-support/ledger-network";
 import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
-import {
-	createTestDatabase,
-	integrationUnavailableReason,
-} from "@/test-support/pg-harness";
+import { integrationUnavailableReason } from "@/test-support/pg-harness";
 
-const paymentRegistry = createTestPaymentRegistry();
+const {
+	settlementRegistry: paymentRegistry,
+	createSettlementDatabase,
+	settleConfiguredPrompt,
+	settleConfiguredRefund,
+	successfulRefunds,
+} = await createSettlementFixture("wallet");
 
 type RefundCreateBody = {
 	payment_intent_id: string;
@@ -61,7 +54,7 @@ type RefundCreateBody = {
 };
 
 const skip = integrationUnavailableReason();
-const PROVIDER = "DARAJA";
+const PROVIDER = "wallet";
 const passthrough = createPaymentMiddleware(async () => ({}));
 const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
@@ -87,13 +80,9 @@ describe.skipIf(skip !== null)(
 		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
-		const reversals = new Map<string, number[]>();
-
 		beforeAll(async () => {
-			stubDarajaCollectEnv();
-			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
-			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
-			kit = await createTestDatabase();
+			const secret = randomUUID();
+			kit = await createSettlementDatabase(() => context, secret);
 			context = partialFake<PaymentContext & { requestId: string }>({
 				options: {
 					version: DEFAULT_VERSION,
@@ -101,6 +90,7 @@ describe.skipIf(skip !== null)(
 				},
 				version: DEFAULT_VERSION,
 				appName: "test",
+				secret,
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
 				adapter: kit.adapter,
@@ -122,28 +112,11 @@ describe.skipIf(skip !== null)(
 		}, 120_000);
 
 		afterAll(async () => {
-			vi.unstubAllEnvs();
 			await kit?.teardown();
 		});
 
 		beforeEach(async () => {
 			await kit.reset();
-			reversals.clear();
-			stubDarajaReversal(paymentRegistry, async (input) => {
-				const sent = reversals.get(input.transaction_id) ?? [];
-				sent.push(input.amount);
-				reversals.set(input.transaction_id, sent);
-				return {
-					OriginatorConversationID: `oc_${randomUUID()}`,
-					ConversationID: `c_${randomUUID()}`,
-					ResponseCode: "0",
-					ResponseDescription: "Accept the service request successfully.",
-				};
-			});
-		});
-
-		afterEach(() => {
-			vi.restoreAllMocks();
 		});
 
 		let phoneSeq = 0;
@@ -191,41 +164,70 @@ describe.skipIf(skip !== null)(
 			amount: number,
 			tax = 0,
 		) => {
-			const intent = await kit.internalAdapter.createPaymentIntent(
-				{
-					amount,
-					currency: Currency.KES,
-					phone_number: "+254700000002",
-					customer_id: customerId,
-					provider: PROVIDER,
-				},
-				{ receivedPayment: true },
-			);
-			const providerTransactionId = `MPESA_${randomUUID().slice(0, 12)}`;
-			const succeeded =
-				await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
-					intent.id,
-					[PaymentIntentStatus.REQUIRES_CONFIRMATION],
-					{
-						status: PaymentIntentStatus.SUCCEEDED,
-						provider_transaction_id: providerTransactionId,
-						completed_at: new Date(),
-					},
-				);
-			expect(succeeded).toBeTruthy();
-			await postLedgerGroup(
-				kit.adapter,
-				paymentCapturedPosting({
-					...KES_MPESA,
-					amount,
-					tax,
-					settlementExcess: quantizeToShillingMinorUnits(amount) - amount,
-					sourceId: intent.id,
+			const store = kit.internalAdapter;
+			const customer = await store.findCustomerById(customerId);
+			if (!customer) throw new Error("Expected a purchase customer.");
+			const product = await store.createProduct(
+				productCreateRequestSchema.parse({
+					name: "License " + randomUUID(),
+					type: Product.SERVICE,
+					tax: tax ? 16 : 0,
 				}),
 			);
+			const price = await store.createPrice(
+				priceCreateSchema.parse({
+					product_id: product.id,
+					unit_amount: amount - tax,
+					currency: Currency.KES,
+					type: Price.ONE_TIME,
+				}),
+			);
+			const session = await store.createCheckoutSession({
+				currency: Currency.KES,
+				mode: CheckoutSessionMode.PAYMENT,
+				customer_id: stripPrefix(customer.id),
+				customer_email: customer.email,
+				success_url: "/thanks",
+				cancel_url: "/cancel",
+				line_items: [{ price_id: stripPrefix(price.id), quantity: 1 }],
+			});
+			const intent = await store.createPaymentIntent({
+				amount,
+				currency: Currency.KES,
+				phone_number: customer.phone_number ?? "+254700000002",
+				customer_id: customerId,
+				provider: PROVIDER,
+				metadata: { checkout_session_id: session.id },
+			});
+			const linked = await store.linkCheckoutSessionPaymentIntent(
+				stripPrefix(session.id),
+				null,
+				[],
+				stripPrefix(intent.id),
+				{
+					payment_intent_id: intent.id,
+					net_amount: amount - tax,
+					tax_amount: tax,
+				},
+			);
+			if (!linked) throw new Error("Could not link checkout payment.");
+			const active = await store.confirmPaymentIntent(intent.id);
+			if (!active) throw new Error("Could not confirm checkout payment.");
+			const providerTransactionId = "purchase-" + randomUUID();
+			await settleConfiguredPrompt(context, {
+				provider: PROVIDER,
+				provider_account_id: "600000",
+				payment_intent_id: stripPrefix(intent.id),
+				provider_transaction_id: "prompt-" + randomUUID(),
+				provider_receipt_number: providerTransactionId,
+				provider_event_id: randomUUID(),
+				provider_event_payload_hash: randomUUID(),
+				result_code: 0,
+				result_description: "Success",
+				amount,
+			});
 			return { ...intent, providerTransactionId };
 		};
-
 		const createRefundViaApi = async (body: RefundCreateBody) => {
 			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
 			const endpoint = createRefund(rateLimiters) as DirectEndpoint;
@@ -260,55 +262,6 @@ describe.skipIf(skip !== null)(
 			expect(response.status).toBe(200);
 		};
 
-		const reversalResult = (refundId: string, resultCode: number) =>
-			handleRefundResult(
-				{
-					refund_id: refundId,
-					provider: PROVIDER,
-					provider_account_id: "600000",
-					provider_event_id: `reversal-${randomUUID()}`,
-					provider_event_payload_hash: `hash-${randomUUID()}`,
-					result_code: resultCode,
-					result_description: resultCode === 0 ? "accepted" : "declined",
-				},
-				context,
-				kit.internalAdapter,
-				kit.adapter,
-				DEFAULT_VERSION,
-			);
-
-		const confirmReversalFailed = (refundId: string) =>
-			handleRefundResult(
-				{
-					refund_id: refundId,
-					provider: PROVIDER,
-					provider_account_id: "600000",
-					provider_event_id: `reversal-status-${randomUUID()}`,
-					provider_event_payload_hash: `hash-${randomUUID()}`,
-					result_code: "Declined",
-					result_description: "declined",
-				},
-				context,
-				kit.internalAdapter,
-				kit.adapter,
-				DEFAULT_VERSION,
-			);
-
-		const initiate = (refundId: string) =>
-			handleRefundInitiation(
-				{
-					refund_id: refundId,
-					provider: PROVIDER,
-					provider_account_id: "600000",
-				},
-				context,
-				kit.internalAdapter,
-				kit.adapter,
-				DEFAULT_VERSION,
-				createPassThroughBreakers(),
-				testDarajaAdapterFor({}),
-			);
-
 		const refundThroughProvider = async (
 			paymentIntentId: string,
 			amount?: number,
@@ -320,18 +273,16 @@ describe.skipIf(skip !== null)(
 			if (amount !== undefined) refundBody.amount = amount;
 			const refund = await createRefundViaApi(refundBody);
 			await processRefundViaApi(refund.id);
-			await initiate(refund.id);
 			if (failFirst) {
-				await reversalResult(refund.id, 1);
-				await confirmReversalFailed(refund.id);
-				const attempt = (
-					await kit.internalAdapter.findLatestPaymentAttempts([paymentIntentId])
-				).get(paymentIntentId);
-				reversals.get(attempt?.provider_reference ?? "")?.pop();
+				const failed = await settleConfiguredRefund(
+					context,
+					refund.id,
+					"failed",
+				);
+				expect(failed.status).toBe("failed");
 				await processRefundViaApi(refund.id);
-				await initiate(refund.id);
 			}
-			await reversalResult(refund.id, 0);
+			await settleConfiguredRefund(context, refund.id);
 			const settled = await kit.internalAdapter.findRefundById(refund.id);
 			expect(settled?.status).toBe(RefundStatus.SUCCEEDED);
 			return refund.amount;
@@ -415,15 +366,18 @@ describe.skipIf(skip !== null)(
 			expect(await grantedLicenseKeys(customer.id)).toHaveLength(0);
 		});
 
-		test("a full refund of a sub-shilling capture takes the rounded-up shilling out of PROVIDER_CLEARING", async () => {
+		test("refunding a fractional-shilling purchase returns every minor unit and reverses the tax", async () => {
 			const customer = await seedCustomer();
 			const intent = await seedPaidIntent(customer.id, 11_658, 1_608);
 
 			await refundThroughProvider(intent.id, 5_000);
 			await refundThroughProvider(intent.id);
 
-			const sent = reversals.get(intent.providerTransactionId) ?? [];
-			expect(sent).toEqual([5_000, 6_700]);
+			const sent = successfulRefunds(intent.providerTransactionId);
+			expect(sent).toEqual([
+				{ currency: "KES", amount: 5_000 },
+				{ currency: "KES", amount: 6_658 },
+			]);
 			const balances = await accountBalances();
 			expect({
 				clearing: balances.get("PROVIDER_CLEARING") ?? 0,
@@ -499,7 +453,7 @@ describe.skipIf(skip !== null)(
 			}> = [];
 			for (let index = 0; index < 16; index += 1) {
 				const net = pick(100, 250_000);
-				const tax = Math.floor((net * 16) / 100);
+				const tax = Math.round((net * 16) / 100);
 				const intent = await seedPaidIntent(customer.id, net + tax, tax);
 				await grantBenefitsForPurchase(context, {
 					customerId: customer.id,
@@ -545,14 +499,17 @@ describe.skipIf(skip !== null)(
 			let reversed = 0;
 			for (const purchase of purchases) {
 				const fully = purchase.refunded === purchase.amount;
-				const cash = (
-					reversals.get(purchase.providerTransactionId) ?? []
-				).reduce((sum, amount) => sum + amount, 0);
-				const quantized = quantizeToShillingMinorUnits(purchase.amount);
+				const cash = successfulRefunds(purchase.providerTransactionId).reduce(
+					(sum, money) => {
+						expect(money.currency).toBe(Currency.KES);
+						return sum + money.amount;
+					},
+					0,
+				);
 				expect(purchase.refunded).toBeLessThanOrEqual(purchase.amount);
-				expect(cash).toBeLessThanOrEqual(quantized);
-				expect(cash === quantized).toBe(fully);
-				collected += quantized;
+				expect(cash).toBe(purchase.refunded);
+				expect(cash === purchase.amount).toBe(fully);
+				collected += purchase.amount;
 				reversed += cash;
 				const grants =
 					await kit.internalAdapter.findBenefitGrantsByPaymentIntent(

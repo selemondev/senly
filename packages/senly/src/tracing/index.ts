@@ -209,7 +209,7 @@ const JOB_FIELDS = [
 	["payment_intent_id", "senly.payment_intent.id"],
 	["invoice_id", "senly.invoice.id"],
 	["subscription_id", "senly.subscription.id"],
-	["result_code", "senly.daraja.result_code"],
+	["result_code", "senly.provider.result_code"],
 	["event_type", "senly.webhook.event_type"],
 ] as const;
 

@@ -234,3 +234,15 @@ describe("createPrepaidMoneyFormat", () => {
 		).toBe(150_050);
 	});
 });
+
+it("parses exact minor units without rounding excess digits or unsafe amounts", () => {
+	expect(parsePrepaidAmount("1,500", "JPY")).toBe(1500);
+	expect(parsePrepaidAmount("1.5", "JPY")).toBeNull();
+	expect(parsePrepaidAmount("1.234", "KWD")).toBe(1234);
+	expect(parsePrepaidAmount("1.2345", "KWD")).toBeNull();
+	expect(parsePrepaidAmount("0.0001", "CLF")).toBe(1);
+	expect(parsePrepaidAmount("90071992547409.91", "USD")).toBe(
+		Number.MAX_SAFE_INTEGER,
+	);
+	expect(parsePrepaidAmount("90071992547409.92", "USD")).toBeNull();
+});

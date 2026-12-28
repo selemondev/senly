@@ -42,7 +42,7 @@ type UsageAlertMethodKeys =
 export interface UsageAlertMethodDeps {
 	ops: Pick<
 		AdapterOperations,
-		"create" | "findOne" | "findMany" | "update" | "remove"
+		"create" | "findOne" | "findAll" | "findMany" | "update" | "remove"
 	>;
 	measuredMeterUsage: (
 		meter: DbMeter,
@@ -200,7 +200,7 @@ const usageLimitReachedError = (alert: DbUsageAlert, usage: number): ApiError =>
 	);
 
 export const createUsageAlertMethods = (deps: UsageAlertMethodDeps) => {
-	const { create, findOne, findMany, update, remove } = deps.ops;
+	const { create, findOne, findAll, findMany, update, remove } = deps.ops;
 	const cursorPage = createCursorPager(deps.ops);
 
 	const memo = <T>(
@@ -220,11 +220,9 @@ export const createUsageAlertMethods = (deps: UsageAlertMethodDeps) => {
 		at: Date,
 	): Promise<Map<string, DbSubscription[]>> => {
 		const subscriptions = (
-			await findMany(
-				"subscriptions",
-				[{ field: "customer_id", value: customerId }],
-				{ limit: 1000 },
-			)
+			await findAll("subscriptions", [
+				{ field: "customer_id", value: customerId },
+			])
 		).filter((subscription) =>
 			subscription.ended_at
 				? at < subscription.ended_at &&
@@ -233,17 +231,13 @@ export const createUsageAlertMethods = (deps: UsageAlertMethodDeps) => {
 		);
 		if (subscriptions.length === 0) return new Map();
 		const items = (
-			await findMany(
-				"subscription_items",
-				[
-					{
-						field: "subscription_id",
-						value: subscriptions.map((subscription) => subscription.id),
-						operator: "in",
-					},
-				],
-				{ limit: 1000 },
-			)
+			await findAll("subscription_items", [
+				{
+					field: "subscription_id",
+					value: subscriptions.map((subscription) => subscription.id),
+					operator: "in",
+				},
+			])
 		).filter((item) => item.ended_at === null || at < item.ended_at);
 		const priceIds = [
 			...new Set(
@@ -487,7 +481,7 @@ export const createUsageAlertMethods = (deps: UsageAlertMethodDeps) => {
 			"meter_ids" in target
 				? target.meter_ids
 				: (
-						await findMany("meters", [
+						await findAll("meters", [
 							{ field: "event_name", value: target.event_name },
 						])
 					).map((meter) => meter.id);
@@ -777,7 +771,7 @@ export const createUsageAlertMethods = (deps: UsageAlertMethodDeps) => {
 			];
 			const slugById = new Map(
 				(meterIds.length > 0
-					? await findMany("meters", [
+					? await findAll("meters", [
 							{ field: "id", value: meterIds, operator: "in" },
 						])
 					: []

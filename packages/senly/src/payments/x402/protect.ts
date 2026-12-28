@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 
 import { ApiError, rateLimitGuidance } from "@senly/errors";
 import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_intent.transition.machine";
+import { authorizationMatchKey } from "@senly/provider";
 import {
 	type Currency,
 	EventsEnum,
@@ -33,8 +34,7 @@ import type {
 	X402InspectResult,
 	X402Requirements,
 } from "@/core/payments/contract";
-import { transferReceiptKey } from "@/core/payments/contract/facts";
-import { authorizationMatchKey } from "@/core/payments/match-keys";
+import { transferReceiptKey } from "@/core/payments/contract";
 import type { PaymentRoute } from "@/core/payments/payment-method-router";
 import { priceAvailability } from "@/core/prices/availability";
 import { findPriceAmountIn } from "@/core/prices/currency-options";
@@ -1323,12 +1323,15 @@ const serve = async (
 export const createX402Protect =
 	(loadContext: () => Promise<PaymentContext>, options: X402ProtectOptions) =>
 	async (request: Request): Promise<Response> => {
+		let context: PaymentContext | undefined;
 		try {
-			return await serve(await loadContext(), options, request);
+			context = await loadContext();
+			return await serve(context, options, request);
 		} catch (error) {
 			const { status, body, headers } = errorResponse(
 				error,
 				requestIdFor(request),
+				{ paymentRegistry: context?.paymentRegistry },
 			);
 			return Response.json(body, { status, headers });
 		}

@@ -1,9 +1,18 @@
 import { stripVTControlCharacters } from "node:util";
 
+import { providerSecrets } from "./provider-environment";
+
 // oxlint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g;
 
+const providerCredentials = new RegExp(
+	String.raw`\b(${Array.from(providerSecrets, RegExp.escape).join("|")})(["']?\s*[=:]\s*)(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\s"',;}\]]+)`,
+	"gi",
+);
+
 const PATTERNS: [RegExp, string][] = [
+	[providerCredentials, "$1$2…"],
+	[/\b(sk_(?:test|live)_)[a-z0-9_=-]+/gi, "$1…"],
 	[/(\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]*):[^\s@/]*@/gi, "$1@"],
 	[/\bwhsec_[A-Za-z0-9+/=_-]+/g, "whsec_…"],
 	[/\b(Bearer|Basic)\s+[A-Za-z0-9+/=._~-]{8,}/gi, "$1 …"],

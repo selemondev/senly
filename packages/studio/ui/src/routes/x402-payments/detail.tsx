@@ -67,20 +67,13 @@ const X402RefundSheets = ({
 	const intent = usePaymentIntent(client, payment.paymentIntentId);
 	const [recorded, setRecorded] = useState<RefundFull | null>(null);
 	if (intent.data === undefined) return null;
-	const target = intent.data.refundTarget ?? {
-		mode: "provider" as const,
-		network: null,
-		networkName: null,
-		payer: null,
-		step: 1,
-		refundable: payment.amount,
-	};
+
 	return (
 		<>
 			<RefundCreateSheet
 				paymentIntentId={payment.paymentIntentId}
 				currency={payment.currency}
-				target={target}
+				target={intent.data.refundTarget}
 				existingRefunds={intent.data.refunds}
 				open={open}
 				onOpenChange={onOpenChange}

@@ -1,3 +1,4 @@
+import { PROVIDER_CATALOG } from "@senly/provider/catalog";
 import { describe, expect, test } from "vitest";
 
 import { describeProviders } from "@/core/providers/catalog";
@@ -35,7 +36,7 @@ const uncoveredProviderNames = (
 
 describe("provider name term lists", () => {
 	test("cover every catalogue key, adapter id, network id, slug and display name", () => {
-		const providers = describeProviders();
+		const providers = describeProviders(PROVIDER_CATALOG);
 		expect(providers.length).toBeGreaterThan(0);
 		expect(uncoveredProviderNames(providers)).toEqual([]);
 	});

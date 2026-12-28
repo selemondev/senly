@@ -1,6 +1,9 @@
 import * as z from "zod";
 
-import { paymentIntentStatusSchema } from "../../../../src/lanes/domain/contract";
+import {
+	paymentIntentStatusSchema,
+	promptMetadataSchema,
+} from "../../../../src/lanes/domain/contract";
 import type { PaymentIntentStatus } from "../../../../src/lanes/domain/contract";
 
 export const PAYMENT_INTENT_STATUS_LABELS: Record<PaymentIntentStatus, string> =
@@ -20,13 +23,8 @@ export const paymentIntentStatusLabel = (status: string): string => {
 
 const visibleText = z.string().regex(/\S/).nullable().catch(null);
 
-const providerMetadataSchema = z
-	.object({
-		provider_receipt_number: visibleText,
-		checkout_request_id: visibleText,
-		CheckoutRequestID: visibleText,
-		merchant_request_id: visibleText,
-		MerchantRequestID: visibleText,
+const providerMetadataSchema = promptMetadataSchema
+	.extend({
 		ResultDesc: visibleText,
 		result_desc: visibleText,
 	})

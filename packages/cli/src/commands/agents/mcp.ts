@@ -3,8 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { type PackageManager, runCommand } from "../../core/project";
+import { providerSecrets } from "../../core/provider-environment";
 
 const SENSITIVE_BILLING_ENV_KEYS = new Set([
+	...providerSecrets,
 	"SENLY_SECRET",
 	"SENLY_MCP_AGENT_TOKEN",
 	"SENLY_MCP_SERVER_TOKEN",
@@ -41,7 +43,7 @@ export const sanitizeAgentEnvironment = (
 	for (const [key, value] of Object.entries(sourceEnv)) {
 		if (value === undefined) continue;
 		if (
-			SENSITIVE_BILLING_ENV_KEYS.has(key) ||
+			SENSITIVE_BILLING_ENV_KEYS.has(key.toUpperCase()) ||
 			SENSITIVE_BILLING_ENV_PATTERN.test(key)
 		) {
 			continue;

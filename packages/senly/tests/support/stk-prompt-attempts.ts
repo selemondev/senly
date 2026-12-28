@@ -1,7 +1,7 @@
 import {
 	type AttemptWriteStores,
-	openStkRound,
-	recordStkAttemptPrompt,
+	openPromptRound,
+	recordSentPrompt,
 } from "@/core/payments/attempts/attempt-rounds";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
@@ -30,7 +30,7 @@ export const seedStkRound = async (
 	notBefore?: Date,
 ) =>
 	(
-		await openStkRound(
+		await openPromptRound(
 			writeStores(stores),
 			await intentOf(stores, paymentIntentId),
 			{
@@ -48,7 +48,7 @@ export const seedStkPrompt = async (
 ) => {
 	const intent = await intentOf(stores, paymentIntentId);
 	const payer = await stores.internalAdapter.findPaymentIntentPayer(intent.id);
-	await recordStkAttemptPrompt(writeStores(stores), intent, options.key, {
+	await recordSentPrompt(writeStores(stores), intent, options.key, {
 		checkoutRequestId,
 		merchantRequestId: `mr_${checkoutRequestId}`,
 		phoneNumber: options.phoneNumber ?? payer?.phone_number ?? "",

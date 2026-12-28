@@ -19,7 +19,7 @@ import type {
 	DiscountResponse,
 	DiscountUpdateRequest,
 } from "@/core/schemas";
-import { discountCreateColumns } from "@/core/schemas/versions/2026-11-26/api/discount.schema";
+import { discountCreateColumns } from "@/core/schemas/versions/2026-12-27/api/discount.schema";
 import type { AdapterList, InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 import { type Metadata } from "@/core/utils/metadata";
@@ -56,7 +56,7 @@ export const createDiscountsMethods = (
 		countBy,
 		create,
 		cursorPage,
-		findMany,
+		findAll,
 		findOne,
 		remove,
 		update,
@@ -67,15 +67,10 @@ export const createDiscountsMethods = (
 	): Promise<Map<string, DiscountResponse["currency_options"]>> => {
 		const unique = [...new Set(discountIds)];
 		if (unique.length === 0) return new Map();
-		const rows = await findMany("discount_currency_options", [
+		const rows = await findAll("discount_currency_options", [
 			{ field: "discount_id", operator: "in", value: unique },
 		]);
-		const grouped = new Map<string, typeof rows>();
-		for (const row of rows) {
-			const list = grouped.get(row.discount_id) ?? [];
-			list.push(row);
-			grouped.set(row.discount_id, list);
-		}
+		const grouped = Map.groupBy(rows, (row) => row.discount_id);
 		return new Map(
 			[...grouped.entries()].map(([id, list]) => [
 				id,
@@ -395,7 +390,7 @@ export const createDiscountsMethods = (
 		},
 
 		findDiscountProductIds: async (discountId) => {
-			const results = await findMany("discount_products", [
+			const results = await findAll("discount_products", [
 				{ field: "discount_id", value: discountId },
 			]);
 			return results.map((r) => addPrefix("products", r.product_id));
@@ -423,7 +418,7 @@ export const createDiscountsMethods = (
 		},
 
 		findDiscountPriceIds: async (discountId) => {
-			const results = await findMany<"discount_prices">("discount_prices", [
+			const results = await findAll<"discount_prices">("discount_prices", [
 				{ field: "discount_id", value: discountId },
 			]);
 
@@ -452,7 +447,7 @@ export const createDiscountsMethods = (
 		},
 
 		findDiscountCustomerIds: async (discountId) => {
-			const results = await findMany("discount_customers", [
+			const results = await findAll("discount_customers", [
 				{ field: "discount_id", value: discountId },
 			]);
 

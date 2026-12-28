@@ -1,10 +1,10 @@
-import type { AuditAction, AuditActor } from "@senly/shared";
-
 import {
 	normalizeRedactionKey,
 	PAYER_IDENTIFIER_KEYS,
 	REDACTED,
-} from "@/core/api/utils/redaction-keys";
+} from "@senly/logger/redaction-keys";
+import type { AuditAction, AuditActor } from "@senly/shared";
+
 import { noteAuditLog } from "@/core/audit/audit-coverage";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
 import { auditLogResponse } from "@/core/db/adapters/internal/responses/delivery";

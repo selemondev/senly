@@ -25,7 +25,6 @@ import { webhookEndpointCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import { createTestDarajaAdapter } from "@/test-support/daraja";
 import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import { INVOICE_PAID_DATA } from "@/test-support/event-data";
 import { partialFake } from "@/test-support/partial-fake";
@@ -72,7 +71,7 @@ describe.skipIf(skip !== null)(
 				prefix,
 				adapter: database.adapter,
 				internalAdapter: database.internalAdapter,
-				darajaAdapter: createTestDarajaAdapter({}),
+
 				breakers: createProviderCircuitBreakers(),
 				queues,
 				apiVersion: DEFAULT_VERSION,

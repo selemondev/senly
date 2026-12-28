@@ -32,6 +32,12 @@ export interface MigrationStep {
 	retires?: readonly string[];
 	retiresColumns?: readonly StepColumn[];
 	window?: { table: string; size: number };
+	preflight?(input: {
+		dialect: SqlDialect;
+		schemaTables: ReadonlySet<string>;
+		currencyColumns?: ReadonlySet<string>;
+		recorded: boolean;
+	}): StepWrite;
 	statements(dialect: SqlDialect, window: StepWindow | null): StepStatement[];
 	writes?(dialect: SqlDialect, window: StepWindow | null): StepWrite[];
 	keyedWrites?(

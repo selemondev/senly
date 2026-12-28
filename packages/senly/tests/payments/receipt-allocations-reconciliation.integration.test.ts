@@ -1,7 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-
+import { daraja } from "@senly/provider/daraja";
 import {
 	Currency,
 	PaymentIntentStatus,
@@ -15,6 +12,7 @@ import {
 	describe,
 	expect,
 	test,
+	vi,
 } from "vitest";
 
 import { runWithClock } from "@/core/context/clock";
@@ -30,6 +28,7 @@ import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
 import { settleUnsolicitedAttempt } from "@/core/payments/attempts/attempt-rounds";
 import { creditPaymentReceipt } from "@/core/payments/credit-payment-receipt";
+import { bookDuplicateSuccess } from "@/core/payments/duplicate-success";
 import {
 	PAYMENT_RECEIPT_CREDIT_REASSIGNED_EVENT,
 	reassignPaymentReceiptCredit,
@@ -40,22 +39,20 @@ import {
 	foldSettleChecks,
 } from "@/core/payments/settle-check";
 import { settleReceipt } from "@/core/payments/settle-receipt";
-import {
-	bookDuplicateSuccess,
-	bookStkDuplicateCharge,
-} from "@/core/payments/stk-duplicate-charge";
+import { captureProviders } from "@/core/providers/configured";
+import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
 import { computeRefundableAmount } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { DbPaymentReceipt } from "@/core/types/db/schema/db";
-import { KES_MPESA } from "@/test-support/ledger-network";
+import { runDoctorReceiptsCheck } from "@/test-support/doctor-receipts";
+import { partialFake } from "@/test-support/partial-fake";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
-
-import type { Database } from "../../../cli/src/commands/database";
-import { runChecks } from "../../../cli/src/commands/doctor";
+import { installCatalog } from "@/test-support/provider-scope";
 
 const skip = integrationUnavailableReason();
 const DAY_MS = 86_400_000;
@@ -103,69 +100,23 @@ const setLedgerCreatedAt = async (
 	);
 };
 
-const runDoctorReceiptsCheck = async (
-	kit: TestDatabase,
-	referenceNow: Date,
-) => {
-	const dir = await mkdtemp(join(tmpdir(), "senly-doctor-receipts-"));
-	const registryModule = resolve(
-		import.meta.dirname,
-		"../../src/schema-registry/index.ts",
-	);
-	try {
-		await writeFile(
-			join(dir, "billing.ts"),
-			`import { compileSenlySchemaAtVersion } from ${JSON.stringify(registryModule)};\nexport const billing = { $schema: compileSenlySchemaAtVersion("2026-11-26"), options: { database: {} } };\n`,
-		);
-		const db: Database = {
-			dialect: "postgres",
-			query: async (sql, params) => {
-				const result = await kit.pool.query(
-					sql,
-					params ? [...params] : undefined,
-				);
-				return { rows: result.rows };
-			},
-			withConnection: async (fn) =>
-				fn(async (sql, params) => {
-					const result = await kit.pool.query(
-						sql,
-						params ? [...params] : undefined,
-					);
-					return { rows: result.rows };
-				}),
-			close: async () => {},
-		};
-		const checks = await runChecks({
-			cwd: dir,
-			config: join(dir, "billing.ts"),
-			deps: {
-				openDatabase: async () => db,
-				now: referenceNow,
-			},
-		});
-		const schemaCheck = checks.find((check) => check.id === "schema");
-		expect(schemaCheck?.status).toBe("pass");
-		const receiptsCheck = checks.find((check) => check.id === "receipts");
-		if (!receiptsCheck) {
-			throw new Error("doctor did not return a receipts check");
-		}
-		return receiptsCheck;
-	} finally {
-		await rm(dir, { recursive: true, force: true });
-	}
-};
-
 describe.skipIf(skip !== null)(
 	"receipt allocations, reassign_credit, inflow reconciliation, and duplicate success (real Postgres)",
 	() => {
 		let kit: TestDatabase;
+		const paymentRegistry = createTestPaymentRegistry();
+		let restore: () => void;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			restore = installCatalog(
+				captureProviders({ providers: { daraja: daraja() }, mode: "test" }),
+			);
+			kit = await createTestDatabase("2026-11-26", () => paymentRegistry);
 		}, 120_000);
 
 		afterAll(async () => {
+			paymentRegistry.shutdown();
+			restore?.();
 			await kit?.teardown();
 		});
 
@@ -194,7 +145,7 @@ describe.skipIf(skip !== null)(
 			settledCurrency?: Currency | null;
 		}) =>
 			getAdapterOperations(kit.adapter).create("payment_receipts", {
-				provider: "DARAJA",
+				provider: "daraja",
 				provider_transaction_id: overrides.transId,
 				payment_reference: overrides.transId,
 				amount: overrides.amount,
@@ -237,7 +188,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254708374149",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const succeeded =
 				await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
@@ -263,7 +214,7 @@ describe.skipIf(skip !== null)(
 				{
 					adapter: kit.adapter,
 					internalAdapter: kit.internalAdapter,
-					paymentRegistry: undefined,
+					paymentRegistry,
 				},
 				succeeded!,
 				"RCPT-SETTLE-1",
@@ -322,7 +273,7 @@ describe.skipIf(skip !== null)(
 			});
 			expect(rows).toHaveLength(1);
 			expect(rows[0]).toMatchObject({
-				provider: "DARAJA",
+				provider: "daraja",
 				network: "mpesa",
 				assetId: "KES",
 				currency: Currency.KES,
@@ -351,7 +302,8 @@ describe.skipIf(skip !== null)(
 			const orphanCapture = await postLedgerGroup(
 				kit.adapter,
 				paymentCapturedPosting({
-					...KES_MPESA,
+					currency: Currency.KES,
+					network: { provider: "daraja", name: "M-PESA" },
 					amount: 12_000,
 					sourceId: "00000000-0000-7000-8000-000000000101",
 				}),
@@ -655,7 +607,7 @@ describe.skipIf(skip !== null)(
 			expect(await checkReceiptAllocationInvariants(kit.adapter)).toEqual([]);
 		});
 
-		test("bookStkDuplicateCharge with no pre-existing C2B receipt creates a settled receipt and allocation, passes I20/I27/I28, and has zero inflow_difference", async () => {
+		test("a late prompt on a paid intent creates one settled receipt and allocation with zero inflow difference", async () => {
 			const paidAt = new Date("2026-11-23T09:00:00.000Z");
 			const dupAt = new Date("2026-11-23T09:05:00.000Z");
 			const customer = await createCustomer("stk-dup-live");
@@ -665,7 +617,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254708374149",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const paidIntent =
 				await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
@@ -676,9 +628,9 @@ describe.skipIf(skip !== null)(
 						completed_at: paidAt,
 					},
 				);
-			await kit.internalAdapter.createPaymentAttempt({
+			const late = await kit.internalAdapter.createPaymentAttempt({
 				payment_intent_id: paidIntent!.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				network: "mpesa",
 				flow: "PUSH_PROMPT",
 				status: "SUPERSEDED",
@@ -711,7 +663,7 @@ describe.skipIf(skip !== null)(
 				{
 					adapter: kit.adapter,
 					internalAdapter: kit.internalAdapter,
-					paymentRegistry: undefined,
+					paymentRegistry,
 				},
 				paidIntent!,
 				"ws_CO_REAL_1",
@@ -727,27 +679,61 @@ describe.skipIf(skip !== null)(
 				attemptId: realAttempt?.id ?? null,
 			});
 
-			const booked = await runWithClock(fixedClock(dupAt), () =>
-				bookStkDuplicateCharge(
-					{ adapter: kit.adapter, internalAdapter: kit.internalAdapter },
-					{
-						paymentIntentId: paidIntent!.id,
-						checkoutRequestId: "ws_CO_DUP_2",
-						receiptNumber: "RCPT-STK-DUP-LIVE-1",
-						amount: 10_000,
-						receipt: null,
+			const query = vi
+				.spyOn(paymentRegistry.calls("daraja"), "query")
+				.mockResolvedValue({
+					ok: true,
+					attempts: 1,
+					value: {
+						status: "succeeded",
+						amount: 10000n,
+						receipt: "RCPT-STK-DUP-LIVE-1",
+						payer: "+254708374149",
+						raw: { transaction: "RCPT-STK-DUP-LIVE-1" },
 					},
-					{ apiVersion: "2026-11-26", requestId: "req_stk_dup_live" },
-				),
-			);
-			expect(booked).not.toBeNull();
-
+				});
+			try {
+				const check = () =>
+					runWithClock(fixedClock(dupAt), () =>
+						handleAttemptCheck(
+							{ attempt_id: late.id, network: "mpesa" },
+							{
+								context: partialFake<PaymentContext>({ paymentRegistry }),
+								adapter: kit.adapter,
+								internalAdapter: kit.internalAdapter,
+								apiVersion: "2026-11-26",
+							},
+						),
+					);
+				expect(await check()).toMatchObject({
+					status: "succeeded",
+					settled: true,
+				});
+				await check();
+			} finally {
+				query.mockRestore();
+			}
 			const ops = getAdapterOperations(kit.adapter);
 			const dupReceipt = await ops.findOne("payment_receipts", [
 				{ field: "provider_transaction_id", value: "RCPT-STK-DUP-LIVE-1" },
 			]);
 			expect(dupReceipt).not.toBeNull();
 			expect(dupReceipt?.status).toBe("SETTLED");
+			const booked = await kit.internalAdapter.findPaymentIntentById(
+				dupReceipt!.payment_intent_id,
+			);
+			expect(booked?.metadata).toMatchObject({
+				kind: "balance_funding",
+				duplicate_of: paidIntent!.id,
+			});
+			expect(
+				await kit.internalAdapter.findTransactionByProviderReference({
+					provider: "daraja",
+					reference: "RCPT-STK-DUP-LIVE-1",
+				}),
+			).toMatchObject({
+				provider_metadata: { checkout_request_id: "ws_CO_DUP_2" },
+			});
 			expect(Number(dupReceipt?.settled_amount)).toBe(10_000);
 			expect(dupReceipt?.settled_currency).toBe(Currency.KES);
 
@@ -756,7 +742,7 @@ describe.skipIf(skip !== null)(
 			]);
 			expect(dupAllocations).toHaveLength(1);
 			expect(dupAllocations[0]?.payment_intent_id).toBe(
-				stripPrefix(booked!.paymentIntent.id),
+				stripPrefix(booked!.id),
 			);
 
 			await kit.pool.query(
@@ -765,7 +751,7 @@ describe.skipIf(skip !== null)(
 			);
 			await setLedgerCreatedAt(kit, dupAt, "source_id in ($2, $3)", [
 				stripPrefix(paidIntent!.id),
-				stripPrefix(booked!.paymentIntent.id),
+				stripPrefix(booked!.id),
 			]);
 
 			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
@@ -790,7 +776,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254708374149",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const paidIntent =
 				await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
@@ -804,7 +790,7 @@ describe.skipIf(skip !== null)(
 
 			const ops = getAdapterOperations(kit.adapter);
 			const usdReceiptRow = await ops.create("payment_receipts", {
-				provider: "DARAJA",
+				provider: "daraja",
 				provider_transaction_id: "RCPT-GUARD-USD",
 				payment_reference: "RCPT-GUARD-USD",
 				amount: 5_000,
@@ -835,7 +821,7 @@ describe.skipIf(skip !== null)(
 			});
 			const usdReceipt =
 				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
-					"DARAJA",
+					"daraja",
 					"mpesa",
 					"RCPT-GUARD-USD",
 				);
@@ -864,7 +850,7 @@ describe.skipIf(skip !== null)(
 			});
 			const kesReceipt =
 				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
-					"DARAJA",
+					"daraja",
 					"mpesa",
 					"RCPT-GUARD-KES",
 				);
@@ -910,7 +896,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254708374149",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const paidIntent =
 				await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
@@ -935,7 +921,7 @@ describe.skipIf(skip !== null)(
 				{
 					adapter: kit.adapter,
 					internalAdapter: kit.internalAdapter,
-					paymentRegistry: undefined,
+					paymentRegistry,
 				},
 				paidIntent!,
 				"RCPT-REAL-1",
@@ -958,7 +944,7 @@ describe.skipIf(skip !== null)(
 			});
 			const dupReceipt =
 				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
-					"DARAJA",
+					"daraja",
 					"mpesa",
 					"RCPT-DUP-1",
 				);
@@ -981,12 +967,21 @@ describe.skipIf(skip !== null)(
 				kind: "balance_funding",
 				duplicate_of: paidIntent!.id,
 			});
+			const transaction =
+				await kit.internalAdapter.findTransactionByProviderReference({
+					provider: "daraja",
+					reference: "RCPT-DUP-1",
+				});
+			expect(transaction).not.toBeNull();
+			expect(transaction?.provider_metadata ?? {}).not.toHaveProperty(
+				"checkout_request_id",
+			);
 			expect(booking!.refund?.refund.payment_intent_id).toBe(
 				booking!.paymentIntent.id,
 			);
 			expect(booking!.refund?.refund.from_balance).toBe(true);
 			expect(booking!.refund?.refund.idempotency_key).toBe(
-				"auto_refund_RCPT-DUP-1",
+				`receipt_refund_${stripPrefix(dupReceiptRow.id)}`,
 			);
 
 			const ops = getAdapterOperations(kit.adapter);

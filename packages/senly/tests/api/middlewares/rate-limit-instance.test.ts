@@ -28,8 +28,9 @@ import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import type { RedisClient } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import { createDarajaRegistry } from "@/test-support/daraja";
+import { createPaybillRegistry } from "@/test-support/daraja";
 import { partialFake } from "@/test-support/partial-fake";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const SAFARICOM_IP = "196.201.214.200";
 const CLIENT_A = "203.0.113.1";
@@ -90,7 +91,7 @@ const fakeContext = (
 		baseURL: "http://localhost/api/billing",
 		secret: INSTANCE_SECRET,
 		pluginNamespaces: namespaces,
-		paymentRegistry: createDarajaRegistry(),
+		paymentRegistry: createTestPaymentRegistry(),
 		adapter: {},
 		logger: {
 			logWarning(message, fields) {
@@ -722,18 +723,25 @@ describe("instance rate limiting", () => {
 	});
 
 	it("does not rate limit provider callbacks", async () => {
-		const senly = startSenly(
-			baseOptions({
-				trustedIpHeaders: ["x-real-ip"],
-				rateLimit: ONE_CREATE_PER_MINUTE,
-			}),
-		);
+		const options = baseOptions({
+			trustedIpHeaders: ["x-real-ip"],
+			rateLimit: ONE_CREATE_PER_MINUTE,
+		});
+		const paymentRegistry = await createPaybillRegistry("600000");
+		const senly = initSenly(options, async () => ({
+			...fakeContext(options),
+			paymentRegistry,
+		}));
 
-		for (const path of [
-			"/payment_intents/callback",
-			"/providers/daraja/c2b/validation",
-			"/providers/daraja/c2b/confirmation",
-		]) {
+		for (const name of ["stk", "c2bValidation", "c2bConfirmation"]) {
+			const callback = paymentRegistry.configured?.callbacks.find(
+				(route) => route.name === name,
+			);
+			if (!callback) throw new Error("Missing callback " + name);
+			const path = new URL(callback.url).pathname.replace(
+				/^\/api\/billing\//,
+				"/",
+			);
 			await post(senly, path, SAFARICOM_IP);
 			const repeat = await post(senly, path, SAFARICOM_IP);
 			expect(repeat.status).not.toBe(404);

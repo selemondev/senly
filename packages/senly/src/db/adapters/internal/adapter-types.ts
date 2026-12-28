@@ -97,9 +97,9 @@ export type Discount_Response = {
 
 export type InvoiceLineItemFinder = (
 	model: "invoice_line_items",
-	where?: Where[],
-	options?: {
-		limit?: number;
+	where: Where[],
+	options: {
+		limit: number;
 		offset?: number;
 		sortBy?: { field: string; direction: "asc" | "desc" };
 	},

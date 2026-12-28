@@ -1048,6 +1048,37 @@ describe("shared checkout submission", () => {
 		paymentMethod: "mobile_money",
 		business: false,
 	};
+	it("gives the next submission a fresh key after a definitive refusal", async () => {
+		const keys: string[] = [];
+		const client = createCheckoutClient({
+			apiURL: "https://example.test",
+			token: "cs_pub_test",
+			initialPaymentOptions: { currency: "KES", options: OPTIONS },
+			fetch: async (_, init) => {
+				keys.push(new Headers(init?.headers).get("Idempotency-Key")!);
+				return Response.json({
+					object: "payment_attempt",
+					status: "failed",
+					error: { code: "DECLINED", message: "Declined" },
+				});
+			},
+		});
+		const submission = createCheckoutSubmission();
+		const notify = vi.fn();
+		submission.pay(client, payment, null, notify);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(notify).toHaveBeenLastCalledWith({
+			type: "HOST_FAILED",
+			promptEnded: false,
+		});
+		expect(submission.retry(client, notify)).toBe(false);
+		submission.pay(client, payment, null, notify);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(keys).toHaveLength(2);
+		expect(keys[1]).not.toBe(keys[0]);
+		submission.reset();
+		client.destroy();
+	});
 	it("retries an uncertain request with the same key until the customer or selection changes", async () => {
 		const pay = vi.fn(async (_input: CheckoutPayInput) => {
 			throw new Error("unknown result");

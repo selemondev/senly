@@ -110,7 +110,7 @@ const anonymizedEmailFor = (customerId: string): string =>
 
 const findInChunks = async <Row>(
 	ids: readonly string[],
-	loader: (chunk: string[]) => Promise<Row[]>,
+	loader: (chunk: string[]) => Promise<readonly Row[]>,
 ): Promise<Row[]> => {
 	const unique = [...new Set(ids)];
 	if (unique.length === 0) return [];
@@ -123,27 +123,27 @@ const findInChunks = async <Row>(
 
 interface CustomerLinkedRecords {
 	customer: DbCustomer;
-	paymentMethods: DbPaymentMethod[];
-	paymentIntents: DbPaymentIntent[];
-	invoices: DbInvoice[];
-	paymentAttempts: DbPaymentAttempt[];
-	paymentReceipts: DbPaymentReceipt[];
-	receiptAllocations: DbPaymentReceiptAllocation[];
-	transactions: DbTransaction[];
-	balanceTransactions: DbCustomerBalanceTransaction[];
-	refunds: DbRefund[];
-	payouts: DbPayout[];
-	subscriptions: DbSubscription[];
-	subscriptionSchedules: DbSubscriptionSchedule[];
-	checkoutSessions: DbCheckoutSession[];
-	creditNotes: DbCreditNote[];
-	benefitGrants: DbBenefitGrant[];
-	licenseKeys: DbLicenseKey[];
-	agentOrders: DbAgentOrder[];
-	agentQuotes: DbAgentQuote[];
-	usageAlerts: DbUsageAlert[];
-	vatBadDebtReliefs: DbVatBadDebtRelief[];
-	x402Payments: DbX402Payment[];
+	paymentMethods: readonly DbPaymentMethod[];
+	paymentIntents: readonly DbPaymentIntent[];
+	invoices: readonly DbInvoice[];
+	paymentAttempts: readonly DbPaymentAttempt[];
+	paymentReceipts: readonly DbPaymentReceipt[];
+	receiptAllocations: readonly DbPaymentReceiptAllocation[];
+	transactions: readonly DbTransaction[];
+	balanceTransactions: readonly DbCustomerBalanceTransaction[];
+	refunds: readonly DbRefund[];
+	payouts: readonly DbPayout[];
+	subscriptions: readonly DbSubscription[];
+	subscriptionSchedules: readonly DbSubscriptionSchedule[];
+	checkoutSessions: readonly DbCheckoutSession[];
+	creditNotes: readonly DbCreditNote[];
+	benefitGrants: readonly DbBenefitGrant[];
+	licenseKeys: readonly DbLicenseKey[];
+	agentOrders: readonly DbAgentOrder[];
+	agentQuotes: readonly DbAgentQuote[];
+	usageAlerts: readonly DbUsageAlert[];
+	vatBadDebtReliefs: readonly DbVatBadDebtRelief[];
+	x402Payments: readonly DbX402Payment[];
 }
 
 const loadCustomerRecords = async (

@@ -85,9 +85,7 @@ export const redemptionsLabel = (
 
 type RedemptionRow = RelatedRow<"discounts.redemptions">;
 
-const redemptionColumnsFor = (
-	currency: string | null,
-): ReadonlyArray<RelatedColumn<RedemptionRow>> =>
+const REDEMPTION_COLUMNS: ReadonlyArray<RelatedColumn<RedemptionRow>> =
 	withIdColumn(
 		withSortKeys<RedemptionRow>(
 			[
@@ -106,20 +104,15 @@ const redemptionColumnsFor = (
 				},
 				{
 					id: "discounted",
-					header: "Discounted",
+					header: "Discount currency",
 					kind: "money",
 					priority: 1,
-					cell: (redemption) =>
-						currency === null ? (
-							<span translate="no">
-								{COUNT.format(redemption.discountAmount)}
-							</span>
-						) : (
-							<MoneyCell
-								amount={redemption.discountAmount}
-								currency={currency}
-							/>
-						),
+					cell: (redemption) => (
+						<MoneyCell
+							amount={redemption.discountAmount}
+							currency={redemption.currency}
+						/>
+					),
 				},
 				{
 					id: "invoice",
@@ -171,7 +164,7 @@ const redemptionColumnsFor = (
 					cell: (redemption) => <TimeCell iso={redemption.createdAt} />,
 				},
 			],
-			{ discounted: "amount", redeemed: "created" },
+			{ discounted: "currency", redeemed: "created" },
 		),
 		(redemption) => redemption.id,
 		false,
@@ -340,7 +333,7 @@ export const DiscountDetailPage = (): ReactElement => {
 						parentId={discount.id}
 						title="Redemptions"
 						noun="redemptions"
-						columns={redemptionColumnsFor(discount.currency)}
+						columns={REDEMPTION_COLUMNS}
 					/>
 
 					<RelatedPagedTable

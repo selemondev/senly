@@ -63,6 +63,7 @@ type Packed = {
 
 const CONSUMER_PACKAGES = [
 	"@senlys/core",
+	"@senlys/provider",
 	"@senlys/webhooks",
 	"@senlys/redis",
 	"@senlys/react",
@@ -225,6 +226,33 @@ describe("packed tarballs", () => {
 			expect(entry?.resolved).toMatch(/^file:/);
 			expect(entry?.integrity).toBe(digest);
 		}
+		const { stdout } = await run(
+			join(all, "node_modules/.bin/senly"),
+			["paybill", "--help"],
+			{ cwd: all },
+		);
+		expect(stdout).toContain("register-urls");
+		await run(
+			"node",
+			[
+				"--input-type=module",
+				"-e",
+				`
+				import assert from "node:assert/strict";
+				import { auditEnvironment } from "@senlys/mcp";
+				import { PROVIDER_ENVIRONMENT } from "@senlys/provider/catalog";
+				const { entries } = auditEnvironment({});
+				for (const { variables } of PROVIDER_ENVIRONMENT) {
+					for (const { name, secret } of variables) {
+						const entry = entries.find(setting => setting.name === name);
+						assert.ok(entry, name);
+						if (secret) assert.ok(entry.sensitive, name);
+					}
+				}
+				`,
+			],
+			{ cwd: all },
+		);
 	}, 220_000);
 
 	test("each public package ships its own README", async () => {
@@ -269,7 +297,14 @@ describe("packed tarballs", () => {
 			import assert from "node:assert/strict";
 			import { WebhookVerificationError } from "@senlys/core/errors";
 			import { WebhookVerificationError as VerificationError } from "@senlys/webhooks";
-			import { createSenly, shared } from "@senlys/core";
+			import { createSenly, inspectProviders, shared } from "@senlys/core";
+			import { daraja, darajaErrors } from "@senlys/provider/daraja";
+			import { paystack, paystackErrors } from "@senlys/provider/paystack";
+			const providers = { mobile: daraja(), cards: paystack({ channel: "card" }) };
+			const report = await inspectProviders({ providers });
+			assert.deepEqual(report.providers.map(provider => provider.key), ["mobile", "cards"]);
+			assert.equal(darajaErrors.resolve("collect", 1032)?.code, "transaction_cancelled");
+			assert.equal(paystackErrors.resolve("collect", 401)?.code, "paystack_invalid_credentials");
 			assert.deepEqual(shared.addMoney(shared.money(150000, "KES"), shared.money(5000, "KES")), { amount: 155000, currency: "KES" });
 			assert.equal(VerificationError, WebhookVerificationError);
 			assert.equal(typeof createSenly, "function");
@@ -326,12 +361,15 @@ describe("a TypeScript consumer of the tarballs", () => {
 				'import { createSenly, type SenlyOptions } from "@senlys/core";',
 				'import { github, slack } from "@senlys/core/plugins";',
 				'import { ApiError } from "@senlys/core/errors";',
+				'import { daraja } from "@senlys/provider/daraja";',
+				'import { paystack } from "@senlys/provider/paystack";',
 				'import { PricingTable } from "@senlys/react";',
 				'import { Button } from "@senlys/ui/react/button";',
 				"",
 				"export const handlerFor = (options: SenlyOptions) =>",
 				"\tcreateSenly({",
 				"\t\t...options,",
+				'\t\tproviders: { mobile: daraja(), cards: paystack({ channel: ["card"] }) },',
 				'\t\tplugins: [github({ clientId: "id", clientSecret: "secret", token: "t" }), slack({ botToken: "xoxb-1" })],',
 				"\t}).handler;",
 				"export const failure = ApiError;",
@@ -488,12 +526,17 @@ describeRedis("a Node consumer of the tarballs", () => {
 
 	test("traces a built-in plugin route and a core route", async () => {
 		await writeFile(
+			join(consumer, "empty-adapter.mts"),
+			await readFile(join(import.meta.dirname, "../support/empty-adapter.ts")),
+		);
+		await writeFile(
 			join(consumer, "trace.mjs"),
 			`
 import { createSenly } from "@senlys/core";
 import { github } from "@senlys/core/plugins";
 import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { Redis } from "ioredis";
+import { emptyAdapterFactory } from "./empty-adapter.mts";
 
 const routes = [];
 const span = {
@@ -516,15 +559,7 @@ const senly = createSenly({
 	appName: "packed-consumer",
 	baseURL: "https://example.test",
 	trustSocketAddress: true,
-	database: () => ({
-		create: async () => { throw new Error("never writes"); },
-		findOne: async () => null,
-		findMany: async () => ({ rows: [], total: 0 }),
-		count: async () => 0,
-		update: async () => { throw new Error("never writes"); },
-		delete: async () => { throw new Error("never deletes"); },
-		transaction: async (fn) => { await fn(); },
-	}),
+	database: emptyAdapterFactory,
 	redis: ioRedisAdapter({ client: redis }),
 	telemetry: { enabled: false },
 	tracing: { tracer },
@@ -546,10 +581,6 @@ process.exit(0);
 				NODE_ENV: "",
 				SENLY_SECRET:
 					"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
-				DARAJA_CONSUMER_KEY: "key",
-				DARAJA_CONSUMER_SECRET: "secret",
-				DARAJA_BUSINESS_SHORT_CODE: "600123",
-				DARAJA_PASS_KEY: "pass",
 			},
 			timeout: 90_000,
 		});

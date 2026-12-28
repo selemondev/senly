@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { describeProviders } from "@senly/core";
+import { PROVIDER_ENVIRONMENT } from "@senly/provider/catalog";
 
 import { detectAgents, readSavedAgents } from "../commands/agents/targets";
 import {
@@ -24,6 +24,7 @@ import {
 	type ProjectEnv,
 	runCommand,
 } from "./project";
+import { providerSecrets } from "./provider-environment";
 import { invokingRunner } from "./runner";
 
 export type EnvFileCode =
@@ -187,20 +188,11 @@ const names = (entries: readonly EnvLine[]): string[] => [
 const firstLine = (entries: readonly EnvLine[]): number | null =>
 	entries[0]?.line ?? null;
 
-const secretNames = (): ReadonlySet<string> =>
-	new Set([
-		"SENLY_SECRET",
-		...describeProviders().flatMap((provider) =>
-			provider.variables
-				.filter((variable) => variable.secret)
-				.map((variable) => variable.name),
-		),
-	]);
-
 const catalogNames = (): ReadonlySet<string> =>
 	new Set([
 		"SENLY_SECRET",
-		...describeProviders().flatMap((provider) =>
+		...providerSecrets,
+		...PROVIDER_ENVIRONMENT.flatMap((provider) =>
 			provider.variables.map((variable) => variable.name),
 		),
 	]);
@@ -266,7 +258,7 @@ export const auditEnvFiles = async (input: {
 		if (text !== null) parsed.set(file, parseEnvLines(text));
 	}
 	const git = await readGit(cwd, [...parsed.keys(), ...keyFiles]);
-	const secrets = secretNames();
+	const secrets = new Set(["SENLY_SECRET", ...providerSecrets]);
 	const findings: Finding[] = [];
 
 	for (const [file, entries] of parsed) {

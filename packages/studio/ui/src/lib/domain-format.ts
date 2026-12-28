@@ -1,4 +1,4 @@
-import type { RefundStatus } from "@senly/shared";
+import { currencyExponent, isCurrency, type RefundStatus } from "@senly/shared";
 
 import type {
 	CheckoutSessionStatus,
@@ -7,54 +7,38 @@ import type {
 	SubscriptionStatus,
 	TransactionStatus,
 } from "../../../src/lanes/domain/contract";
+import { majorText } from "./money-input";
 
-const minorUnitDigits = (currency: string): number => {
-	try {
-		const options = new Intl.NumberFormat("en-US", {
-			style: "currency",
-			currency,
-		}).resolvedOptions();
-		return options.maximumFractionDigits ?? 2;
-	} catch {
-		return 2;
-	}
-};
-
-export const formatMoney = (minorUnits: number, currency: string): string => {
+const displayMoney = (
+	minorUnits: number,
+	currency: string,
+	currencyDisplay: "code" | "symbol",
+	compact: boolean,
+): string => {
 	const code = currency.toUpperCase();
-	const digits = minorUnitDigits(code);
-	const major = minorUnits / 10 ** digits;
-	try {
-		return new Intl.NumberFormat("en-US", {
-			style: "currency",
-			currency: code,
-			minimumFractionDigits: digits,
-			maximumFractionDigits: digits,
-		}).format(major);
-	} catch {
-		return `${major.toFixed(digits)} ${code}`;
-	}
+	if (!isCurrency(code)) return `${minorUnits} ${code} (minor units)`;
+	// SAFETY: majorText returns an ungrouped decimal for a known currency. Intl accepts it without rounding through a float.
+	const text = majorText(minorUnits, code) as Intl.StringNumericLiteral;
+	const digits = compact && !text.includes(".") ? 0 : currencyExponent(code);
+	return new Intl.NumberFormat("en-US", {
+		style: "currency",
+		currencyDisplay,
+		currency: code,
+		minimumFractionDigits: digits,
+		maximumFractionDigits: digits,
+	}).format(text);
 };
+
+export const formatMoney = (
+	minorUnits: number,
+	currency: string,
+	display: "code" | "symbol" = "symbol",
+): string => displayMoney(minorUnits, currency, display, false);
 
 export const formatMoneyCompact = (
 	minorUnits: number,
 	currency: string,
-): string => {
-	const code = currency.toUpperCase();
-	const digits = minorUnitDigits(code);
-	const factor = 10 ** digits;
-	const whole = minorUnits % factor === 0;
-	try {
-		return new Intl.NumberFormat("en-US", {
-			style: "currency",
-			currency: code,
-			minimumFractionDigits: whole ? 0 : digits,
-			maximumFractionDigits: whole ? 0 : digits,
-		}).format(minorUnits / factor);
-	} catch {
-		return `${(minorUnits / factor).toFixed(whole ? 0 : digits)} ${code}`;
-	}
-};
+): string => displayMoney(minorUnits, currency, "symbol", true);
 
 export const moneyTitle = (minorUnits: number, currency: string): string =>
 	`Stored as ${minorUnits} (${currency.toUpperCase()} minor units)`;

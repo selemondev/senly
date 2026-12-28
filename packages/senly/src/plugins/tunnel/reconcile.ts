@@ -1,10 +1,10 @@
 import { createHash, hkdfSync } from "node:crypto";
 
+import { resolveCallbackRelay } from "@senly/provider";
 import { ENV, isDevelopment } from "@senly/std-env";
+import * as z from "zod";
 
 import { normalizePluginCallbackIntakePath } from "@/core/plugins/callback-intake";
-import { DARAJA_CALLBACK_PATHS } from "@/core/providers/daraja/callback-paths";
-import { DARAJA_CALLBACK_IPS } from "@/core/providers/daraja/utils";
 
 import type {
 	CloudflareClient,
@@ -17,6 +17,8 @@ import {
 	RELAY_HASH_BINDING,
 } from "./cloudflare";
 import { RELAY_WORKER_SOURCE } from "./relay-worker.generated";
+import { tunnelHostname } from "./tunnel-url";
+import { callbackKey, type RelayCallback } from "./worker/protocol";
 
 const SCRIPT_NAME_LIMIT = 63;
 
@@ -54,15 +56,15 @@ const defaultWorkerName = (appName: string, hostname: string): string => {
 export const resolveTunnelConfig = (appName: string): TunnelConfig => {
 	const accountId = ENV.SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID;
 	const apiToken = ENV.SENLY_TUNNEL_CLOUDFLARE_TOKEN;
-	const hostname = ENV.SENLY_TUNNEL_CLOUDFLARE_HOSTNAME;
+	const configuredHost = ENV.SENLY_TUNNEL_CLOUDFLARE_HOSTNAME;
 	const required = [
 		["SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID", accountId],
 		["SENLY_TUNNEL_CLOUDFLARE_TOKEN", apiToken],
-		["SENLY_TUNNEL_CLOUDFLARE_HOSTNAME", hostname],
+		["SENLY_TUNNEL_CLOUDFLARE_HOSTNAME", configuredHost],
 	] as const;
 	const missing = required.filter(([, value]) => !value);
 
-	if (missing.length > 0 || !accountId || !apiToken || !hostname) {
+	if (missing.length > 0 || !accountId || !apiToken || !configuredHost) {
 		throw new Error(
 			`Tunnel plugin is enabled but missing environment variables: ${missing
 				.map(([name]) => name)
@@ -70,6 +72,7 @@ export const resolveTunnelConfig = (appName: string): TunnelConfig => {
 		);
 	}
 
+	const hostname = tunnelHostname();
 	return {
 		accountId,
 		apiToken,
@@ -95,37 +98,33 @@ export const deriveRelayKey = (apiToken: string): string =>
 		),
 	).toString("base64url");
 
-export const relayCallbackPaths = (
-	basePath: string,
-	extraPaths?: readonly string[],
-): string[] => {
-	const prefix = basePath.replace(/\/+$/, "");
-	const seen = new Set<string>(DARAJA_CALLBACK_PATHS);
-	const relativePaths: string[] = [...DARAJA_CALLBACK_PATHS];
-	for (const extraPath of extraPaths ?? []) {
-		const normalized = normalizePluginCallbackIntakePath(
-			extraPath.replace(/^\/+/, ""),
-		);
-		if (!seen.has(normalized)) {
-			seen.add(normalized);
-			relativePaths.push(normalized);
-		}
-	}
-	return relativePaths.map((path) => `${prefix}/${path}`);
+const relayPolicies = (input: readonly RelayCallback[]): RelayCallback[] => {
+	const seen = new Set<string>();
+	return input.map(({ path, kind, relay }) => {
+		z.string().startsWith("/").parse(path);
+		z.enum(["event", "validation", "return"]).parse(kind);
+		normalizePluginCallbackIntakePath(path.slice(1));
+		const callback = { path, kind, relay: resolveCallbackRelay(kind, relay) };
+		const key = callbackKey(callback);
+		if (seen.has(key))
+			throw new Error(`Duplicate relay callback route '${key}'.`);
+		seen.add(key);
+		return callback;
+	});
 };
 
 export const relayHash = (input: {
 	source: string;
-	callbackPaths: string[];
-	allowedIps: string[];
+	callbacks: readonly RelayCallback[];
+	expose?: "callbacks" | "app";
 	key: string;
 }): string =>
 	createHash("sha256")
 		.update(
 			JSON.stringify([
 				input.source,
-				input.callbackPaths,
-				input.allowedIps,
+				input.callbacks,
+				input.expose ?? "callbacks",
 				createHash("sha256").update(input.key).digest("hex"),
 				RELAY_COMPATIBILITY,
 			]),
@@ -134,9 +133,8 @@ export const relayHash = (input: {
 
 export const provisionRelay = async (input: {
 	config: TunnelConfig;
-	basePath: string;
-	extraAllowedIps?: readonly string[];
-	extraCallbackPaths?: readonly string[];
+	callbacks: readonly RelayCallback[];
+	expose?: "callbacks" | "app";
 	client?: CloudflareClient;
 	source?: string;
 }): Promise<RelayProvisionResult> => {
@@ -149,14 +147,12 @@ export const provisionRelay = async (input: {
 		});
 	const source = input.source ?? RELAY_WORKER_SOURCE;
 	const key = deriveRelayKey(config.apiToken);
-	const callbackPaths = relayCallbackPaths(
-		input.basePath,
-		input.extraCallbackPaths,
-	);
-	const allowedIps = [
-		...new Set([...DARAJA_CALLBACK_IPS, ...(input.extraAllowedIps ?? [])]),
-	];
-	const hash = relayHash({ source, callbackPaths, allowedIps, key });
+	const callbacks = relayPolicies(input.callbacks);
+	const expose = z
+		.enum(["callbacks", "app"])
+		.default("callbacks")
+		.parse(input.expose);
+	const hash = relayHash({ source, callbacks, key, expose });
 
 	await client.assertScriptsWritable();
 	const zone = await client.findZone(config.hostname);
@@ -175,14 +171,10 @@ export const provisionRelay = async (input: {
 				},
 				{
 					type: "plain_text",
-					name: "CALLBACK_PATHS",
-					text: JSON.stringify(callbackPaths),
+					name: "CALLBACKS",
+					text: JSON.stringify(callbacks),
 				},
-				{
-					type: "plain_text",
-					name: "ALLOWED_IPS",
-					text: JSON.stringify(allowedIps),
-				},
+				{ type: "plain_text", name: "EXPOSE", text: expose },
 				{ type: "plain_text", name: RELAY_HASH_BINDING, text: hash },
 				{ type: "secret_text", name: "RELAY_KEY", text: key },
 			],

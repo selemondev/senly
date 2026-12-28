@@ -1,5 +1,7 @@
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { CALLBACK_TABLE_COLUMNS } from "../src/components/callback-columns";
 import {
 	cellClassName,
 	columnAlign,
@@ -10,6 +12,46 @@ import {
 	visibleColumnIds,
 } from "../src/components/domain-columns";
 import type { DomainColumn } from "../src/components/domain-columns";
+
+it("reports HTTP status and handling independently of provider-specific codes", () => {
+	const callback = {
+		id: "pcb_test",
+		provider: "OTHER",
+		kind: "charge",
+		outcome: "processed" as const,
+		outcomeCode: null,
+		providerCode: "00",
+		resultDescription: null,
+		amount: null,
+		currency: "USD",
+		providerReference: null,
+		paymentIntentId: null,
+		createdAt: "2026-01-01T00:00:00Z",
+		phone: null,
+		receiptNumber: null,
+		httpStatus: 200,
+		durationMs: null,
+		object: null,
+	};
+	const render = (providerCode: string, httpStatus: number) =>
+		CALLBACK_TABLE_COLUMNS.filter((column) =>
+			["outcome", "handled", "providerCode", "response"].includes(column.id),
+		)
+			.map((column) =>
+				renderToStaticMarkup(
+					column.cell({ ...callback, providerCode, httpStatus }),
+				),
+			)
+			.join(" ");
+	const processed = render("00", 200);
+	expect(processed).toContain("Processed");
+	expect(processed).toContain("00");
+	expect(processed).toContain("200");
+	expect(processed).not.toMatch(/Rejected|Failed/);
+	const rejected = render("0", 500);
+	expect(rejected).toContain("500");
+	expect(rejected).not.toMatch(/Accepted|Success/);
+});
 
 const column = (
 	id: string,

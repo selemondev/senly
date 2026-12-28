@@ -1,4 +1,12 @@
 import { ApiError } from "@senly/errors";
+import {
+	authorizationMatchKey,
+	createEvmTwin,
+	EVM_PROVIDER_ID,
+	findEvmNetworkById,
+	type StablecoinTwinTransfer,
+	createX402Authorization,
+} from "@senly/provider/stablecoins";
 import { Currency, Price, Product, TaxBehavior } from "@senly/shared";
 import {
 	afterAll,
@@ -14,14 +22,6 @@ import { stripPrefix } from "@/core/db/utils";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { X402_HEALTH_PROVIDER } from "@/core/payments/x402/network-health";
 import { createX402Protect } from "@/core/payments/x402/protect";
-import {
-	authorizationMatchKey,
-	createEvmTwin,
-	EVM_PROVIDER_ID,
-	findEvmNetworkById,
-	type StablecoinTwinTransfer,
-} from "@/core/providers/stablecoins";
-import { createX402Authorization } from "@/core/providers/stablecoins/x402-authorization";
 import { initializeRedis, resetRedis } from "@/core/redis";
 import type { PaymentContext } from "@/core/types/context";
 import type { RedisClient } from "@/core/types/redis";

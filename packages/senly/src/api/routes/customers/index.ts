@@ -94,7 +94,7 @@ const customerResponseSchema: BetterCallOpenAPISchema = {
 			type: "string",
 			nullable: true,
 			description:
-				"Stable account number the customer types as the paybill account to top up the balance, such as ACC-7KQ4M2XD",
+				"Account reference the customer enters to top up the balance, such as ACC-7KQ4M2XD",
 		},
 		default_payment_method: {
 			type: "string",

@@ -1,14 +1,3 @@
-import * as token from "@solana-program/token";
-import { getMintEncoder } from "@solana-program/token";
-import {
-	address,
-	createKeyPairSignerFromPrivateKeyBytes,
-	some,
-} from "@solana/kit";
-import { describe, expect, it } from "vitest";
-
-import { activate } from "@/core/providers/activation";
-import { PROVIDER_CATALOG } from "@/core/providers/catalog";
 import {
 	createSolanaAdapter,
 	createSolanaFamily,
@@ -19,7 +8,18 @@ import {
 	SOLANA_NETWORKS,
 	solanaMintAccountFile,
 	solanaSimulatedAccount,
-} from "@/core/providers/stablecoins";
+} from "@senly/provider/stablecoins";
+import { STABLECOIN_CATALOG } from "@senly/provider/stablecoins/catalog";
+import * as token from "@solana-program/token";
+import { getMintEncoder } from "@solana-program/token";
+import {
+	address,
+	createKeyPairSignerFromPrivateKeyBytes,
+	some,
+} from "@solana/kit";
+import { describe, expect, it } from "vitest";
+
+import { activate } from "@/core/providers/activation";
 import type { EnvSnapshot } from "@/core/providers/types";
 
 type RpcResult =
@@ -48,7 +48,7 @@ const localNetworkReport = (
 	storedMode: "live" | null,
 ) =>
 	activate({
-		catalog: PROVIDER_CATALOG,
+		catalog: STABLECOIN_CATALOG,
 		// SAFETY: test env fixtures contain only catalogue string variables.
 		env: { NODE_ENV: "test", ...env } as EnvSnapshot,
 		baseURL: null,

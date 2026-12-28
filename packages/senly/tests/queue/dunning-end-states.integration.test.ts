@@ -24,7 +24,6 @@ import {
 import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handleInvoiceAutoCharge } from "@/core/queue/workers/invoices";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import {
 	enqueueDueSubscriptionDunning,
 	handleSubscriptionDunning,
@@ -38,8 +37,8 @@ import type {
 	SubscriptionJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -47,6 +46,9 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+
+const { settleConfiguredPrompt, settlementRegistry } =
+	await createSettlementFixture();
 
 const skip = integrationUnavailableReason();
 const MAX_ATTEMPTS = 4;
@@ -63,7 +65,7 @@ describe.skipIf(skip !== null)(
 		let context: PaymentContext;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			kit = await createTestDatabase(undefined, () => settlementRegistry);
 			redis = await createTestRedis();
 			queues = createQueues({
 				email: true,
@@ -82,7 +84,7 @@ describe.skipIf(skip !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry: settlementRegistry,
 				internalQueues: queues,
 				runtimeEvents: { emit: <T>(value: T) => value },
 				plugins: [],
@@ -144,7 +146,7 @@ describe.skipIf(skip !== null)(
 				? await kit.internalAdapter.createPaymentMethod({
 						customer_id: customer.id,
 						payer: { type: "phone", value: phone },
-						provider: "DARAJA",
+						provider: "daraja",
 					})
 				: null;
 			const product = await kit.internalAdapter.createProduct(
@@ -218,7 +220,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				invoice_id: invoiceId,
 				subscription_id: subscriptionId,
 			});
@@ -234,23 +236,17 @@ describe.skipIf(skip !== null)(
 		};
 
 		const declinedCallback = (intentId: string) =>
-			handlePaymentCallbackDurable(
-				{
-					provider: "DARAJA",
-					provider_account_id: "600000",
-					payment_intent_id: intentId,
-					provider_transaction_id: `ws_CO_${intentId}`,
-					provider_event_id: `EVT_${intentId}`,
-					provider_event_payload_hash: `hash_${intentId}`,
-					result_code: 1032,
-					result_description: "Request cancelled",
-					amount: AMOUNT,
-				},
-				context,
-				kit.internalAdapter,
-				kit.adapter,
-				DEFAULT_VERSION,
-			);
+			settleConfiguredPrompt(context, {
+				provider: "daraja",
+				provider_account_id: "600000",
+				payment_intent_id: intentId,
+				provider_transaction_id: `ws_CO_${intentId}`,
+				provider_event_id: `EVT_${intentId}`,
+				provider_event_payload_hash: `hash_${intentId}`,
+				result_code: 1032,
+				result_description: "Request cancelled",
+				amount: AMOUNT,
+			});
 
 		const autoCharge = (invoiceId: string) =>
 			handleInvoiceAutoCharge(

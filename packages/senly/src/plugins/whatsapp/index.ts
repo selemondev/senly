@@ -1,5 +1,5 @@
 import { ApiError } from "@senly/errors";
-import { type Currency, isCurrency } from "@senly/shared";
+import { formatMoney } from "@senly/shared";
 import * as z from "zod";
 
 import { runWithTransaction } from "@/core/context";
@@ -17,6 +17,10 @@ import {
 	payExistingInvoiceForPhone,
 } from "@/core/plugins/chat-checkout";
 import { unrecoverableError } from "@/core/queue/bullmq";
+import {
+	type PublishedCurrency as Currency,
+	publishedCurrencySchema,
+} from "@/core/schemas/versions/2026-12-27/api/published-currency";
 import type { PaymentContext } from "@/core/types/context";
 import type { Metadata } from "@/core/utils/metadata";
 import { metadataSchema } from "@/core/utils/metadata";
@@ -135,9 +139,7 @@ const currencySchema = z
 	.string()
 	.trim()
 	.transform((val) => val.toUpperCase())
-	.refine((val): val is Currency => isCurrency(val), {
-		message: "Unsupported currency",
-	});
+	.pipe(publishedCurrencySchema);
 
 const deliveryStatusSchema = z.enum([
 	"queued",
@@ -226,7 +228,7 @@ const metaWebhookPayloadSchema = z.object({
 });
 
 const formatMinorAmount = (amount: number, currency: string): string =>
-	`${currency} ${(amount / 100).toFixed(2)}`;
+	formatMoney({ amount, currency }, "en-KE", { useGrouping: false });
 
 const buildTemplatePayload = (input: {
 	toWaId: string;

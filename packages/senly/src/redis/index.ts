@@ -1,3 +1,4 @@
+import { providerScope } from "../providers/scope";
 import type { RedisClient } from "../types/redis";
 
 let instance: RedisClient | null = null;
@@ -11,6 +12,8 @@ export const initializeRedis = (client: RedisClient): RedisClient => {
 };
 
 export const getRedis = (): RedisClient => {
+	const scoped = providerScope.getStore()?.redis;
+	if (scoped) return scoped;
 	if (!instance) {
 		throw new Error(
 			"Redis not initialized. Pass a Redis instance to createSenly().",

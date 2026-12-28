@@ -1,0 +1,254 @@
+{
+  "name": "@senly/provider",
+  "version": "0.2.1",
+  "description": "Contracts, callback verification and test helpers for Senly payment providers.",
+  "keywords": [
+    "daraja",
+    "mpesa",
+    "payments",
+    "paystack",
+    "provider",
+    "senly",
+    "typescript"
+  ],
+  "bugs": {
+    "url": "https://github.com/selemondev/senly/issues"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Selemon Brahanu ( selemondev )"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/selemondev/senly.git",
+    "directory": "packages/provider"
+  },
+  "files": [
+    "dist",
+    "src",
+    "examples",
+    "LICENSE"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "dev-source": {
+        "types": "./src/index.ts",
+        "default": "./dist/index.js"
+      },
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./client": {
+      "dev-source": {
+        "types": "./src/client.ts",
+        "default": "./dist/client.js"
+      },
+      "types": "./dist/client.d.ts",
+      "import": "./dist/client.js",
+      "default": "./dist/client.js"
+    },
+    "./testing": {
+      "dev-source": {
+        "types": "./src/testing.ts",
+        "default": "./dist/testing.js"
+      },
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js",
+      "default": "./dist/testing.js"
+    },
+    "./daraja": {
+      "dev-source": {
+        "types": "./src/daraja/index.ts",
+        "default": "./dist/daraja/index.js"
+      },
+      "types": "./dist/daraja/index.d.ts",
+      "import": "./dist/daraja/index.js",
+      "default": "./dist/daraja/index.js"
+    },
+    "./daraja/errors": {
+      "dev-source": {
+        "types": "./src/daraja/errors.ts",
+        "default": "./dist/daraja/errors.js"
+      },
+      "types": "./dist/daraja/errors.d.ts",
+      "import": "./dist/daraja/errors.js",
+      "default": "./dist/daraja/errors.js"
+    },
+    "./daraja/protocol": {
+      "dev-source": {
+        "types": "./src/daraja/protocol/index.ts",
+        "default": "./dist/daraja/protocol/index.js"
+      },
+      "types": "./dist/daraja/protocol/index.d.ts",
+      "import": "./dist/daraja/protocol/index.js",
+      "default": "./dist/daraja/protocol/index.js"
+    },
+    "./daraja/contracts": {
+      "dev-source": {
+        "types": "./src/daraja/contracts.ts",
+        "default": "./dist/daraja/contracts.js"
+      },
+      "types": "./dist/daraja/contracts.d.ts",
+      "import": "./dist/daraja/contracts.js",
+      "default": "./dist/daraja/contracts.js"
+    },
+    "./daraja/credentials": {
+      "dev-source": {
+        "types": "./src/daraja/credentials.ts",
+        "default": "./dist/daraja/credentials.js"
+      },
+      "types": "./dist/daraja/credentials.d.ts",
+      "import": "./dist/daraja/credentials.js",
+      "default": "./dist/daraja/credentials.js"
+    },
+    "./daraja/client": {
+      "dev-source": {
+        "types": "./src/daraja/client.ts",
+        "default": "./dist/daraja/client.js"
+      },
+      "types": "./dist/daraja/client.d.ts",
+      "import": "./dist/daraja/client.js",
+      "default": "./dist/daraja/client.js"
+    },
+    "./paystack": {
+      "dev-source": {
+        "types": "./src/paystack/index.ts",
+        "default": "./dist/paystack/index.js"
+      },
+      "types": "./dist/paystack/index.d.ts",
+      "import": "./dist/paystack/index.js",
+      "default": "./dist/paystack/index.js"
+    },
+    "./package.json": "./package.json",
+    "./evm": {
+      "dev-source": {
+        "types": "./src/evm/index.ts",
+        "default": "./dist/evm/index.js"
+      },
+      "types": "./dist/evm/index.d.ts",
+      "import": "./dist/evm/index.js",
+      "default": "./dist/evm/index.js"
+    },
+    "./solana": {
+      "dev-source": {
+        "types": "./src/solana/index.ts",
+        "default": "./dist/solana/index.js"
+      },
+      "types": "./dist/solana/index.d.ts",
+      "import": "./dist/solana/index.js",
+      "default": "./dist/solana/index.js"
+    },
+    "./tron": {
+      "dev-source": {
+        "types": "./src/tron/index.ts",
+        "default": "./dist/tron/index.js"
+      },
+      "types": "./dist/tron/index.d.ts",
+      "import": "./dist/tron/index.js",
+      "default": "./dist/tron/index.js"
+    },
+    "./stablecoins": {
+      "dev-source": {
+        "types": "./src/stablecoins/index.ts",
+        "default": "./dist/stablecoins/index.js"
+      },
+      "types": "./dist/stablecoins/index.d.ts",
+      "import": "./dist/stablecoins/index.js",
+      "default": "./dist/stablecoins/index.js"
+    },
+    "./stablecoins/catalog": {
+      "dev-source": {
+        "types": "./src/stablecoins/catalog.ts",
+        "default": "./dist/stablecoins/catalog.js"
+      },
+      "types": "./dist/stablecoins/catalog.d.ts",
+      "import": "./dist/stablecoins/catalog.js",
+      "default": "./dist/stablecoins/catalog.js"
+    },
+    "./transfer-contract": {
+      "dev-source": {
+        "types": "./src/transfer-contract.ts",
+        "default": "./dist/transfer-contract.js"
+      },
+      "types": "./dist/transfer-contract.d.ts",
+      "import": "./dist/transfer-contract.js",
+      "default": "./dist/transfer-contract.js"
+    },
+    "./dev-chains": {
+      "dev-source": {
+        "types": "./src/stablecoins/solana/local.ts",
+        "default": "./dist/stablecoins/solana/local.js"
+      },
+      "types": "./dist/stablecoins/solana/local.d.ts",
+      "import": "./dist/stablecoins/solana/local.js",
+      "default": "./dist/stablecoins/solana/local.js"
+    },
+    "./catalog": {
+      "dev-source": {
+        "types": "./src/catalog.ts",
+        "default": "./dist/catalog.js"
+      },
+      "types": "./dist/catalog.d.ts",
+      "import": "./dist/catalog.js",
+      "default": "./dist/catalog.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
+    "build": "bun run clean && bun run build:js && bun run build:types",
+    "build:js": "bun build ./src/index.ts ./src/testing.ts ./src/daraja/index.ts ./src/daraja/errors.ts ./src/daraja/protocol/index.ts ./src/daraja/contracts.ts ./src/daraja/credentials.ts ./src/daraja/client.ts ./src/paystack/index.ts ./src/evm/index.ts ./src/solana/index.ts ./src/tron/index.ts ./src/stablecoins/index.ts ./src/stablecoins/catalog.ts ./src/transfer-contract.ts ./src/stablecoins/solana/local.ts ./src/catalog.ts --root ./src --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external && bun build ./src/client.ts --outdir ./dist --target browser --format esm --sourcemap=linked --packages external",
+    "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
+    "lint": "oxlint .",
+    "check:fast": "bun check --no-script --incremental --project tsconfig.json",
+    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
+    "test": "bun --cwd=../.. test --parallel ./packages/provider/tests",
+    "check": "bun run lint && bun run check-types && bun run test",
+    "pack:dry-run": "bun pm pack --dry-run",
+    "publish:dry-run": "bun publish --dry-run",
+    "prepublishOnly": "bun run check",
+    "prepack": "bun run build"
+  },
+  "dependencies": {
+    "@senly/errors": "workspace:*",
+    "@senly/logger": "workspace:*",
+    "@senly/shared": "workspace:*",
+    "@senly/std-env": "workspace:*",
+    "better-call": "1.4.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@solana-program/token": "0.18.0",
+    "@solana/kit": "8.6.0",
+    "@types/bun": "^1.5.0",
+    "typescript": "7.0.2",
+    "viem": "2.58.15"
+  },
+  "peerDependencies": {
+    "@solana-program/token": "^0.18.0",
+    "@solana/kit": "^8.6.0",
+    "viem": "^2.58.10"
+  },
+  "peerDependenciesMeta": {
+    "viem": {
+      "optional": true
+    },
+    "@solana-program/token": {
+      "optional": true
+    },
+    "@solana/kit": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

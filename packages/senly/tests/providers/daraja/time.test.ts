@@ -1,11 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest";
-
-import { parseC2BCallbackBody } from "@/core/providers/daraja/contracts";
+import { parseC2BCallbackBody } from "@senly/provider/daraja/contracts";
 import {
 	formatDarajaTimestamp,
 	parseDarajaDateTime,
 	parseDarajaTimestamp,
-} from "@/core/providers/daraja/time";
+} from "@senly/provider/daraja/protocol";
+import { afterEach, describe, expect, it } from "vitest";
 
 const ORIGINAL_TZ = process.env.TZ;
 const HOST_ZONES = ["UTC", "America/New_York", "Africa/Nairobi", "Asia/Tokyo"];

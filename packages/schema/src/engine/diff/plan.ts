@@ -590,6 +590,11 @@ const planDiff = (input: DiffSchemaInput): MigrationPlan => {
 			live: liveTables.get(name),
 		};
 	});
+	const seededTables = new Set(
+		tables
+			.filter(({ rendered }) => rendered.initialRows.length > 0)
+			.map(({ name }) => name),
+	);
 	const owners = input.live.owners;
 	const retiring = new Set(input.retiring);
 	const undeclared = input.live.tables.filter(
@@ -676,6 +681,7 @@ const planDiff = (input: DiffSchemaInput): MigrationPlan => {
 			statements.push(
 				...[
 					rendered.create,
+					...rendered.initialRows,
 					...rendered.columns.map((entry) => entry.sql),
 					...rendered.indexes.map((entry) => entry.sql),
 				].map(planned("create")),
@@ -740,7 +746,11 @@ const planDiff = (input: DiffSchemaInput): MigrationPlan => {
 				);
 				return column !== undefined && hasDefault(column);
 			});
-			if (!liveTables.has(target) && stored) {
+			if (
+				!liveTables.has(target) &&
+				stored &&
+				(current || !seededTables.has(target))
+			) {
 				const columns = foreignKey.columns
 					.map((reference) => `"${truncateIdentifier(reference.name)}"`)
 					.join(", ");

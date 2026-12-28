@@ -3,13 +3,13 @@ import {
 	initRuntimeLogger,
 	type LogDrainRecord,
 } from "@senly/logger";
+import { DARAJA_PROVIDER_ID } from "@senly/provider/daraja/protocol";
 import { describe, expect, test } from "vitest";
 
 import {
 	paymentErrorSource,
 	withServedPaymentError,
 } from "@/core/payments/provider-errors";
-import { DARAJA_PROVIDER_ID } from "@/core/providers/daraja";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 describe("served last_error", () => {

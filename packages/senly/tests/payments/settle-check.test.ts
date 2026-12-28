@@ -1,4 +1,3 @@
-import { ApiError, ProviderUnavailableError } from "@senly/errors";
 import { describe, expect, test } from "vitest";
 
 import {
@@ -7,8 +6,6 @@ import {
 	foldSettleChecks,
 	type SourceCheck,
 } from "@/core/payments/settle-check";
-import { DARAJA_TOKEN_FETCH_FAILURE_CODE } from "@/core/providers/daraja/initiation-outcome";
-import { isTransactionStatusQueryUnavailable } from "@/core/providers/daraja/status-query";
 
 const MINUTE_MS = 60_000;
 
@@ -81,40 +78,31 @@ describe("countSettleCheck", () => {
 			unavailable_alerted: true,
 		});
 	});
-});
-
-describe("isTransactionStatusQueryUnavailable", () => {
-	const timeout = new Error("The operation timed out.");
-	timeout.name = "TimeoutError";
-
-	test.each([
-		{ case: "a failed fetch", error: new TypeError("fetch failed") },
-		{ case: "a timeout", error: timeout },
-		{ case: "a provider outage", error: new ProviderUnavailableError() },
-		{
-			case: "a failed token fetch",
-			error: new ApiError("down", DARAJA_TOKEN_FETCH_FAILURE_CODE, 500),
+	test.each(["confirmed", "failed", "inconclusive"] as const)(
+		"a response of %s ends the outage and restarts the alert window",
+		(outcome) => {
+			const down = countSettleCheck(undefined, unavailable, 0);
+			const first = countSettleCheck(down.counts, unavailable, 30 * MINUTE_MS);
+			const restored = countSettleCheck(
+				first.counts,
+				foldSettleChecks([{ source: "s0", outcome }]),
+				31 * MINUTE_MS,
+			);
+			expect(restored.counts).toMatchObject({
+				unavailable_since: null,
+				unavailable_alerted: false,
+				unavailable_checks: 2,
+				failed_checks: outcome === "confirmed" ? 0 : 1,
+			});
+			const restart = countSettleCheck(
+				restored.counts,
+				unavailable,
+				32 * MINUTE_MS,
+			);
+			expect(restart.alert).toBe(false);
+			expect(
+				countSettleCheck(restart.counts, unavailable, 62 * MINUTE_MS).alert,
+			).toBe(true);
 		},
-		{ case: "HTTP 429", error: new ApiError("busy", "rate_limited", 429) },
-		{ case: "HTTP 503", error: new ApiError("down", "500.003.1001", 503) },
-	])("counts $case as unavailable", ({ error }) => {
-		expect(isTransactionStatusQueryUnavailable(error)).toBe(true);
-	});
-
-	test.each([
-		{ case: "a missing base URL", error: new Error("SENLY_URL is not set") },
-		{
-			case: "a missing initiator credential",
-			error: new Error("DARAJA_SECURITY_CREDENTIAL is not set"),
-		},
-		{
-			case: "an acknowledgement without OriginatorConversationID",
-			error: new Error(
-				"Daraja transaction status acknowledgement has no OriginatorConversationID.",
-			),
-		},
-		{ case: "HTTP 400", error: new ApiError("bad", "invalid_request", 400) },
-	])("counts $case as a check that ran", ({ error }) => {
-		expect(isTransactionStatusQueryUnavailable(error)).toBe(false);
-	});
+	);
 });

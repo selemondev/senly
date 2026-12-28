@@ -58,7 +58,12 @@ export type CheckoutNetwork<Node = string> = {
 	logo?: Node;
 };
 
-export type CheckoutPaymentMethodKind = "saved" | "mobile-money" | "stablecoin";
+export type CheckoutPaymentMethodKind =
+	| "free"
+	| "hosted"
+	| "saved"
+	| "mobile-money"
+	| "stablecoin";
 
 export type CheckoutSavedMethod<Node = string> = {
 	id: string;

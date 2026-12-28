@@ -15,6 +15,13 @@ import type {
 } from "../../../../src/lanes/domain/contract";
 import { DomainLaneError } from "../../lib/domain-client";
 import {
+	amountFormat,
+	amountTooLarge,
+	INTEGER_MAX,
+	majorText,
+	toMinorUnits,
+} from "../../lib/money-input";
+import {
 	assembleMetadata,
 	metadataRows,
 	NO_SEEDED_KEYS,
@@ -191,25 +198,7 @@ export const visibleFields = (
 	return fields;
 };
 
-const MAJOR_UNITS = /^(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?$/u;
 const GROUPED_COUNT = /^\d{1,3}(?:,\d{3})+$/u;
-
-export const toMinorUnits = (major: string): number | null => {
-	const match = MAJOR_UNITS.exec(major.trim());
-	if (match === null) return null;
-	const whole = Number(match[1]!.replaceAll(",", ""));
-	const cents = Number((match[2] ?? "").padEnd(2, "0"));
-	const minor = whole * 100 + cents;
-	return Number.isSafeInteger(minor) ? minor : null;
-};
-
-export const majorText = (minor: number): string => {
-	const cents = minor % 100;
-	const whole = (minor - cents) / 100;
-	return cents === 0
-		? String(whole)
-		: `${whole}.${String(cents).padStart(2, "0")}`;
-};
 
 const countFrom = (text: string): number | undefined => {
 	const trimmed = text.trim();
@@ -220,15 +209,12 @@ const countFrom = (text: string): number | undefined => {
 
 const COUNT_FORMAT = new Intl.NumberFormat("en-US");
 
-export const INTEGER_MAX = 2_147_483_647;
 export const MAX_TRIAL_DAYS = 730;
 export const COUNT_TOO_LARGE = `Enter a number up to ${COUNT_FORMAT.format(INTEGER_MAX)}`;
-export const AMOUNT_TOO_LARGE = `Enter an amount up to ${new Intl.NumberFormat(
-	"en-US",
-	{ minimumFractionDigits: 2 },
-).format(INTEGER_MAX / 100)}`;
-
-const tierRowsFrom = (tiers: PriceDetail["tiers"]): PriceTierRow[] => {
+const tierRowsFrom = (
+	tiers: PriceDetail["tiers"],
+	currency: string,
+): PriceTierRow[] => {
 	if (tiers.length === 0) return [emptyTier()];
 	const rows = [...tiers]
 		.sort(
@@ -238,8 +224,9 @@ const tierRowsFrom = (tiers: PriceDetail["tiers"]): PriceTierRow[] => {
 		)
 		.map((tier) => ({
 			upTo: tier.upTo === null ? "" : String(tier.upTo),
-			unitAmount: majorText(tier.unitAmount),
-			flatAmount: tier.flatAmount === 0 ? "" : majorText(tier.flatAmount),
+			unitAmount: majorText(tier.unitAmount, currency),
+			flatAmount:
+				tier.flatAmount === 0 ? "" : majorText(tier.flatAmount, currency),
 		}));
 	return withOpenEnd(rows);
 };
@@ -261,7 +248,10 @@ export const duplicatePriceForm = (detail: PriceDetail): PriceFormValues => {
 			(price.model === "PER_UNIT" || price.model === "FLAT")
 				? "PACKAGE"
 				: price.model,
-		amount: price.unitAmount === null ? "" : majorText(price.unitAmount),
+		amount:
+			price.unitAmount === null
+				? ""
+				: majorText(price.unitAmount, price.currency),
 		taxBehavior: price.taxBehavior,
 		interval: price.billingInterval ?? empty.interval,
 		intervalCount:
@@ -282,7 +272,7 @@ export const duplicatePriceForm = (detail: PriceDetail): PriceFormValues => {
 			: empty.rounding,
 		meterId: price.meterId,
 		meterAggregation: detail.meter?.aggregation ?? null,
-		tiers: tierRowsFrom(detail.tiers),
+		tiers: tierRowsFrom(detail.tiers, price.currency),
 		active: true,
 		makeDefault: price.isDefault,
 		metadata: metadataRows(price.metadata),
@@ -391,8 +381,6 @@ export type PriceDraftVerdict =
 	| { state: "ready"; price: PriceDraft };
 
 const AMOUNT_REQUIRED = "Enter an amount";
-const AMOUNT_FORMAT =
-	"Enter an amount with at most two decimals, like 1,500.50";
 const INTERVAL_COUNT = "Enter a whole number of 1 or more";
 const TRIAL_DAYS = "Enter a whole number of days, or leave it empty";
 const PACKAGE_SIZE_REQUIRED = "Enter how many units make one package";
@@ -404,32 +392,21 @@ const METER_UNLISTED = "Choose a meter from the list";
 const UNIQUE_NEEDS_METER =
 	"Choose another aggregation; unique values need a metered price";
 
-type Money =
-	| { state: "empty" }
-	| { state: "negative" }
-	| { state: "invalid" }
-	| { state: "too_large" }
-	| { state: "ok"; minor: number };
-
-const moneyFrom = (text: string): Money => {
+const moneyFrom = (
+	text: string,
+	currency: string,
+): { minor: number } | { error: string } => {
 	const trimmed = text.trim();
-	if (trimmed === "") return { state: "empty" };
-	const minor = toMinorUnits(trimmed);
-	if (minor !== null) {
+	if (trimmed === "") return { error: AMOUNT_REQUIRED };
+	const minor = toMinorUnits(trimmed, currency);
+	if (minor !== null)
 		return minor > INTEGER_MAX
-			? { state: "too_large" }
-			: { state: "ok", minor };
-	}
-	return trimmed.startsWith("-") && toMinorUnits(trimmed.slice(1)) !== null
-		? { state: "negative" }
-		: { state: "invalid" };
-};
-
-const MONEY_ERRORS: Record<Exclude<Money["state"], "ok">, string> = {
-	empty: AMOUNT_REQUIRED,
-	negative: "Enter an amount of 0 or more",
-	invalid: AMOUNT_FORMAT,
-	too_large: AMOUNT_TOO_LARGE,
+			? { error: amountTooLarge(currency) }
+			: { minor };
+	return trimmed.startsWith("-") &&
+		toMinorUnits(trimmed.slice(1), currency) !== null
+		? { error: "Enter an amount of 0 or more" }
+		: { error: amountFormat(currency) };
 };
 
 const tierError = (
@@ -445,6 +422,7 @@ const tierError = (
 
 const draftTiers = (
 	tiers: readonly PriceTierRow[],
+	currency: string,
 	errors: PriceFormErrors,
 ): NonNullable<PriceCreateInputDraft["tiers"]> => {
 	let floor = 0;
@@ -471,20 +449,19 @@ const draftTiers = (
 			}
 		}
 
-		const unit = moneyFrom(tier.unitAmount);
-		if (unit.state !== "ok") {
-			tierError(errors, index, "unitAmount", MONEY_ERRORS[unit.state]);
+		const unit = moneyFrom(tier.unitAmount, currency);
+		if ("error" in unit) {
+			tierError(errors, index, "unitAmount", unit.error);
 		}
 		const row: NonNullable<PriceCreateInputDraft["tiers"]>[number] = {
 			up_to: upTo,
-			unit_amount: unit.state === "ok" ? unit.minor : Number.NaN,
+			unit_amount: "minor" in unit ? unit.minor : Number.NaN,
 		};
 
-		const flat = moneyFrom(tier.flatAmount);
-		if (flat.state === "ok") {
-			row.flat_amount = flat.minor;
-		} else if (flat.state !== "empty") {
-			tierError(errors, index, "flatAmount", MONEY_ERRORS[flat.state]);
+		if (tier.flatAmount.trim() !== "") {
+			const flat = moneyFrom(tier.flatAmount, currency);
+			if ("minor" in flat) row.flat_amount = flat.minor;
+			else tierError(errors, index, "flatAmount", flat.error);
 		}
 		return row;
 	});
@@ -505,7 +482,7 @@ const issueErrors = (
 				errors.currency ??= "Choose a currency";
 				break;
 			case "unit_amount":
-				errors.amount ??= AMOUNT_FORMAT;
+				errors.amount ??= amountFormat(values.currency.trim().toUpperCase());
 				break;
 			case "billing_interval":
 				errors.interval ??= issue.message;
@@ -541,7 +518,10 @@ const issueErrors = (
 					errors.tiers ??= values.tiers.length > 50 ? MAX_TIERS : issue.message;
 					break;
 				}
-				const message = tierField === "upTo" ? BOUND_FORMAT : AMOUNT_FORMAT;
+				const message =
+					tierField === "upTo"
+						? BOUND_FORMAT
+						: amountFormat(values.currency.trim().toUpperCase());
 				tierError(errors, parsedIndex.data, tierField, message);
 				break;
 			}
@@ -578,9 +558,8 @@ export const validatePriceCreate = (
 ): PriceCreateVerdict => {
 	const visible = visibleFields(values);
 	const errors: PriceFormErrors = {};
-	const parsedCurrency = publishedCurrencySchema.safeParse(
-		values.currency.trim().toUpperCase(),
-	);
+	const currency = values.currency.trim().toUpperCase();
+	const parsedCurrency = publishedCurrencySchema.safeParse(currency);
 	if (!parsedCurrency.success) {
 		errors.currency = "Choose a currency";
 	}
@@ -595,13 +574,14 @@ export const validatePriceCreate = (
 	if (parsedCurrency.success) body.currency = parsedCurrency.data;
 
 	if (visible.has("amount")) {
-		const amount = moneyFrom(values.amount);
-		if (amount.state === "ok") body.unit_amount = amount.minor;
+		const amount = moneyFrom(values.amount, currency);
+		if ("minor" in amount) body.unit_amount = amount.minor;
 		else {
-			errors.amount = MONEY_ERRORS[amount.state];
+			errors.amount = amount.error;
 		}
 	}
-	if (visible.has("tiers")) body.tiers = draftTiers(values.tiers, errors);
+	if (visible.has("tiers"))
+		body.tiers = draftTiers(values.tiers, currency, errors);
 	if (visible.has("aggregation")) {
 		const aggregation = priceAggregation(values);
 		if (aggregation === "UNIQUE_COUNT" && values.billing !== "METERED") {

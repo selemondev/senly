@@ -345,11 +345,23 @@ describe("splits store", () => {
 			).toEqual({ type: "mobile_money", phoneNumber: "+254712345678" });
 		});
 
+		it("preserves an international recipient number for provider validation", () => {
+			expect(
+				normalizeSplitDestination({
+					type: "mobile_money",
+					phoneNumber: "+14155550100",
+				}),
+			).toEqual({
+				type: "mobile_money",
+				phoneNumber: "+14155550100",
+			});
+		});
+
 		it("throws SPLIT_INVALID_DESTINATION on malformed phone numbers", () => {
 			for (const bad of [
 				"",
 				"12345",
-				"+14155550100",
+				"+100+1234567",
 				"not-a-phone",
 				"0800123456",
 			]) {

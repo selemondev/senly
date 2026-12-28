@@ -229,10 +229,22 @@ describe.skipIf(testClockUnavailable() !== null)(
 				expect(await job.getState()).toBe("completed");
 			}
 			const { rows } = await db.pool.query(
-				"select payer_identifier from payment_attempts where payer_identifier=$1",
-				[to],
+				`select a.provider, a.network, a.payer_type, a.payer_identifier, p.invoice_id
+				 from payment_attempts a join payment_intents p on p.id=a.payment_intent_id
+				 where p.customer_id=$1`,
+				[stripPrefix(customer.id)],
 			);
 			expect(rows).toHaveLength(2);
+			const invoices = new Set(rows.map((row) => row.invoice_id));
+			expect(invoices.size).toBe(2);
+			expect(invoices.has(stripPrefix(invoice.id))).toBe(true);
+			for (const row of rows)
+				expect(row).toMatchObject({
+					provider: "mobile",
+					network: "mpesa",
+					payer_type: "phone",
+					payer_identifier: "+" + to,
+				});
 		});
 		test("delivery cursor reaches rows past 100", async () => {
 			await db.pool
@@ -329,7 +341,7 @@ select 'wad_'||n,'pagination','254712345678','text','{}','page'||n,now()::timest
 					const method = await core.createPaymentMethod({
 						customer_id: customer.id,
 						payer: { type: "phone", value: fallback },
-						provider: "DARAJA",
+						provider: "mobile",
 					});
 					expect(
 						(await core.findCustomerById(customer.id))?.default_payment_method,
@@ -354,15 +366,23 @@ select 'wad_'||n,'pagination','254712345678','text','{}','page'||n,now()::timest
 					const { rows } = await db.pool.query<{
 						id: string;
 						payer_identifier: string;
+						provider: string;
+						network: string;
+						payer_type: string;
 						status: string;
 					}>(
-						`select a.id,a.payer_identifier,a.status from payment_attempts a join payment_intents p on p.id=a.payment_intent_id where p.invoice_id=$1`,
+						`select a.id,a.provider,a.network,a.payer_type,a.payer_identifier,a.status from payment_attempts a join payment_intents p on p.id=a.payment_intent_id where p.invoice_id=$1`,
 						[stripPrefix(invoiceId)],
 					);
 					expect(rows).toHaveLength(1);
 					const attempt = rows[0]!;
 					expect(attempt.status).toBe("STARTED");
-					expect(attempt.payer_identifier).toBe(requested);
+					expect(attempt).toMatchObject({
+						provider: "mobile",
+						network: "mpesa",
+						payer_type: "phone",
+						payer_identifier: "+" + requested,
+					});
 					const job = await payment.getJob(
 						attemptSendJobId("pat_" + attempt.id),
 					);

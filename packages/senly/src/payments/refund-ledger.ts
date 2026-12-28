@@ -330,15 +330,17 @@ export const postSettledRefund = async (
 					adapter,
 					fromUnapplied,
 				);
-	const settlementExcess = await resolveReturnedSettlementExcess(
-		refund,
-		internalAdapter,
-		providerAmountStep(
-			paymentRegistry?.router(),
-			refund.provider,
-			refund.currency,
-		),
-	);
+	const settlementExcess = paymentRegistry?.configured
+		? 0
+		: await resolveReturnedSettlementExcess(
+				refund,
+				internalAdapter,
+				providerAmountStep(
+					paymentRegistry?.router(),
+					refund.provider,
+					refund.currency,
+				),
+			);
 	const x402Payment = invoiceId
 		? null
 		: await getAdapterOperations(adapter).findOne("x402_payments", [
@@ -395,26 +397,26 @@ export const postSettledRefund = async (
 	}
 };
 
-export const resolveReversalShillings = async (
+export const resolveReversalStepUnits = async (
 	refund: LedgerRefund,
 	paymentIntentAmount: number,
 	internalAdapter: InternalAdapter,
 	step = providerAmountStep(undefined, refund.provider, refund.currency),
 ): Promise<number> => {
-	const reversedShillings =
-		await internalAdapter.sumReversedShillingsByPaymentIntent(
+	const reversedStepUnits =
+		await internalAdapter.sumReversedStepUnitsByPaymentIntent(
 			refund.payment_intent_id,
 			refund.id,
 			step,
 		);
-	const remainingShillings =
-		minorUnitsToStepUnits(paymentIntentAmount, step) - reversedShillings;
-	const refundShillings =
+	const remainingStepUnits =
+		minorUnitsToStepUnits(paymentIntentAmount, step) - reversedStepUnits;
+	const refundStepUnits =
 		refund.amount <
-		paymentIntentAmount - stepUnitsToMinorUnits(reversedShillings, step)
+		paymentIntentAmount - stepUnitsToMinorUnits(reversedStepUnits, step)
 			? Math.floor(refund.amount / step)
 			: minorUnitsToStepUnits(refund.amount, step);
-	return Math.min(refundShillings, remainingShillings);
+	return Math.min(refundStepUnits, remainingStepUnits);
 };
 
 export const resolveReturnedSettlementExcess = async (
@@ -427,7 +429,7 @@ export const resolveReturnedSettlementExcess = async (
 	);
 	if (!paymentIntent) return 0;
 	const reversed = stepUnitsToMinorUnits(
-		await resolveReversalShillings(
+		await resolveReversalStepUnits(
 			refund,
 			paymentIntent.amount,
 			internalAdapter,

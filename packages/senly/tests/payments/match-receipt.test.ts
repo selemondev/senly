@@ -6,6 +6,7 @@ import {
 	RECEIPT_MATCH_ORDER,
 	type ReceiptMatchReader,
 } from "@/core/payments/match-receipt";
+import { receiptPayerFitsIntentPhone } from "@/core/payments/receipt-payer-phone";
 import type {
 	CustomerResponse,
 	InvoiceResponse,
@@ -657,4 +658,21 @@ describe("matchReceipt fixed order", () => {
 		});
 		expect(keyReader.findCustomerByAccountReference).not.toHaveBeenCalled();
 	});
+});
+
+test("matches a verified international receipt phone with or without the leading plus", () => {
+	for (const phone of ["256772123456", "+256772123456"]) {
+		const receipt = {
+			normalized_payer_phone_number: phone,
+			payer_is_masked: false,
+		};
+		expect(receiptPayerFitsIntentPhone(receipt, "+256772123456")).toBe(true);
+		expect(receiptPayerFitsIntentPhone(receipt, "+254772123456")).toBe(false);
+	}
+	expect(
+		receiptPayerFitsIntentPhone(
+			{ normalized_payer_phone_number: "broken", payer_is_masked: false },
+			"broken",
+		),
+	).toBe(false);
 });

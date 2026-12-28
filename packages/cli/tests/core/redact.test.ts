@@ -23,6 +23,16 @@ describe("redact", () => {
 		);
 	});
 
+	it("hides Paystack credentials in messages and quoted fields", () => {
+		expect(redact('{"PAYSTACK_SECRET_KEY":"one two"}')).toBe(
+			'{"PAYSTACK_SECRET_KEY":…}',
+		);
+		expect(redact("rejected sk_test_abc-123")).toBe("rejected sk_test_…");
+		expect(redact("PAYSTACK_WEBHOOK_SECRET=private")).toBe(
+			"PAYSTACK_WEBHOOK_SECRET=…",
+		);
+	});
+
 	it("hides Daraja keys by name", () => {
 		expect(redact("DARAJA_CONSUMER_SECRET=abc123def")).toBe(
 			"DARAJA_CONSUMER_SECRET=…",

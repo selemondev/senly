@@ -6,6 +6,12 @@ import {
 	EndpointError,
 	ProviderUnavailableError,
 } from "@senly/errors";
+import { evm } from "@senly/provider/evm";
+import {
+	createEvmTwin,
+	findEvmNetworkById,
+	type StablecoinTwinTransfer,
+} from "@senly/provider/stablecoins";
 import {
 	BenefitGrantStatus,
 	CheckoutSessionStatus,
@@ -42,11 +48,7 @@ import { refundPaymentForExpiredCheckoutSession } from "@/core/invoices/settle-i
 import type { PaymentProviderAdapter } from "@/core/payments/contract";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { REFUND_TRANSFER_NOT_FOUND_AFTER_MS } from "@/core/payments/refund-transfer-clock";
-import {
-	createEvmTwin,
-	findEvmNetworkById,
-	type StablecoinTwinTransfer,
-} from "@/core/providers/stablecoins";
+import { captureProviders } from "@/core/providers/configured";
 import { refundCheckJobId } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
@@ -58,10 +60,7 @@ import type {
 	RefundCreateRequest,
 	RefundProcessRequest,
 } from "@/core/schemas";
-import {
-	runTestClockAdvance,
-	type TestClockAdvanceDeps,
-} from "@/core/test-clocks/advance";
+import { runTestClockAdvance } from "@/core/test-clocks/advance";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
@@ -75,6 +74,7 @@ import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+import { installCatalog } from "@/test-support/provider-scope";
 import type { TestRedis } from "@/test-support/redis-harness";
 import {
 	createTestRedis,
@@ -152,6 +152,7 @@ describe.skipIf(skip !== null)(
 	() => {
 		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
+		let restoreCatalog: (() => void) | undefined;
 		let redis: TestRedis;
 		let queues: InternalQueues;
 		let registry: ProviderRegistry;
@@ -176,7 +177,10 @@ describe.skipIf(skip !== null)(
 			internalAdapter?: InternalAdapter;
 		}) =>
 			partialFake<PaymentContext>({
-				options: partialFake<PaymentContext["options"]>({ version: VERSION }),
+				options: partialFake<PaymentContext["options"]>({
+					version: VERSION,
+					testClocks: true,
+				}),
 				version: VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -206,6 +210,9 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			if (base === undefined) throw new Error("the registry has no Base");
+			restoreCatalog = installCatalog(
+				captureProviders({ providers: { evm: evm() }, mode: "test" }),
+			);
 			kit = await createTestDatabase();
 			redis = await createTestRedis();
 			queues = createQueues({
@@ -214,7 +221,9 @@ describe.skipIf(skip !== null)(
 			});
 			const twin = createEvmTwin({ networks: [base], transfers: chain });
 			merchant = twin.describe().networks[0]?.accounts[0] ?? "";
-			registry = new ProviderRegistry().register(twin);
+			registry = new ProviderRegistry()
+				.register(twin)
+				.registerTwin(createEvmTwin({ networks: [base] }));
 			unavailableRegistry = new ProviderRegistry().register(
 				unavailableLookups(twin),
 			);
@@ -226,11 +235,14 @@ describe.skipIf(skip !== null)(
 		}, 120_000);
 
 		afterAll(async () => {
+			restoreCatalog?.();
 			await Promise.all(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
 			);
 			await redis?.teardown();
 			await kit?.teardown();
+			registry?.shutdown();
+			unavailableRegistry?.shutdown();
 		});
 
 		beforeEach(async () => {
@@ -836,7 +848,6 @@ describe.skipIf(skip !== null)(
 					queues,
 					apiVersion: VERSION,
 					breakers: createProviderCircuitBreakers(),
-					darajaAdapter: partialFake<TestClockAdvanceDeps["darajaAdapter"]>({}),
 				},
 				clock.id,
 			);

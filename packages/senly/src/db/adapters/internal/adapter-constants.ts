@@ -37,10 +37,9 @@ export const TEST_CLOCK_EVENT_ORDER: readonly TestClockDueEvent["type"][] = [
 	"dunning_reminder",
 	"invoice_finalize",
 	"invoice_reminder",
-	"checkout_expiry",
 	"payment_status_check",
+	"checkout_expiry",
 	"refund_recheck",
-	"refund_status_check",
 	"refund_transfer_check",
 	"payout_status_check",
 ];

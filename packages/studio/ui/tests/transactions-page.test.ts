@@ -97,6 +97,14 @@ const leg = (
 });
 
 describe("groupLedgerEntries", () => {
+	it("never balances a debit in one currency with a credit in another", () => {
+		const groups = groupLedgerEntries([
+			leg("grp_a", "DEBIT", 100),
+			{ ...leg("grp_a", "CREDIT", 100), currency: "USD" },
+		]);
+		expect(groups.map((group) => group.balanced)).toEqual([false, false]);
+	});
+
 	it("groups legs by entry group in first-seen order", () => {
 		const groups = groupLedgerEntries([
 			leg("grp_a", "DEBIT", 100),

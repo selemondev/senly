@@ -1,3 +1,4 @@
+import { reconciliationId } from "../payments/inbound/configured";
 import { NETWORK_CHECK_HEALTHY_EVERY_MS } from "../payments/observe/thresholds";
 import type { ProviderRegistry } from "../payments/provider-registry";
 import type { InternalQueues } from "../types/queues.interface";
@@ -13,6 +14,39 @@ export const RETIRED_PAYMENT_SCHEDULERS = [
 	"payment-status-poll",
 	"pull-recovery-sweep",
 ] as const;
+
+const recoveryPrefix = "reconcile-transfers-";
+
+async function syncReconciliationJobs(
+	queues: InternalQueues,
+	paymentRegistry?: ProviderRegistry,
+) {
+	const active = new Set<string>();
+	for (const source of paymentRegistry?.configured?.observations
+		.reconciliationSources ?? []) {
+		if (source.testClock !== null) continue;
+		const id = reconciliationId(source);
+		const key = recoveryPrefix + id;
+		active.add(key);
+		await queues.payment.upsertJobScheduler(
+			key,
+			{ every: source.intervalMs },
+			{
+				name: "reconcile-transfers",
+				data: { type: "reconcile_transfers", source: id },
+				opts: { removeOnComplete: true, removeOnFail: { count: 100 } },
+			},
+		);
+	}
+	for (const job of await queues.payment.getJobSchedulers()) {
+		if (
+			job.name === "reconcile-transfers" &&
+			job.key.startsWith(recoveryPrefix) &&
+			!active.has(job.key)
+		)
+			await queues.payment.removeJobScheduler(job.key);
+	}
+}
 
 export const registerScheduledJobs = async (
 	queues: InternalQueues,
@@ -230,6 +264,7 @@ export const registerScheduledJobs = async (
 		},
 	);
 
+	await syncReconciliationJobs(queues, paymentRegistry);
 	if (paymentRegistry) {
 		for (const providerId of paymentRegistry.ids()) {
 			const adapter = paymentRegistry.adapter(providerId);
@@ -446,6 +481,7 @@ export const removeScheduledJobs = async (
 	await queues.payment.removeJobScheduler("refund-status-sweep");
 	await queues.payment.removeJobScheduler("payout-status-sweep");
 	await queues.payment.removeJobScheduler("pull-recovery-sweep");
+	await syncReconciliationJobs(queues);
 	if (paymentRegistry) {
 		for (const providerId of paymentRegistry.ids()) {
 			const adapter = paymentRegistry.adapter(providerId);

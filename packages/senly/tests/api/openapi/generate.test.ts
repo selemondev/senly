@@ -1,5 +1,6 @@
 import { SenlyError } from "@senly/errors";
-import { EventsEnum } from "@senly/shared";
+import { inspectProviderCallbacks } from "@senly/provider";
+import { Currency, EventsEnum } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 import * as z from "zod";
 
@@ -18,6 +19,7 @@ import type { ResolvedSenlyPlugin } from "@/core/plugins";
 import { redirectPathSchema } from "@/core/schemas/versions/2026-11-26/api/redirect-path";
 import type { PaymentContext } from "@/core/types/context";
 import { getSchema, getSchemaNameForComponent } from "@/core/utils/schemas";
+import { darajaFixtureEnv, testDarajaProvider } from "@/test-support/daraja";
 import { partialFake } from "@/test-support/partial-fake";
 
 import {
@@ -69,6 +71,16 @@ const pathItem = (
 	template: string,
 ): Record<string, Operation> =>
 	(source.paths[template] ?? {}) as Record<string, Operation>;
+
+// STRUCTURAL: traverses arbitrary nested OpenAPI JSON document nodes by key path.
+const at = (node: unknown, ...keys: string[]): unknown =>
+	keys.reduce<unknown>(
+		(current, key) =>
+			current instanceof Object
+				? Object.entries(current).find(([entryKey]) => entryKey === key)?.[1]
+				: undefined,
+		node,
+	);
 
 const readOperations = (
 	source: OpenApiDocument,
@@ -220,8 +232,10 @@ type RouterEndpoint = {
 	};
 };
 
-const routerEndpoints = (): RouterEndpoint[] =>
-	Object.values(getRouterEndpoints(testContext)).filter(
+const routerEndpoints = (
+	version: "2026-11-26" | "2026-12-27" = VERSION,
+): RouterEndpoint[] =>
+	Object.values(getRouterEndpoints(testContext, version)).filter(
 		(value): value is RouterEndpoint =>
 			value instanceof Function && "path" in value && "options" in value,
 	);
@@ -245,15 +259,17 @@ const operations = readOperations(document);
 
 describe("buildOpenApiDocument", () => {
 	test("MCP reviews every mounted mutation, including routes hidden from OpenAPI", () => {
-		const mounted = routerEndpoints().flatMap(({ path, options }) => {
-			const methods = z
-				.union([z.string(), z.array(z.string())])
-				.parse(options.method);
-			return [methods]
-				.flat()
-				.filter((method) => !["GET", "OPTIONS", "HEAD"].includes(method))
-				.map((method) => method + " " + path.replace(/:(\w+)/g, "{$1}"));
-		});
+		const mounted = routerEndpoints("2026-12-27").flatMap(
+			({ path, options }) => {
+				const methods = z
+					.union([z.string(), z.array(z.string())])
+					.parse(options.method);
+				return [methods]
+					.flat()
+					.filter((method) => !["GET", "OPTIONS", "HEAD"].includes(method))
+					.map((method) => method + " " + path.replace(/:(\w+)/g, "{$1}"));
+			},
+		);
 		expect([...new Set(mounted)].sort()).toEqual(
 			Object.keys(mutationPolicies).sort(),
 		);
@@ -264,7 +280,6 @@ describe("buildOpenApiDocument", () => {
 				template,
 			).toBe(policy);
 		}
-		expect(listApiVersions().versions).toEqual([VERSION]);
 		for (const { method, template } of operations) {
 			if (!["get", "head", "options"].includes(method))
 				expect(
@@ -839,18 +854,6 @@ describe("buildOpenApiDocument", () => {
 	});
 
 	test("documents a nullable test_clock_id on every resource that returns it", () => {
-		// STRUCTURAL: traverses arbitrary nested OpenAPI JSON document nodes by key path.
-		const at = (node: unknown, ...keys: string[]): unknown =>
-			keys.reduce<unknown>(
-				(current, key) =>
-					current instanceof Object
-						? Object.entries(current).find(
-								([entryKey]) => entryKey === key,
-							)?.[1]
-						: undefined,
-				node,
-			);
-
 		const undocumented = [
 			"/customers/{id}",
 			"/subscriptions/{id}",
@@ -917,7 +920,7 @@ describe("buildOpenApiDocument", () => {
 		);
 	});
 
-	test("leaves out the Daraja callbacks the router serves over HTTP", () => {
+	test("keeps provider callbacks outside Core routes, MCP mutations and OpenAPI", () => {
 		const mounted = Object.values(getRouterEndpoints(testContext)).flatMap(
 			(endpoint) =>
 				endpoint instanceof Function &&
@@ -927,15 +930,33 @@ describe("buildOpenApiDocument", () => {
 					: [],
 		);
 
-		expect(mounted).toContain("/payment_intents/callback");
-		expect(mounted).toContain("/providers/daraja/c2b/validation");
-		expect(mounted).toContain("/providers/daraja/c2b/confirmation");
-
-		expect(document.paths["/payment_intents/callback"]).toBeUndefined();
-		expect(document.paths["/providers/daraja/c2b/validation"]).toBeUndefined();
-		expect(
-			document.paths["/providers/daraja/c2b/confirmation"],
-		).toBeUndefined();
+		const provider = testDarajaProvider({
+			...darajaFixtureEnv(),
+			DARAJA_C2B_ENABLED: "true",
+			DARAJA_C2B_VERIFICATION: "pull",
+		});
+		const { callbacks } = inspectProviderCallbacks({
+			providers: { mobile: provider },
+			mode: "live",
+			baseURL: testContext.baseURL,
+		});
+		expect(callbacks.map((callback) => callback.name)).toEqual(
+			expect.arrayContaining(["stk", "c2bValidation", "c2bConfirmation"]),
+		);
+		const paths = callbacks.map(({ url }) =>
+			url.slice(testContext.baseURL.length),
+		);
+		expect(paths).toContain("/providers/mobile/c2b/confirmation");
+		for (const path of [
+			...paths,
+			"/payment_intents/callback",
+			"/providers/daraja/c2b/validation",
+			"/providers/daraja/c2b/confirmation",
+		]) {
+			expect(mounted).not.toContain(path);
+			expect(document.paths[path]).toBeUndefined();
+			expect(matchMutation("POST", path)).toBeNull();
+		}
 	});
 
 	test("keeps server-only routes and the Daraja callbacks off the router's /reference page", async () => {
@@ -1170,6 +1191,16 @@ describe("buildOpenApiDocument", () => {
 		expect(missing).toEqual([]);
 	});
 
+	test.each([
+		"creditPaymentReceipt",
+		"resolvePaymentReceipt",
+		"approveOperatorApproval",
+	])("documents unverified receipt conflicts on %s", (operationId) => {
+		const codes = errorResponses.find(
+			(row) => row.operationId === operationId && row.status === "409",
+		)?.error.properties.code?.enum;
+		expect(codes).toContain("PAYMENT_RECEIPT_UNVERIFIED");
+	});
 	test.each(["payCheckoutSessionByToken", "initiatePaymentByToken"])(
 		"lists every code %s returns",
 		(operationId) => {
@@ -1363,9 +1394,8 @@ describe("listApiVersions", () => {
 	test("reports every registered version and the current one", () => {
 		const { versions, current } = listApiVersions();
 
-		expect(versions).toContain(VERSION);
-		expect(versions).toEqual([...versions].sort());
-		expect(versions).toContain(current);
+		expect(versions).toEqual([VERSION, "2026-12-27"]);
+		expect(current).toBe("2026-12-27");
 	});
 
 	test("drops deprecated versions and lands current on the newest live one", () => {
@@ -1377,6 +1407,71 @@ describe("listApiVersions", () => {
 
 		expect(versions).toEqual(["2026-08-27"]);
 		expect(current).toBe("2026-08-27");
+	});
+
+	test("documents the selected currency and attempt flow enums even when the server uses the other pin", async () => {
+		const latest = await buildOpenApiDocument({
+			ctx: testContext,
+			version: "2026-12-27",
+		});
+		for (const source of [latest, document]) {
+			const legacy = source.info.version === VERSION;
+			const currencies = legacy ? ["KES", "USD"] : Object.values(Currency);
+			const flows = ["PUSH_PROMPT", "PAYER_TRANSFER", "UNSOLICITED"];
+			if (!legacy) flows.push("HOSTED", "POPUP");
+			const res = pathItem(source, "/payment_intents").post?.responses;
+			const fields = [
+				"201",
+				"content",
+				"application/json",
+				"schema",
+				"properties",
+			];
+			expect(res).toHaveProperty([...fields, "currency", "enum"], currencies);
+			expect(res).toHaveProperty(
+				[...fields, "latest_attempt", "properties", "flow", "enum"],
+				flows,
+			);
+			expect(source.components.schemas).toHaveProperty(
+				["PriceCreate", "properties", "currency", "enum"],
+				currencies,
+			);
+		}
+	});
+
+	test("documents the saved payment network only for the portal version that returns it", async () => {
+		const latest = await buildOpenApiDocument({
+			ctx: testContext,
+			version: "2026-12-27",
+		});
+		for (const source of [document, latest]) {
+			const created = at(
+				pathItem(source, "/customer_portal/{token}/payment_methods").post,
+				"responses",
+				"201",
+				"content",
+				"application/json",
+				"schema",
+			);
+			const ref = at(created, "$ref");
+			const schema = isString(ref)
+				? source.components.schemas[ref.slice("#/components/schemas/".length)]
+				: created;
+			expect(schema).toHaveProperty(["properties", "phone_number"]);
+			const network = at(schema, "properties", "network");
+			if (source.info.version === VERSION) {
+				expect(network).toBeUndefined();
+			} else {
+				expect(network).toMatchObject({
+					properties: {
+						id: { type: "string" },
+						label: { type: "string" },
+						currency: { enum: Object.values(Currency) },
+					},
+					required: ["id", "label"],
+				});
+			}
+		}
 	});
 
 	test("only offers versions the generator can actually build", async () => {

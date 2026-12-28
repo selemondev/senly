@@ -1,9 +1,8 @@
-import { describe, expect, test } from "vitest";
-
 import {
 	parseStkCallbackBody,
 	parseTransactionStatusResultBody,
-} from "@/core/providers/daraja/contracts";
+} from "@senly/provider/daraja/contracts";
+import { describe, expect, test } from "vitest";
 
 type ResultParameterItem = { Key: string; Value?: string | number | null };
 

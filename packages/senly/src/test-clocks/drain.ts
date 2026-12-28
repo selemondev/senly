@@ -5,10 +5,6 @@ import * as z from "zod";
 
 import { realClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
-import {
-	drainDeliveries,
-	pendingDeliveryCount,
-} from "@/core/providers/daraja/simulator";
 import type { InternalAdapter } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 
@@ -123,12 +119,11 @@ export const drainTestClock = async (
 	let emptyPolls = 0;
 	let deadline = performance.now() + DRAIN_STALL_TIMEOUT_MS;
 	for (;;) {
-		await drainDeliveries(testClockId);
 		const [runnable, retrying] = await Promise.all([
 			Promise.all(queues.map((queue) => queue.getJobs(RUNNABLE_STATES))),
 			Promise.all(queues.map(retryingJobs)),
 		]);
-		let count = await pendingDeliveryCount(deps.queues, testClockId);
+		let count = 0;
 		for (const job of runnable.flat()) {
 			if (job && (await belongsToClock(job))) count += 1;
 		}

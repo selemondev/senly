@@ -29,7 +29,6 @@ import type {
 	InternalQueues,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import { createTestDarajaAdapter } from "@/test-support/daraja";
 import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import { createTestDatabase } from "@/test-support/pg-harness";
@@ -104,7 +103,7 @@ describe.skipIf(redisUnavailableReason() !== null)(
 				prefix,
 				email: true,
 			});
-			// SAFETY: only email jobs run, so the context, billing, Daraja and breaker dependencies are never read.
+			// SAFETY: only email jobs run, so the context, billing and breaker dependencies are never read.
 			workers = createWorkers({
 				context: partialFake<PaymentContext>({
 					options: { redis: {} },
@@ -118,7 +117,7 @@ describe.skipIf(redisUnavailableReason() !== null)(
 				prefix,
 				adapter: kit.adapter,
 				internalAdapter: {} as InternalAdapter,
-				darajaAdapter: createTestDarajaAdapter({}),
+
 				breakers: {} as ProviderCircuitBreakers,
 				queues,
 				apiVersion: DEFAULT_VERSION,

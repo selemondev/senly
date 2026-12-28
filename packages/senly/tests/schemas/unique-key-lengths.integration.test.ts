@@ -569,6 +569,14 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MYSQL_ENGINES)(
 			try {
 				let seed = 100;
 				for (const target of ALL_KEYS) {
+					if (target.table.mutationGuard?.operations.includes("insert")) {
+						const [rows] = await conn.query<RowDataPacket[]>(
+							"select count(*) as n from ??",
+							[target.table.name],
+						);
+						expect(Number(rows[0]?.n)).toBe(target.table.initialRows?.length);
+						continue;
+					}
 					seed += 7;
 					const { row, stringExpectations } = buildRowForKey(target, seed, 0);
 					await conn.query(`insert into \`${target.table.name}\` set ?`, [row]);

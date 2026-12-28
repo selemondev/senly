@@ -1,58 +1,59 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import * as z from "zod";
 
-import {
-	createDarajaClient,
-	type DarajaFetch,
-} from "@/core/providers/daraja/client";
-import {
-	createTestDarajaAdapter,
-	NO_CANCEL,
-	TEST_DARAJA_SETTINGS,
-} from "@/test-support/daraja";
+import { darajaFixtureEnv, testDarajaProvider } from "@/test-support/daraja";
 
-const fetchMock = vi.fn<DarajaFetch>();
+afterEach(() => {
+	vi.unstubAllEnvs();
+	vi.unstubAllGlobals();
+});
 
-describe("Daraja provider reversal ResultURL", () => {
-	beforeEach(() => {
-		vi.stubEnv("NODE_ENV", "production");
-		vi.stubEnv("SENLY_URL", "");
-		fetchMock.mockResolvedValue({
-			data: {
-				ResponseCode: "0",
-				OriginatorConversationID: "oc_1",
-				ConversationID: "c_1",
-			},
-			error: null,
+it("signs separate result and timeout URLs on the configured instance for each registration", async () => {
+	vi.stubEnv("SENLY_URL", "https://other.example");
+	const requests: URL[][] = [];
+	vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+		if (init.method === "GET")
+			return Response.json({ access_token: "test", expires_in: 3600 });
+		expect(url).toBe(
+			"https://sandbox.safaricom.co.ke/mpesa/reversal/v1/request",
+		);
+		const body = z
+			.object({ ResultURL: z.url(), QueueTimeOutURL: z.url() })
+			.parse(JSON.parse(String(init.body)));
+		requests.push([new URL(body.ResultURL), new URL(body.QueueTimeOutURL)]);
+		return Response.json({
+			ResponseCode: "0",
+			ResponseDescription: "Accepted",
+			OriginatorConversationID: "oc_1",
+			ConversationID: "c_1",
 		});
 	});
-
-	afterEach(() => {
-		vi.unstubAllEnvs();
-		fetchMock.mockReset();
-	});
-
-	it("sends Safaricom the instance callback route, not SENLY_URL", async () => {
-		const adapter = createTestDarajaAdapter(
-			createDarajaClient({
-				baseURL: "https://acme.test/api/billing",
-				fetch: fetchMock,
-				settings: () => TEST_DARAJA_SETTINGS,
-			}),
-		);
-
-		await adapter.directClient.reversalRequest(
-			{ transaction_id: "QKA1234567", amount: 10000 },
-			NO_CANCEL,
-		);
-
-		const [path, init] = fetchMock.mock.calls[0]!;
-		expect(path).toBe("/mpesa/reversal/v1/request");
-		const body = JSON.parse(init.body);
-		expect(body.ResultURL).toBe(
-			"https://acme.test/api/billing/payment_intents/callback",
-		);
-		expect(body.QueueTimeOutURL).toBe(
-			"https://acme.test/api/billing/payment_intents/callback",
-		);
-	});
+	for (const key of ["mobile", "backup"]) {
+		const provider = await testDarajaProvider(darajaFixtureEnv()).connect({
+			key,
+			mode: "test",
+			baseURL: "https://acme.test/api/billing",
+		});
+		expect(
+			await provider.refund!.send(
+				{
+					originalTransactionId: "QKA1234567",
+					money: { currency: "KES", amount: 10000 },
+					reference: "reference",
+					idempotencyKey: "reference",
+				},
+				AbortSignal.timeout(3000),
+			),
+		).toMatchObject({ kind: "started" });
+		const urls = requests.at(-1)!;
+		for (const target of urls) {
+			expect(target.origin + target.pathname).toBe(
+				"https://acme.test/api/billing/providers/" + key + "/reversal",
+			);
+			expect(target.searchParams.get("t")).toBeTruthy();
+		}
+	}
+	expect(
+		new Set(requests.flat().map((url) => url.searchParams.get("t"))).size,
+	).toBe(4);
 });

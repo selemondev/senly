@@ -37,7 +37,8 @@ type PaymentMethodsMethodKeys =
 export const createPaymentMethodsMethods = (
 	ctx: AdapterContext,
 ): Pick<InternalAdapter, PaymentMethodsMethodKeys> => {
-	const { create, cursorPage, findMany, findOne, options, update } = ctx;
+	const { create, cursorPage, findAll, findMany, findOne, options, update } =
+		ctx;
 
 	const instanceSecret = (): string => {
 		if (!options.instanceSecret) {
@@ -53,7 +54,7 @@ export const createPaymentMethodsMethods = (
 			method: PaymentMethodRecordInput,
 		): Promise<PaymentMethodResponse> => {
 			const timestamps = createTimestampPair();
-			const existingMethods = await findMany("payment_methods", [
+			const existingMethod = await findOne("payment_methods", [
 				{ field: "customer_id", value: method.customer_id },
 				{ field: "deleted", value: false },
 			]);
@@ -63,7 +64,7 @@ export const createPaymentMethodsMethods = (
 				payer_identifier: method.payer.value,
 				payer_hash: payerHash(instanceSecret(), method.payer),
 				payment_provider: method.provider,
-				is_default: !existingMethods.length ? true : false,
+				is_default: existingMethod === null,
 				metadata: method.metadata ?? {},
 				deleted: false,
 				...timestamps,
@@ -155,7 +156,7 @@ export const createPaymentMethodsMethods = (
 			methodId: string,
 			data: { customer_id: string },
 		): Promise<PaymentMethodResponse> => {
-			const existingMethods = await findMany("payment_methods", [
+			const existingMethod = await findOne("payment_methods", [
 				{ field: "customer_id", value: data.customer_id },
 				{ field: "deleted", value: false },
 			]);
@@ -169,7 +170,7 @@ export const createPaymentMethodsMethods = (
 				],
 				{
 					customer_id: data.customer_id,
-					is_default: existingMethods.length === 0,
+					is_default: existingMethod === null,
 				},
 			);
 
@@ -195,7 +196,7 @@ export const createPaymentMethodsMethods = (
 				{ field: "customer_id", value: customerId },
 				{ field: "deleted", value: false },
 			];
-			const [existing] = await findMany("payment_methods", owned, {
+			const [existing] = await findAll("payment_methods", owned, {
 				lock: "update",
 			});
 			const response = existing
@@ -295,7 +296,7 @@ export const createPaymentMethodsMethods = (
 		},
 
 		findPaymentMethodsByCustomer: async (customerId) => {
-			const response = await findMany("payment_methods", [
+			const response = await findAll("payment_methods", [
 				{ field: "customer_id", value: customerId },
 				{ field: "deleted", value: false },
 			]);

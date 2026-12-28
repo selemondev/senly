@@ -22,12 +22,12 @@ const manifestSchema = z.object({
 	),
 });
 
-const LAZY_PEERS = ["viem", "@solana/kit", "@solana-program/token"];
+const CHAIN_PEERS = ["viem", "@solana/kit", "@solana-program/token"];
 
 const STATIC_IMPORT =
 	/^[ \t]*(?:import|export)\b(?:[^"';]*?\bfrom)?[ \t]*["']([^"']+)["']/gm;
 const STATIC_REQUIRE = /\brequire\s*\(\s*["']([^"']+)["']\s*\)/g;
-const TYPE_IMPORT_CALL = /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
+const IMPORT_CALL = /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
 const REFERENCE_TYPES =
 	/^[ \t]*\/\/\/[ \t]*<reference[ \t]+types=["']([^"']+)["'][^>]*\/>/gm;
 
@@ -60,7 +60,7 @@ const resolveRelativeTarget = (
 	return null;
 };
 
-const staticallyLoaded = async (
+const reachablePackages = async (
 	entryFiles: readonly string[],
 	baseDir: string,
 	declaration = false,
@@ -69,8 +69,8 @@ const staticallyLoaded = async (
 	const seen = new Set<string>();
 	const queue = [...entryFiles];
 	const patterns = declaration
-		? [STATIC_IMPORT, TYPE_IMPORT_CALL, REFERENCE_TYPES]
-		: [STATIC_IMPORT, STATIC_REQUIRE];
+		? [STATIC_IMPORT, IMPORT_CALL, REFERENCE_TYPES]
+		: [STATIC_IMPORT, STATIC_REQUIRE, IMPORT_CALL];
 	for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
 		if (seen.has(file)) continue;
 		seen.add(file);
@@ -97,13 +97,17 @@ const staticallyLoaded = async (
 	return packages;
 };
 
-const lazyPeerOffenders = (
+const providerImports = (
 	loaded: ReadonlyMap<string, string>,
 ): [string, string][] =>
-	[...loaded].filter(([specifier]) =>
-		LAZY_PEERS.some(
-			(peer) => specifier === peer || specifier.startsWith(`${peer}/`),
-		),
+	[...loaded].filter(
+		([specifier]) =>
+			(specifier.startsWith("@senly/provider/") &&
+				specifier !== "@senly/provider/client" &&
+				specifier !== "@senly/provider/transfer-contract") ||
+			CHAIN_PEERS.some(
+				(peer) => specifier === peer || specifier.startsWith(`${peer}/`),
+			),
 	);
 
 const runBuildScript = async (
@@ -125,146 +129,157 @@ const runBuildScript = async (
 	return builtEntries;
 };
 
-beforeAll(async () => {
-	const manifest = manifestSchema.parse(
-		JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8")),
-	);
-	nodeOutdir = await mkdtemp(join(tmpdir(), "senly-node-build-"));
-	browserOutdir = await mkdtemp(join(tmpdir(), "senly-browser-build-"));
-	typesOutdir = await mkdtemp(join(tmpdir(), "senly-types-build-"));
-
-	const [builtNode, builtBrowser] = await Promise.all([
-		runBuildScript(manifest.scripts["build:js:node"], nodeOutdir),
-		runBuildScript(manifest.scripts["build:js:browser"], browserOutdir),
-		run(
-			tscBin,
-			[
-				"--project",
-				"tsconfig.build.json",
-				"--outDir",
-				typesOutdir,
-				"--incremental",
-				"false",
-			],
-			{ cwd: packageRoot, maxBuffer: 64 * 1024 * 1024 },
-		),
-	]);
-	nodeEntries = builtNode;
-	browserEntries = builtBrowser;
-	declarationEntries = Object.values(manifest.exports).flatMap((entry) => {
-		const types = entry instanceof Object ? entry.types : undefined;
-		if (types === undefined) return [];
-		const relative = types.replace(/^\.\/dist\//, "");
-		const file = join(typesOutdir, relative);
-		return existsSync(file) ? [file] : [];
-	});
-}, 300_000);
-
-afterAll(async () => {
-	await Promise.all(
-		[nodeOutdir, browserOutdir, typesOutdir].flatMap((dir) =>
-			dir ? [rm(dir, { recursive: true, force: true })] : [],
-		),
-	);
-});
-
 describe("build output of @senly/core", () => {
-	test("node entry points load without BullMQ or the optional chain clients", async () => {
-		expect(nodeEntries.length).toBeGreaterThan(0);
-		const loaded = await staticallyLoaded(nodeEntries, nodeOutdir);
-		const offenders = lazyPeerOffenders(loaded);
+	beforeAll(async () => {
+		const manifest = manifestSchema.parse(
+			JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8")),
+		);
+		nodeOutdir = await mkdtemp(join(tmpdir(), "senly-node-build-"));
+		browserOutdir = await mkdtemp(join(tmpdir(), "senly-browser-build-"));
+		typesOutdir = await mkdtemp(join(tmpdir(), "senly-types-build-"));
+
+		const [builtNode, builtBrowser] = await Promise.all([
+			runBuildScript(manifest.scripts["build:js:node"], nodeOutdir),
+			runBuildScript(manifest.scripts["build:js:browser"], browserOutdir),
+			run(
+				tscBin,
+				[
+					"--project",
+					"tsconfig.build.json",
+					"--outDir",
+					typesOutdir,
+					"--incremental",
+					"false",
+				],
+				{ cwd: packageRoot, maxBuffer: 64 * 1024 * 1024 },
+			),
+		]);
+		nodeEntries = builtNode;
+		browserEntries = builtBrowser;
+		declarationEntries = Object.values(manifest.exports).flatMap((entry) => {
+			const types = entry instanceof Object ? entry.types : undefined;
+			if (types === undefined) return [];
+			const relative = types.replace(/^\.\/dist\//, "");
+			const file = join(typesOutdir, relative);
+			return existsSync(file) ? [file] : [];
+		});
+	}, 300_000);
+
+	afterAll(async () => {
+		await Promise.all(
+			[nodeOutdir, browserOutdir, typesOutdir].flatMap((dir) =>
+				dir ? [rm(dir, { recursive: true, force: true })] : [],
+			),
+		);
+	});
+
+	test("node entry points load without BullMQ, provider implementations or chain clients", async () => {
+		expect(nodeEntries).toContain(join(nodeOutdir, "index.js"));
+		const loaded = await reachablePackages(nodeEntries, nodeOutdir);
+		const offenders = providerImports(loaded);
 
 		expect(loaded.has("@senly/shared")).toBe(true);
 		expect(loaded.get("bullmq")).toBeUndefined();
 		expect(offenders).toEqual([]);
 	});
 
-	test("browser bundle never loads viem, @solana/kit or @solana-program/token through a static import or require", async () => {
+	test("browser entry points exclude provider implementations and chain clients", async () => {
 		expect(browserEntries.length).toBeGreaterThan(0);
-		const loaded = await staticallyLoaded(browserEntries, browserOutdir);
+		const loaded = await reachablePackages(browserEntries, browserOutdir);
 
 		expect(loaded.has("zod")).toBe(true);
-		expect(lazyPeerOffenders(loaded)).toEqual([]);
+		expect(providerImports(loaded)).toEqual([]);
 	});
 
-	test("freshly emitted declaration files never reference viem, @solana/kit or @solana-program/token", async () => {
-		expect(declarationEntries.length).toBeGreaterThan(0);
-		const loaded = await staticallyLoaded(
+	test("public declarations exclude provider implementations and chain clients", async () => {
+		expect(declarationEntries).toContain(join(typesOutdir, "index.d.ts"));
+		const loaded = await reachablePackages(
 			declarationEntries,
 			typesOutdir,
 			true,
 		);
 
 		expect(loaded.has("@senly/shared")).toBe(true);
-		expect(lazyPeerOffenders(loaded)).toEqual([]);
+		expect(providerImports(loaded)).toEqual([]);
 	});
+});
 
-	test("catches synthetic static imports, require calls, and declaration references for each lazy peer", async () => {
-		const fixtureDir = await mkdtemp(join(tmpdir(), "senly-lazy-peer-meta-"));
-		try {
-			const subDir = join(fixtureDir, "chunks");
-			await mkdir(subDir, { recursive: true });
+test("follows provider and chain references through chunks, dynamic imports and types", async () => {
+	const fixtureDir = await mkdtemp(join(tmpdir(), "senly-lazy-peer-meta-"));
+	try {
+		const subDir = join(fixtureDir, "chunks");
+		await mkdir(subDir, { recursive: true });
 
-			const jsEntry = join(fixtureDir, "index.js");
-			const jsChunk = join(subDir, "chain.js");
-			await writeFile(jsEntry, 'import "./chunks/chain.js";\n');
-			await writeFile(
-				jsChunk,
-				[
-					'import { createPublicClient } from "viem";',
-					'const chains = require("viem/chains");',
-					'import { address } from "@solana/kit";',
-					'export { TOKEN_PROGRAM_ADDRESS } from "@solana-program/token";',
-					"export const used = [createPublicClient, chains, address];",
-				].join("\n"),
-			);
+		const jsEntry = join(fixtureDir, "index.js");
+		const jsChunk = join(subDir, "chain.js");
+		await writeFile(jsEntry, 'import "./chunks/chain.js";\n');
+		await writeFile(
+			jsChunk,
+			[
+				'import { createPublicClient } from "viem";',
+				'const chains = require("viem/chains");',
+				'import { address } from "@solana/kit";',
+				'export { TOKEN_PROGRAM_ADDRESS } from "@solana-program/token";',
+				'import { demo } from "@senly/provider/example";',
+				'import { client } from "@senly/provider/client";',
+				"export const used = [createPublicClient, chains, address, demo,client];",
+			].join("\n"),
+		);
 
-			const jsOffenders = lazyPeerOffenders(
-				await staticallyLoaded([jsEntry], fixtureDir),
-			);
-			expect(jsOffenders).toEqual([
-				["viem", "chunks/chain.js"],
-				["@solana/kit", "chunks/chain.js"],
-				["@solana-program/token", "chunks/chain.js"],
-				["viem/chains", "chunks/chain.js"],
-			]);
+		const jsOffenders = providerImports(
+			await reachablePackages([jsEntry], fixtureDir),
+		);
+		expect(jsOffenders).toEqual([
+			["viem", "chunks/chain.js"],
+			["@solana/kit", "chunks/chain.js"],
+			["@solana-program/token", "chunks/chain.js"],
+			["@senly/provider/example", "chunks/chain.js"],
+			["viem/chains", "chunks/chain.js"],
+		]);
 
-			const dynamicOnly = join(fixtureDir, "dynamic.js");
-			await writeFile(
-				dynamicOnly,
-				'export const load = () => [import("viem"), import("@solana/kit"), import("@solana-program/token")];\n',
-			);
-			expect(
-				lazyPeerOffenders(await staticallyLoaded([dynamicOnly], fixtureDir)),
-			).toEqual([]);
+		const dynamicOnly = join(fixtureDir, "dynamic.js");
+		await writeFile(
+			dynamicOnly,
+			'export const load = () => [import("viem"), import("@solana/kit"), import("@solana-program/token"), import("@senly/provider/example")];\n',
+		);
+		expect(
+			providerImports(await reachablePackages([dynamicOnly], fixtureDir)),
+		).toEqual([
+			["viem", "dynamic.js"],
+			["@solana/kit", "dynamic.js"],
+			["@solana-program/token", "dynamic.js"],
+			["@senly/provider/example", "dynamic.js"],
+		]);
 
-			const dtsEntry = join(fixtureDir, "index.d.ts");
-			const dtsChunk = join(subDir, "types.d.ts");
-			const dtsRef = join(subDir, "ref.d.ts");
-			await writeFile(
-				dtsEntry,
-				'export * from "./chunks/types.js";\nexport * from "./chunks/ref.js";\n',
-			);
-			await writeFile(
-				dtsChunk,
-				[
-					'import type { Address } from "viem";',
-					'export type Sol = import("@solana/kit").Address;',
-					'export type Token = import("@solana-program/token").Token;',
-					"export type AnyAddress = Address;",
-				].join("\n"),
-			);
-			await writeFile(dtsRef, '/// <reference types="viem" />\n');
-			const dtsOffenders = lazyPeerOffenders(
-				await staticallyLoaded([dtsEntry], fixtureDir, true),
-			);
-			expect(dtsOffenders).toEqual([
-				["viem", "chunks/ref.d.ts"],
-				["@solana/kit", "chunks/types.d.ts"],
-				["@solana-program/token", "chunks/types.d.ts"],
-			]);
-		} finally {
-			await rm(fixtureDir, { recursive: true, force: true });
-		}
-	});
+		const dtsEntry = join(fixtureDir, "index.d.ts");
+		const dtsChunk = join(subDir, "types.d.ts");
+		const dtsRef = join(subDir, "ref.d.ts");
+		await writeFile(
+			dtsEntry,
+			'export * from "./chunks/types.js";\nexport * from "./chunks/ref.js";\n',
+		);
+		await writeFile(
+			dtsChunk,
+			[
+				'import type { Address } from "viem";',
+				'export type Sol = import("@solana/kit").Address;',
+				'export type Token = import("@solana-program/token").Token;',
+				'export type Definition = import("@senly/provider/example/contracts").Definition;',
+				'export type Shared = import("@senly/provider/transfer-contract").Shared;',
+				"export type AnyAddress = Address;",
+			].join("\n"),
+		);
+		await writeFile(dtsRef, '/// <reference types="viem" />\n');
+		const dtsOffenders = providerImports(
+			await reachablePackages([dtsEntry], fixtureDir, true),
+		);
+		expect(dtsOffenders).toEqual([
+			["viem", "chunks/ref.d.ts"],
+			["@solana/kit", "chunks/types.d.ts"],
+			["@solana-program/token", "chunks/types.d.ts"],
+			["@senly/provider/example/contracts", "chunks/types.d.ts"],
+		]);
+	} finally {
+		await rm(fixtureDir, { recursive: true, force: true });
+	}
 });

@@ -26,7 +26,6 @@ import {
 	X402_FACILITATOR_URL_VARIABLE,
 	x402SupportedSchema,
 } from "@senly/core";
-import { DARAJA_PROVIDER_ID, paybillBaseURL } from "@senly/core/daraja";
 import {
 	OptionalPackageMissingError,
 	SenlyEnvEncryptedError,
@@ -38,6 +37,8 @@ import {
 } from "@senly/core/security";
 import { stateOfMigrationStep } from "@senly/machines";
 import type { TunnelStatus } from "@senly/machines/tunnel/tunnel.machine";
+import { PROVIDER_CATALOG } from "@senly/provider/catalog";
+import { DARAJA_PROVIDER_ID, paybillBaseURL } from "@senly/provider/daraja";
 import {
 	diffSchema,
 	introspect,
@@ -50,6 +51,7 @@ import {
 	type LoadedConfig,
 	discoverConfig,
 	instanceSecret,
+	providerSettings,
 } from "../core/config";
 import {
 	type DatabaseTarget,
@@ -634,23 +636,21 @@ export const requireProjectPackages = (
 ): ProvidersReport => ({
 	...report,
 	providers: report.providers.map((provider) => {
-		const missing = provider.packages.find(
-			(entry) => entry.loaded && !resolves(entry.name),
-		);
-		if (missing === undefined) return provider;
-		const reason = {
+		if (provider.status !== "active") return provider;
+		const missing = provider.packages.filter((entry) => !resolves(entry.name));
+		if (!missing.length) return provider;
+		const reasons = missing.map(({ name }) => ({
 			kind: "missing_package" as const,
-			package: missing.name,
+			package: name,
 			install: {
-				...new OptionalPackageMissingError(missing.name, provider.name)
-					.installCommands,
+				...new OptionalPackageMissingError(name, provider.name).installCommands,
 			},
-		};
+		}));
 		return {
 			...provider,
 			status: "inactive" as const,
 			packages: provider.packages.map((entry) =>
-				entry.name === missing.name ? { ...entry, loaded: false } : entry,
+				missing.includes(entry) ? { ...entry, loaded: false } : entry,
 			),
 			networks: provider.networks.map((network) =>
 				network.state === "unset"
@@ -658,12 +658,29 @@ export const requireProjectPackages = (
 					: {
 							...network,
 							state: "peer_missing" as const,
-							reasons: [reason],
+							reasons,
 						},
 			),
 		};
 	}),
 });
+
+export const registerProviderHint =
+	"No payment provider is registered. Add one to providers in createSenly.";
+
+export const providerFailureMessage = (error: Error | null): string => {
+	if (error instanceof SenlyEnvEncryptedError)
+		return "Resolve encrypted provider settings and secret references before checking payment providers.";
+	if (error && "code" in error) {
+		switch (error.code) {
+			case "AMBIGUOUS_PAYMENT_CHANNEL":
+				return "Two providers offer the same payment channel for one currency. Set the channel option so only one provider handles each channel per currency.";
+			case "INVALID_TUNNEL_HOSTNAME":
+				return "Set SENLY_TUNNEL_CLOUDFLARE_HOSTNAME to a DNS hostname without a scheme, path or port.";
+		}
+	}
+	return "Couldn't check payment providers. Check the billing file, credentials and callback URL settings.";
+};
 
 export const checkProviderReport = (
 	report: ProvidersReport,
@@ -674,13 +691,18 @@ export const checkProviderReport = (
 	const active = report.providers.filter(
 		(provider) => provider.status === "active",
 	);
-	if (active.length === 0) {
+	const testOnly =
+		report.providers.length > 0 &&
+		report.providers.every((provider) => provider.testClockOnly);
+	if (active.length === 0 && !testOnly) {
 		findings.push(
 			providerFinding({
 				code: "no_provider_active",
 				status: "fail",
 				message:
-					"No payment provider is active. Fill in the variables of one provider in .env.",
+					report.providers.length === 0
+						? registerProviderHint
+						: "No payment provider is active. Check the registered providers and their environment variables.",
 			}),
 		);
 	}
@@ -783,8 +805,9 @@ export const checkProviderReport = (
 	return {
 		id: "providerReport",
 		status: worst(findings),
-		message:
-			active.length === 0
+		message: testOnly
+			? "Payment simulators are available on test clocks only"
+			: active.length === 0
 				? "No provider is active"
 				: `${active.map((provider) => provider.name).join(", ")} active. Network checks: ${counts}`,
 		findings,
@@ -829,12 +852,15 @@ export const checkPaybillUrls = (input: {
 	if (input.report === null) {
 		return skipped(
 			"paybillUrls",
-			"the provider env values couldn't be read",
+			"the provider check failed",
 			`fix the providerReport check, then rerun ${rerun()}`,
 		);
 	}
 	const daraja = input.report.providers.find(
-		(provider) => provider.adapterId === DARAJA_PROVIDER_ID,
+		(provider) =>
+			provider.callbacks?.some((c) => c.name === "c2bConfirmation") ||
+			(provider.adapterId.toLowerCase() === DARAJA_PROVIDER_ID &&
+				!provider.callbacks),
 	);
 	if (daraja?.status !== "active") {
 		return pass("paybillUrls", "M-PESA isn't active");
@@ -865,6 +891,26 @@ export const checkPaybillUrls = (input: {
 			detail: "M-PESA still sends paybill payments to the old URLs.",
 			fix: registerUrls,
 		};
+	}
+	if (daraja.callbacks) {
+		const callback = (name: string) =>
+			daraja.callbacks?.find((route) => route.name === name)?.url;
+		if (
+			!input.stored.confirmationURL ||
+			!input.stored.validationURL ||
+			callback("c2bConfirmation") !== input.stored.confirmationURL ||
+			callback("c2bValidation") !== input.stored.validationURL
+		) {
+			return {
+				id: "paybillUrls",
+				status: "warn",
+				message:
+					"The registered paybill URLs do not match the current callback paths.",
+				detail:
+					"Check the provider name and register both callback URLs again.",
+				fix: registerUrls,
+			};
+		}
 	}
 	return pass(
 		"paybillUrls",
@@ -1098,10 +1144,11 @@ export const checkLocalChains = async (input: {
 	cursors: readonly StoredWatchCursorRow[];
 	deps?: DoctorDeps;
 }): Promise<Check> => {
-	const localNetworks = describeProviders().flatMap((provider) =>
-		provider.networks.flatMap((network) =>
-			network.local === true ? [{ provider, network }] : [],
-		),
+	const localNetworks = describeProviders(PROVIDER_CATALOG).flatMap(
+		(provider) =>
+			provider.networks.flatMap((network) =>
+				network.local === true ? [{ provider, network }] : [],
+			),
 	);
 	const configuredLocal: {
 		id: string;
@@ -2832,42 +2879,40 @@ export const runChecks = async (opts: {
 		storedMode: InstanceMode | null,
 		unhealthyNetworks: readonly StoredNetworkHealthRow[],
 	) => {
+		let checked: Awaited<ReturnType<typeof checkProviderNetworks>>;
 		try {
-			const checked = await (
-				deps.checkProviderNetworks ?? checkProviderNetworks
-			)({
+			checked = await (deps.checkProviderNetworks ?? checkProviderNetworks)({
 				storedMode,
-				baseURL: config?.baseURL ?? null,
+				...providerSettings(config),
 				timeoutMs: NETWORK_CHECK_TIMEOUT_MS,
 			});
-			const report = requireProjectPackages(
-				checked.report,
-				deps.resolveProjectPackage ?? projectResolvesPackage(opts.cwd),
-			);
-			const missingPackages = new Set(
-				report.providers.flatMap((provider, index) =>
-					provider === checked.report.providers[index]
-						? []
-						: [provider.key, provider.name],
-				),
-			);
-			const networks = checked.networks.filter(
-				(row) => !missingPackages.has(row.provider),
-			);
-			return {
-				report,
-				check: checkProviderReport(report, networks, unhealthyNetworks),
-			};
 		} catch (error) {
-			if (!(error instanceof SenlyEnvEncryptedError)) throw error;
 			const check: Check = {
 				id: "providerReport",
 				status: "fail",
-				message: error.message,
-				fix: `resolve the provider env values, then rerun ${rerun()}`,
+				message: providerFailureMessage(error instanceof Error ? error : null),
+				fix: `correct the provider settings, then rerun ${rerun()}`,
 			};
 			return { report: null, check };
 		}
+		const report = requireProjectPackages(
+			checked.report,
+			deps.resolveProjectPackage ?? projectResolvesPackage(opts.cwd),
+		);
+		const missingPackages = new Set(
+			report.providers.flatMap((provider, index) =>
+				provider === checked.report.providers[index]
+					? []
+					: [provider.key, provider.name],
+			),
+		);
+		const networks = checked.networks.filter(
+			(row) => !missingPackages.has(row.provider),
+		);
+		return {
+			report,
+			check: checkProviderReport(report, networks, unhealthyNetworks),
+		};
 	};
 
 	if (config === null) {
@@ -2950,7 +2995,7 @@ export const runChecks = async (opts: {
 			: report === null
 				? skipped(
 						"goLive",
-						"the provider env values couldn't be read",
+						"the provider check failed",
 						`fix the providerReport check, then rerun ${rerun()}`,
 					)
 				: goLiveRows === null
@@ -2972,7 +3017,7 @@ export const runChecks = async (opts: {
 			? skipped(
 					"instanceMode",
 					report === null
-						? "the provider env values couldn't be read"
+						? "the provider check failed"
 						: "the stored mode couldn't be read",
 					report === null
 						? `fix the providerReport check, then rerun ${rerun()}`

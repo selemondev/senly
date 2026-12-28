@@ -15,9 +15,9 @@ const reminder: TestClockDueEvent = {
 	period_end: at(6).toISOString(),
 };
 const statusCheck: TestClockDueEvent = {
-	type: "payment_status_check",
+	type: "refund_recheck",
 	at: at(4),
-	payment_intent_id: "pi_1",
+	refund_id: "ref_1",
 };
 const renewal: TestClockDueEvent = {
 	type: "renewal",

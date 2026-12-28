@@ -43,7 +43,7 @@ const guardKind = (guard: MutationGuardIR): GuardKind => {
 
 // Uppercase to match Postgres `TG_OP`.
 const opKeyword = (operation: MutationGuardOperation): string =>
-	operation === "update" ? "UPDATE" : "DELETE";
+	operation.toUpperCase();
 
 const messageText = (table: string, op: string, kind: GuardKind): string =>
 	`${MUTATION_GUARD_MESSAGE_PREFIX}: table=${table} op=${op} guard=${kind}`;
@@ -51,6 +51,7 @@ const messageText = (table: string, op: string, kind: GuardKind): string =>
 // Validation and generation share these formulas to prevent identifier drift.
 const triggerNames = (table: string) => ({
 	fn: guardFunctionName(table),
+	insert: guardTriggerName(table, "insert"),
 	update: guardTriggerName(table, "update"),
 	delete: guardTriggerName(table, "delete"),
 	truncate: guardTriggerName(table, "truncate"),
@@ -157,7 +158,7 @@ const renderPostgres = (
 	];
 
 	for (const operation of guard.operations) {
-		const triggerName = operation === "update" ? names.update : names.delete;
+		const triggerName = names[operation];
 		const quotedTrigger = quoteIdentifier("postgres", triggerName);
 		statements.push(
 			`drop trigger if exists ${quotedTrigger} on ${quotedTable};`,
@@ -208,7 +209,7 @@ const renderMysql = (
 	const statements: string[] = [];
 	const bodies: Record<string, string> = {};
 	for (const operation of guard.operations) {
-		const triggerName = operation === "update" ? names.update : names.delete;
+		const triggerName = names[operation];
 		const quotedTrigger = quoteIdentifier("mysql", triggerName);
 		const signal = [
 			`    signal sqlstate ${stringLiteral("mysql", MUTATION_GUARD_SQLSTATE)}`,
@@ -263,7 +264,7 @@ const header = (dialect: Dialect): string =>
 		`--`,
 		`-- Violation contract (stable for callers):`,
 		`--   SQLSTATE     = ${MUTATION_GUARD_SQLSTATE}`,
-		`--   MESSAGE_TEXT = ${MUTATION_GUARD_MESSAGE_PREFIX}: table=<table> op=<UPDATE|DELETE|TRUNCATE> guard=<immutable|undeletable|freeze>`,
+		`--   MESSAGE_TEXT = ${MUTATION_GUARD_MESSAGE_PREFIX}: table=<table> op=<INSERT|UPDATE|DELETE|TRUNCATE> guard=<immutable|undeletable|freeze>`,
 		`--   op=TRUNCATE is PostgreSQL-only. Its BEFORE TRUNCATE trigger shares the guard function.`,
 		`--`,
 		`-- Apply after schema DDL.`,
@@ -272,7 +273,7 @@ const header = (dialect: Dialect): string =>
 					`-- MySQL: generated sentinel foreign keys make TRUNCATE fail before`,
 					`-- row triggers can be bypassed.`,
 				].join("\n")
-			: `-- PostgreSQL: one guard function serves UPDATE, DELETE, and TRUNCATE triggers.`,
+			: `-- PostgreSQL: one guard function serves all guarded operations on a table.`,
 	].join("\n");
 
 export interface MutationGuardSQL {
@@ -294,7 +295,7 @@ export const renderMutationGuard = (
 	const guard = table.mutationGuard;
 	if (!guard) return { triggers: [], bodies: {}, tables: [], statements: [] };
 	const deletes = guard.operations.includes("delete");
-	const operations: ("update" | "delete" | "truncate")[] = [
+	const operations: ("insert" | "update" | "delete" | "truncate")[] = [
 		...guard.operations,
 		...(deletes && dialect === "postgres" ? (["truncate"] as const) : []),
 	];

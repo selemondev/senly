@@ -1,21 +1,13 @@
 import { ApiError } from "@senly/errors";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-import { createDarajaClient } from "@/core/providers/daraja/client";
 import {
-	classifyProviderInitiationFailure,
+	createDarajaClient,
 	DARAJA_INVALID_RESPONSE_CODE,
-} from "@/core/providers/daraja/initiation-outcome";
-import type { $fetch } from "@/core/utils/fetch";
-import { NO_CANCEL } from "@/test-support/daraja";
-import { partialFake } from "@/test-support/partial-fake";
+} from "@senly/provider/daraja/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { NO_CANCEL, darajaClientOptions } from "@/test-support/daraja";
 const fetchMock = vi.fn();
-const fetch = partialFake<typeof $fetch>(fetchMock);
-
-const client = () =>
-	createDarajaClient({ baseURL: "https://acme.test/api/billing", fetch });
-
+const client = () => createDarajaClient(darajaClientOptions(fetchMock));
 const stkPush = () =>
 	client().stkPush(
 		{
@@ -39,17 +31,7 @@ const rejection = async <T>(call: () => Promise<T>): Promise<ApiError> => {
 	throw new Error("expected the call to reject");
 };
 
-beforeEach(() => {
-	vi.stubEnv("DARAJA_CONSUMER_KEY", "consumer-key");
-	vi.stubEnv("DARAJA_CONSUMER_SECRET", "consumer-secret");
-	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
-	vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
-	vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
-	vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "precomputed-credential");
-});
-
 afterEach(() => {
-	vi.unstubAllEnvs();
 	fetchMock.mockReset();
 });
 
@@ -75,10 +57,8 @@ describe("Daraja STK push acknowledgement", () => {
 		const error = await rejection(stkPush);
 
 		expect(error.errorCode).toBe(DARAJA_INVALID_RESPONSE_CODE);
+		expect(error.providerId).toBe("daraja");
 		expect(error.statusCode).toBe(502);
-		expect(classifyProviderInitiationFailure(error)).toEqual({
-			kind: "ambiguous_transport_failure",
-		});
 	});
 
 	it("treats a non-zero ResponseCode on a 200 as a definitive rejection", async () => {
@@ -90,9 +70,7 @@ describe("Daraja STK push acknowledgement", () => {
 		const error = await rejection(stkPush);
 
 		expect(error.errorCode).not.toBe(DARAJA_INVALID_RESPONSE_CODE);
-		expect(classifyProviderInitiationFailure(error)).toEqual({
-			kind: "definitive_rejection",
-		});
+		expect(error.context?.provider_code).toBe("1");
 	});
 
 	it("returns the ids of an accepted push", async () => {
@@ -240,9 +218,7 @@ describe("Daraja error bodies", () => {
 			for (const error of [stkError, reversalError]) {
 				expect(error.errorCode).toBe("invalid_credentials");
 				expect(error.message).toBe(errorMessage);
-				expect(classifyProviderInitiationFailure(error)).toEqual({
-					kind: "definitive_rejection",
-				});
+				expect(error.context?.provider_code).toBe("400.008.01");
 			}
 		},
 	);

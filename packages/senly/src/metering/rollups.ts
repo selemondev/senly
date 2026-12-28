@@ -19,7 +19,7 @@ const PAGE_SIZE = 1000;
 
 export type RollupOperations = Pick<
 	AdapterOperations,
-	"create" | "findMany" | "update" | "removeMany"
+	"create" | "findMany" | "findAll" | "update" | "removeMany"
 >;
 
 export interface UsageWindow {
@@ -503,10 +503,10 @@ export const applyEventToRollups = async (
 	event: DbUsageEvent,
 ): Promise<void> => {
 	if (!event.customer_id) return;
-	const meters = await ops.findMany(
+	const meters = await ops.findAll(
 		"meters",
 		[{ field: "event_name", value: event.name }],
-		{ limit: 1000, sortBy: { field: "id", direction: "asc" } },
+		{ sortBy: { field: "id", direction: "asc" } },
 	);
 	const bucketStart = bucketStartOf(event.timestamp);
 	for (const meter of meters) {

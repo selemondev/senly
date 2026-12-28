@@ -640,7 +640,7 @@ describe.skipIf(skip !== null)(
 			const method = await created("/payment_methods", {
 				customer_id: owner.id,
 				phone_number: "+254713000001",
-				provider: "DARAJA",
+				provider: "mobile",
 			});
 			const [line] = (
 				await app.request<{ line_items: { price_id: string }[] }>(

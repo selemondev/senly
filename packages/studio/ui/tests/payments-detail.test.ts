@@ -70,6 +70,7 @@ const detail = (
 		...intent,
 	},
 	attempts: [],
+	attemptsTruncated: false,
 	events: [],
 	transactions: [],
 	refunds: [],

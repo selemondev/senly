@@ -1,11 +1,17 @@
+import type { PAYMENT_REFUSAL_MESSAGES } from "@senly/shared";
+
 import type { AgentGuidance, ErrorGuidance } from "./types";
 
-const waitAgent = (waitSeconds: number): AgentGuidance => ({
-	retry: "after_wait",
-	wait_seconds: waitSeconds,
-	needs_customer: false,
-	instruction: `Wait ${waitSeconds} ${waitSeconds === 1 ? "second" : "seconds"}, then send the same request again.`,
-});
+const waitAgent = (waitSeconds: number): AgentGuidance => {
+	if (!Number.isSafeInteger(waitSeconds) || waitSeconds <= 0)
+		throw new RangeError("Expected a positive whole number of seconds.");
+	return {
+		retry: "after_wait",
+		wait_seconds: waitSeconds,
+		needs_customer: false,
+		instruction: `Wait ${waitSeconds} ${waitSeconds === 1 ? "second" : "seconds"}, then send the same request again.`,
+	};
+};
 
 /** The guidance for an HTTP 429 `RATE_LIMIT_EXCEEDED` that lifts after `waitSeconds`. */
 export const rateLimitGuidance = (waitSeconds: number): ErrorGuidance => ({
@@ -238,6 +244,45 @@ export const PAY_LINK_PROMPT_PENDING_GUIDANCE: ErrorGuidance = {
 	},
 };
 
+const paymentRefusals = {
+	BALANCE_UNAVAILABLE: refusal(
+		"Choose a provider that supports balance requests.",
+		"Do not retry this balance request with the same provider.",
+	),
+	DESTINATION_CHECK_FAILED: refusal(
+		"Check the refund destination against the original payment.",
+		"Stop the refund until the provider verifies the destination.",
+	),
+	DESTINATION_CHECK_UNAVAILABLE: refusal(
+		"Check whether the provider supports refund destination checks.",
+		"Do not send a refund to an unverified destination.",
+	),
+	PAYMENT_OPTION_UNAVAILABLE: customerRefusal(
+		"Refresh the checkout and show the available payment options.",
+		"Wait for a new payment selection before submitting the payment.",
+	),
+	PAYOUT_UNAVAILABLE: refusal(
+		"Check the payout options for this currency.",
+		"Do not retry the payout with the unavailable option.",
+	),
+	PROVIDER_REFUSED: refusal(
+		"Check the provider result and the current payment status.",
+		"Check the payment status before starting another attempt.",
+	),
+	REFUND_AMOUNT_OFF_STEP: refusal(
+		"Choose a refund amount the provider can send without rounding.",
+		"Ask for a valid refund amount. Do not round up or change the amount without approval.",
+	),
+	REFUND_MISMATCH: refusal(
+		"Check the currency and refundable amount of the original payment.",
+		"Correct the refund details before submitting a new request.",
+	),
+	REFUND_UNAVAILABLE: refusal(
+		"Check whether the original payment supports refunds.",
+		"Do not retry this refund through the same payment provider.",
+	),
+} satisfies Record<keyof typeof PAYMENT_REFUSAL_MESSAGES, ErrorGuidance>;
+
 /** Guidance entries indexed by HTTP API error code. */
 export interface ApiErrorGuidanceMap {
 	readonly [code: string]: ErrorGuidance;
@@ -432,7 +477,7 @@ export const API_ERROR_GUIDANCE: ApiErrorGuidanceMap = {
 	),
 	REFUND_REVERSAL_UNCONFIRMED: {
 		action:
-			"Wait for the M-PESA Transaction Status check this refusal queued, then send the request again; GET /refunds/:id shows provider_metadata.reversal_failure_confirmed_at_ms once M-PESA confirms the failure.",
+			"Wait for the provider status check, then send the request again; GET /refunds/:id shows provider_metadata.reversal_failure_confirmed_at_ms once the provider confirms the failure.",
 		agent: {
 			retry: "after_wait",
 			wait_seconds: 300,
@@ -662,7 +707,7 @@ export const API_ERROR_GUIDANCE: ApiErrorGuidanceMap = {
 	),
 	PAYMENT_RECEIPT_UNVERIFIED: {
 		action:
-			"Credit the receipt after the verification sweep confirms it with Safaricom.",
+			"Credit the receipt after the verification sweep confirms it with the payment provider.",
 		agent: {
 			retry: "after_wait",
 			wait_seconds: 300,
@@ -672,8 +717,8 @@ export const API_ERROR_GUIDANCE: ApiErrorGuidanceMap = {
 		},
 	},
 	PAYMENT_RECEIPT_CONFLICTING: refusal(
-		"Check the transaction with Safaricom and record the payment by hand; Senly never credits a receipt with conflicting confirmations.",
-		"Do not retry; a person must resolve this receipt with Safaricom.",
+		"Check the transaction with the payment provider and record the payment by hand; Senly never credits a receipt with conflicting confirmations.",
+		"Do not retry; a person must resolve this receipt with the payment provider.",
 	),
 	EXTERNAL_REVERSAL_TRANSFER_NOT_MISSING: refusal(
 		"Leave the payment as it is; its transfer is on the chain, so there is nothing to reverse. Refund it with POST /refunds instead.",
@@ -684,12 +729,8 @@ export const API_ERROR_GUIDANCE: ApiErrorGuidanceMap = {
 		"Do not retry; GET /refunds?payment_intent_id= shows the refunds and reversals that cover the payment, including context.refund_id.",
 	),
 	REFUND_PROVIDER_REFERENCE_IN_USE: refusal(
-		"Check the reversal's M-PESA receipt number against the refund in context.refund_id; send the request again only with the receipt number of this reversal and its exact amount.",
+		"Check the reversal's provider receipt number against the refund in context.refund_id; send the request again only with the receipt number of this reversal and its exact amount.",
 		"Do not retry; GET /refunds/:id with context.refund_id shows which payment and amount already hold this provider_reference.",
-	),
-	DARAJA_C2B_VERIFICATION_UNAVAILABLE: refusal(
-		"Set DARAJA_PULL_NOMINATED_NUMBER for Pull, or DARAJA_INITIATOR_NAME with DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD for Transaction Status, then restart the server; until then paybill payments are stored as unmatched receipts.",
-		"Do not retry; configure Pull or the Transaction Status initiator, restart the server, then match the unverified paybill receipts.",
 	),
 	PROVIDER_CALLBACK_NOT_FOUND: refusal(
 		"List provider callbacks with GET /provider_callbacks to find the id.",
@@ -737,6 +778,13 @@ export const API_ERROR_GUIDANCE: ApiErrorGuidanceMap = {
 	DRIZZLE_ADAPTER_UPDATE_MANY_INVALID_RESULT: serverFault(
 		"Check that the Drizzle and database driver versions match the ones Senly supports; updateMany returned no row count.",
 	),
+	LEDGER_CURRENCY_INVALID: serverFault(
+		"Compare the currency in the ledger with the currency registry and the original payment records before reporting balances.",
+	),
+	LEDGER_CURRENCY_UNSUPPORTED: refusal(
+		"Use an API version that supports the currency in the ledger.",
+		"Report the currency and API version to the application owner.",
+	),
 	LEDGER_GROUP_INVALID: serverFault(
 		"Find the request_id in the server log and report the ledger posting it names to the Senly maintainers.",
 	),
@@ -775,10 +823,10 @@ export const API_ERROR_GUIDANCE: ApiErrorGuidanceMap = {
 	URL_NOT_HTTPS: invalidValue("url", "an https:// URL"),
 	INVALID_AMOUNT: invalidValue(
 		"amount",
-		"a positive integer in minor units; an M-PESA payment takes a multiple of 100 (100 is KES 1)",
+		"a positive integer in minor units supported by the payment method",
 	),
 	INVALID_QUANTITY: invalidValue("quantity", "a positive integer"),
-	INVALID_PROVIDER: invalidValue("provider", "DARAJA"),
+	INVALID_PROVIDER: invalidValue("provider", "an enabled payment provider ID"),
 	DATABASE_CONSTRAINT_VIOLATION: refusal(
 		"Correct the value of the field named in context.field.",
 		"Do not resend this value; correct the field named in context.field, then send the request again.",
@@ -788,21 +836,12 @@ export const API_ERROR_GUIDANCE: ApiErrorGuidanceMap = {
 		"Send the request again with the field named in context.field.",
 	),
 	INVALID_PHONE_NUMBER: customerRefusal(
-		"Accept Kenyan M-PESA numbers in the form 07XXXXXXXX, 01XXXXXXXX or 2547XXXXXXXX.",
-		"Do not retry this number; send a Kenyan M-PESA number in the form 07XXXXXXXX, 01XXXXXXXX or 2547XXXXXXXX as phone_number.",
+		"Collect a phone number in the payment provider's supported format.",
+		"Do not retry this number; send a valid number for this payment method as phone_number.",
 	),
 	PHONE_NUMBER_REQUIRED: customerRefusal(
-		"Collect the payer's M-PESA phone number and send it as phone_number.",
-		"Do not retry without a number; send the payer's M-PESA phone number as phone_number.",
-	),
-	"[TOKEN_FETCH_FAILURE]": waitThen(
-		"Check DARAJA_CONSUMER_KEY, DARAJA_CONSUMER_SECRET and the server's connection to Daraja; no payment prompt was sent.",
-		30,
-		"send the same request again with the same Idempotency-Key.",
-	),
-	DARAJA_INVALID_RESPONSE: refusal(
-		"Check GET /payment_intents/:id for the outcome before charging again; Daraja's reply could not be read.",
-		"Check GET /payment_intents/:id until it reaches a final state; never charge again while PROCESSING.",
+		"Collect the payer's phone number and send it as phone_number.",
+		"Do not retry without a number; send the payer's phone number as phone_number.",
 	),
 	CALLBACK_RATE_LIMITED: callbackRateLimitGuidance(600),
 	CALLBACK_SOURCE_IP_MISSING: serverFault(
@@ -811,22 +850,25 @@ export const API_ERROR_GUIDANCE: ApiErrorGuidanceMap = {
 	CALLBACK_SOURCE_IP_FORBIDDEN: serverFault(
 		"Check that provider callbacks come from the provider's callback IPs and that trustedIpHeaders names the header carrying the client IP.",
 	),
-	DARAJA_CALLBACK_TOKEN_INVALID: serverFault(
-		"Check that Daraja calls the CallBackURL Senly sent with the STK push, token included.",
-	),
-	C2B_CONFIRMATION_INVOICE_MISSING: serverFault(
-		"Find the request_id in the server log and report the paybill confirmation it names to the Senly maintainers.",
-	),
 	INVALID_PROVIDER_STATE_TRANSITION: serverFault(
-		"Read the payment intent named in the message with GET /payment_intents/:id and reconcile the paybill receipt against it.",
+		"Read the payment intent named in the message with GET /payment_intents/:id and reconcile the payment receipt against it.",
 	),
 	PAYMENT_PROVIDER_NOT_SUPPORTED: refusal(
-		"Use a payment method whose provider is DARAJA.",
-		"Do not retry; send a payment method whose provider is DARAJA.",
+		"Use a payment method supported by the provider.",
+		"Do not retry; send a payment method supported by the provider.",
+	),
+	ACCOUNT_BALANCE_CONFLICT: refusal(
+		"Request a newer balance and reconcile the conflicting reports with the provider.",
+		"Wait for a newer balance report before using this account balance.",
 	),
 	PAYMENT_CAPABILITY_UNSUPPORTED: refusal(
 		"Use a provider that supports the operation named in the message.",
 		"Do not retry; this payment provider does not support the operation.",
+	),
+	...paymentRefusals,
+	INVALID_PAYMENT_METHOD: customerRefusal(
+		"Check the selected payment option and phone number.",
+		"Wait for a valid payment selection before submitting the payment.",
 	),
 	PAYMENT_METHOD_INACTIVE: customerRefusal(
 		"Set the payment provider variables that inspectProviders() reports as missing or invalid, then restart the server.",
@@ -882,11 +924,11 @@ export const API_ERROR_GUIDANCE: ApiErrorGuidanceMap = {
 		"Confirm with POST /payment_intents/:id/confirm, then check GET /payment_intents/:id for the outcome.",
 	),
 	PAYMENT_INTENT_ALREADY_REQUIRES_ACTION: refusal(
-		"Wait for the M-PESA prompt to be answered; GET /payment_intents/:id shows the outcome.",
+		"Wait for the payment prompt to be answered; GET /payment_intents/:id shows the outcome.",
 		"Check GET /payment_intents/:id until it reaches a final state; never charge again while REQUIRES_ACTION.",
 	),
 	PAYMENT_INTENT_REQUIRES_ACTION: refusal(
-		"Wait for the M-PESA prompt to be answered; GET /payment_intents/:id shows the outcome.",
+		"Wait for the payment prompt to be answered; GET /payment_intents/:id shows the outcome.",
 		"Check GET /payment_intents/:id until it reaches a final state; never charge again while REQUIRES_ACTION.",
 	),
 	PAYMENT_INTENT_ALREADY_SUCCEEDED: refusal(
@@ -1040,10 +1082,6 @@ export const API_ERROR_GUIDANCE: ApiErrorGuidanceMap = {
 	REFUND_AMOUNT_EXCEEDS_PAYMENT: refusal(
 		"Refund at most the refundable balance named in the message.",
 		"Do not retry as is; set amount to at most the refundable balance named in the message.",
-	),
-	REFUND_AMOUNT_OFF_STEP: refusal(
-		"Refund a multiple of the provider's amount step, or the full refundable balance.",
-		"Do not retry as is; set amount to a multiple of the provider's amount step or to the full refundable balance named in the message.",
 	),
 	PAYOUT_AMOUNT_OFF_STEP: refusal(
 		"Send a payout amount that is a multiple of the provider's amount step.",
@@ -1750,7 +1788,7 @@ export const API_ERROR_GUIDANCE: ApiErrorGuidanceMap = {
 		"Cancel the payment intent named in the message with POST /payment_intents/:id/cancel, then send the request again.",
 	),
 	AGENT_ORDER_PAYMENT_CANCELLATION_UNVERIFIED: refusal(
-		"Check the M-PESA statement for the canceled payment intent named in the message before charging this order again; its prompt may have reached the phone.",
+		"Check the provider statement for the canceled payment intent named in the message before charging this order again; its prompt may have reached the phone.",
 		"Do not retry; report the agent order to the app's engineers to confirm whether the canceled payment collected money.",
 	),
 	TEST_CLOCK_NOT_FOUND: notFound("test clocks", "/test_clocks"),
@@ -1784,7 +1822,7 @@ export const API_ERROR_GUIDANCE: ApiErrorGuidanceMap = {
 		"one of the values in context.allowed",
 	),
 	TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK: refusal(
-		"Use the paybill account of a customer on this clock, or an unknown account to test unmatched payments.",
+		"Use the payment account of a customer on this clock, or an unknown account to test unmatched payments.",
 		"Do not resend this account; use an account of a customer on this clock.",
 	),
 	TEST_CLOCK_ADVANCE_FAILED: refusal(
@@ -1817,3 +1855,9 @@ export const API_ERROR_GUIDANCE: ApiErrorGuidanceMap = {
 		"Do not repeat the request as sent; remove billing_thresholds, or use a PER_UNIT, PACKAGE, FLAT or TIERED price on a COUNT, SUM, MAX or UNIQUE_COUNT meter, then send it again.",
 	),
 };
+
+for (const guidance of Object.values(API_ERROR_GUIDANCE)) {
+	Object.freeze(guidance.agent);
+	Object.freeze(guidance);
+}
+Object.freeze(API_ERROR_GUIDANCE);

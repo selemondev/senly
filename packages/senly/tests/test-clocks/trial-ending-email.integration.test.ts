@@ -20,6 +20,7 @@ import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { darajaFixtureEnv, testDarajaProvider } from "@/test-support/daraja";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -32,7 +33,7 @@ import {
 } from "@/test-support/redis-harness";
 
 const unavailable = integrationUnavailableReason() ?? redisUnavailableReason();
-const BASE_URL = "http://localhost:3000";
+const BASE_URL = "https://merchant.example";
 const START = new Date("2030-01-01T00:00:00Z");
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -77,6 +78,7 @@ describe.skipIf(unavailable !== null)(
 			senly = createSenly<SenlyOptions>({
 				appName: "clock-email-test",
 				subscriptions: { upcomingRenewalDays: false },
+				providers: { mobile: testDarajaProvider(darajaFixtureEnv()) },
 				baseURL: BASE_URL,
 				version: DEFAULT_VERSION,
 				billingTimeZone: "Africa/Nairobi",
@@ -138,7 +140,7 @@ describe.skipIf(unavailable !== null)(
 			const method = await internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: "+254708000077" },
-				provider: "DARAJA",
+				provider: "mobile",
 			});
 			const subscription = await runWithClock(fixedClock(clock.id, START), () =>
 				internalAdapter.createSubscription({

@@ -1,4 +1,4 @@
-import { BUILT_IN_ASSETS } from "@senly/core";
+import { BUILT_IN_ASSETS } from "@senly/provider/stablecoins/catalog";
 import type { QueryFn } from "@senly/schema/engine";
 
 import type { SqlDialect } from "../../commands/database";

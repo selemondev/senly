@@ -1,76 +1,84 @@
-import { describe, expect, test } from "vitest";
+import { expect, test } from "vitest";
 
-import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
-import type { InternalAdapter, PaymentContext } from "@/core/types/context";
-import { DEFAULT_VERSION } from "@/core/utils/version";
-import { createDarajaRegistry } from "@/test-support/daraja";
+import { configuredCallbacks } from "@/core/payments/inbound/configured";
+import type { PaymentContext } from "@/core/types/context";
+import { createDarajaRegistry, darajaFixtureEnv } from "@/test-support/daraja";
 import { partialFake } from "@/test-support/partial-fake";
 
-const STK_FAILURE = {
-	Body: {
-		stkCallback: {
-			MerchantRequestID: "mr_MAPPED01",
-			CheckoutRequestID: "ws_CO_MAPPED01",
-			ResultCode: 1032,
-			ResultDesc: "Request cancelled by user",
-		},
-	},
-};
-
-const deliver = async (sourceIp: string) => {
-	const internalAdapter = partialFake<InternalAdapter>(
-		new Proxy(
-			{},
-			{
-				get: (_target, method) => async () =>
-					method === "findPaymentIntentsAwaitingStkResult" ? [] : null,
-			},
-		),
-	);
-	const context = partialFake<PaymentContext>({
-		options: {
-			version: DEFAULT_VERSION,
-			trustedIpHeaders: ["x-real-ip"],
-			redis: {
-				get: async () => null,
-				set: async () => {},
-				consume: async () => ({
-					admitted: true,
-					count: 0,
-					remaining: 1,
-					reset: Date.now(),
-				}),
-			},
-		},
-		version: DEFAULT_VERSION,
-		runtimeEvents: { emit: <T>(value: T) => value },
-		logger: { info() {}, warn() {}, error() {} },
-		internalAdapter,
-		adapter: {},
-		internalQueues: { payment: { add: async () => ({ id: "job" }) } },
-		paymentRegistry: createDarajaRegistry(),
+const postValidation = async (sourceIp: string, bytes?: number) => {
+	const env = darajaFixtureEnv();
+	const paymentRegistry = await createDarajaRegistry({
+		...env,
+		DARAJA_C2B_ENABLED: "true",
 	});
+	const registry = paymentRegistry.configured;
+	if (!registry) throw new Error("Missing Daraja registration");
 	try {
-		await receiveDarajaCallback()({
-			context,
-			request: new Request(
-				"https://merchant.example.com/payment_intents/callback",
-				{
-					method: "POST",
-					headers: { "x-real-ip": sourceIp },
-					body: JSON.stringify(STK_FAILURE),
-				},
-			),
+		const route = registry.callbacks.find(
+			(route) => route.name === "c2bValidation",
+		);
+		if (!route) throw new Error("Missing validation callback");
+		const context = partialFake<PaymentContext>({
+			internalAdapter: {
+				findPaymentInstanceState: async () => null,
+				listProviderNetworkAccounts: async () => [],
+			},
+			paymentRegistry,
+			options: {
+				trustedIpHeaders: ["x-real-ip"],
+				rateLimit: { enabled: false },
+			},
+			logger: { warn() {} },
 		});
-		return "accepted";
-	} catch (error) {
-		return error instanceof Error ? error.message : String(error);
+		const sample = JSON.stringify({
+			TransactionType: "Pay Bill",
+			TransID: "QKTRANS002",
+			TransTime: "20261105120000",
+			TransAmount: "50",
+			BusinessShortCode: env.DARAJA_BUSINESS_SHORT_CODE,
+			BillRefNumber: "INV-0002",
+			InvoiceNumber: "",
+			OrgAccountBalance: "",
+			ThirdPartyTransID: "",
+			MSISDN: "254712345678",
+			FirstName: "Renée",
+		});
+		const body =
+			bytes === undefined
+				? sample
+				: sample + " ".repeat(bytes - Buffer.byteLength(sample));
+		const response = await configuredCallbacks(registry)(
+			context,
+			new Request(route.url, {
+				method: route.method,
+				headers: {
+					"x-real-ip": sourceIp,
+					"content-type": "application/json",
+				},
+				body,
+			}),
+		);
+		return response?.status;
+	} finally {
+		await registry.shutdown();
 	}
 };
-
-describe("Daraja callback source IP written in IPv4-mapped IPv6 form", () => {
-	test("accepts a Safaricom gateway IP that a dual-stack proxy reports as ::ffff:196.201.214.200", async () => {
-		expect(await deliver("196.201.214.200")).toBe("accepted");
-		expect(await deliver("::ffff:196.201.214.200")).toBe("accepted");
-	});
-});
+test.each([
+	["196.201.214.200", 200],
+	["::ffff:196.201.214.200", 200],
+	["::ffff:192.0.2.90", 403],
+] as const)(
+	"checks the trusted gateway IP %s on a registered Daraja callback",
+	async (sourceIp, status) => {
+		expect(await postValidation(sourceIp)).toBe(status);
+	},
+);
+test.each([
+	[65536, 200],
+	[65537, 413],
+] as const)(
+	"counts UTF-8 bytes at the registered callback limit of 65536 bytes (%i)",
+	async (bytes, status) => {
+		expect(await postValidation("196.201.214.200", bytes)).toBe(status);
+	},
+);

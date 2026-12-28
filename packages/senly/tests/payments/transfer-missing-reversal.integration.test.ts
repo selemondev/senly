@@ -2,6 +2,7 @@ import { setDefaultTimeout } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
+import { createEvmTwin, findEvmNetworkById } from "@senly/provider/stablecoins";
 import {
 	CollectionMethod,
 	Currency,
@@ -32,10 +33,6 @@ import { paymentCapturedPosting, postLedgerGroup } from "@/core/ledger";
 import type { PaymentProviderAdapter } from "@/core/payments/contract";
 import { ledgerNetwork } from "@/core/payments/ledger-network";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
-import {
-	createEvmTwin,
-	findEvmNetworkById,
-} from "@/core/providers/stablecoins";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";

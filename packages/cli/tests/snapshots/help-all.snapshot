@@ -1443,6 +1443,36 @@
             "type": "string",
             "description": "Public callback URL"
           },
+          "callbacks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "registration": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "method": {
+                  "enum": [
+                    "GET",
+                    "POST"
+                  ]
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "registration",
+                "name",
+                "method",
+                "url"
+              ],
+              "additionalProperties": false
+            }
+          },
           "forwardTo": {
             "type": "string",
             "description": "Forward target URL"
@@ -4214,10 +4244,11 @@
         "npx @senly/cli paybill register-urls --response-type cancelled"
       ],
       "notes": [
-        "The URLs come from baseURL and basePath in the billing file, or SENLY_URL; M-PESA accepts only public https addresses.",
-        "The response type is what M-PESA does when the validation URL does not answer.",
-        "M-PESA keeps one registration per short code; a second run reports that the URLs are already registered.",
-        "Each run that M-PESA answers is saved in audit_logs, and doctor warns when the app's address changes after it."
+        "Set DARAJA_C2B_ENABLED=true and configure one Daraja paybill provider.",
+        "Use a public HTTPS address in baseURL or SENLY_URL. The callback URLs include the billing path and provider registration name.",
+        "The response type tells M-PESA what to do when the validation URL does not answer.",
+        "If the short code already has URLs, check them in Daraja. Senly saves only registrations that M-PESA confirms.",
+        "Senly records incoming paybill receipts for review. A confirmation alone does not credit a customer."
       ],
       "result": {
         "type": "object",
@@ -4350,7 +4381,7 @@
         "npx @senly/cli providers status --json"
       ],
       "notes": [
-        "Checks environment settings and installed packages. Run doctor to check connectivity and stored accounts."
+        "Shows callback URLs and checks local settings and packages. Run doctor to check connectivity and stored accounts."
       ],
       "result": {
         "type": "object",
@@ -4395,11 +4426,84 @@
               ],
               "additionalProperties": false
             }
+          },
+          "callbacks": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "provider": {
+                      "type": "string"
+                    },
+                    "registration": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "method": {
+                      "enum": [
+                        "GET",
+                        "POST"
+                      ]
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "provider",
+                    "registration",
+                    "name",
+                    "method",
+                    "url"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "provider": {
+                      "type": "string"
+                    },
+                    "registration": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "method": {
+                      "enum": [
+                        "GET",
+                        "POST"
+                      ]
+                    },
+                    "automatic": {
+                      "enum": [
+                        true
+                      ],
+                      "description": "No setup required"
+                    }
+                  },
+                  "required": [
+                    "provider",
+                    "registration",
+                    "name",
+                    "method",
+                    "automatic"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
           }
         },
         "required": [
           "mode",
-          "networks"
+          "networks",
+          "callbacks"
         ],
         "additionalProperties": false
       }

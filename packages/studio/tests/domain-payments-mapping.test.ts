@@ -1,4 +1,4 @@
-import { MPESA_ERROR_SOURCE } from "@senly/core/errors";
+import { MPESA_ERROR_SOURCE } from "@senly/provider/daraja/errors";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -171,6 +171,23 @@ describe("paymentErrorOf", () => {
 });
 
 describe("toPaymentIntentSummary", () => {
+	it("never lists a wallet address as a phone or a transaction as a checkout request", () => {
+		expect(
+			toPaymentIntentSummary(
+				{
+					...intent,
+					phone_number: "",
+					provider_metadata: null,
+					latest_attempt: {
+						payer: { type: "address", display: "0x7099••••79C8" },
+					},
+				},
+				null,
+				"none",
+			),
+		).toMatchObject({ phoneNumber: null, checkoutRequestId: null });
+	});
+
 	it("carries the phone, receipt, failure and the customer's name", () => {
 		expect(
 			toPaymentIntentSummary(intent, "Amina Achieng", "received"),
@@ -276,11 +293,13 @@ describe("toTransactionSummary", () => {
 		};
 		expect(
 			toTransactionSummary(transaction, null, {
+				currency: "KES",
 				failureCode: null,
 				failureMessage: null,
 				providerCode: null,
 				channel: "push_prompt",
 				phoneNumber: "+254715343819",
+				receiptId: null,
 				receiptNumber: "Q2Z7NH",
 				invoiceId: null,
 				invoiceNumber: null,

@@ -10,6 +10,7 @@ import {
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
+import { requireInvoicePaymentAmount } from "@/core/invoices/partial-payments";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
@@ -55,7 +56,7 @@ describe.skipIf(skip !== null)(
 				{
 					customer_id: customer.id,
 					phone_number: customer.phone_number,
-					provider: "DARAJA",
+					provider: "mobile",
 				},
 			);
 			expect(method.status, JSON.stringify(method.json)).toBe(201);
@@ -144,7 +145,7 @@ describe.skipIf(skip !== null)(
 					minimum: MINIMUM,
 				},
 				{
-					reason: "not_whole_shillings",
+					reason: "invalid_payment_step",
 					amount: 5_050,
 					status: 422,
 					setting: "allowed",
@@ -288,5 +289,29 @@ describe.skipIf(skip !== null)(
 				});
 			}, 120_000);
 		});
+	},
+);
+
+test.each([
+	["2026-11-26", "not_whole_shillings"],
+	["2026-12-27", "invalid_payment_step"],
+] as const)(
+	"preserves the published payment step reason for %s",
+	(version, reason) => {
+		expect(() =>
+			requireInvoicePaymentAmount(
+				{ version, invoices: { partialPayments: "allowed" } },
+				{
+					id: "invoice",
+					amount_due: 10000,
+					currency: Currency.UGX,
+					partial_payments: "allowed",
+				},
+				5050,
+				{ step: 100 },
+			),
+		).toThrow(
+			expect.objectContaining({ context: expect.objectContaining({ reason }) }),
+		);
 	},
 );

@@ -8,11 +8,13 @@ import {
 	transitionProviderRequest,
 	x402PaymentLifecycle,
 } from "@senly/machines";
+import { amountMatchKey, authorizationMatchKey } from "@senly/provider";
 import {
 	AuditAction,
 	AuditActor,
 	EventsEnum,
 	PaymentIntentStatus,
+	parseCurrency,
 	Transaction,
 	TransactionStatus,
 } from "@senly/shared";
@@ -49,15 +51,33 @@ import {
 	settleUnsolicitedAttempt,
 } from "@/core/payments/attempts/attempt-rounds";
 import {
+	attemptHoldUntil,
+	failAttemptAndIntent,
+	isUnsentPrompt,
+	rawPayloadSchema,
+} from "@/core/payments/attempts/fail-attempt";
+import {
 	allocateReservationOffset,
 	remainingStepAmount,
 	summarizeGroupOffsets,
 } from "@/core/payments/attempts/offset-allocator";
 import { retireUnconfirmedSubscriptionPrompt } from "@/core/payments/attempts/send-attempt";
+export {
+	failAttemptAndIntent,
+	rawPayloadSchema,
+} from "@/core/payments/attempts/fail-attempt";
 import { movePaymentAttempt } from "@/core/payments/attempts/status";
 import { matchKeyQuarantineMs } from "@/core/payments/attempts/windows";
+import { ClockPrompt } from "@/core/payments/clock-prompt";
 import {
-	networkCurrency,
+	checkCharge,
+	isConfiguredCharge,
+	sealCharge,
+	sendCharge,
+	chargeFailure,
+} from "@/core/payments/configured-charge";
+import { ConfiguredPrompt } from "@/core/payments/configured-prompt";
+import {
 	type PaymentProviderAdapter,
 	type ProviderAsset,
 	type ProviderNetwork,
@@ -70,10 +90,6 @@ import {
 } from "@/core/payments/duplicate-success";
 import { ledgerNetwork } from "@/core/payments/ledger-network";
 import {
-	amountMatchKey,
-	authorizationMatchKey,
-} from "@/core/payments/match-keys";
-import {
 	providerAmountStep,
 	quantizeToAmountStep,
 } from "@/core/payments/money-scale";
@@ -85,6 +101,7 @@ import { phoneNumberOfPayer } from "@/core/payments/payer-identifier";
 import type { NetworkOwner } from "@/core/payments/payment-method-router";
 import {
 	paymentErrorForOwner,
+	storedErrorForOwner,
 	providerResultError,
 } from "@/core/payments/provider-errors";
 import { recordReceiptAllocation } from "@/core/payments/receipt-allocations";
@@ -108,7 +125,7 @@ import {
 	voidX402Payment,
 	X402_MAX_VALIDITY_MS,
 } from "@/core/payments/x402/protect";
-import { PROVIDER_CATALOG } from "@/core/providers/catalog";
+import { catalogProviderOrUndefined } from "@/core/providers/catalog";
 import type { EventResponse, PaymentIntentResponse } from "@/core/schemas";
 import {
 	dunningPolicyOf,
@@ -135,7 +152,7 @@ import type {
 import type { RedisClient } from "@/core/types/redis";
 import type { ApiVersion } from "@/core/utils/version";
 
-import { delayedError } from "../bullmq";
+import { delayedError, unrecoverableError } from "../bullmq";
 import { UNRESOLVABLE_NETWORK_DELAY_MS } from "../constant";
 import {
 	attemptCheckJobId,
@@ -144,8 +161,10 @@ import {
 	scheduleAttemptExpireJob,
 	scheduleReceiptRecheckJob,
 } from "../queues/jobs";
-import { enqueueConfirmedPrompt, type LatePromptCheck } from "./payments";
-import { ATTEMPT_FAILED_SOURCES, PAYMENT_SUCCEEDED_SOURCES } from "./shared";
+type LatePromptCheck =
+	| { outcome: "settled" | "unpaid" | "unresolved" | "booked" }
+	| { outcome: "rechecking"; delayMs: number };
+import { PAYMENT_SUCCEEDED_SOURCES } from "./shared";
 
 export const isLateSettleableAttempt = (
 	attempt: Pick<PaymentAttemptRecord, "status">,
@@ -158,11 +177,6 @@ export const heldReceiptIdsSchema = z
 		held_receipt_ids: z.array(z.string().min(1)).catch([]),
 	})
 	.catch({ held_receipt_ids: [] });
-
-const catalogProviderOrUndefined = (provider: string): string | undefined =>
-	PROVIDER_CATALOG.some((entry) => entry.adapterId === provider)
-		? provider
-		: undefined;
 
 const creditHeldReceiptToCustomerBalance = async (
 	deps: Pick<
@@ -224,7 +238,10 @@ const creditHeldReceiptToCustomerBalance = async (
 						lockedRow.normalized_payer_phone_number ??
 						undefined,
 					customer_id: intent.customer_id,
-					provider: catalogProviderOrUndefined(lockedRow.provider),
+					provider: catalogProviderOrUndefined(
+						lockedRow.provider,
+						deps.context.paymentRegistry?.catalog,
+					),
 					description: `Held part payment ${lockedRow.provider_transaction_id} kept as customer balance for expired payment intent ${intent.id}`,
 					metadata: {
 						kind: BALANCE_FUNDING_INTENT_KIND,
@@ -537,8 +554,20 @@ export const runWithOptionalRowClock = async <T>(
 	testClockId: string | null | undefined,
 	fn: () => Promise<T>,
 ): Promise<T> => {
+	const active = currentClock().testClockId;
+	if (
+		active &&
+		(!testClockId || stripPrefix(active) !== stripPrefix(testClockId))
+	)
+		throw new Error("Payment belongs to a different clock.");
 	if (!testClockId) return fn();
-	return runWithClock(await resolveRowClock(internalAdapter, testClockId), fn);
+	const clock = await resolveRowClock(internalAdapter, testClockId);
+	if (
+		!clock.testClockId ||
+		stripPrefix(clock.testClockId) !== stripPrefix(testClockId)
+	)
+		throw new Error("Payment test clock is unavailable.");
+	return runWithClock(clock, fn);
 };
 
 const ownerFromAdapter = (
@@ -547,8 +576,7 @@ const ownerFromAdapter = (
 ): NetworkOwner | null => {
 	const networks = adapter.describe().networks;
 	const network = preferredNetwork
-		? (networks.find((candidate) => candidate.id === preferredNetwork) ??
-			networks[0])
+		? networks.find((candidate) => candidate.id === preferredNetwork)
 		: networks[0];
 	return network ? { adapter, network } : null;
 };
@@ -562,26 +590,14 @@ export const resolveNetworkOrDelay = async (
 	provider?: string | null,
 	testClockId?: string | null,
 ): Promise<NetworkOwner> => {
-	if (testClockId && provider && deps.adapterFor) {
-		const clockAdapter = await deps.adapterFor(provider, testClockId);
-		if (clockAdapter) {
-			const owner = ownerFromAdapter(clockAdapter, network);
-			if (owner) return owner;
-		}
-	}
-	if (network) {
-		const owner = deps.context.paymentRegistry.router().byNetwork(network);
-		if (owner) return owner;
-	}
-	if (
-		provider &&
-		testClockId &&
-		deps.context.paymentRegistry.has(provider, testClockId)
-	) {
-		const adapter = deps.context.paymentRegistry.adapter(provider, testClockId);
-		const owner = ownerFromAdapter(adapter, network);
-		if (owner) return owner;
-	}
+	const owner = provider
+		? await resolveProviderNetwork(deps, provider, network, testClockId)
+		: network
+			? deps.context.paymentRegistry
+					.router()
+					.byNetwork(network, { testClock: !!testClockId })
+			: null;
+	if (owner) return owner;
 	return delayUnresolvableNetwork(
 		deps.job,
 		deps.token,
@@ -596,17 +612,28 @@ export const resolveProviderNetwork = async (
 	preferredNetwork?: string | null,
 	testClockId?: string | null,
 ): Promise<NetworkOwner | null> => {
-	if (testClockId && deps.adapterFor) {
-		const clockAdapter = await deps.adapterFor(provider, testClockId);
-		if (clockAdapter) {
-			const owner = ownerFromAdapter(clockAdapter, preferredNetwork);
-			if (owner) return owner;
-		}
+	if (testClockId) {
+		const registry = deps.context.paymentRegistry;
+		const adapter = deps.adapterFor
+			? await deps.adapterFor(provider, testClockId)
+			: registry.has(provider, testClockId)
+				? registry.adapter(provider, testClockId)
+				: null;
+		if (
+			!adapter ||
+			adapter.id !== provider ||
+			adapter instanceof ConfiguredPrompt
+		)
+			return null;
+		const owner = ownerFromAdapter(adapter, preferredNetwork);
+		return preferredNetwork && owner?.network.id !== preferredNetwork
+			? null
+			: owner;
 	}
 	const router = deps.context.paymentRegistry.router();
 	if (preferredNetwork) {
 		const byNet = router.byNetwork(preferredNetwork);
-		if (byNet) return byNet;
+		return byNet?.adapter.id === provider ? byNet : null;
 	}
 	if (!deps.context.paymentRegistry.has(provider, testClockId ?? null)) {
 		return null;
@@ -624,129 +651,6 @@ export const loadStoredFacts = async (
 ): Promise<StoredFacts[]> => {
 	if (!internalAdapter.listProviderCallbackFacts) return [];
 	return internalAdapter.listProviderCallbackFacts(where);
-};
-
-export const failAttemptAndIntent = async (
-	deps: Pick<
-		NeutralJobDependencies,
-		"context" | "adapter" | "internalAdapter" | "apiVersion"
-	>,
-	attempt: PaymentAttemptRecord,
-	paymentError: ReturnType<typeof paymentErrorForOwner>,
-	requestId: string,
-	options: { expiresBy?: Date; invoiceFailure?: "record" | "defer" } = {},
-): Promise<{ heldUntil: Date | null }> => {
-	const { expiresBy, invoiceFailure: invoiceFailureMode = "record" } = options;
-	const existingIntent = deps.internalAdapter.findPaymentIntentById
-		? await deps.internalAdapter.findPaymentIntentById(
-				attempt.payment_intent_id,
-			)
-		: null;
-	const failed = await atomicStateChange(deps.adapter, deps.internalAdapter, {
-		requireTransaction: true,
-		execute: async () => {
-			if (
-				existingIntent?.invoice_id &&
-				deps.internalAdapter.lockInvoiceWithOwners
-			) {
-				await deps.internalAdapter.lockInvoiceWithOwners(
-					existingIntent.invoice_id,
-				);
-			}
-			await deps.internalAdapter.lockPaymentIntent(attempt.payment_intent_id);
-			const attempts = await deps.internalAdapter.lockPaymentAttemptsForIntent(
-				attempt.payment_intent_id,
-			);
-			const live = attempts.find((row) => row.id === attempt.id);
-			if (!live || !isLivePaymentAttempt(live)) {
-				return { paymentIntent: null, invoiceFailure: null, heldUntil: null };
-			}
-			const holdUntil = attemptHoldUntil(live);
-			if (
-				expiresBy !== undefined &&
-				holdUntil !== null &&
-				holdUntil.getTime() > expiresBy.getTime()
-			) {
-				return {
-					paymentIntent: null,
-					invoiceFailure: null,
-					heldUntil: holdUntil,
-				};
-			}
-			const failedAttempt = await movePaymentAttempt(
-				{ adapter: deps.adapter, internalAdapter: deps.internalAdapter },
-				live,
-				{ type: "FAIL" },
-				{ last_error: paymentError, next_check_at: null },
-			);
-			const paymentIntent =
-				await deps.internalAdapter.updatePaymentIntentStatusIfCurrent(
-					attempt.payment_intent_id,
-					ATTEMPT_FAILED_SOURCES,
-					{ status: PaymentIntentStatus.REQUIRES_CONFIRMATION },
-				);
-			const refreshed =
-				paymentIntent && deps.internalAdapter.findPaymentIntentById
-					? ((await deps.internalAdapter.findPaymentIntentById(
-							attempt.payment_intent_id,
-						)) ?? paymentIntent)
-					: paymentIntent;
-			const deferInvoiceFailure =
-				invoiceFailureMode === "defer" && Boolean(refreshed?.invoice_id);
-			if (deferInvoiceFailure) {
-				await deps.internalAdapter.updatePaymentAttemptStatusIfCurrent(
-					failedAttempt.id,
-					[failedAttempt.status],
-					{
-						status: failedAttempt.status,
-						raw: {
-							...rawPayloadSchema.parse(failedAttempt.raw),
-							pending_invoice_failure: paymentError.code,
-						},
-					},
-				);
-			}
-			const invoiceFailure =
-				!deferInvoiceFailure &&
-				refreshed?.invoice_id &&
-				Boolean(deps.internalAdapter.findInvoiceById) &&
-				deps.context?.dunning
-					? await recordInvoicePaymentFailure(deps.internalAdapter, refreshed, {
-							apiVersion: deps.apiVersion,
-							requestId,
-							attemptId: live.id,
-							error: {
-								code: paymentError.code,
-								message: paymentError.message,
-							},
-							dunning: dunningPolicyOf(deps.context),
-						})
-					: null;
-			return { paymentIntent: refreshed, invoiceFailure, heldUntil: null };
-		},
-		event: ({ paymentIntent }) =>
-			paymentIntent
-				? {
-						type: EventsEnum.PAYMENT_INTENT_FAILED,
-						data: { payment_intent: paymentIntent, error: paymentError },
-						object_type: "payment_intent",
-						object_id: paymentIntent.id,
-						api_version: deps.apiVersion,
-						request_id: requestId,
-						idempotency_key: generateEventIdempotencyKey(
-							EventsEnum.PAYMENT_INTENT_FAILED,
-							`${paymentIntent.id}:${attempt.id}`,
-						),
-					}
-				: null,
-	});
-	if (failed.result.invoiceFailure) {
-		await runInvoicePaymentFailureEffects(
-			deps.context,
-			failed.result.invoiceFailure,
-		);
-	}
-	return { heldUntil: failed.result.heldUntil };
 };
 
 const pendingInvoiceFailureSchema = z
@@ -817,9 +721,9 @@ const applyBalanceThenRecordInvoiceFailure = async (
 				const paymentIntent = await internalAdapter.findPaymentIntentById(
 					input.paymentIntentId,
 				);
-				const paymentError = paymentErrorForOwner(
+				const paymentError = storedErrorForOwner(
 					context.paymentRegistry,
-					{ provider: attempt.provider },
+					{ provider: attempt.provider, network: attempt.network },
 					pendingCode,
 					input.currentTime,
 				);
@@ -970,13 +874,6 @@ export const voidLapsedX402Payment = async (
 	return voided === null ? "kept" : "voided";
 };
 
-const attemptHoldUntil = (attempt: PaymentAttemptRecord): Date | null =>
-	attempt.watch_until !== null &&
-	attempt.expires_at !== null &&
-	attempt.watch_until.getTime() > attempt.expires_at.getTime()
-		? attempt.watch_until
-		: (attempt.watch_until ?? attempt.expires_at);
-
 export const assetForNetwork = (
 	network: ProviderNetwork,
 	assetId: string,
@@ -984,8 +881,6 @@ export const assetForNetwork = (
 	network.assets.find((asset) => asset.id === assetId) ??
 	network.assets[0] ??
 	null;
-
-export const rawPayloadSchema = z.looseObject({}).catch({});
 
 const rawTransactionSchema = z
 	.looseObject({
@@ -1093,11 +988,19 @@ const settleAttemptSuccess = async (
 	},
 ): Promise<{ settled: boolean; receiptId: string | null }> => {
 	const { context, adapter, internalAdapter, apiVersion } = deps;
-	const asset = assetForNetwork(owner.network, attempt.asset_id);
-	const currency = networkCurrency(owner.network);
-	const minorAmount = asset
-		? fromBaseUnits(input.amountBaseUnits, asset).value.amount
-		: attempt.amount;
+	const asset = owner.network.assets.find(
+		(candidate) => candidate.id === attempt.asset_id,
+	);
+	if (
+		!asset ||
+		asset.unit !== attempt.currency ||
+		asset.unit !== attempt.asset_unit ||
+		(input.intent && input.intent.currency !== asset.unit)
+	) {
+		throw new Error("Payment asset does not match the attempted currency.");
+	}
+	const minorAmount = fromBaseUnits(input.amountBaseUnits, asset).value.amount;
+	const currency = parseCurrency(asset.unit);
 
 	let receiptId: string | null = attempt.receipt_id;
 	let duplicateReceipt: PaymentReceiptRecord | null = null;
@@ -1140,6 +1043,20 @@ const settleAttemptSuccess = async (
 				return null;
 			}
 
+			if (
+				target.provider !== owner.adapter.id ||
+				target.network !== owner.network.id ||
+				target.asset_id !== asset.id ||
+				target.currency !== currency ||
+				target.asset_unit !== currency ||
+				(existingIntent &&
+					(existingIntent.currency !== currency ||
+						(existingIntent.test_clock_id ?? null) !==
+							(input.intent?.test_clock_id ?? null)))
+			) {
+				throw new Error("Payment details changed before settlement.");
+			}
+
 			if (existingIntent?.status === PaymentIntentStatus.SUCCEEDED) {
 				if (input.receiptCode) {
 					if (existingReceipt) {
@@ -1153,8 +1070,9 @@ const settleAttemptSuccess = async (
 							return null;
 						}
 						duplicateReceipt = existingReceipt;
-					} else if (currency !== null) {
+					} else {
 						const created = await internalAdapter.createPaymentReceipt({
+							simulated: onTestClock(),
 							provider: attempt.provider,
 							network: attempt.network,
 							asset_id: attempt.asset_id,
@@ -1226,8 +1144,9 @@ const settleAttemptSuccess = async (
 							settled_at: input.currentTime,
 						});
 					}
-				} else if (currency !== null) {
+				} else {
 					const created = await internalAdapter.createPaymentReceipt({
+						simulated: onTestClock(),
 						provider: attempt.provider,
 						network: attempt.network,
 						asset_id: attempt.asset_id,
@@ -1260,6 +1179,7 @@ const settleAttemptSuccess = async (
 				{
 					checked_at: input.currentTime,
 					next_check_at: null,
+					asset_amount_received: input.amountBaseUnits,
 					receipt_id: receiptId,
 					raw: settledAttemptRaw(target.raw, {
 						receipt: input.receiptCode,
@@ -1280,7 +1200,11 @@ const settleAttemptSuccess = async (
 					});
 				}
 			}
-			return internalAdapter.updatePaymentIntentStatusIfCurrent(
+			await internalAdapter.addPaymentIntentAmountReceived(
+				attempt.payment_intent_id,
+				minorAmount,
+			);
+			const paid = await internalAdapter.updatePaymentIntentStatusIfCurrent(
 				attempt.payment_intent_id,
 				PAYMENT_SUCCEEDED_SOURCES,
 				{
@@ -1288,6 +1212,9 @@ const settleAttemptSuccess = async (
 					completed_at: input.currentTime,
 				},
 			);
+			if (!paid)
+				throw new Error("Payment changed while settling the verified receipt.");
+			return paid;
 		},
 		event: (paymentIntent) =>
 			paymentIntent
@@ -1371,11 +1298,55 @@ export const handleAttemptSend = async (
 	const { context, adapter, internalAdapter, queues } = deps;
 	const existing = await internalAdapter.findPaymentAttempt(data.attempt_id);
 	if (!existing) return { status: "missing" as const };
-	const intent = internalAdapter.findPaymentIntentById
-		? await internalAdapter.findPaymentIntentById(existing.payment_intent_id)
-		: null;
+	if (isConfiguredCharge(existing))
+		return { status: "already_sent" as const, attemptStatus: existing.status };
+	const intent = await internalAdapter.findPaymentIntentById(
+		existing.payment_intent_id,
+	);
+	if (!intent) return { status: "missing" as const };
 	const testClockId = intent?.test_clock_id ?? null;
+	if (testClockId && !context.options.testClocks && isUnsentPrompt(existing)) {
+		return runWithOptionalRowClock(internalAdapter, testClockId, async () => {
+			const error = paymentErrorForOwner(
+				context.paymentRegistry,
+				existing,
+				"test_clocks_disabled",
+				now(),
+			);
+			const failed = await failAttemptAndIntent(
+				deps,
+				existing,
+				error,
+				`attempt-send:${existing.id}`,
+				{ onlyUnsent: true },
+			);
+			if (failed.attempt?.status === "FAILED")
+				throw unrecoverableError(error.message);
+			return {
+				status: "already_sent" as const,
+				attemptStatus: failed.attempt?.status,
+			};
+		});
+	}
 	return runWithOptionalRowClock(internalAdapter, testClockId, async () => {
+		if (
+			testClockId &&
+			existing.status === "PENDING" &&
+			existing.provider_reference &&
+			existing.flow === "PUSH_PROMPT"
+		) {
+			const owner = await resolveNetworkOrDelay(
+				deps,
+				existing.network,
+				existing.provider,
+				testClockId,
+			);
+			if (owner.adapter instanceof ClockPrompt)
+				await handleAttemptCheck(
+					{ attempt_id: existing.id, network: existing.network },
+					deps,
+				);
+		}
 		if (existing.status !== "STARTED" || existing.sent_at !== null) {
 			if (
 				existing.status === "STARTED" &&
@@ -1436,8 +1407,31 @@ export const handleAttemptSend = async (
 			existing.provider,
 			testClockId,
 		);
+		const simulator =
+			owner.adapter instanceof ClockPrompt ? owner.adapter : null;
+		if (owner.network.id !== existing.network)
+			throw new Error("The job network does not match the payment attempt.");
 		const sendFn = owner.adapter.collect?.send;
-		if (!sendFn) return { status: "unsupported" as const };
+		const prompt =
+			owner.adapter instanceof ConfiguredPrompt ? owner.adapter : null;
+		if (!prompt && !sendFn) return { status: "unsupported" as const };
+		if (prompt && (testClockId || owner.network.id !== existing.network))
+			throw new Error("This prompt does not match the payment attempt.");
+		const plan = await prompt?.prepare(existing, deps.signal);
+		if (plan && plan.kind !== "ready") {
+			const error = chargeFailure(
+				context,
+				existing,
+				plan.kind === "refused" ? plan.error : undefined,
+			);
+			await failAttemptAndIntent(
+				deps,
+				existing,
+				error,
+				`attempt-send:${existing.id}`,
+			);
+			return { status: "refused" as const, attemptId: existing.id };
+		}
 
 		const timing = owner.adapter.describe().timing;
 		const firstCheckMs = timing.checksAfterMs[0] ?? timing.checkEveryMs;
@@ -1454,9 +1448,30 @@ export const handleAttemptSend = async (
 				if (
 					!current ||
 					current.status !== "STARTED" ||
-					current.sent_at !== null
+					current.sent_at !== null ||
+					((plan || simulator) &&
+						(current.payer_removed_at !== null ||
+							current.payer_identifier !== existing.payer_identifier))
 				) {
 					return null;
+				}
+				if (simulator) {
+					const providerReference = await simulator.issue(
+						current,
+						owner.network.id,
+						sendTime,
+						deps.signal,
+					);
+					return movePaymentAttempt(
+						{ adapter, internalAdapter },
+						current,
+						{ type: "ISSUE" },
+						{
+							sent_at: sendTime,
+							next_check_at: initialNextCheckAt,
+							provider_reference: providerReference,
+						},
+					);
 				}
 				return internalAdapter.updatePaymentAttemptStatusIfCurrent(
 					current.id,
@@ -1465,6 +1480,18 @@ export const handleAttemptSend = async (
 						status: "STARTED",
 						sent_at: sendTime,
 						next_check_at: initialNextCheckAt,
+						...(plan && {
+							raw: {
+								...rawPayloadSchema.parse(current.raw),
+								...sealCharge(context, {
+									charge: plan.attempt,
+									label: plan.label,
+									intentId: current.payment_intent_id,
+									sessionId: null,
+									network: current.network,
+								}),
+							},
+						}),
 					},
 				);
 			},
@@ -1477,6 +1504,36 @@ export const handleAttemptSend = async (
 			};
 		}
 
+		if (simulator) {
+			await handleAttemptCheck(
+				{ attempt_id: claimed.id, network: claimed.network },
+				deps,
+			);
+			return {
+				status: "started" as const,
+				attemptId: claimed.id,
+				providerReference: claimed.provider_reference,
+			};
+		}
+		if (plan) {
+			const { attempt: sent, outcome } = await sendCharge(
+				context,
+				claimed,
+				deps.signal,
+			);
+			if (queues && sent.next_check_at && !sent.receipt_id)
+				await scheduleAttemptCheckJob(
+					queues,
+					{ attempt_id: sent.id, attempt: 0, network: sent.network },
+					firstCheckMs,
+				);
+			return {
+				status: outcome === "not_sent" ? ("refused" as const) : outcome,
+				attemptId: sent.id,
+				providerReference: sent.provider_reference,
+			};
+		}
+		if (!sendFn) return { status: "unsupported" as const };
 		const attemptReference = claimed.reference ?? claimed.id;
 		const timeoutMs =
 			deps.sendTimeoutMs ?? PROVIDER_CALL_SETTINGS.timeoutMs["collect.send"];
@@ -1536,7 +1593,7 @@ export const handleAttemptSend = async (
 		if (outcome.value.kind === "refused") {
 			const paymentError = providerResultError(
 				context,
-				{ provider: claimed.provider },
+				{ provider: claimed.provider, network: claimed.network },
 				"collect",
 				outcome.value.providerCode,
 				now(),
@@ -1646,31 +1703,48 @@ export const handleAttemptCheck = async (
 ) => {
 	const { context, internalAdapter } = deps;
 	const found = await internalAdapter.findPaymentAttempt(data.attempt_id);
-	const attempt =
-		found && data.provider_reference
-			? await saveCarriedReference(deps, found, data.provider_reference)
-			: found;
-	const isLateCheck =
-		attempt !== null &&
-		!isLivePaymentAttempt(attempt) &&
-		isLateSettleableAttempt(attempt) &&
-		attempt.provider_reference !== null;
-	const alreadyPaid =
-		attempt?.status === "SUCCEEDED" || attempt?.status === "SUCCEEDED_LATE";
-	if (
-		!attempt ||
-		(!isLivePaymentAttempt(attempt) && !isLateCheck && !alreadyPaid)
-	) {
-		return {
-			status: "closed" as const,
-			attemptStatus: attempt?.status ?? null,
-		};
-	}
-	const intent = internalAdapter.findPaymentIntentById
-		? await internalAdapter.findPaymentIntentById(attempt.payment_intent_id)
+	const intent = found
+		? await internalAdapter.findPaymentIntentById(found.payment_intent_id)
 		: null;
+	if (found && !intent) return { status: "missing" as const };
 	const testClockId = intent?.test_clock_id ?? null;
+	if (found && isConfiguredCharge(found)) {
+		if (testClockId || onTestClock())
+			throw new Error("A test clock cannot check an external charge.");
+		await checkCharge(context, found, deps.signal);
+		return { status: "checked" as const };
+	}
 	return runWithOptionalRowClock(internalAdapter, testClockId, async () => {
+		if (found && data.network && data.network !== found.network)
+			throw new Error("The job network does not match the payment attempt.");
+		if (
+			found &&
+			data.provider_reference &&
+			testClockId &&
+			found.flow === "PUSH_PROMPT" &&
+			data.provider_reference !== found.provider_reference
+		)
+			throw new Error("A simulated prompt cannot import a provider reference.");
+		const attempt =
+			found && data.provider_reference
+				? await saveCarriedReference(deps, found, data.provider_reference)
+				: found;
+		const isLateCheck =
+			attempt !== null &&
+			!isLivePaymentAttempt(attempt) &&
+			isLateSettleableAttempt(attempt) &&
+			attempt.provider_reference !== null;
+		const alreadyPaid =
+			attempt?.status === "SUCCEEDED" || attempt?.status === "SUCCEEDED_LATE";
+		if (
+			!attempt ||
+			(!isLivePaymentAttempt(attempt) && !isLateCheck && !alreadyPaid)
+		) {
+			return {
+				status: "closed" as const,
+				attemptStatus: attempt?.status ?? null,
+			};
+		}
 		if (alreadyPaid) {
 			if (
 				intent?.status === PaymentIntentStatus.SUCCEEDED &&
@@ -1713,7 +1787,7 @@ export const handleAttemptCheck = async (
 				if (elapsed >= timing.unknownOutcomeFailAfterMs) {
 					const paymentError = paymentErrorForOwner(
 						context.paymentRegistry,
-						{ provider: attempt.provider },
+						{ provider: attempt.provider, network: attempt.network },
 						"payment_initiation_failed",
 						currentTime,
 					);
@@ -1813,6 +1887,12 @@ export const handleAttemptCheck = async (
 			deps.signal,
 		);
 
+		if (owner.adapter instanceof ClockPrompt) {
+			if (!result.ok || result.value.status === "not_found")
+				throw new Error("Could not read the simulated payment outcome.");
+			if (result.value.status === "pending")
+				return { status: "pending" as const, attemptId: attempt.id };
+		}
 		if (result.ok && result.value.status === "failed") {
 			if (isLateCheck) {
 				return {
@@ -1822,7 +1902,7 @@ export const handleAttemptCheck = async (
 			}
 			const paymentError = providerResultError(
 				context,
-				{ provider: attempt.provider },
+				{ provider: attempt.provider, network: attempt.network },
 				"collect",
 				result.value.providerCode,
 				currentTime,
@@ -1841,15 +1921,7 @@ export const handleAttemptCheck = async (
 			result.value.status === "confirmed_without_receipt" &&
 			attempt.flow === "PUSH_PROMPT"
 		) {
-			const queues = deps.queues ?? context.internalQueues;
-			if (!queues) throw new Error("Payment callback queue is unavailable");
-			await enqueueConfirmedPrompt(
-				queues,
-				context.paymentRegistry,
-				attempt,
-				result.value,
-			);
-			return { status: "confirmation_queued" as const, attemptId: attempt.id };
+			return { status: "awaiting_receipt" as const, attemptId: attempt.id };
 		}
 
 		if (result.ok && result.value.status === "succeeded") {
@@ -2113,10 +2185,10 @@ export const handleAttemptExpire = async (
 			const hasHeld =
 				initialHeldReceipts.length > 0 ||
 				relatedReceipts.some((receipt) => receipt.status === "HELD");
-			const errorCode = hasHeld ? "transfer_underpaid" : "reservation_expired";
+			const errorCode = hasHeld ? "invalid_amount" : "transaction_expired";
 			const paymentError = paymentErrorForOwner(
 				context.paymentRegistry,
-				{ provider: attempt.provider },
+				{ provider: attempt.provider, network: attempt.network },
 				errorCode,
 				currentTime,
 			);
@@ -2399,23 +2471,17 @@ export const handleAttemptSweep = async (
 	limit = 100,
 ) => {
 	const currentTime = now();
-	const due = await internalAdapter.findDueLivePaymentAttempts(
+	const due = await internalAdapter.findDuePaymentAttemptChecks(
 		currentTime,
 		limit,
 	);
-	let enqueued = 0;
 	for (const attempt of due) {
-		const intent = await internalAdapter.findPaymentIntentById(
-			attempt.payment_intent_id,
-		);
-		if (intent?.test_clock_id) continue;
 		await enqueueAttemptCheckJob(queues, {
 			attempt_id: attempt.id,
 			network: attempt.network,
 		});
-		enqueued += 1;
 	}
 	const freedKeys =
 		await internalAdapter.freeExpiredQuarantinedMatchKeys(currentTime);
-	return { due: due.length, enqueued, freedKeys };
+	return { due: due.length, enqueued: due.length, freedKeys };
 };

@@ -178,6 +178,7 @@
       "dependencies": {
         "@senly/billing-core": "workspace:*",
         "@senly/core": "workspace:*",
+        "@senly/provider": "workspace:*",
         "@senly/redis": "workspace:*",
         "bullmq": "^6.7.0",
         "ioredis": "^6.0.0",
@@ -229,6 +230,7 @@
       "dependencies": {
         "@senly/shared": "workspace:*",
         "xstate": "^5.33.3",
+        "zod": "^4.6.7",
       },
       "devDependencies": {
         "@solana-mobile/wallet-standard-mobile": "0.7.1",
@@ -271,6 +273,7 @@
         "@clack/prompts": "^1.8.1",
         "@senly/core": "workspace:*",
         "@senly/machines": "workspace:*",
+        "@senly/provider": "workspace:*",
         "@senly/schema": "workspace:*",
         "@senly/shared": "workspace:*",
         "@senly/telemetry": "workspace:*",
@@ -397,6 +400,7 @@
       "dependencies": {
         "@modelcontextprotocol/sdk": "^1.27.1",
         "@senly/errors": "workspace:*",
+        "@senly/provider": "workspace:*",
         "zod": "^4.6.7",
       },
       "devDependencies": {
@@ -422,6 +426,7 @@
       "devDependencies": {
         "@nuxt/module-builder": "^1.0.4",
         "@nuxt/schema": "^4.7.1",
+        "@senly/provider": "workspace:*",
         "@types/pg": "^8.23.1",
         "nitro": "3.0.261221-rc",
         "nitropack": "^2.14.0",
@@ -435,6 +440,35 @@
       "peerDependencies": {
         "nuxt": "^4.7.0",
       },
+    },
+    "packages/provider": {
+      "name": "@senly/provider",
+      "version": "0.2.1",
+      "dependencies": {
+        "@senly/errors": "workspace:*",
+        "@senly/logger": "workspace:*",
+        "@senly/shared": "workspace:*",
+        "@senly/std-env": "workspace:*",
+        "better-call": "1.4.5",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@solana-program/token": "0.18.0",
+        "@solana/kit": "8.6.0",
+        "@types/bun": "^1.5.0",
+        "typescript": "7.0.2",
+        "viem": "2.58.15",
+      },
+      "peerDependencies": {
+        "@solana-program/token": "^0.18.0",
+        "@solana/kit": "^8.6.0",
+        "viem": "^2.58.10",
+      },
+      "optionalPeers": [
+        "@solana-program/token",
+        "@solana/kit",
+        "viem",
+      ],
     },
     "packages/react": {
       "name": "@senly/react",
@@ -523,6 +557,7 @@
         "@senly/errors": "workspace:*",
         "@senly/logger": "workspace:*",
         "@senly/machines": "workspace:*",
+        "@senly/provider": "workspace:*",
         "@senly/redis": "workspace:*",
         "@senly/schema": "workspace:*",
         "@senly/shared": "workspace:*",
@@ -568,25 +603,19 @@
         "@aws-sdk/client-s3": "^3.1162.0",
         "@aws-sdk/s3-request-presigner": "^3.1162.0",
         "@opentelemetry/api": "^1.9.0",
-        "@solana-program/token": "^0.18.0",
-        "@solana/kit": "^8.6.0",
         "bullmq": "^6.7.0",
         "ioredis": "^6.2.0",
         "mysql2": "^3.25.0",
         "pg": "^8.23.1",
-        "viem": "^2.58.10",
       },
       "optionalPeers": [
         "@aws-sdk/client-s3",
         "@aws-sdk/s3-request-presigner",
         "@opentelemetry/api",
-        "@solana-program/token",
-        "@solana/kit",
         "bullmq",
         "ioredis",
         "mysql2",
         "pg",
-        "viem",
       ],
     },
     "packages/shared": {
@@ -632,6 +661,7 @@
         "@lezer/common": "^1.5.5",
         "@lezer/highlight": "^1.2.5",
         "@senly/billing-core": "workspace:*",
+        "@senly/provider": "workspace:*",
         "@senly/redis": "workspace:*",
         "@senly/ui": "workspace:*",
         "@tanstack/react-hotkeys": "^0.26.0",
@@ -1943,6 +1973,8 @@
     "@senly/mcp": ["@senly/mcp@workspace:packages/mcp"],
 
     "@senly/nuxt": ["@senly/nuxt@workspace:packages/nuxt"],
+
+    "@senly/provider": ["@senly/provider@workspace:packages/provider"],
 
     "@senly/react": ["@senly/react@workspace:packages/react"],
 

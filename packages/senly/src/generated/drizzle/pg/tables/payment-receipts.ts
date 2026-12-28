@@ -143,6 +143,11 @@ export const paymentReceiptSchema: any = pgTable(
 			table.payerRemovedAt,
 			table.updatedAt,
 		),
+		index("payment_receipts_network_transaction_account_idx").on(
+			table.network,
+			table.providerTransactionId,
+			table.account,
+		),
 		uniqueIndex("payment_receipts_provider_network_receipt_idx").on(
 			table.provider,
 			table.network,

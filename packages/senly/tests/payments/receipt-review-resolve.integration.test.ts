@@ -1,7 +1,10 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-
+import {
+	amountMatchKey,
+	createEvmTwin,
+	EVM_PROVIDER_ID,
+	findEvmNetworkById,
+	type StablecoinTwinTransfer,
+} from "@senly/provider/stablecoins";
 import { Currency } from "@senly/shared";
 import {
 	afterAll,
@@ -28,13 +31,7 @@ import {
 	RELOCATED_TRANSFER_CONFLICT_CODE,
 	RELOCATED_TRANSFER_REVIEW_REASON,
 } from "@/core/payments/relocated-transfer";
-import {
-	amountMatchKey,
-	createEvmTwin,
-	EVM_PROVIDER_ID,
-	findEvmNetworkById,
-	type StablecoinTwinTransfer,
-} from "@/core/providers/stablecoins";
+import type { NeutralJobDependencies } from "@/core/queue/workers/neutral-payment-jobs";
 import {
 	handleObserve,
 	handleReceiptRecheck,
@@ -52,6 +49,7 @@ import type {
 } from "@/core/types/queues.interface";
 import type { Metadata } from "@/core/utils/metadata";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { runDoctorReceiptsCheck } from "@/test-support/doctor-receipts";
 import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -59,9 +57,6 @@ import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
-
-import type { Database } from "../../../cli/src/commands/database";
-import { runChecks } from "../../../cli/src/commands/doctor";
 
 const skip = integrationUnavailableReason();
 const BASE_URL = "https://merchant.example.com";
@@ -93,58 +88,6 @@ const fixedClock = (at: Date) => ({
 	now: () => new Date(at.getTime()),
 	testClockId: null,
 });
-
-const runDoctorReceiptsCheck = async (
-	kit: TestDatabase,
-	referenceNow: Date,
-) => {
-	const dir = await mkdtemp(join(tmpdir(), "senly-doctor-receipt-resolve-"));
-	const registryModule = resolve(
-		import.meta.dirname,
-		"../../src/schema-registry/index.ts",
-	);
-	try {
-		await writeFile(
-			join(dir, "billing.ts"),
-			`import { compileSenlySchemaAtVersion } from ${JSON.stringify(registryModule)};\nexport const billing = { $schema: compileSenlySchemaAtVersion("2026-11-26"), options: { database: {} } };\n`,
-		);
-		const db: Database = {
-			dialect: "postgres",
-			query: async (sql, params) => {
-				const result = await kit.pool.query(
-					sql,
-					params ? [...params] : undefined,
-				);
-				return { rows: result.rows };
-			},
-			withConnection: async (fn) =>
-				fn(async (sql, params) => {
-					const result = await kit.pool.query(
-						sql,
-						params ? [...params] : undefined,
-					);
-					return { rows: result.rows };
-				}),
-			close: async () => {},
-		};
-		const checks = await runChecks({
-			cwd: dir,
-			config: join(dir, "billing.ts"),
-			deps: {
-				openDatabase: async () => db,
-				now: referenceNow,
-			},
-		});
-		expect(checks.find((check) => check.id === "schema")?.status).toBe("pass");
-		const receiptsCheck = checks.find((check) => check.id === "receipts");
-		if (!receiptsCheck) {
-			throw new Error("doctor did not return a receipts check");
-		}
-		return receiptsCheck;
-	} finally {
-		await rm(dir, { recursive: true, force: true });
-	}
-};
 
 describe.skipIf(skip !== null)(
 	"payment receipt review, resolve, and reassign_credit endpoints (real PostgreSQL)",
@@ -501,6 +444,32 @@ describe.skipIf(skip !== null)(
 			},
 		);
 
+		test("credit and replay keep the original provider of a non-Daraja receipt", async () => {
+			const customer = await createCustomer("credit-provider");
+			const receipt = await insertReceipt({ amount: 2_500 });
+			const id = addPrefix("payment_receipts", receipt.id);
+			const credit = () =>
+				apiRequest("POST", `/payment_receipts/${id}/credit`, {
+					body: { customer: customer.id },
+				});
+			const first = await credit();
+			expect(first.status).toBe(200);
+			const transaction =
+				await kit.internalAdapter.findTransactionByProviderReference({
+					provider: receipt.provider,
+					reference: receipt.provider_transaction_id,
+				});
+			expect(transaction?.payment_provider).toBe(receipt.provider);
+			expect((await credit()).json).toMatchObject({ id });
+			expect(
+				await readCustomerBalance(
+					getAdapterOperations(kit.adapter),
+					customer.id,
+					Currency.USD,
+				),
+			).toBe(2_500);
+		});
+
 		test("replaying the same Idempotency-Key returns the same response with no second effect", async () => {
 			const customer = await createCustomer("idempotent");
 			const receipt = await insertReceipt({ amount: 2_500 });
@@ -526,6 +495,15 @@ describe.skipIf(skip !== null)(
 			expect(first.status).toBe(200);
 			expect(replay.status).toBe(200);
 			expect(replay.json).toEqual(first.json);
+			const credited = await apiRequest(
+				"POST",
+				`/payment_receipts/${receiptId}/credit`,
+				{
+					body: { customer: customer.id },
+				},
+			);
+			expect(credited.status).toBe(200);
+			expect(credited.json).toMatchObject({ id: receiptId });
 
 			const balance = await readCustomerBalance(
 				getAdapterOperations(kit.adapter),
@@ -1555,7 +1533,7 @@ describe.skipIf(skip !== null)(
 				pluginEvents: {},
 				logger: silentLogger,
 			});
-			const workerDeps = {
+			const workerDeps: NeutralJobDependencies = {
 				context: twinContext,
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,

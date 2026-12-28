@@ -27,6 +27,7 @@ import {
 } from "../lib/domain-format";
 import { TRANSACTION_STATUS_LABELS } from "../lib/domain-labels";
 import { paymentIntentStatusLabel } from "../routes/payment-intents/format";
+import { TRANSACTION_FLOW_COLUMNS } from "../routes/transactions/channel";
 import { DeliveryStatusBadge } from "./delivery-columns";
 import type { DomainColumn } from "./domain-columns";
 import { cellClassName, headerClassName } from "./domain-columns";
@@ -455,11 +456,14 @@ export const PAYMENT_INTENT_TABLE_COLUMNS = withIdColumn(
 );
 
 export const TRANSACTION_TABLE_COLUMNS = withIdColumn(
-	withSortKeys(TRANSACTION_COLUMNS, {
-		status: "status",
-		amount: "amount",
-		created: "created",
-	}),
+	withSortKeys<TransactionSummary>(
+		[...TRANSACTION_COLUMNS, ...TRANSACTION_FLOW_COLUMNS],
+		{
+			status: "status",
+			amount: "amount",
+			created: "created",
+		},
+	),
 	(transaction) => transaction.id,
 );
 

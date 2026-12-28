@@ -1,6 +1,7 @@
 import { buildSchema, generateSQL } from "@senly/schema/engine";
 import { describe, expect, it } from "vitest";
 
+import { senlyTables } from "@/core/db/schema";
 import { pluginSchemasToSchemaPlugins } from "@/core/plugins/schema-bridge";
 import { splitsErrors } from "@/core/plugins/splits/errors";
 import { splitsEvents } from "@/core/plugins/splits/events";
@@ -15,8 +16,26 @@ describe("splits schema, options, errors, and events", () => {
 		const plugins = pluginSchemasToSchemaPlugins([
 			{ id: "splits", schema: { tables: splitsTables } },
 		]);
-		const schema = buildSchema({ tables: {}, plugins });
+		const schema = buildSchema({ tables: senlyTables, plugins });
 
+		const guarded = schema.tables
+			.filter(
+				(t) =>
+					t.name.startsWith("split_") &&
+					t.foreignKeys.some(
+						(k) =>
+							k.references.table === "currencies" &&
+							k.columns[0]?.name === "currency",
+					),
+			)
+			.map((t) => t.name)
+			.sort();
+		expect(guarded).toEqual([
+			"split_ledger_entries",
+			"split_payouts",
+			"split_refund_receipts",
+			"split_rules",
+		]);
 		for (const dialect of ["postgres", "mysql"] as const) {
 			const { sql } = generateSQL({ dialect, schema });
 			const joined = sql.join("\n");

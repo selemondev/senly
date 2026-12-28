@@ -79,8 +79,8 @@ describe("formatMoney", () => {
 		expect(formatMoney(1999, "JPY")).toBe("¥1,999");
 	});
 
-	it("still scales an unformattable code instead of printing the integer", () => {
-		expect(formatMoney(1999, "US")).toBe("19.99 US");
+	it("labels the stored units when the currency is unknown", () => {
+		expect(formatMoney(1999, "US")).toBe("1999 US (minor units)");
 	});
 });
 

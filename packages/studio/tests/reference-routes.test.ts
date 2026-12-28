@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { DEFAULT_VERSION } from "@senly/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createReferenceLane } from "../src/lanes/reference";
@@ -160,7 +161,8 @@ describe("studio reference api routes", () => {
 		// SAFETY: GET /api/studio/reference/versions answers a JSON-serialized ApiVersionList on HTTP 200.
 		const body = (await response.json()) as ApiVersionList;
 		expect(body.versions).toContain("2026-11-26");
-		expect(body.current).toBe("2026-11-26");
+		expect(body.versions).toContain(DEFAULT_VERSION);
+		expect(body.current).toBe(DEFAULT_VERSION);
 	});
 
 	it("rejects a version the schema registry does not know", async () => {

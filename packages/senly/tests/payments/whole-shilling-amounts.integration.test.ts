@@ -9,21 +9,18 @@ import {
 	Price,
 	Product,
 } from "@senly/shared";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
-import * as simulatorFetch from "@/core/providers/daraja/simulator/fetch";
 import { priceCreateSchema } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
-import {
-	createTestClockApp,
-	testClockUnavailable,
-} from "@/test-support/test-clock-harness";
+import { testClockUnavailable } from "@/test-support/test-clock-harness";
+
+import { createClockBillingApp } from "../subscriptions/clock-prompts";
 
 const skip = testClockUnavailable();
-const realCreateSimulatorFetch = simulatorFetch.createSimulatorFetch;
 const START = new Date("2030-01-01T00:00:00Z");
 const PHONE = "+254708000001";
 
@@ -36,7 +33,6 @@ type ErrorBody = {
 	};
 };
 type Intent = { id: string; status: string; amount: number };
-type StkRequest = { Amount: number };
 
 describe.skipIf(skip !== null)(
 	"payments refuse amounts that are not whole shillings (real PostgreSQL + Redis + worker)",
@@ -44,21 +40,12 @@ describe.skipIf(skip !== null)(
 		let app: TestClockApp;
 		let customerId: string;
 		let methodId: string;
-		const stkRequests: StkRequest[] = [];
-		const spy = vi.spyOn(simulatorFetch, "createSimulatorFetch");
+		const stkAmounts: number[] = [];
 
 		beforeAll(async () => {
-			spy.mockImplementation((deps) => {
-				const inner = realCreateSimulatorFetch(deps);
-				return async (path, init) => {
-					if (path === "/mpesa/stkpush/v1/processrequest") {
-						// SAFETY: the Daraja client always sends a JSON string built from its STK payload.
-						stkRequests.push(JSON.parse(init?.body ?? "{}") as StkRequest);
-					}
-					return inner(path, init);
-				};
-			});
-			app = await createTestClockApp();
+			app = await createClockBillingApp(({ amount }) =>
+				stkAmounts.push(amount),
+			);
 			const clock = await app.clock("whole shillings", START);
 			const customer = await app.customer(clock.id, PHONE);
 			customerId = customer.id;
@@ -68,7 +55,7 @@ describe.skipIf(skip !== null)(
 				{
 					customer_id: customer.id,
 					phone_number: customer.phone_number,
-					provider: "DARAJA",
+					provider: "daraja",
 				},
 			);
 			expect(method.status, JSON.stringify(method.json)).toBe(201);
@@ -77,7 +64,6 @@ describe.skipIf(skip !== null)(
 
 		afterAll(async () => {
 			await app?.teardown();
-			spy.mockRestore();
 		}, 120_000);
 
 		const count = async (table: "payment_intents" | "ledger_entries") =>
@@ -90,7 +76,7 @@ describe.skipIf(skip !== null)(
 		const snapshot = async () => ({
 			intents: await count("payment_intents"),
 			ledger: await count("ledger_entries"),
-			stk: stkRequests.length,
+			stk: stkAmounts.length,
 		});
 
 		const createIntent = (amount: number) =>
@@ -99,7 +85,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				customer_id: customerId,
 				phone_number: PHONE,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 
 		const intentRow = async (id: string) =>
@@ -129,7 +115,7 @@ describe.skipIf(skip !== null)(
 		test("charges KES 1 for 100 minor units and posts exactly 100 to the ledger, with no credits", async () => {
 			const created = await createIntent(100);
 			expect(created.status, JSON.stringify(created.json)).toBe(201);
-			const before = stkRequests.length;
+			const before = stkAmounts.length;
 
 			const confirmed = await app.request(
 				"POST",
@@ -143,9 +129,7 @@ describe.skipIf(skip !== null)(
 				(intent) => intent.status === PaymentIntentStatus.SUCCEEDED,
 			);
 			expect(settled.amount).toBe(100);
-			expect(stkRequests.slice(before)).toEqual([
-				expect.objectContaining({ Amount: 1 }),
-			]);
+			expect(stkAmounts.slice(before)).toEqual([1]);
 
 			const { rows } = await app.database.pool.query<{
 				account: string;
@@ -191,7 +175,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: PHONE,
 					customer_id: customerId,
-					provider: "DARAJA",
+					provider: "daraja",
 				},
 				{ receivedPayment: true },
 			);
@@ -356,7 +340,7 @@ describe.skipIf(skip !== null)(
 			await app.request("POST", `/invoices/${draft.json.id}/finalize`, {
 				auto_advance: false,
 			});
-			const before = stkRequests.length;
+			const before = stkAmounts.length;
 
 			const paid = await app.request("POST", `/invoices/${draft.json.id}/pay`, {
 				payment_method_id: methodId,
@@ -365,12 +349,10 @@ describe.skipIf(skip !== null)(
 
 			expect(paid.status, JSON.stringify(paid.json)).toBe(200);
 			await app.waitFor(
-				async () => stkRequests.length,
+				async () => stkAmounts.length,
 				(length) => length > before,
 			);
-			expect(stkRequests.slice(before)).toEqual([
-				expect.objectContaining({ Amount: 30 }),
-			]);
+			expect(stkAmounts.slice(before)).toEqual([30]);
 			const invoice = await app.waitFor(
 				async () =>
 					(

@@ -66,7 +66,7 @@ import {
 	fill,
 	portalNextCharge,
 	type CustomerPortalMethodConfirmation,
-	validateMobileMoneyPhone,
+	validatePortalPhone,
 	portalPeriodLine,
 	portalPlanAction,
 	portalPlanActionAriaLabel,
@@ -227,6 +227,7 @@ type CustomerPortalProps = CustomerPortalBaseProps &
 type CustomerPortalPending = CustomerPortalClientSnapshot["pending"];
 
 type PortalAddMethodFlow = {
+	quote?: { label: string; amount: string } | undefined;
 	confirmation: CustomerPortalMethodConfirmation | null;
 	add: (phone: string) => void;
 	dismiss: () => void;
@@ -341,12 +342,10 @@ function AddMethod({
 			onSubmit={(event) => {
 				event.preventDefault();
 				if (busy) return;
-				const message = validateMobileMoneyPhone(
+				const message = validatePortalPhone(
 					value,
-					"mpesa",
 					CHECKOUT_DEFAULTS.requiredMessage,
-					CHECKOUT_DEFAULTS.invalidMessage,
-					CHECKOUT_DEFAULTS.kenyanPhoneMessage,
+					labels.phoneInvalid,
 				);
 				setError(message);
 				if (message) {
@@ -356,6 +355,11 @@ function AddMethod({
 				flow.add(value);
 			}}
 		>
+			{flow.quote ? (
+				<p className="senly-customer-portal__muted">
+					{flow.quote.label} · {flow.quote.amount}
+				</p>
+			) : null}
 			<label className="senly-customer-portal__label">
 				{labels.phoneNumberLabel}
 				<input
@@ -364,7 +368,6 @@ function AddMethod({
 					type="tel"
 					autoComplete="tel"
 					inputMode="tel"
-					placeholder={CHECKOUT_DEFAULTS.phonePlaceholder}
 					value={value}
 					aria-invalid={error ? true : undefined}
 					aria-describedby={error ? errorId : undefined}
@@ -1358,9 +1361,9 @@ function PortalContent({
 							/>
 						))}
 					</ul>
-					{addMethodFlow && group.currency === "KES" ? addMethodControl : null}
 				</section>
 			))}
+			{methodGroups.length > 0 ? addMethodControl : null}
 			{mobileMoney && methodGroups.length === 0 ? (
 				<div className="senly-customer-portal__stack">
 					<p className="senly-customer-portal__empty">
@@ -1889,9 +1892,10 @@ function CustomerPortal({ client, customer, ...rest }: CustomerPortalProps) {
 			pending={snapshot.pending}
 			actionError={snapshot.actionError}
 			addMethodFlow={
-				rest.onAddPaymentMethod
+				rest.onAddPaymentMethod || data.phoneConfirmation === null
 					? undefined
 					: {
+							quote: data.phoneConfirmation,
 							confirmation: snapshot.methodConfirmation,
 							add: (phone) => void client.addPaymentMethod(phone),
 							dismiss: client.dismissMethodConfirmation,

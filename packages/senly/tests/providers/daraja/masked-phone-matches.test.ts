@@ -1,10 +1,9 @@
-import { describe, expect, test } from "vitest";
-
 import {
 	comparePhones,
 	hashedMsisdnMatches,
 	maskedPhoneMatches,
-} from "@/core/providers/daraja/utils";
+} from "@senly/provider/daraja/protocol";
+import { describe, expect, test } from "vitest";
 
 describe("maskedPhoneMatches", () => {
 	test.each([

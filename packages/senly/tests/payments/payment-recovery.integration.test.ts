@@ -1,744 +1,393 @@
-import { setDefaultTimeout } from "bun:test";
+import { randomUUID } from "node:crypto";
 
-import {
-	CheckoutSessionMode,
-	CheckoutSessionStatus,
-	CollectionMethod,
-	Currency,
-	InvoiceStatus,
-	PaymentIntentStatus,
-	Price,
-	Product,
-} from "@senly/shared";
-import {
-	afterAll,
-	afterEach,
-	beforeAll,
-	beforeEach,
-	describe,
-	expect,
-	test,
-	vi,
-} from "vitest";
+import { describe, expect, test, afterEach, vi } from "vitest";
 
-import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
-import type { RateLimitResult } from "@/core/api/middlewares/rate-limit";
-import { payCheckoutSessionByPublicToken } from "@/core/api/routes/checkout-sessions/index";
-import { initiatePaymentByToken } from "@/core/api/routes/pay";
-import {
-	confirmPaymentIntent,
-	updatePaymentIntent,
-} from "@/core/api/routes/payment-intents/index";
+import { startInvoiceTokenPayment } from "@/core/api/routes/pay/index";
+import { collectCheckoutPayment } from "@/core/checkout/configured-payment";
 import { stripPrefix } from "@/core/db/utils";
-import { processStkCallback } from "@/core/providers/daraja/process";
-import { createQueues } from "@/core/queue/queues/queue.config";
 import {
-	handlePaymentCallbackDurable,
-	handlePaymentInitiation,
-	handlePaymentStatusCheck,
-} from "@/core/queue/workers/payments";
+	handleAttemptCheck,
+	handleAttemptSend,
+} from "@/core/queue/workers/neutral-payment-jobs";
 import {
 	discountCreateRequestSchema,
-	priceCreateSchema,
 	productCreateRequestSchema,
+	priceCreateSchema,
 } from "@/core/schemas";
-import type { PaymentContext } from "@/core/types/context";
-import type {
-	InternalQueues,
-	PaymentStatusCheckJobData,
-} from "@/core/types/queues.interface";
-import type { RateLimiters } from "@/core/types/redis";
-import { DEFAULT_VERSION } from "@/core/utils/version";
-import {
-	createPassThroughBreakers,
-	testDarajaAdapterFor,
-} from "@/test-support/daraja";
-import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
-import type {
-	DirectEndpoint,
-	DirectEndpointInput,
-} from "@/test-support/direct-endpoint";
-import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
-import type { TestDatabase } from "@/test-support/pg-harness";
-import {
-	createTestDatabase,
-	integrationUnavailableReason,
-} from "@/test-support/pg-harness";
-import type { TestRedis } from "@/test-support/redis-harness";
-import { createTestRedis } from "@/test-support/redis-harness";
+import { integrationUnavailableReason } from "@/test-support/pg-harness";
 
-const skip = integrationUnavailableReason();
+import { callbackFixture } from "./attempt-dual-write/callback-fixture";
+import {
+	AMOUNT,
+	setupPromptMerchant,
+} from "./attempt-dual-write/configured-stk";
+import {
+	acceptedPush,
+	stkCallbackBody,
+} from "./attempt-dual-write/stk-harness";
 
-describe.skipIf(skip !== null)(
-	"payment recovery on the pay routes (real PostgreSQL + Redis)",
+describe.skipIf(integrationUnavailableReason() !== null)(
+	"payment recovery on PostgreSQL and Redis",
 	() => {
-		setDefaultTimeout(60_000);
-		let kit: TestDatabase;
-		let redis: TestRedis;
-		let queues: InternalQueues;
-		let context: PaymentContext;
-
-		beforeAll(async () => {
-			kit = await createTestDatabase();
-			redis = await createTestRedis();
-			stubDarajaCollectEnv();
-			queues = createQueues({
-				connection: redis.connection,
-				prefix: `test-pay-recovery-${Math.trunc(process.hrtime()[1]).toString(36)}`,
-			});
-			context = partialFake<PaymentContext & { requestId: string }>({
-				options: { version: DEFAULT_VERSION },
-				version: DEFAULT_VERSION,
-				appName: "test",
-				baseURL: "https://merchant.example.com",
-				tunnelURL: "",
-				adapter: kit.adapter,
-				internalAdapter: kit.internalAdapter,
-				internalQueues: queues,
-				paymentRegistry: createTestPaymentRegistry(),
-				runtimeEvents: { emit: <T>(value: T) => value },
-				plugins: [],
-				pluginEvents: {},
-				requestId: "req_pay_recovery",
-				logger: {
-					info: () => {},
-					warn: () => {},
-					error: () => {},
-				},
-			});
-		}, 120_000);
-
-		afterAll(async () => {
-			vi.unstubAllEnvs();
-			await Promise.allSettled(
-				Object.values(queues ?? {}).map((queue) => queue.close()),
-			);
-			await redis?.teardown();
-			await kit?.teardown();
-		});
-
-		beforeEach(async () => {
-			await kit.reset();
-			await Promise.all(
-				Object.values(queues).map((queue) => queue.obliterate({ force: true })),
-			);
-		});
-
+		const merchant = callbackFixture();
 		afterEach(() => {
 			vi.restoreAllMocks();
 		});
-
-		let seq = 0;
-		const seedCustomer = async () => {
-			seq += 1;
-			return kit.internalAdapter.createCustomer({
-				email: `pay-recovery-${Date.now()}-${seq}@example.com`,
-				first_name: "Wanjiru",
-				phone_number: `+2547${String(seq).padStart(8, "0")}`,
-			});
-		};
-
-		const seedOpenInvoice = async (customerId: string, total: number) => {
-			const invoice = await kit.internalAdapter.createInvoice({
-				currency: "KES",
-				customer_id: customerId,
-				collection_method: CollectionMethod.SEND_INVOICE,
-			});
-			await kit.pool.query(
-				`update invoices
-				   set status = 'OPEN', subtotal = $1, total = $1, amount_due = $1,
-				       finalized_at = now(), updated_at = now(),
-				       number = 'INV-' || upper(right(replace(id::text, '-', ''), 12))
-				 where id = $2`,
-				[total, stripPrefix(invoice.id)],
-			);
-			const { rows } = await kit.pool.query<{ number: string }>(
-				"select number from invoices where id = $1",
-				[stripPrefix(invoice.id)],
-			);
-			return { id: stripPrefix(invoice.id), number: rows[0]!.number };
-		};
-
-		const seedCheckoutSession = async (unitAmount: number) => {
-			const customer = await seedCustomer();
-			const product = await kit.internalAdapter.createProduct(
-				productCreateRequestSchema.parse({
-					name: `Pack ${Date.now()}-${seq}`,
-					type: Product.SERVICE,
-				}),
-			);
-			const price = await kit.internalAdapter.createPrice(
-				priceCreateSchema.parse({
-					product_id: product.id,
-					unit_amount: unitAmount,
-					currency: Currency.KES,
-					type: Price.ONE_TIME,
-				}),
-			);
-			const session = await kit.internalAdapter.createCheckoutSession({
-				currency: "KES",
-				mode: CheckoutSessionMode.PAYMENT,
-				customer_id: stripPrefix(customer.id),
-				customer_email: customer.email,
-				success_url: "/billing/success",
-				cancel_url: "/billing/cancel",
-				line_items: [{ price_id: stripPrefix(price.id), quantity: 1 }],
-				metadata: { _senly_benefit_ids: [] },
-			});
-			return { customer, session };
-		};
-
-		const passthrough = createPaymentMiddleware(
-			async (): Promise<RateLimitResult> => ({}),
-		);
-		const rateLimiters: RateLimiters = {
-			read: passthrough,
-			create: passthrough,
-			update: passthrough,
-			delete: passthrough,
-			validate: passthrough,
-		};
-		const routeContext = (): PaymentContext => ({
-			...context,
-			secret: "whsec_test",
-			options: {
-				...context.options,
-				redis: partialFake<NonNullable<PaymentContext["options"]["redis"]>>({
-					consumeAll: async (buckets) =>
-						buckets.map(() => ({
-							admitted: true,
-							count: 0,
-							remaining: 1,
-							reset: Date.now(),
-						})),
-				}),
-			},
-		});
-		const callRoute = async (
-			endpoint: DirectEndpoint,
-			input: DirectEndpointInput,
-		) => {
-			try {
-				const value = await endpoint({
-					context: routeContext(),
-					...input,
-				});
-				return { ok: true as const, value };
-			} catch (error) {
-				return { ok: false as const, error };
-			}
-		};
-		const initiationJobsFor = async (intentId: string) => {
-			const attempts =
-				await kit.internalAdapter.listPaymentAttemptsForIntent(intentId);
-			const attemptIds = new Set(attempts.map((a) => stripPrefix(a.id)));
-			return (
-				await queues.payment.getJobs([
-					"waiting",
-					"delayed",
-					"prioritized",
-					"active",
-				])
-			).filter(
-				(job) =>
-					(job?.data.type === "attempt_send" &&
-						attemptIds.has(stripPrefix(job.data.data.attempt_id))) ||
-					(job?.data.type === "payment_initiation" &&
-						stripPrefix(job.data.data.payment_intent_id) ===
-							stripPrefix(intentId)),
-			);
-		};
-		const failNextEnqueue = () =>
-			vi
-				.spyOn(queues.payment, "add")
-				.mockRejectedValueOnce(new Error("Connection is closed."));
-		const capturedMinor = async () => {
-			const { rows } = await kit.pool.query<{ total: string | null }>(
-				`select sum(amount)::text as total from ledger_entries
-				  where source_type = 'payment_intent' and account = 'PROVIDER_CLEARING' and direction = 'DEBIT'`,
-			);
-			return Number(rows[0]?.total ?? 0);
-		};
-
-		test("a pay-link payment whose enqueue failed queues a prompt when the customer taps Pay again", async () => {
-			const customer = await seedCustomer();
-			const invoice = await seedOpenInvoice(customer.id, 1_000);
-			await kit.pool.query(
-				"update invoices set payment_token = 'paytok_recovery' where id = $1",
-				[invoice.id],
-			);
-			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
-			const payRoute = initiatePaymentByToken(rateLimiters) as DirectEndpoint;
-			const pay = () =>
-				callRoute(payRoute, {
-					method: "POST",
-					params: { token: "paytok_recovery" },
-					body: { phone_number: "0712345678" },
-					request: new Request(
-						"https://merchant.example.com/pay/paytok_recovery",
-						{ method: "POST" },
-					),
-				});
-
-			failNextEnqueue();
-			const first = await pay();
-			const second = await pay();
-			const { rows } = await kit.pool.query<{ id: string; status: string }>(
-				"select id, status from payment_intents where invoice_id = $1 order by created_at",
-				[invoice.id],
-			);
-			const intentId = rows.at(-1)!.id;
-
-			expect({
-				firstOk: first.ok,
-				secondOk: second.ok,
-				intents: rows.map((row) => row.status),
-				queuedPrompts: (await initiationJobsFor(intentId)).length,
-			}).toEqual({
-				firstOk: false,
-				secondOk: true,
-				intents: [PaymentIntentStatus.CANCELED, PaymentIntentStatus.PROCESSING],
-				queuedPrompts: 1,
-			});
-		});
-
-		test("a checkout payment whose enqueue failed queues a prompt when the customer taps Pay again", async () => {
-			const { session } = await seedCheckoutSession(1_000);
-			const token = session.public_token!;
-			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
-			const payRoute = payCheckoutSessionByPublicToken(
-				rateLimiters,
-			) as DirectEndpoint;
-			const pay = () =>
-				callRoute(payRoute, {
-					method: "POST",
-					params: { token },
-					body: { phone_number: "0712345678" },
-					request: new Request(
-						`https://merchant.example.com/checkout/sessions/public/${token}/pay`,
-						{ method: "POST" },
-					),
-				});
-
-			failNextEnqueue();
-			const first = await pay();
-			const second = await pay();
-			const current = await kit.internalAdapter.findCheckoutSessionById(
-				stripPrefix(session.id),
-			);
-			const intentId = current!.payment_intent_id!;
-			const { rows } = await kit.pool.query<{ status: string }>(
-				"select status from payment_intents where metadata->>'checkout_session_id' = $1 order by created_at",
-				[session.id],
-			);
-
-			expect({
-				firstOk: first.ok,
-				secondOk: second.ok,
-				intents: rows.map((row) => row.status),
-				queuedPrompts: (await initiationJobsFor(intentId)).length,
-			}).toEqual({
-				firstOk: false,
-				secondOk: true,
-				intents: [PaymentIntentStatus.CANCELED, PaymentIntentStatus.PROCESSING],
-				queuedPrompts: 1,
-			});
-		});
-
-		test("the captured amount equals the amount the customer was prompted for and paid", async () => {
-			const customer = await seedCustomer();
-			const intent = await kit.internalAdapter.createPaymentIntent({
-				amount: 1_000,
-				currency: Currency.KES,
-				phone_number: "+254712345678",
-				customer_id: customer.id,
-				provider: "DARAJA",
-			});
-			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
-			const confirmRoute = confirmPaymentIntent(rateLimiters) as DirectEndpoint;
-			const confirm = (key: string) =>
-				callRoute(confirmRoute, {
-					params: { id: intent.id },
-					query: {},
-					body: {},
-					headers: { "idempotency-key": key },
-				});
-			const realAdd = queues.payment.add.bind(queues.payment);
-			vi.spyOn(queues.payment, "add").mockImplementationOnce(
-				async (...args: Parameters<typeof realAdd>) => {
-					await realAdd(...args);
-					throw new Error("Command timed out");
-				},
-			);
-
-			const firstConfirm = await confirm("confirm-1");
-			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
-			const updateRoute = updatePaymentIntent(rateLimiters) as DirectEndpoint;
-			const edit = await callRoute(updateRoute, {
-				params: { id: intent.id },
-				body: { amount: 1_500 },
-			});
-			const secondConfirm = await confirm("confirm-2");
-
-			const breakers = createPassThroughBreakers();
-			const pushed: number[] = [];
-			const daraja = testDarajaAdapterFor({
-				stkPush: async ({ amount }: { amount: number }) => {
-					pushed.push(amount);
-					return {
-						MerchantRequestID: `mr_${pushed.length}`,
-						CheckoutRequestID: `ws_CO_${pushed.length}`,
-						ResponseCode: "0",
-						ResponseDescription: "Accepted",
-						CustomerMessage: "Accepted",
-					};
-				},
-				stkQuery: async ({
-					checkout_request_id,
-				}: {
-					checkout_request_id: string;
-				}) => ({
-					ResponseCode: "0",
-					ResponseDescription: "accepted",
-					MerchantRequestID: checkout_request_id.replace("ws_CO_", "mr_"),
-					CheckoutRequestID: checkout_request_id,
-					ResultCode: "0",
-					ResultDesc: "The service request is processed successfully.",
-				}),
-			});
-			const jobs = async (type: string) =>
-				(await queues.payment.getJobs(["waiting", "delayed", "prioritized"]))
-					.filter((job) => job?.data.type === type)
-					.sort((a, b) => a!.timestamp - b!.timestamp);
-			const drainCallbacks = async () => {
-				for (const job of await jobs("callback")) {
-					await job!.remove();
-					await handlePaymentCallbackDurable(
-						job!.data.data,
-						context,
-						kit.internalAdapter,
-						kit.adapter,
-						DEFAULT_VERSION,
-						{ queues, breakers, darajaAdapterFor: daraja },
-					);
-				}
-			};
-
-			for (const job of await jobs("attempt_send")) {
-				const attempt = await kit.internalAdapter.findPaymentAttempt(
-					job!.data.data.attempt_id,
+		test.each(["invoice", "standalone"] as const)(
+			"an unrelated checkout ID in %s metadata cannot divert the payment",
+			async (kind) => {
+				const h = merchant();
+				const phone = "+254712345678";
+				const invoice = kind === "invoice" ? await h.openInvoice(phone) : null;
+				const id = invoice
+					? await h.payOpenInvoice(invoice.invoiceId, invoice.methodId)
+					: await h.createIntent(phone);
+				if (!invoice) await h.confirm(id);
+				const store = h.db.internal;
+				const customer = await store.findCustomerById(
+					(await h.intentOf(id)).customer_id,
 				);
-				if (!attempt) continue;
-				const pi = await kit.internalAdapter.findPaymentIntentById(
-					attempt.payment_intent_id,
+				if (!customer) throw new Error("Missing customer");
+				const product = await store.createProduct(
+					productCreateRequestSchema.parse({
+						name: `Separate course ${kind}`,
+						type: "service",
+					}),
 				);
-				if (!pi) continue;
-				await handlePaymentInitiation(
-					{
-						payment_intent_id: pi.id,
-						provider: attempt.provider,
-						provider_account_id: attempt.account,
-						amount: attempt.amount,
-						currency: pi.currency,
-						initiation_attempt: attempt.id,
-					},
-					context,
-					kit.internalAdapter,
-					queues,
-					breakers,
-					daraja,
+				const price = await store.createPrice(
+					priceCreateSchema.parse({
+						product_id: product.id,
+						unit_amount: AMOUNT,
+						currency: "KES",
+						type: "ONE_TIME",
+					}),
 				);
-			}
-			for (const [index, amount] of pushed.entries()) {
-				await processStkCallback(context, {
-					Body: {
-						stkCallback: {
-							MerchantRequestID: `mr_${index + 1}`,
-							CheckoutRequestID: `ws_CO_${index + 1}`,
-							ResultCode: 0,
-							ResultDesc: "The service request is processed successfully.",
-							CallbackMetadata: {
-								Item: [
-									{ Name: "Amount", Value: amount / 100 },
-									{ Name: "MpesaReceiptNumber", Value: `TKPAY10AB${index}` },
-									{ Name: "TransactionDate", Value: 20261105120000 },
-									{ Name: "PhoneNumber", Value: 254712345678 },
-								],
-							},
-						},
-					},
-				});
-			}
-			await drainCallbacks();
-			for (const job of await jobs("status_check")) {
-				// SAFETY: jobs("status_check") only returns status_check jobs whose payload is PaymentStatusCheckJobData.
-				const statusCheckData = job!.data.data as PaymentStatusCheckJobData;
-				await handlePaymentStatusCheck(
-					statusCheckData,
-					context,
-					kit.internalAdapter,
-					queues,
-					breakers,
-					daraja,
-				);
-			}
-			await drainCallbacks();
-
-			expect({
-				firstConfirmOk: firstConfirm.ok,
-				editOk: edit.ok,
-				secondConfirmOk: secondConfirm.ok,
-				pushed,
-				status: (await kit.internalAdapter.findPaymentIntentById(intent.id))
-					?.status,
-				captured: await capturedMinor(),
-			}).toEqual({
-				firstConfirmOk: false,
-				editOk: true,
-				secondConfirmOk: true,
-				pushed: [1_500],
-				status: PaymentIntentStatus.SUCCEEDED,
-				captured: 1_500,
-			});
-		});
-
-		test("a late success on a superseded checkout payment is refunded", async () => {
-			const { customer, session } = await seedCheckoutSession(1_000);
-			const sessionId = stripPrefix(session.id);
-			const intentIds: string[] = [];
-			for (let i = 0; i < 2; i += 1) {
-				const intent = await kit.internalAdapter.createPaymentIntent({
-					amount: 1_000,
-					currency: Currency.KES,
-					phone_number: customer.phone_number ?? "+254700000000",
+				const session = await store.createCheckoutSession({
+					mode: "PAYMENT",
+					currency: "KES",
 					customer_id: stripPrefix(customer.id),
-					provider: "DARAJA",
-					metadata: { checkout_session_id: session.id },
+					customer_email: customer.email,
+					success_url: "/thanks",
+					cancel_url: "/cancel",
+					line_items: [{ price_id: stripPrefix(price.id), quantity: 1 }],
 				});
-				intentIds.push(stripPrefix(intent.id));
-			}
-			const [first, second] = intentIds;
-			if (!first || !second) {
-				throw new Error("Expected two payment intents");
-			}
-			await kit.internalAdapter.linkCheckoutSessionPaymentIntent(
-				sessionId,
-				null,
-				[],
-				first,
-				{ payment_intent_id: first, net_amount: 0, tax_amount: 0 },
-			);
-			await kit.pool.query(
-				"update payment_intents set status = 'FAILED' where id = $1",
-				[first],
-			);
-			await kit.internalAdapter.updatePaymentIntent(first, {
-				provider_transaction_id: `ws_CO_${first}`,
-			});
-			expect(
-				await kit.internalAdapter.linkCheckoutSessionPaymentIntent(
-					sessionId,
-					first,
-					[],
-					second,
-					{ payment_intent_id: second, net_amount: 0, tax_amount: 0 },
-				),
-			).toBeTruthy();
-			expect(
-				(await kit.internalAdapter.findCheckoutSessionById(sessionId))
-					?.metadata,
-			).toEqual(session.metadata);
-			await kit.pool.query(
-				"update payment_intents set status = 'PROCESSING' where id = $1",
-				[second],
-			);
-			await kit.internalAdapter.updatePaymentIntent(second, {
-				provider_transaction_id: `ws_CO_${second}`,
-			});
 
-			for (const intentId of [second, first, first]) {
-				await handlePaymentCallbackDurable(
+				await h.db.update(
+					"payment_intents",
 					{
-						provider: "DARAJA",
-						provider_account_id: "default",
-						payment_intent_id: intentId,
-						provider_transaction_id: `ws_CO_${intentId}`,
-						provider_event_id: `EVT_${intentId}`,
-						provider_event_payload_hash: `hash_${intentId}`,
-						result_code: 0,
-						result_description:
-							"The service request is processed successfully.",
-						amount: 1_000,
+						metadata: JSON.stringify({
+							checkout_session_id: invoice ? session.id : "ord_8842",
+						}),
 					},
-					context,
-					kit.internalAdapter,
-					kit.adapter,
-					DEFAULT_VERSION,
+					{ id: stripPrefix(id) },
 				);
-			}
+				const reference = "ws_CO_RECOVERY_" + kind;
+				h.pushPlans.push({ kind: "accept", checkoutRequestId: reference });
+				await h.runInitiations();
+				const receipt = invoice ? "TKRECOVER1" : "TKRECOVER2";
+				const body = stkCallbackBody(reference, 0, phone, receipt);
+				await h.deliverStkCallback(body);
+				await h.deliverStkCallback(body);
+				expect(await store.findCheckoutSessionById(session.id)).toMatchObject({
+					status: "OPEN",
+					payment_intent_id: null,
+				});
+				expect(await h.intentOf(id)).toMatchObject({
+					status: "SUCCEEDED",
+					amount_received: AMOUNT,
+					currency: "KES",
+				});
+				expect(
+					await h.db.select("refunds", { payment_intent_id: stripPrefix(id) }),
+				).toEqual([]);
+				expect(
+					await h.db.select("ledger_entries", {
+						source_type: "payment_intent",
+						source_id: stripPrefix(id),
+						account: "PROVIDER_CLEARING",
+						direction: "DEBIT",
+						currency: "KES",
+					}),
+				).toHaveLength(1);
+				if (invoice)
+					expect(
+						await h.db.internal.findInvoiceById(invoice.invoiceId),
+					).toMatchObject({
+						status: "PAID",
+						amount_paid: AMOUNT,
+						currency: "KES",
+					});
+			},
+		);
 
-			const { rows: refunds } = await kit.pool.query<{
-				payment_intent_id: string;
-				reason: string;
-			}>("select payment_intent_id, reason from refunds");
-			expect({
-				session: (await kit.internalAdapter.findCheckoutSessionById(sessionId))
-					?.status,
-				first: (await kit.internalAdapter.findPaymentIntentById(first))?.status,
-				second: (await kit.internalAdapter.findPaymentIntentById(second))
-					?.status,
-				captured: await capturedMinor(),
-				refunds,
-			}).toEqual({
-				session: CheckoutSessionStatus.COMPLETE,
-				first: PaymentIntentStatus.SUCCEEDED,
-				second: PaymentIntentStatus.SUCCEEDED,
-				captured: 2_000,
-				refunds: [{ payment_intent_id: first, reason: "DUPLICATE" }],
+		test("a pay-link enqueue failure allows a single new prompt on the payer’s next action", async () => {
+			const h = merchant();
+			const phone = "+254711222333";
+			const { invoiceId } = await h.openInvoice(phone);
+			const pay = async () => {
+				const invoice = await h.db.internal.findInvoiceById(invoiceId);
+				await startInvoiceTokenPayment(
+					{ context: h.context },
+					invoice!,
+					{ provider: "daraja", phone },
+					{ scope: "pay.token.initiate" },
+				);
+			};
+			vi.spyOn(h.queues.payment, "add").mockRejectedValueOnce(
+				new Error("Connection is closed."),
+			);
+			await expect(pay()).rejects.toThrow();
+			await pay();
+			await pay();
+			const invoice = await h.db.internal.findInvoiceById(invoiceId);
+			const id = invoice!.payment_intent_id!;
+			expect((await h.intentOf(id)).status).toBe("PROCESSING");
+			h.pushPlans.push({ kind: "accept", checkoutRequestId: "ws_CO_PAY_LINK" });
+			await h.runInitiations();
+			expect(h.sends).toHaveLength(1);
+			await h.deliverStkCallback(
+				stkCallbackBody("ws_CO_PAY_LINK", 0, phone, "TKPAYLINK1"),
+			);
+			expect(await h.db.internal.findInvoiceById(invoiceId)).toMatchObject({
+				status: "PAID",
+				amount_paid: AMOUNT,
+				currency: "KES",
 			});
 		});
-
-		test("a checkout payment does not start when a promotion code was applied after the session was read", async () => {
-			const { customer, session } = await seedCheckoutSession(1_000);
-			const discount = await kit.internalAdapter.createDiscount(
-				discountCreateRequestSchema.parse({
-					code: `LATE${Date.now()}`,
-					percent_off: 50,
-					minimum_amount: 0,
-					maximum_discount_amount: 0,
-					max_uses_per_customer: 10,
-				}),
-			);
-			const intent = await kit.internalAdapter.createPaymentIntent({
-				amount: 1_000,
-				currency: Currency.KES,
-				phone_number: customer.phone_number ?? "+254700000000",
-				customer_id: stripPrefix(customer.id),
-				provider: "DARAJA",
-				metadata: { checkout_session_id: session.id },
+		test("a stale job after refusal cannot replace a new amount or send another prompt", async () => {
+			const h = merchant();
+			const phone = "+254711444555";
+			const id = await h.createIntent(phone);
+			await h.confirm(id);
+			const first = await h.sendJob(id);
+			h.pushPlans.push({ kind: "refuse" });
+			await handleAttemptSend(first, h.deps);
+			const amount = 10000;
+			await h.db.internal.updatePaymentIntent(id, { amount });
+			await h.confirm(id);
+			const second = await h.sendJob(id);
+			h.pushPlans.push({
+				kind: "accept",
+				checkoutRequestId: "ws_CO_NEW_AMOUNT",
 			});
-			await kit.pool.query(
-				"update checkout_sessions set discount_id = $2 where id = $1",
-				[stripPrefix(session.id), stripPrefix(discount.id)],
-			);
-
-			const linked = await kit.internalAdapter.linkCheckoutSessionPaymentIntent(
-				stripPrefix(session.id),
-				null,
-				session.discount_id ? [session.discount_id] : [],
-				intent.id,
-				{ payment_intent_id: intent.id, net_amount: 0, tax_amount: 0 },
-			);
-			const current = await kit.internalAdapter.findCheckoutSessionById(
-				session.id,
-			);
-
-			expect(linked).toBeNull();
-			expect(current?.payment_intent_id).toBeNull();
-			expect(current?.discount_id).toBe(discount.id);
+			await handleAttemptSend(first, h.deps);
+			await handleAttemptSend(second, h.deps);
+			expect(h.sends).toHaveLength(2);
+			expect(await h.attemptsOf(id)).toMatchObject([
+				{ status: "FAILED", amount: AMOUNT },
+				{ status: "PENDING", amount },
+			]);
+			const body = stkCallbackBody("ws_CO_NEW_AMOUNT", 0, phone, "TKREVISED1");
+			body.Body.stkCallback.CallbackMetadata!.Item.find(
+				(item) => item.Name === "Amount",
+			)!.Value = 100;
+			await h.deliverStkCallback(body);
+			expect(await h.intentOf(id)).toMatchObject({
+				status: "SUCCEEDED",
+				amount,
+				amount_received: amount,
+				currency: "KES",
+			});
 		});
+	},
+);
 
-		const settleSuccess = async (intentId: string) => {
+describe.skipIf(integrationUnavailableReason() !== null)(
+	"configured checkout recovery",
+	() => {
+		test("a provider refusal allows one fresh payer action and a superseded charge cannot complete twice", async () => {
+			const requests: { url: string; id: string }[] = [];
+			const outcomes = new Map<string, string>();
+			const h = await setupPromptMerchant(
+				"postgres:16",
+				"600000",
+				undefined,
+				async (url, init) => {
+					if (!url.startsWith("https://sandbox.safaricom.co.ke/"))
+						throw new Error("Unexpected host");
+					if (init.method === "GET")
+						return Response.json({ access_token: "token", expires_in: 3600 });
+					const body = JSON.parse(String(init.body));
+					if (url.endsWith("/query"))
+						return Response.json({
+							...acceptedPush(body.CheckoutRequestID),
+							ResultCode: outcomes.get(body.CheckoutRequestID) ?? "0",
+						});
+					const id = "ws_CO_CHECKOUT_" + requests.length;
+					requests.push({ url: body.CallBackURL, id });
+					return Response.json(acceptedPush(id));
+				},
+			);
 			try {
-				await handlePaymentCallbackDurable(
+				const product = await h.billing.products.create({ name: "Course" });
+				const price = await h.billing.prices.create({
+					product_id: product.id,
+					unit_amount: AMOUNT,
+					currency: "KES",
+				});
+				const session = await h.billing.checkout.sessions.create(
 					{
-						provider: "DARAJA",
-						provider_account_id: "default",
-						payment_intent_id: intentId,
-						provider_transaction_id: `ws_CO_${intentId}`,
-						provider_event_id: `EVT_${intentId}`,
-						provider_event_payload_hash: `hash_${intentId}`,
-						result_code: 0,
-						result_description:
-							"The service request is processed successfully.",
-						amount: 1_000,
+						mode: "PAYMENT",
+						checkout: { base_url: "https://shop.example" },
+						customer_email: "buyer@example.test",
+						line_items: [{ price_id: price.id }],
+						success_url: "/thanks",
+						cancel_url: "/cancel",
 					},
-					context,
-					kit.internalAdapter,
-					kit.adapter,
-					DEFAULT_VERSION,
+					{ idempotencyKey: randomUUID() },
 				);
-				return "resolved";
-			} catch (error) {
-				return error instanceof Error ? error.message.slice(0, 40) : "rejected";
+				const store = h.db.internal;
+				const payments = h.context.paymentRegistry.configured!.payments;
+				const option = payments.options({
+					sessionId: session.id,
+					money: { amount: AMOUNT, currency: "KES" },
+					collectOnly: true,
+				})[0]!;
+				const phone = "+254712345678";
+				const pay = (key: string) =>
+					collectCheckoutPayment(
+						h.context,
+						session.id,
+						{
+							selection: {
+								type: "mobile_money",
+								network: "mpesa",
+								quote: option.id,
+							},
+							payer: { phone, email: "buyer@example.test" },
+						},
+						key,
+					);
+				const check = async () => {
+					const current = await store.findCheckoutSessionById(session.id);
+					const intent = await store.findPaymentIntentById(
+						current!.payment_intent_id!,
+					);
+					const data = {
+						attempt_id: intent!.latest_attempt!.id,
+						network: "mpesa",
+					};
+					return {
+						id: intent!.id,
+						run: () => handleAttemptCheck(data, h.deps),
+					};
+				};
+				const callback = async (index: number, receipt: string) => {
+					const request = requests[index]!;
+					const response = await h.billing.handler(
+						new Request(request.url, {
+							method: "POST",
+							headers: { "content-type": "application/json" },
+							body: JSON.stringify(
+								stkCallbackBody(request.id, 0, phone, receipt),
+							),
+						}),
+						{ remoteAddress: "203.0.113.8" },
+					);
+					expect(await response.json()).toMatchObject({ ResultCode: 0 });
+				};
+				expect(await pay("one")).toMatchObject({ status: "pending" });
+				const original = await check();
+				outcomes.set(requests[0]!.id, "1032");
+				await original.run();
+				expect(await pay("one")).toMatchObject({ status: "failed" });
+				expect(await pay("two")).toMatchObject({ status: "pending" });
+				expect(await pay("two")).toMatchObject({ status: "pending" });
+				expect(requests).toHaveLength(2);
+				const current = await check();
+				await callback(1, "TKCURRENT1");
+				await current.run();
+				outcomes.set(requests[0]!.id, "0");
+				await callback(0, "TKSTALE001");
+				await original.run();
+				await original.run();
+				expect(await store.findCheckoutSessionById(session.id)).toMatchObject({
+					status: "COMPLETE",
+					payment_intent_id: current.id,
+				});
+				expect(
+					await h.db.select("payment_receipts", {
+						payment_intent_id: stripPrefix(original.id),
+					}),
+				).toMatchObject([
+					{ status: "NEEDS_REVIEW", provider_transaction_id: "TKSTALE001" },
+				]);
+				expect(
+					await h.db.select("ledger_entries", {
+						account: "PROVIDER_CLEARING",
+						currency: "KES",
+						direction: "DEBIT",
+					}),
+				).toHaveLength(1);
+			} finally {
+				await h.close();
+				vi.unstubAllEnvs();
+				vi.unstubAllGlobals();
 			}
-		};
-
-		const processingIntent = async (
-			customer: { id: string; phone_number?: string | null },
-			fields: { invoice_id?: string; metadata: Record<string, string> },
-		) => {
-			const intent = await kit.internalAdapter.createPaymentIntent({
-				amount: 1_000,
-				currency: Currency.KES,
-				phone_number: customer.phone_number ?? "+254700000000",
-				customer_id: stripPrefix(customer.id),
-				provider: "DARAJA",
-				...fields,
-			});
-			const id = stripPrefix(intent.id);
-			await kit.pool.query(
-				"update payment_intents set status = 'PROCESSING' where id = $1",
-				[id],
-			);
-			await kit.internalAdapter.updatePaymentIntent(id, {
-				provider_transaction_id: `ws_CO_${id}`,
-			});
-			return id;
-		};
-
-		test("an invoice payment whose metadata names a checkout session pays the invoice and is not refunded", async () => {
-			const { customer, session } = await seedCheckoutSession(1_000);
-			const invoice = await seedOpenInvoice(customer.id, 1_000);
-			const intentId = await processingIntent(customer, {
-				invoice_id: invoice.id,
-				metadata: { checkout_session_id: session.id },
-			});
-
-			const settled = await settleSuccess(intentId);
-
-			const { rows: refunds } = await kit.pool.query(
-				"select payment_intent_id from refunds",
-			);
-			const paid = await kit.internalAdapter.findInvoiceById(invoice.id);
-			expect({
-				settled,
-				invoice: paid?.status,
-				amountPaid: paid?.amount_paid,
-				refunds,
-			}).toEqual({
-				settled: "resolved",
-				invoice: InvoiceStatus.PAID,
-				amountPaid: 1_000,
-				refunds: [],
-			});
-		});
-
-		test("a payment whose metadata names its own order id as the checkout session settles once without a refund", async () => {
-			const customer = await seedCustomer();
-			const intentId = await processingIntent(customer, {
-				metadata: { checkout_session_id: "ord_8842" },
-			});
-
-			const deliveries = [
-				await settleSuccess(intentId),
-				await settleSuccess(intentId),
-			];
-
-			const { rows: refunds } = await kit.pool.query(
-				"select payment_intent_id from refunds",
-			);
-			expect({
-				deliveries,
-				status: (await kit.internalAdapter.findPaymentIntentById(intentId))
-					?.status,
-				refunds,
-			}).toEqual({
-				deliveries: ["resolved", "resolved"],
-				status: PaymentIntentStatus.SUCCEEDED,
-				refunds: [],
-			});
-		});
+		}, 120000);
+		test("a promotion applied after reading checkout invalidates the old quote before any prompt", async () => {
+			const h = await setupPromptMerchant("postgres:16", "600000");
+			try {
+				const product = await h.billing.products.create({ name: "Course" });
+				const price = await h.billing.prices.create({
+					product_id: product.id,
+					unit_amount: AMOUNT,
+					currency: "KES",
+				});
+				const session = await h.billing.checkout.sessions.create(
+					{
+						mode: "PAYMENT",
+						checkout: { base_url: "https://shop.example" },
+						customer_email: "buyer@example.test",
+						line_items: [{ price_id: price.id }],
+						success_url: "/thanks",
+						cancel_url: "/cancel",
+					},
+					{ idempotencyKey: randomUUID() },
+				);
+				const payments = h.context.paymentRegistry.configured!.payments;
+				const option = payments.options({
+					sessionId: session.id,
+					money: { amount: AMOUNT, currency: "KES" },
+					collectOnly: true,
+				})[0]!;
+				const discount = await h.db.internal.createDiscount(
+					discountCreateRequestSchema.parse({
+						code: "LATE50",
+						percent_off: 50,
+						minimum_amount: 0,
+						maximum_discount_amount: 0,
+						max_uses_per_customer: 10,
+					}),
+				);
+				await h.db.update(
+					"checkout_sessions",
+					{ discount_id: stripPrefix(discount.id) },
+					{ id: stripPrefix(session.id) },
+				);
+				await expect(
+					collectCheckoutPayment(
+						h.context,
+						session.id,
+						{
+							selection: {
+								type: "mobile_money",
+								network: "mpesa",
+								quote: option.id,
+							},
+							payer: { phone: "+254712345678", email: "buyer@example.test" },
+						},
+						"first",
+					),
+				).rejects.toMatchObject({ errorCode: "PAYMENT_OPTION_UNAVAILABLE" });
+				expect(
+					await h.db.internal.findCheckoutSessionById(session.id),
+				).toMatchObject({ payment_intent_id: null, discount_id: discount.id });
+			} finally {
+				await h.close();
+				vi.unstubAllEnvs();
+				vi.unstubAllGlobals();
+			}
+		}, 120000);
 	},
 );

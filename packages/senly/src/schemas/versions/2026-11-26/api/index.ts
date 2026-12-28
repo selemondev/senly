@@ -424,6 +424,8 @@ export {
 	publishedLedgerAccount,
 } from "./ledger-account-names";
 export {
+	type PublishedCurrency,
+	parsePublishedCurrency,
 	PUBLISHED_CURRENCIES,
 	PUBLISHED_CURRENCY,
 	publishedCurrencySchema,

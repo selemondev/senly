@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 
+import { EVM_NETWORKS } from "@senly/provider/stablecoins";
 import { describe, expect, it } from "vitest";
-
-import { EVM_NETWORKS } from "@/core/providers/stablecoins/registry";
 
 type TestedWalletEntry = {
 	network: string;

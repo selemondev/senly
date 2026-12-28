@@ -41,21 +41,13 @@ export const RowRefund = ({
 
 	if (data === undefined || blocked !== null) return null;
 	const { intent, refunds } = data;
-	const target = data.refundTarget ?? {
-		mode: "provider" as const,
-		network: null,
-		networkName: null,
-		payer: null,
-		step: 1,
-		refundable: intent.amount,
-	};
 
 	return (
 		<>
 			<RefundCreateSheet
 				paymentIntentId={intent.id}
 				currency={intent.currency}
-				target={target}
+				target={data.refundTarget}
 				existingRefunds={refunds}
 				open={open}
 				onOpenChange={onOpenChange}

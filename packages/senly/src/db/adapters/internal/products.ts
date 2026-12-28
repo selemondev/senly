@@ -42,7 +42,12 @@ import type {
 } from "@/core/schemas";
 import type { AdapterList, InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
-import type { DbPriceInsert, DbProduct } from "@/core/types/db/schema/db";
+import type {
+	DbPrice,
+	DbPriceInsert,
+	DbPriceTier,
+	DbProduct,
+} from "@/core/types/db/schema/db";
 import { productTaxColumns } from "@/core/utils/basis-points";
 
 import { type ListOrder, matchAny } from "./pagination";
@@ -80,6 +85,7 @@ export const createProductsMethods = (
 		create,
 		cursorPage,
 		findLiveSubscriptionWithItems,
+		findAll,
 		findMany,
 		findOne,
 		findSubscriptionBillingEndedItems,
@@ -94,15 +100,10 @@ export const createProductsMethods = (
 	): Promise<Map<string, PriceResponse["currency_options"]>> => {
 		const unique = [...new Set(priceIds)];
 		if (unique.length === 0) return new Map();
-		const rows = await findMany("price_currency_options", [
+		const rows = await findAll("price_currency_options", [
 			{ field: "price_id", operator: "in", value: unique },
 		]);
-		const grouped = new Map<string, typeof rows>();
-		for (const row of rows) {
-			const list = grouped.get(row.price_id) ?? [];
-			list.push(row);
-			grouped.set(row.price_id, list);
-		}
+		const grouped = Map.groupBy(rows, (row) => row.price_id);
 		return new Map(
 			[...grouped.entries()].map(([id, list]) => [
 				id,
@@ -120,7 +121,7 @@ export const createProductsMethods = (
 	};
 
 	const hydratePrices = async (
-		rows: Awaited<ReturnType<typeof findMany<"prices">>>,
+		rows: readonly DbPrice[],
 	): Promise<PriceResponse[]> => {
 		const options = await loadPriceOptionsById(rows.map((row) => row.id));
 		return rows.map((row) => priceResponse(row, options.get(row.id) ?? {}));
@@ -160,15 +161,10 @@ export const createProductsMethods = (
 	): Promise<Map<number, PriceTierResponse["currency_options"]>> => {
 		const unique = [...new Set(tierIds)];
 		if (unique.length === 0) return new Map();
-		const rows = await findMany("price_tier_currency_options", [
+		const rows = await findAll("price_tier_currency_options", [
 			{ field: "price_tier_id", operator: "in", value: unique },
 		]);
-		const grouped = new Map<number, typeof rows>();
-		for (const row of rows) {
-			const list = grouped.get(row.price_tier_id) ?? [];
-			list.push(row);
-			grouped.set(row.price_tier_id, list);
-		}
+		const grouped = Map.groupBy(rows, (row) => row.price_tier_id);
 		return new Map(
 			[...grouped.entries()].map(([id, list]) => [
 				id,
@@ -178,7 +174,7 @@ export const createProductsMethods = (
 	};
 
 	const hydrateTiers = async (
-		rows: Awaited<ReturnType<typeof findMany<"price_tiers">>>,
+		rows: readonly DbPriceTier[],
 	): Promise<PriceTierResponse[]> => {
 		const options = await loadTierOptionsById(rows.map((row) => row.id));
 		return rows.map((row) => priceTierResponse(row, options.get(row.id) ?? {}));
@@ -515,7 +511,7 @@ export const createProductsMethods = (
 				.filter((id): id is string => id !== null);
 
 			const prices = priceIds.length
-				? await findMany("prices", [
+				? await findAll("prices", [
 						{ field: "id", operator: "in", value: priceIds },
 					])
 				: [];
@@ -545,7 +541,7 @@ export const createProductsMethods = (
 		},
 
 		findActiveProducts: async (): Promise<ProductResponse[]> => {
-			const products = await findMany("products", [
+			const products = await findAll("products", [
 				{ field: "deleted", value: false },
 				{ field: "active", value: true },
 			]);
@@ -557,7 +553,7 @@ export const createProductsMethods = (
 				.filter((id): id is string => id !== null);
 
 			const prices = priceIds.length
-				? await findMany("prices", [
+				? await findAll("prices", [
 						{ field: "id", operator: "in", value: priceIds },
 					])
 				: [];
@@ -760,7 +756,7 @@ export const createProductsMethods = (
 		findPricesByProduct: async (
 			productId: string,
 		): Promise<PriceResponse[]> => {
-			const prices = await findMany("prices", [
+			const prices = await findAll("prices", [
 				{ field: "product_id", value: productId },
 				{ field: "archived_at", value: null },
 			]);
@@ -771,7 +767,7 @@ export const createProductsMethods = (
 		findActivePricesByProduct: async (
 			productId: string,
 		): Promise<PriceResponse[]> => {
-			const prices = await findMany("prices", [
+			const prices = await findAll("prices", [
 				{ field: "product_id", value: productId },
 				...availablePriceWhere,
 			]);
@@ -782,7 +778,7 @@ export const createProductsMethods = (
 		findProductsByIds: async (ids: string[]): Promise<ProductResponse[]> => {
 			if (ids.length === 0) return [];
 
-			const products = await findMany("products", [
+			const products = await findAll("products", [
 				{ field: "id", operator: "in", value: ids },
 				{ field: "deleted", value: false },
 			]);
@@ -791,7 +787,7 @@ export const createProductsMethods = (
 				.map((product) => product.default_price_id)
 				.filter((id): id is string => id !== null);
 			const prices = priceIds.length
-				? await findMany("prices", [
+				? await findAll("prices", [
 						{ field: "id", operator: "in", value: priceIds },
 					])
 				: [];
@@ -818,7 +814,7 @@ export const createProductsMethods = (
 		findPricesByIds: async (ids: string[]): Promise<PriceResponse[]> => {
 			if (ids.length === 0) return [];
 
-			const prices = await findMany("prices", [
+			const prices = await findAll("prices", [
 				{ field: "id", operator: "in", value: ids },
 				{ field: "archived_at", value: null },
 			]);
@@ -898,13 +894,9 @@ export const createProductsMethods = (
 		findPriceTiersByPrice: async (
 			priceId: string,
 		): Promise<PriceTierListResponse> => {
-			const data = await findMany(
-				"price_tiers",
-				[{ field: "price_id", value: priceId }],
-				{
-					sortBy: { field: "up_to", direction: "asc" },
-				},
-			);
+			const data = await findAll("price_tiers", [
+				{ field: "price_id", value: priceId },
+			]);
 
 			const sortedData = [...data].sort((a, b) => {
 				if (a.up_to === null && b.up_to === null) return 0;

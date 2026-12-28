@@ -1,13 +1,18 @@
 import { relative, resolve } from "node:path";
 
+import { inspectProviders } from "@senly/core";
 import {
 	type PaybillRegistration,
 	type PaybillResponseType,
 	PaybillUrlError,
 	registerPaybillUrls,
-} from "@senly/core/daraja";
+} from "@senly/provider/daraja";
 
-import { discoverConfig, type LoadedConfig } from "../core/config";
+import {
+	discoverConfig,
+	providerSettings,
+	type LoadedConfig,
+} from "../core/config";
 import { CliError } from "../core/errors";
 import { plain } from "../core/redact";
 import { cli } from "../core/runner";
@@ -28,7 +33,7 @@ const parseResponseType = (value: string): PaybillResponseType => {
 				message: `Unknown response type ${plain(value)}.`,
 				rows: [["Accepted", "completed, cancelled"]],
 				fix: {
-					text: "Run it again with:",
+					text: "Run the command again with a supported response type.",
 					command: cli(
 						"paybill",
 						"register-urls",
@@ -43,7 +48,7 @@ const parseResponseType = (value: string): PaybillResponseType => {
 const saveRegistration = async (
 	loaded: LoadedConfig,
 	cwd: string,
-	registration: PaybillRegistration,
+	registration: Extract<PaybillRegistration, { status: "registered" }>,
 ): Promise<void> => {
 	const database = await openDatabase(
 		loaded.instance.options.database,
@@ -65,10 +70,11 @@ const registerUrls = defineCommand({
 		"npx @senly/cli paybill register-urls --response-type cancelled",
 	],
 	notes: [
-		"The URLs come from baseURL and basePath in the billing file, or SENLY_URL; M-PESA accepts only public https addresses.",
-		"The response type is what M-PESA does when the validation URL does not answer.",
-		"M-PESA keeps one registration per short code; a second run reports that the URLs are already registered.",
-		"Each run that M-PESA answers is saved in audit_logs, and doctor warns when the app's address changes after it.",
+		"Set DARAJA_C2B_ENABLED=true and configure one Daraja paybill provider.",
+		"Use a public HTTPS address in baseURL or SENLY_URL. The callback URLs include the billing path and provider registration name.",
+		"The response type tells M-PESA what to do when the validation URL does not answer.",
+		"If the short code already has URLs, check them in Daraja. Senly saves only registrations that M-PESA confirms.",
+		"Senly records incoming paybill receipts for review. A confirmation alone does not credit a customer.",
 	],
 	options: {
 		"response-type": {
@@ -98,8 +104,14 @@ const registerUrls = defineCommand({
 		});
 		let registration: PaybillRegistration;
 		try {
+			const report = await inspectProviders(providerSettings(loaded));
 			registration = await registerPaybillUrls({
 				options: loaded.instance.options,
+				callbacks: report.providers.flatMap(({ key, status, callbacks }) =>
+					status === "active" && callbacks
+						? callbacks.map((route) => ({ ...route, registration: key }))
+						: [],
+				),
 				responseType,
 			});
 		} catch (error) {
@@ -109,34 +121,36 @@ const registerUrls = defineCommand({
 			throw error instanceof PaybillUrlError
 				? new CliError({
 						reason: "paybill_url_invalid",
-						message: "The paybill URLs can't be built.",
-						rows: [["Cause", cause]],
+						message: cause,
 						fix: {
-							text: "Set the app's public address in the billing file or in .env:",
-							command: "SENLY_URL=https://shop.example.co.ke",
+							text: "Check the public HTTPS address and enable paybill callbacks for the Daraja provider.",
+							command: cli("doctor"),
 						},
 					})
 				: new CliError({
 						reason: "paybill_registration_failed",
 						message: "M-PESA did not register the paybill URLs.",
 						rows: [["Cause", cause]],
-						fix: { text: "Check the setup with:", command: cli("doctor") },
+						fix: {
+							text: "Check the provider configuration.",
+							command: cli("doctor"),
+						},
 					});
 		}
-		await saveRegistration(loaded, resolve(cwd), registration).catch(
-			(error: Error) => {
-				output.warn(
-					`The registration was not saved, so doctor reports the paybill URLs as unregistered. Cause: ${plain(error.message)}`,
-				);
-			},
-		);
-		if (registration.status === "already_registered") {
-			output.progress(
-				`The validation and confirmation URLs are already registered for short code ${registration.short_code}.`,
+		if (registration.status === "registered") {
+			await saveRegistration(loaded, resolve(cwd), registration).catch(
+				(error: Error) => {
+					output.warn(
+						`Senly could not save the registration for doctor. ${plain(error.message)}`,
+					);
+				},
 			);
-		} else {
 			output.success(
 				`Registered the validation and confirmation URLs for short code ${registration.short_code}.`,
+			);
+		} else {
+			output.warn(
+				`Short code ${registration.short_code} already has URLs. Check the URLs in Daraja against the requested URLs below.`,
 			);
 		}
 		output.table(
@@ -150,8 +164,18 @@ const registerUrls = defineCommand({
 							],
 						]
 					: []),
-				["validation URL", registration.validation_url],
-				["confirmation URL", registration.confirmation_url],
+				[
+					registration.status === "registered"
+						? "validation URL"
+						: "requested validation URL",
+					registration.validation_url,
+				],
+				[
+					registration.status === "registered"
+						? "confirmation URL"
+						: "requested confirmation URL",
+					registration.confirmation_url,
+				],
 				["response type", registration.response_type],
 			],
 		);

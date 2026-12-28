@@ -1,6 +1,7 @@
 import { Card } from "@senly/ui/react/card";
 import type { ReactElement } from "react";
 
+import { paymentAttemptKind } from "../../../../src/lanes/domain/contract";
 import type {
 	PaymentAttemptSummary,
 	PaymentIntentDetail,
@@ -10,8 +11,12 @@ import { Field, FieldGrid } from "../../components/detail-fields";
 import { PaymentErrorFields } from "../../components/payment-error";
 import { StatusBadge } from "../../components/status-badge";
 import { StreamTimeCell } from "../../components/time-cell";
-import { formatAssetAmount, formatMoney } from "../../lib/domain-format";
-import { sentenceCase } from "../../lib/domain-labels";
+import {
+	formatAssetAmount,
+	formatMoney,
+	shortId,
+} from "../../lib/domain-format";
+import { providerLabel, sentenceCase } from "../../lib/domain-labels";
 import {
 	attemptStatusTone,
 	blockTimeDeltaText,
@@ -21,10 +26,26 @@ import {
 const AttemptItem = ({
 	attempt,
 	index,
+	single,
 }: {
 	attempt: PaymentAttemptSummary;
-	index: number;
+	index: number | null;
+	single: boolean;
 }): ReactElement => {
+	const checkout = paymentAttemptKind(attempt.flow) === "checkout";
+	const networkLabel =
+		attempt.networkName === attempt.network
+			? sentenceCase(attempt.network)
+			: attempt.networkName;
+	const label = checkout
+		? single
+			? null
+			: providerLabel(attempt.provider)
+		: networkLabel;
+	const line =
+		single && (attempt.providerReference || attempt.transactionHash)
+			? null
+			: attempt.paymentLine;
 	const claimText = payerMatchLabel(attempt.payerMatchesSender);
 	const dispute = attempt.disputeFacts;
 	const delta =
@@ -39,12 +60,8 @@ const AttemptItem = ({
 		>
 			<div className="domain-related__head">
 				<h3 className="domain-card__title">
-					<span>{`Attempt ${index + 1}`}</span>
-					{(attempt.networkName ?? attempt.network) ? (
-						<span className="domain-note">
-							{attempt.networkName ?? attempt.network}
-						</span>
-					) : null}
+					<span>{`Attempt ${index === null ? shortId(attempt.id) : index + 1}`}</span>
+					{label ? <span className="domain-note">{label}</span> : null}
 				</h3>
 				<StatusBadge tone={attemptStatusTone(attempt.status)}>
 					{sentenceCase(attempt.status)}
@@ -65,7 +82,9 @@ const AttemptItem = ({
 					mono
 					hideWhenNull
 					value={
-						attempt.assetAmount === null
+						attempt.assetAmount === null ||
+						(attempt.assetSymbol === attempt.currency &&
+							attempt.assetAmount === String(attempt.amount))
 							? null
 							: formatAssetAmount(
 									attempt.assetAmount,
@@ -120,17 +139,16 @@ const AttemptItem = ({
 					label="Payment line"
 					hideWhenNull
 					value={
-						attempt.paymentLine === null ? null : attempt.paymentLine
-								.explorerUrl === null ? (
-							<IdCell value={attempt.paymentLine.text} subject="payment line" />
+						line === null ? null : line.explorerUrl === null ? (
+							<IdCell value={line.text} subject="payment line" />
 						) : (
 							<a
 								className="domain-field__link"
-								href={attempt.paymentLine.explorerUrl}
+								href={line.explorerUrl}
 								target="_blank"
 								rel="noreferrer"
 							>
-								{attempt.paymentLine.text}
+								{line.text}
 							</a>
 						)
 					}
@@ -230,8 +248,19 @@ export const AttemptTimelineCard = ({
 			</p>
 		) : (
 			<div className="domain-stack">
+				{detail.attemptsTruncated ? (
+					<p className="domain-note">
+						Showing {detail.attempts.length} attempts, including the most
+						recent.
+					</p>
+				) : null}
 				{detail.attempts.map((attempt, index) => (
-					<AttemptItem key={attempt.id} attempt={attempt} index={index} />
+					<AttemptItem
+						key={attempt.id}
+						attempt={attempt}
+						index={detail.attemptsTruncated ? null : index}
+						single={detail.attempts.length === 1}
+					/>
 				))}
 			</div>
 		)}

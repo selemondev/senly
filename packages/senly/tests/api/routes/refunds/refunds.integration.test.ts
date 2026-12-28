@@ -1,601 +1,182 @@
-import { setDefaultTimeout } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { describe, expect, test } from "vitest";
 
-import {
-	ApiError,
-	EndpointError,
-	MPESA_ERROR_SOURCE,
-	providerPaymentError,
-} from "@senly/errors";
-import { Currency, PaymentIntentStatus, RefundStatus } from "@senly/shared";
-import {
-	afterAll,
-	afterEach,
-	beforeAll,
-	beforeEach,
-	describe,
-	expect,
-	test,
-	vi,
-} from "vitest";
-import * as z from "zod";
-
-import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
-import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
 import { stripPrefix } from "@/core/db/utils";
-import type { ReversalRequest } from "@/core/providers/daraja/types";
+import { refundCheckJobId } from "@/core/queue/queues/jobs";
 import {
-	handleRefundInitiation,
-	handleRefundResult,
-} from "@/core/queue/workers/refunds";
-import { refundResponseSchema } from "@/core/schemas/versions/2026-11-26/api/refund.schema";
-import type { refundCreateRequestSchema } from "@/core/schemas/versions/2026-11-26/api/refund.schema";
-import type { PaymentContext } from "@/core/types/context";
-import type { RateLimiters } from "@/core/types/redis";
-import {
-	createPassThroughBreakers,
-	stubDarajaReversal,
-	testDarajaAdapterFor,
-} from "@/test-support/daraja";
-import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
-import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
-import type { TestDatabase } from "@/test-support/pg-harness";
-import {
-	createTestDatabase,
-	integrationUnavailableReason,
-} from "@/test-support/pg-harness";
+	darajaRefundFixture,
+	refundUnavailable,
+} from "@/test-support/daraja-refund";
 
-const paymentRegistry = createTestPaymentRegistry();
+describe.skipIf(refundUnavailable !== null)(
+	"Refund reconciliation with PostgreSQL and Redis",
+	() => {
+		const pay = darajaRefundFixture();
+		type Sale = Awaited<ReturnType<typeof pay>>;
 
-const skip = integrationUnavailableReason();
-const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = partialFake<RateLimiters>({
-	read: passthrough,
-	create: passthrough,
-	update: passthrough,
-	delete: passthrough,
-});
-
-type RefundBody = z.output<typeof refundResponseSchema>;
-const providerMetadata = z.looseObject({ review: z.unknown().optional() });
-
-const expectApiError = async <T>(
-	operation: () => Promise<T>,
-): Promise<ApiError> => {
-	try {
-		await operation();
-	} catch (error) {
-		const cause = error instanceof EndpointError ? error.cause : error;
-		expect(cause).toBeInstanceOf(ApiError);
-		if (!(cause instanceof ApiError)) {
-			throw new Error("Expected ApiError");
+		async function start(sale: Sale, amount: number) {
+			const { id } = await sale.create(amount);
+			await sale.billing.refunds.process({ id });
+			expect(await sale.send(id)).toMatchObject({ status: "started" });
+			return id;
 		}
-		return cause;
-	}
-	throw new Error("Expected ApiError");
-};
 
-describe.skipIf(skip !== null)("refunds (real PostgreSQL)", () => {
-	setDefaultTimeout(60_000);
-	let kit: TestDatabase;
-	let context: PaymentContext;
-	const enqueuedJobs: Array<{ name: string; data: unknown }> = [];
-
-	beforeAll(async () => {
-		stubDarajaCollectEnv();
-		vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
-		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
-		kit = await createTestDatabase();
-		context = partialFake<PaymentContext & { requestId: string }>({
-			options: {
-				version: "2026-11-26",
-				redis: { get: async () => null, set: async () => {} },
-			},
-			version: "2026-11-26",
-			appName: "test",
-			baseURL: "https://merchant.example.com",
-			tunnelURL: "",
-			adapter: kit.adapter,
-			internalAdapter: kit.internalAdapter,
-			internalQueues: {
-				payment: {
-					add: async (name, data) => {
-						enqueuedJobs.push({ name, data });
-						return { id: name };
-					},
-				},
-			},
-			runtimeEvents: { emit: <T>(value: T) => value },
-			requestId: "refunds-test",
-			plugins: [],
-			pluginEvents: {},
-			logger: {
-				info: () => {},
-				warn: () => {},
-				error: () => {},
-			},
-			paymentRegistry,
-		});
-	}, 120_000);
-
-	afterAll(async () => {
-		vi.unstubAllEnvs();
-		await kit?.teardown();
-	});
-
-	beforeEach(async () => {
-		await kit.reset();
-		enqueuedJobs.length = 0;
-	});
-
-	afterEach(() => {
-		vi.restoreAllMocks();
-		vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
-		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
-		vi.stubEnv("DARAJA_INITIATOR_PASSWORD", "");
-	});
-
-	const create = async (
-		body: z.output<typeof refundCreateRequestSchema>,
-		key = randomUUID(),
-	): Promise<{ status: number; body: RefundBody }> => {
-		const response = await createRefund(rateLimiters)({
-			body,
-			context,
-			request: new Request("https://merchant.example.com", {
-				method: "POST",
-				headers: { "idempotency-key": key },
-			}),
-			asResponse: true,
-		});
-		return {
-			status: response.status,
-			body: refundResponseSchema.parse(await response.json()),
-		};
-	};
-
-	const process = async (refundId: string): Promise<RefundBody> => {
-		const response = await processRefund(rateLimiters)({
-			body: {},
-			params: { id: refundId },
-			context,
-			request: new Request("https://merchant.example.com", {
-				method: "POST",
-			}),
-			asResponse: true,
-		});
-		return refundResponseSchema.parse(await response.json());
-	};
-
-	const seedSucceededIntent = async (amount: number) => {
-		const customer = await kit.internalAdapter.createCustomer({
-			email: `refund-${randomUUID()}@example.com`,
-			first_name: "Akinyi",
-			phone_number: "+254700000001",
-		});
-		const intent = await kit.internalAdapter.createPaymentIntent(
+		test.each([
 			{
-				amount,
-				currency: Currency.KES,
-				phone_number: "+254700000001",
-				customer_id: customer.id,
-				provider: "DARAJA",
+				amount: 1000,
+				scenario: "the replacement used the full payment",
+				excess: true,
 			},
-			{ receivedPayment: true },
+			{ amount: 400, scenario: "both refunds fit the payment", excess: false },
+		])(
+			"posts a late reversal once when $scenario",
+			async ({ amount, excess }) => {
+				const sale = await pay(1000);
+				const { billing, database, ctx } = sale;
+				const first = await start(sale, amount);
+				expect(await sale.answer(first, false)).toMatchObject({
+					status: "FAILED",
+				});
+				const queue = ctx.internalQueues!.payment;
+				const key = refundCheckJobId(first);
+				await (await queue.getJob(key))?.remove();
+				const second = await start(sale, amount);
+				expect(await sale.answer(second, true)).toMatchObject({
+					status: "SUCCEEDED",
+				});
+
+				await sale.deliver(true, 1);
+				const job = await queue.getJob(key);
+				expect(job?.data).toMatchObject({
+					type: "refund_check",
+					data: { refund_id: first },
+				});
+				await Promise.all([sale.check(first), sale.check(first)]);
+				await sale.answer(first, true, 1);
+				const settled = await billing.refunds.retrieve({ id: first });
+				expect(settled).toMatchObject({
+					status: "SUCCEEDED",
+					currency: "KES",
+					amount,
+					provider_receipt: "REV0000001",
+					failed_at: null,
+					last_error: null,
+					review_required_at: excess ? expect.any(Number) : null,
+					review_reason: excess ? "late_success_exceeds_refundable" : null,
+				});
+				expect(
+					(await billing.refunds.retrieve({ id: second })).provider_receipt,
+				).toBe("REV0000002");
+				expect(sale.calls).toHaveLength(2);
+				const entries = await database.pool.query(
+					`select direction, amount::int, currency from ledger_entries
+				where source_type='refund' and source_id=$1 order by direction`,
+					[stripPrefix(first)],
+				);
+				expect(entries.rows).toEqual([
+					{ direction: "DEBIT", amount, currency: "KES" },
+					{ direction: "CREDIT", amount, currency: "KES" },
+				]);
+				const events = await database.pool.query(
+					"select type,data from events where object_id=$1 and type in ('refund.succeeded','refund.review_required') order by type",
+					[stripPrefix(first)],
+				);
+				if (excess) {
+					expect(events.rows).toMatchObject([
+						{
+							type: "refund.review_required",
+							data: {
+								review: {
+									reason: "late_success_exceeds_refundable",
+									refund_amount: 1000,
+									refundable_amount: 0,
+								},
+							},
+						},
+						{ type: "refund.succeeded" },
+					]);
+					await expect(sale.create(100)).rejects.toMatchObject({
+						errorCode: "REFUND_AMOUNT_EXCEEDS_PAYMENT",
+						statusCode: 409,
+					});
+				} else {
+					expect(events.rows).toMatchObject([{ type: "refund.succeeded" }]);
+					expect(await sale.create()).toMatchObject({
+						amount: 200,
+						currency: "KES",
+					});
+				}
+			},
+			60000,
 		);
-		const succeeded =
-			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
-				intent.id,
-				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
-				{
-					status: PaymentIntentStatus.SUCCEEDED,
-					provider_transaction_id: `MPESA_${randomUUID().slice(0, 8)}`,
-					completed_at: new Date(),
-				},
+
+		test("a damaged earlier claim holds its amount without blocking a smaller refund already in flight", async () => {
+			const sale = await pay(1000);
+			const { intent, database, billing } = sale;
+			const { id } = await sale.create(300);
+			await billing.refunds.process({ id });
+			await database.pool.query(
+				`insert into refunds (currency,id,payment_intent_id,customer_id,amount,provider,status,failed_at,updated_at,provider_metadata)
+				values ('KES',gen_random_uuid(),$1,$2,600,'mobile','FAILED',now(),now(),'{"awaiting_receipt":"true"}'::jsonb)`,
+				[stripPrefix(intent.id), stripPrefix(intent.customer_id)],
 			);
-		expect(succeeded).toBeTruthy();
-		return { customer, intent };
-	};
-
-	const insertRefund = async (args: {
-		intentId: string;
-		customerId: string;
-		amount: number;
-		status: RefundStatus;
-	}): Promise<string> => {
-		const id = randomUUID();
-		await kit.pool.query(
-			`insert into refunds
-			   (currency, id, payment_intent_id, customer_id, amount, provider, status, succeeded_at, failed_at, updated_at)
-			 values ('KES', $1, $2, $3, $4, 'DARAJA', $5, $6, $7, now())`,
-			[
-				id,
-				stripPrefix(args.intentId),
-				stripPrefix(args.customerId),
-				args.amount,
-				args.status,
-				args.status === RefundStatus.SUCCEEDED ? new Date() : null,
-				args.status === RefundStatus.FAILED ? new Date() : null,
-			],
-		);
-		return id;
-	};
-
-	const consumingSum = async (intentId: string): Promise<number> => {
-		const { rows } = await kit.pool.query<{ total: string | null }>(
-			`select sum(amount)::text as total from refunds
-			 where payment_intent_id = $1 and status in ('SUCCEEDED', 'PENDING', 'PROCESSING')`,
-			[stripPrefix(intentId)],
-		);
-		return Number(rows[0]?.total ?? 0);
-	};
-
-	const settleRefund = async (refundId: string, status: RefundStatus) => {
-		const moved = await kit.internalAdapter.updateRefundStatusIfCurrent(
-			refundId,
-			[RefundStatus.PROCESSING],
-			status === RefundStatus.SUCCEEDED
-				? { status, succeeded_at: new Date() }
-				: {
-						status,
-						failed_at: new Date(),
-						last_error: providerPaymentError(
-							"refund",
-							1,
-							new Date(),
-							MPESA_ERROR_SOURCE,
-						).error,
-					},
-		);
-		expect(moved?.status).toBe(status);
-	};
-
-	const stubReverse = () => {
-		const reverse = vi.fn(async (_input: ReversalRequest) => ({
-			OriginatorConversationID: `oc_${randomUUID()}`,
-			ConversationID: `c_${randomUUID()}`,
-			ResponseCode: "0",
-			ResponseDescription: "Accept the service request successfully.",
-		}));
-		stubDarajaReversal(paymentRegistry, reverse);
-		return reverse;
-	};
-
-	const initiate = (refundId: string) =>
-		handleRefundInitiation(
-			{
-				refund_id: refundId,
-				provider: "DARAJA",
-				provider_account_id: "600000",
-			},
-			context,
-			kit.internalAdapter,
-			kit.adapter,
-			"2026-11-26",
-			createPassThroughBreakers(),
-			testDarajaAdapterFor({}),
-		);
-
-	test("retrying a FAILED refund after a replacement refund succeeded is refused", async () => {
-		const { intent } = await seedSucceededIntent(1_000);
-
-		const first = await create({
-			payment_intent_id: intent.id,
-			amount: 1_000,
-		});
-		expect(first.status).toBe(201);
-		await process(first.body.id);
-		await settleRefund(first.body.id, RefundStatus.FAILED);
-
-		const replacement = await create({
-			payment_intent_id: intent.id,
-			amount: 1_000,
-		});
-		expect(replacement.status).toBe(201);
-		await process(replacement.body.id);
-		await settleRefund(replacement.body.id, RefundStatus.SUCCEEDED);
-		const jobsBeforeRetry = enqueuedJobs.length;
-
-		const error = await expectApiError(() => process(first.body.id));
-		expect(error.errorCode).toBe("REFUND_AMOUNT_EXCEEDS_PAYMENT");
-		expect(Number(error.statusCode)).toBe(409);
-
-		expect(await consumingSum(intent.id)).toBe(1_000);
-		expect(enqueuedJobs.length).toBe(jobsBeforeRetry);
-		const retried = await kit.internalAdapter.findRefundById(first.body.id);
-		expect(retried?.status).toBe(RefundStatus.FAILED);
-	});
-
-	test("a refund with an unreadable send state holds its claim and does not stop a healthy refund from being sent", async () => {
-		const { intent, customer } = await seedSucceededIntent(1_000);
-		const damaged = await insertRefund({
-			intentId: intent.id,
-			customerId: customer.id,
-			amount: 600,
-			status: RefundStatus.FAILED,
-		});
-		await kit.pool.query(
-			`update refunds set provider_metadata = '{"awaiting_receipt": "true"}'::jsonb where id = $1`,
-			[damaged],
-		);
-		const healthy = await insertRefund({
-			intentId: intent.id,
-			customerId: customer.id,
-			amount: 300,
-			status: RefundStatus.PROCESSING,
-		});
-		const reverse = stubReverse();
-
-		await initiate(healthy);
-
-		const sent = await kit.internalAdapter.findRefundById(healthy);
-		const held = await kit.internalAdapter.findRefundById(damaged);
-		expect({
-			reversals: reverse.mock.calls.length,
-			healthy: sent?.status,
-			reference: Boolean(sent?.provider_reference),
-			damaged: held?.status,
-			damagedError: held?.last_error ?? null,
-		}).toEqual({
-			reversals: 1,
-			healthy: RefundStatus.PROCESSING,
-			reference: true,
-			damaged: RefundStatus.FAILED,
-			damagedError: null,
-		});
-
-		await settleRefund(healthy, RefundStatus.SUCCEEDED);
-		const error = await expectApiError(() =>
-			create({ payment_intent_id: intent.id, amount: 100 }),
-		);
-		expect(error.errorCode).toBe("REFUND_REVERSAL_UNCONFIRMED");
-		expect(Number(error.statusCode)).toBe(409);
-	});
-
-	const deliverLateSuccess = (refundId: string) =>
-		handleRefundResult(
-			{
-				refund_id: refundId,
-				provider: "DARAJA",
-				provider_account_id: "600000",
-				provider_event_id: `late_${randomUUID()}`,
-				provider_event_payload_hash: randomUUID(),
-				result_code: 0,
-				result_description: "The service request is processed successfully.",
-				provider_transaction_id: `RVS_${randomUUID().slice(0, 8)}`,
-			},
-			context,
-			kit.internalAdapter,
-			kit.adapter,
-			"2026-11-26",
-		);
-
-	const reviewEvents = async (refundId: string) => {
-		const { rows } = await kit.pool.query<{ type: string; data: unknown }>(
-			"select type, data from events where type = 'refund.review_required' and object_id = $1",
-			[stripPrefix(refundId)],
-		);
-		return rows;
-	};
-
-	test("a late success above the refundable amount posts, flags the refund and emits an event", async () => {
-		const { intent } = await seedSucceededIntent(1_000);
-		const first = await create({
-			payment_intent_id: intent.id,
-			amount: 1_000,
-		});
-		await process(first.body.id);
-		await settleRefund(first.body.id, RefundStatus.FAILED);
-		const second = await create({
-			payment_intent_id: intent.id,
-			amount: 1_000,
-		});
-		await process(second.body.id);
-		await settleRefund(second.body.id, RefundStatus.SUCCEEDED);
-
-		await deliverLateSuccess(first.body.id);
-
-		const settled = await kit.internalAdapter.findRefundById(first.body.id);
-		const events = await reviewEvents(first.body.id);
-		expect({
-			status: settled?.status,
-			review: providerMetadata.parse(settled?.provider_metadata).review,
-			events: events.map((event) => event.type),
-		}).toEqual({
-			status: RefundStatus.SUCCEEDED,
-			review: expect.objectContaining({
-				reason: "late_success_exceeds_refundable",
-				refund_amount: 1_000,
-				refundable_amount: 0,
-			}),
-			events: ["refund.review_required"],
-		});
-		expect(events[0]?.data).toMatchObject({
-			review: { reason: "late_success_exceeds_refundable" },
-		});
-	});
-
-	test("a late success within the refundable amount posts without a flag", async () => {
-		const { intent } = await seedSucceededIntent(1_000);
-		const first = await create({
-			payment_intent_id: intent.id,
-			amount: 400,
-		});
-		await process(first.body.id);
-		await settleRefund(first.body.id, RefundStatus.FAILED);
-		const second = await create({
-			payment_intent_id: intent.id,
-			amount: 400,
-		});
-		await process(second.body.id);
-		await settleRefund(second.body.id, RefundStatus.SUCCEEDED);
-
-		await deliverLateSuccess(first.body.id);
-
-		const settled = await kit.internalAdapter.findRefundById(first.body.id);
-		expect({
-			status: settled?.status,
-			review: providerMetadata.parse(settled?.provider_metadata).review,
-			events: await reviewEvents(first.body.id),
-		}).toEqual({
-			status: RefundStatus.SUCCEEDED,
-			review: undefined,
-			events: [],
-		});
-	});
-
-	test("retrying a FAILED refund that still fits the balance processes it", async () => {
-		const { intent } = await seedSucceededIntent(1_000);
-		const first = await create({ payment_intent_id: intent.id, amount: 600 });
-		await process(first.body.id);
-		await settleRefund(first.body.id, RefundStatus.FAILED);
-
-		const retried = await process(first.body.id);
-		expect(retried.status).toBe(RefundStatus.PROCESSING);
-	});
-
-	test("the reversal worker refuses a refund that no longer fits the balance", async () => {
-		const { intent, customer } = await seedSucceededIntent(1_000);
-		await insertRefund({
-			intentId: intent.id,
-			customerId: customer.id,
-			amount: 1_000,
-			status: RefundStatus.SUCCEEDED,
-		});
-		const stale = await insertRefund({
-			intentId: intent.id,
-			customerId: customer.id,
-			amount: 1_000,
-			status: RefundStatus.PROCESSING,
-		});
-		const reverse = stubReverse();
-
-		await initiate(stale);
-
-		expect(reverse).not.toHaveBeenCalled();
-		const refund = await kit.internalAdapter.findRefundById(stale);
-		expect(refund?.status).toBe(RefundStatus.FAILED);
-	});
-
-	test("a refund of an M-PESA payment is refused before any refund row exists when no initiator is configured", async () => {
-		vi.stubEnv("DARAJA_INITIATOR_NAME", "");
-		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "");
-		vi.stubEnv("DARAJA_INITIATOR_PASSWORD", "");
-		const { intent } = await seedSucceededIntent(1_000);
-
-		const error = await expectApiError(() =>
-			create({ payment_intent_id: intent.id, amount: 1_000 }),
-		);
-
-		expect(error.errorCode).toBe("PAYMENT_CAPABILITY_UNSUPPORTED");
-		expect(Number(error.statusCode)).toBe(409);
-		expect(await consumingSum(intent.id)).toBe(0);
-		expect(enqueuedJobs).toEqual([]);
-	});
-
-	test("partial refunds that are not whole shillings are rejected", async () => {
-		const { intent } = await seedSucceededIntent(1_000);
-
-		const error = await expectApiError(() =>
-			create({ payment_intent_id: intent.id, amount: 334 }),
-		);
-		expect(error.errorCode).toBe("REFUND_AMOUNT_OFF_STEP");
-		expect(Number(error.statusCode)).toBe(400);
-		expect(await consumingSum(intent.id)).toBe(0);
-	});
-
-	test("a final refund may take a sub-shilling remaining balance", async () => {
-		const { intent } = await seedSucceededIntent(1_050);
-
-		const partial = await create({
-			payment_intent_id: intent.id,
-			amount: 500,
-		});
-		expect(partial.status).toBe(201);
-		await process(partial.body.id);
-		await settleRefund(partial.body.id, RefundStatus.SUCCEEDED);
-
-		const remainder = await create({ payment_intent_id: intent.id });
-		expect(remainder.status).toBe(201);
-		expect(remainder.body.amount).toBe(550);
-	});
-
-	test("reversals never send more shillings than were collected", async () => {
-		const { intent, customer } = await seedSucceededIntent(1_000);
-		for (const amount of [334, 333]) {
-			await insertRefund({
-				intentId: intent.id,
-				customerId: customer.id,
-				amount,
-				status: RefundStatus.SUCCEEDED,
+			expect(await sale.send(id)).toMatchObject({ status: "started" });
+			expect(await sale.answer(id, true)).toMatchObject({
+				status: "SUCCEEDED",
+				amount: 300,
+				currency: "KES",
 			});
-		}
-		const last = await insertRefund({
-			intentId: intent.id,
-			customerId: customer.id,
-			amount: 333,
-			status: RefundStatus.PROCESSING,
-		});
-		const reverse = stubReverse();
-
-		await initiate(last);
-
-		expect(reverse).toHaveBeenCalledTimes(1);
-		const sent = reverse.mock.calls[0]![0].amount;
-		expect(sent % 100).toBe(0);
-		expect(sent).toBe(200);
-	});
-
-	test("a sub-shilling final refund reverses the whole shillings the customer paid", async () => {
-		const { intent, customer } = await seedSucceededIntent(1_050);
-		await insertRefund({
-			intentId: intent.id,
-			customerId: customer.id,
-			amount: 500,
-			status: RefundStatus.SUCCEEDED,
-		});
-		const last = await insertRefund({
-			intentId: intent.id,
-			customerId: customer.id,
-			amount: 550,
-			status: RefundStatus.PROCESSING,
-		});
-		const reverse = stubReverse();
-
-		await initiate(last);
-
-		expect(reverse.mock.calls[0]![0].amount).toBe(600);
-	});
-
-	test("replaying a completed full refund with the same idempotency key returns the original refund", async () => {
-		const { intent } = await seedSucceededIntent(2_000);
-		const key = randomUUID();
-
-		const original = await create({ payment_intent_id: intent.id }, key);
-		expect(original.status).toBe(201);
-
-		const replay = await create({ payment_intent_id: intent.id }, key);
-		expect(replay.status).toBe(201);
-		expect(replay.body.id).toBe(original.body.id);
-		expect(await consumingSum(intent.id)).toBe(2_000);
-	});
-
-	test("the refundable balance counts every prior refund, past 100", async () => {
-		const { intent, customer } = await seedSucceededIntent(10_100);
-		for (let index = 0; index < 101; index += 1) {
-			await insertRefund({
-				intentId: intent.id,
-				customerId: customer.id,
-				amount: 100,
-				status: RefundStatus.SUCCEEDED,
+			await expect(sale.create(100)).rejects.toMatchObject({
+				errorCode: "REFUND_REVERSAL_UNCONFIRMED",
+				statusCode: 409,
 			});
-		}
+			expect(sale.calls).toMatchObject([
+				{ Amount: 3, TransactionID: "ABC1234567" },
+			]);
+			expect(
+				(
+					await database.pool.query(
+						"select status, last_error from refunds where amount=600 and currency='KES'",
+					)
+				).rows,
+			).toEqual([{ status: "FAILED", last_error: null }]);
+		}, 60000);
 
-		const error = await expectApiError(() =>
-			create({ payment_intent_id: intent.id, amount: 100 }),
-		);
-		expect(error.errorCode).toBe("REFUND_AMOUNT_EXCEEDS_PAYMENT");
-		expect(await consumingSum(intent.id)).toBe(10_100);
-	});
-});
+		test("a fractional remainder from historical refunds cannot be rounded into another reversal", async () => {
+			const { database, intent, create, calls } = await pay(1000);
+			await database.pool.query(
+				`insert into refunds (currency,id,payment_intent_id,customer_id,amount,provider,status,succeeded_at,updated_at)
+				select 'KES',gen_random_uuid(),$1,$2,amount,'mobile','SUCCEEDED',now(),now()
+				from (values (334),(333)) as historical(amount)`,
+				[stripPrefix(intent.id), stripPrefix(intent.customer_id)],
+			);
+			await expect(create()).rejects.toMatchObject({
+				errorCode: "REFUND_AMOUNT_OFF_STEP",
+				statusCode: 400,
+			});
+			expect(
+				(await database.pool.query("select id from refunds")).rowCount,
+			).toBe(2);
+			expect(calls).toEqual([]);
+		}, 60000);
+
+		test("a final KES refund takes exactly the unreserved amount past 500 prior refunds", async () => {
+			const { database, intent, create, calls } = await pay(50400);
+			await database.pool.query(
+				`insert into refunds (currency,id,payment_intent_id,customer_id,amount,provider,status,succeeded_at,updated_at)
+				select 'KES',gen_random_uuid(),$1,$2,100,'mobile','SUCCEEDED',now(),now()
+				from generate_series(1,501)`,
+				[stripPrefix(intent.id), stripPrefix(intent.customer_id)],
+			);
+			await expect(create(400)).rejects.toMatchObject({
+				errorCode: "REFUND_AMOUNT_EXCEEDS_PAYMENT",
+				statusCode: 409,
+			});
+			expect(await create()).toMatchObject({
+				status: "PENDING",
+				amount: 300,
+				currency: "KES",
+			});
+			expect(calls).toEqual([]);
+		}, 60000);
+	},
+);

@@ -11,6 +11,7 @@ import {
 	resolveTunnelConfig,
 	slugifyAppName,
 } from "@/core/plugins/tunnel/reconcile";
+import { providerCallbackBase } from "@/core/plugins/tunnel/tunnel-url";
 import type { SenlyPluginContext } from "@/core/plugins/types";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import { tunnelEventsToken } from "@/core/security";
@@ -20,6 +21,7 @@ import type { RelayWorker } from "./relay-harness";
 import {
 	callback,
 	KEY,
+	SAFARICOM_IP,
 	respond,
 	startOrigin,
 	startWorker,
@@ -112,7 +114,7 @@ describe("tunnel plugin", () => {
 	});
 
 	const startWorkerAndOrigin = async () => {
-		const worker = await startWorker();
+		const worker = await startWorker({ expose: "app" });
 		cleanups.push(() => worker.dispose());
 		const app = await startOrigin(respond(200, "{}"));
 		cleanups.push(() => app.close());
@@ -123,6 +125,35 @@ describe("tunnel plugin", () => {
 		expect(slugifyAppName("My App!")).toBe("my-app");
 		expect(slugifyAppName("   ")).toBe("app");
 	});
+
+	it("only replaces the origin in development test mode with the tunnel installed", () => {
+		const url = "https://billing.example.test/custom/billing";
+		const plugins = [tunnelPlugin()];
+		expect(providerCallbackBase(url, "test", plugins)).toBe(
+			"https://senly.myapp.dev/custom/billing",
+		);
+		expect(providerCallbackBase(url, "live", plugins)).toBe(url);
+		expect(providerCallbackBase(url, "test", [])).toBe(url);
+		process.env.NODE_ENV = "production";
+		expect(providerCallbackBase(url, "test", plugins)).toBe(url);
+	});
+	it.each([
+		"https://example.test",
+		"example.test:8443",
+		"example.test/path",
+		"user@example.test",
+		"127.0.0.1",
+		"example.test?secret",
+	])(
+		"refuses invalid tunnel hostname %s before publishing callback URLs",
+		(value) => {
+			process.env.SENLY_TUNNEL_CLOUDFLARE_HOSTNAME = value;
+			expect(() => resolveTunnelConfig("My App!")).toThrow(/DNS hostname/);
+			expect(() =>
+				providerCallbackBase("http://localhost:3000", "test", [tunnelPlugin()]),
+			).toThrow(/DNS hostname/);
+		},
+	);
 
 	it("rejects missing environment variables by name", () => {
 		delete process.env.SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID;
@@ -173,6 +204,81 @@ describe("tunnel plugin", () => {
 		expect(second).not.toBe(first);
 	});
 
+	it("queues only scoped events with an explicit relay policy and replays their exact tokens", async () => {
+		const prefix = "/api/billing/scopes/abcd/providers/";
+		const routes = ["mobile/stk", "mobile/reversal", "cards/webhook"];
+		const app = await startOrigin(respond(200, "{}"));
+		cleanups.push(() => app.close());
+		const { ctx } = makeCtx(app.url + "/api/billing");
+		const callbacks = routes.map((route) => ({
+			providerId: route.startsWith("mobile/") ? "mobile" : "paystack",
+			relay: route.startsWith("mobile/")
+				? {
+						delivery: "queue" as const,
+						allowedIps: [SAFARICOM_IP],
+						responseBody: '{"queued":true}',
+					}
+				: { delivery: "forward" as const },
+			kind: "event" as const,
+			mode: "test" as const,
+			url: "https://senly.myapp.dev" + prefix + route,
+		}));
+		provision.mockImplementation(async ({ callbacks }) => {
+			const worker = await startWorker({ callbacks });
+			cleanups.push(() => worker.dispose());
+			const offline = await callback(worker, prefix + "cards/webhook", {
+				event: "test",
+			});
+			expect(offline.status).toBe(503);
+			const denied = await callback(
+				worker,
+				prefix + "mobile/stk?t=bad",
+				{},
+				"203.0.113.77",
+			);
+			expect(denied.status).toBe(403);
+			for (const path of routes.slice(0, 2)) {
+				const accepted = await callback(worker, prefix + path + "?t=a%2Bb", {
+					path,
+				});
+				expect(accepted.status).toBe(200);
+				expect(await accepted.json()).toEqual({ queued: true });
+			}
+			return provisioned(worker);
+		});
+		const plugin = tunnelPlugin();
+		await plugin.init?.({ ...ctx, providerCallbacks: callbacks });
+		expect(await readStatus(plugin)).toMatchObject({ state: "connected" });
+		await until(() => app.requests.length === 2);
+		expect(app.requests.map((r) => r.url).sort()).toEqual(
+			routes
+				.slice(0, 2)
+				.map((path) => prefix + path + "?t=a%2Bb")
+				.sort(),
+		);
+	});
+
+	it("refuses startup when configured payment callbacks depend on a failed tunnel", async () => {
+		const { ctx } = makeCtx();
+		provision.mockRejectedValue(new Error("Relay unavailable"));
+		const plugin = tunnelPlugin();
+		await expect(
+			plugin.init?.({
+				...ctx,
+				providerCallbacks: [
+					{
+						providerId: "paystack",
+						relay: { delivery: "forward" },
+						mode: "test",
+						kind: "event",
+						url: "https://senly.myapp.dev/providers/cards/webhook",
+					},
+				],
+			}),
+		).rejects.toThrow(/Relay unavailable/);
+		expect(await readStatus(plugin)).toMatchObject({ state: "error" });
+	});
+
 	it("deploys for the app's base path, connects, and reports status and the event stream", async () => {
 		const { worker, app } = await startWorkerAndOrigin();
 		provision.mockResolvedValue(provisioned(worker));
@@ -187,8 +293,8 @@ describe("tunnel plugin", () => {
 			config: expect.objectContaining({
 				workerName: "senly-my-app-senly-myapp-dev",
 			}),
-			basePath: "/api/senly",
-			extraAllowedIps: [],
+			callbacks: [],
+			expose: "callbacks",
 		});
 		expect(events).toContainEqual(
 			expect.objectContaining({

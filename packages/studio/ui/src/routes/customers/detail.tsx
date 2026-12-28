@@ -447,6 +447,7 @@ export const CustomerDetailPage = (): ReactElement => {
 					/>
 
 					<PaymentMethodCreateSheet
+						testClock={!!testClock}
 						customerId={customer.id}
 						open={addingMethod}
 						onOpenChange={setAddingMethod}

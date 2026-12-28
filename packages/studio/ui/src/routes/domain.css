@@ -2020,7 +2020,7 @@
 	}
 
 	.domain-related-table :is(th, td)[data-last-below-56] {
-		padding-right: 0;
+		padding-inline-end: 1.25rem;
 	}
 }
 
@@ -2030,7 +2030,7 @@
 	}
 
 	.domain-related-table :is(th, td)[data-last-below-40] {
-		padding-right: 0;
+		padding-inline-end: 1.25rem;
 	}
 }
 

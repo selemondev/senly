@@ -5,34 +5,46 @@ import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
 
+import type { BalanceApp } from "../../../../src/lanes/domain/contract";
 import { TimeCell } from "../../components/time-cell";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatMoney } from "../../lib/domain-format";
+import { providerLabel } from "../../lib/domain-labels";
 import { usePayoutBalance, useRequestPayoutBalance } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 import { DomainErrorPanel } from "../customers/errors";
-import { payoutAccountsOf } from "./format";
+import { hasNewBalanceReport, payoutAccountsOf } from "./format";
 
 import "./payouts.css";
 
 const POLL_MS = 2_000;
 const WAIT_MS = 30_000;
 
-type Wait = { since: string | null; until: number };
+type Wait = { requestedAt: string; since: string | null; until: number };
 
-export const PayoutBalanceStrip = (): ReactElement => {
+export const PayoutBalanceStrip = ({
+	route,
+	name,
+}: {
+	route: BalanceApp;
+	name?: string;
+}): ReactElement => {
 	const client = useDomainClient();
 	const { handshake } = useConnection();
 	const [wait, setWait] = useState<Wait | null>(null);
 	const [timedOut, setTimedOut] = useState(false);
-	const balance = usePayoutBalance(client, wait === null ? false : POLL_MS);
-	const request = useRequestPayoutBalance(client);
+	const balance = usePayoutBalance(
+		client,
+		route,
+		wait === null ? false : POLL_MS,
+	);
+	const request = useRequestPayoutBalance(client, route.app);
 	const readAt = balance.data?.readAt ?? null;
 
 	useEffect(() => {
 		if (wait === null) return;
-		if (balance.data !== undefined && readAt !== wait.since) {
+		if (hasNewBalanceReport(readAt, wait)) {
 			setWait(null);
 			return;
 		}
@@ -44,18 +56,20 @@ export const PayoutBalanceStrip = (): ReactElement => {
 			Math.max(0, wait.until - Date.now()),
 		);
 		return () => window.clearTimeout(timer);
-	}, [wait, readAt, balance.data]);
+	}, [wait, readAt]);
 
 	const refreshing = request.isPending || wait !== null;
 	const refresh = (): void => {
-		if (refreshing || handshake.readOnly) return;
+		if (refreshing || handshake.readOnly || !balance.data || balance.isError)
+			return;
 		setTimedOut(false);
 		request.mutate(undefined, {
-			onSuccess: () => setWait({ since: readAt, until: Date.now() + WAIT_MS }),
+			onSuccess: ({ requestedAt }) =>
+				setWait({ requestedAt, since: readAt, until: Date.now() + WAIT_MS }),
 		});
 	};
 
-	if (balance.error !== null && balance.data === undefined) {
+	if (balance.error !== null) {
 		return (
 			<DomainErrorPanel
 				error={balance.error}
@@ -69,24 +83,30 @@ export const PayoutBalanceStrip = (): ReactElement => {
 		balance.data === undefined ? [] : payoutAccountsOf(balance.data);
 	const message =
 		wait !== null
-			? "Waiting for provider to answer…"
+			? "Waiting for a newer report…"
 			: timedOut
-				? "The provider has not answered yet. Refresh again in a moment."
+				? "No newer report yet. Check again in a moment."
 				: "";
 
 	return (
-		<Card className="domain-card payout-balance" aria-busy={balance.isPending}>
+		<Card
+			className="domain-card payout-balance"
+			aria-busy={balance.isPending || refreshing}
+		>
 			<div className="payout-balance__figure">
-				<h2 className="payout-balance__label">Account balances</h2>
+				<h2 className="payout-balance__label">
+					{name ?? providerLabel(route.provider)} payout balances
+				</h2>
 				{balance.isPending ? (
 					<Skeleton className="payout-balance__skeleton" />
 				) : accounts.length === 0 ? (
-					<p className="payout-balance__value">—</p>
+					<p className="payout-balance__stamp">
+						{readAt === null ? "No balance report yet" : "No accounts reported"}
+					</p>
 				) : (
 					<div
-						className="domain-stack"
+						className="payout-balance__accounts"
 						data-testid="payout-account-balances"
-						style={{ gap: "0.25rem" }}
 					>
 						{accounts.map((account) => (
 							<p
@@ -96,30 +116,34 @@ export const PayoutBalanceStrip = (): ReactElement => {
 								data-currency={account.currency}
 								translate="no"
 							>
-								{`${account.name}: ${formatMoney(account.available, account.currency)}`}
+								<span>{account.name}</span>
+								<strong>
+									{formatMoney(account.available, account.currency, "code")}
+								</strong>
 							</p>
 						))}
 					</div>
 				)}
 			</div>
 			<p className="payout-balance__stamp">
-				{balance.isPending ? null : readAt === null || accounts.length === 0 ? (
-					"Not read yet"
-				) : (
-					<TimeCell iso={readAt} prefix="Read" />
-				)}
+				{readAt !== null ? (
+					<TimeCell iso={readAt} prefix="Last report" />
+				) : null}
 			</p>
 			<Button
 				variant="outline"
 				size="sm"
 				className="payout-balance__refresh"
 				pending={refreshing}
-				disabled={handshake.readOnly}
+				disabled={handshake.readOnly || balance.isPending || refreshing}
 				focusableWhenDisabled
 				aria-label={
 					handshake.readOnly
-						? disabledActionLabel("Refresh balance", READ_ONLY_REASON)
-						: undefined
+						? disabledActionLabel(
+								`Refresh balance for ${route.provider}`,
+								READ_ONLY_REASON,
+							)
+						: `Refresh balance for ${route.provider}`
 				}
 				onClick={refresh}
 			>

@@ -4,6 +4,7 @@ import {
 	x402PaymentInsertState,
 	x402PaymentLifecycle,
 } from "@senly/machines";
+import { authorizationMatchKey } from "@senly/provider";
 import { EventsEnum } from "@senly/shared";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
@@ -15,7 +16,6 @@ import { x402PaymentResponse } from "@/core/db/adapters/internal/responses/x402-
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { isLivePaymentAttempt } from "@/core/payments/attempts/attempt-rounds";
-import { authorizationMatchKey } from "@/core/payments/match-keys";
 import {
 	removedX402Payer,
 	resourceUrlHash,
@@ -99,6 +99,7 @@ export const createX402PaymentsMethods = (
 		afterSweepCursor,
 		create,
 		cursorPage,
+		findAll,
 		findMany,
 		findOne,
 		internalAdapter,
@@ -113,7 +114,7 @@ export const createX402PaymentsMethods = (
 		const intentIds = [
 			...new Set(payments.map((p) => stripPrefix(p.payment_intent_id))),
 		];
-		const intents = await findMany("payment_intents", [
+		const intents = await findAll("payment_intents", [
 			{ field: "id", value: intentIds, operator: "in" },
 		]);
 		const charges = new Map(

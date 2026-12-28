@@ -6,6 +6,8 @@ import type {
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 
+import { displayPhoneDigits } from "./stored-phone";
+
 export const PaymentProgress = {
 	PROMPT_REQUESTED: "payment_intent.prompt_requested",
 	PROMPT_ACCEPTED: "payment_intent.prompt_accepted",
@@ -45,10 +47,8 @@ export type PaymentProgressResource = Pick<PaymentIntentResponse, "id"> &
 
 export const MASK = "••••";
 
-/** Masks an M-PESA phone number to its local prefix and last four digits: `254712343813` → `07••••3813`. */
 export const maskPhoneNumber = (phone: string): string => {
-	const digits = phone.replace(/\D/g, "");
-	const local = digits.startsWith("254") ? `0${digits.slice(3)}` : digits;
+	const local = displayPhoneDigits(phone);
 	return local.length < 8
 		? MASK
 		: `${local.slice(0, 2)}${MASK}${local.slice(-4)}`;

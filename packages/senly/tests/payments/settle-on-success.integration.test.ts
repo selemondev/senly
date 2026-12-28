@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+
+import { evm } from "@senly/provider/evm";
 import {
 	CollectionMethod,
 	Currency,
@@ -18,14 +21,13 @@ import {
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { payInvoice } from "@/core/api/routes/invoices/index";
+import { queueAfterTransactionHook } from "@/core/context";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handleInvoiceAutoCharge } from "@/core/queue/workers/invoices";
-import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
 import { handleReceiptVerify } from "@/core/queue/workers/neutral-receipts";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,
@@ -34,14 +36,11 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
-import {
-	createTestDatabase,
-	integrationUnavailableReason,
-} from "@/test-support/pg-harness";
+import { integrationUnavailableReason } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
 import {
@@ -55,6 +54,12 @@ import {
 	randomHash,
 } from "@/test-support/x402-late-transfer";
 
+const {
+	createSettlementDatabase,
+	settlementRegistry,
+	settleConfiguredPrompt,
+	initiateConfiguredPrompt,
+} = await createSettlementFixture("wallet", { evm: evm() });
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
 const rateLimiters = partialFake<RateLimiters>({
@@ -65,15 +70,17 @@ const rateLimiters = partialFake<RateLimiters>({
 });
 
 describe.skipIf(skip !== null)(
-	"a provider success always lands on the invoice (real PostgreSQL + Redis)",
+	"invoice settlement, refunds and retries (real PostgreSQL + Redis)",
 	() => {
 		let kit: TestDatabase;
 		let redis: TestRedis;
 		let queues: InternalQueues;
 		let context: PaymentContext;
+		let transferRegistry: ProviderRegistry | undefined;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			const secret = randomUUID();
+			kit = await createSettlementDatabase(() => context, secret);
 			redis = await createTestRedis();
 			queues = createQueues({
 				connection: redis.connection,
@@ -89,7 +96,8 @@ describe.skipIf(skip !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				paymentRegistry: createTestPaymentRegistry(),
+				secret,
+				paymentRegistry: settlementRegistry,
 				internalQueues: queues,
 				runtimeEvents: { emit: <T>(value: T) => value },
 				plugins: [],
@@ -106,6 +114,7 @@ describe.skipIf(skip !== null)(
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
 			);
+			transferRegistry?.shutdown();
 			await redis?.teardown();
 			await kit?.teardown();
 		});
@@ -149,9 +158,9 @@ describe.skipIf(skip !== null)(
 
 		const seedIntent = async (
 			customer: { id: string; phone_number?: string | null },
-			invoiceId: string,
+			invoiceId: string | undefined,
 			amount: number,
-			status: PaymentIntentStatus,
+			status: PaymentIntentStatus.PROCESSING | PaymentIntentStatus.SUCCEEDED,
 			currency: Currency = Currency.KES,
 		) => {
 			const intent = await kit.internalAdapter.createPaymentIntent({
@@ -159,22 +168,22 @@ describe.skipIf(skip !== null)(
 				currency,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: customer.id,
-				provider: currency === Currency.USD ? PROVIDER : "DARAJA",
+				provider: currency === Currency.USD ? PROVIDER : "wallet",
 				invoice_id: invoiceId,
 			});
 			await kit.pool.query(
-				"update payment_intents set status = $2, canceled_at = $3, completed_at = $4 where id = $1",
+				"update payment_intents set status = $2, completed_at = $3 where id = $1",
 				[
 					stripPrefix(intent.id),
 					status,
-					status === PaymentIntentStatus.CANCELED ? new Date() : null,
 					status === PaymentIntentStatus.SUCCEEDED ? new Date() : null,
 				],
 			);
-			await kit.pool.query(
-				"update invoices set payment_intent_id = $2 where id = $1",
-				[invoiceId, stripPrefix(intent.id)],
-			);
+			if (invoiceId)
+				await kit.pool.query(
+					"update invoices set payment_intent_id = $2 where id = $1",
+					[invoiceId, stripPrefix(intent.id)],
+				);
 			return stripPrefix(intent.id);
 		};
 
@@ -182,7 +191,7 @@ describe.skipIf(skip !== null)(
 			intentId: string,
 			amount: number,
 		): PaymentCallbackJobData => ({
-			provider: "DARAJA",
+			provider: "wallet",
 			provider_account_id: "600000",
 			payment_intent_id: intentId,
 			provider_transaction_id: `ws_CO_${intentId}`,
@@ -194,16 +203,9 @@ describe.skipIf(skip !== null)(
 		});
 
 		const callback = (
-			data: PaymentCallbackJobData & { phone_number?: string },
+			data: PaymentCallbackJobData,
 			internalAdapter: InternalAdapter = kit.internalAdapter,
-		) =>
-			handlePaymentCallbackDurable(
-				data,
-				context,
-				internalAdapter,
-				kit.adapter,
-				DEFAULT_VERSION,
-			);
+		) => settleConfiguredPrompt({ ...context, internalAdapter }, data);
 
 		const invoiceRow = async (invoiceId: string) => {
 			const { rows } = await kit.pool.query<{
@@ -253,8 +255,7 @@ describe.skipIf(skip !== null)(
 				await queues.payment.getJobs(["waiting", "delayed", "prioritized"])
 			).filter(
 				(job) =>
-					(job.data.type === "refund_send" ||
-						job.data.type === "refund_initiation") &&
+					job.data.type === "refund_send" &&
 					stripPrefix(job.data.data.refund_id) === refundId,
 			);
 
@@ -274,7 +275,7 @@ describe.skipIf(skip !== null)(
 			return rows.map((row) => row.status);
 		};
 
-		test("a success callback reporting 2547… settles an intent stored as +2547…", async () => {
+		test("a verified receipt after a failed intent is recorded once without charging the invoice", async () => {
 			const customer = await seedCustomer();
 			const invoiceId = await seedOpenInvoice(customer.id, 3000);
 			const intentId = await seedIntent(
@@ -283,18 +284,42 @@ describe.skipIf(skip !== null)(
 				3000,
 				PaymentIntentStatus.PROCESSING,
 			);
-			const reported = (customer.phone_number ?? "").replace(/^\+/, "");
-			expect(reported).toMatch(/^2547\d{8}$/);
-
-			await callback({ ...success(intentId, 3000), phone_number: reported });
-
-			expect(await intentStatus(intentId)).toBe(PaymentIntentStatus.SUCCEEDED);
-			expect(await invoiceRow(invoiceId)).toMatchObject({
-				status: InvoiceStatus.PAID,
-			});
+			const payment = success(intentId, 3000);
+			const { request } = await initiateConfiguredPrompt(context, payment);
+			await kit.internalAdapter.updatePaymentAttemptStatusIfCurrent(
+				request.attempt_id,
+				["PENDING"],
+				{ status: "FAILED" },
+			);
+			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
+				intentId,
+				[PaymentIntentStatus.PROCESSING],
+				{ status: PaymentIntentStatus.FAILED },
+			);
+			await callback(payment);
+			await callback(payment);
+			expect(await intentStatus(intentId)).toBe(PaymentIntentStatus.FAILED);
+			expect(await ledgerRows(intentId)).toBe(0);
+			expect((await invoiceRow(invoiceId))?.status).toBe(InvoiceStatus.OPEN);
+			expect(
+				(
+					await kit.pool.query(
+						"select status, amount, currency from payment_receipts where payment_intent_id=$1",
+						[intentId],
+					)
+				).rows,
+			).toEqual([{ status: "NEEDS_REVIEW", amount: 3000, currency: "KES" }]);
+			expect(
+				(
+					await kit.pool.query(
+						"select status from provider_event_records where payment_intent_id=$1 and event_type='provider.payment'",
+						[intentId],
+					)
+				).rows,
+			).toEqual([{ status: "processed" }]);
 		});
 
-		test("a success callback reporting another phone leaves the intent unsettled", async () => {
+		test("a live prompt paid after invoice void starts one full refund across callback replays", async () => {
 			const customer = await seedCustomer();
 			const invoiceId = await seedOpenInvoice(customer.id, 3000);
 			const intentId = await seedIntent(
@@ -303,67 +328,7 @@ describe.skipIf(skip !== null)(
 				3000,
 				PaymentIntentStatus.PROCESSING,
 			);
-
-			await callback({
-				...success(intentId, 3000),
-				phone_number: "254799999999",
-			});
-
-			expect(await intentStatus(intentId)).toBe(PaymentIntentStatus.PROCESSING);
-		});
-
-		test("a success callback for an intent canceled while the prompt was open settles its invoice", async () => {
-			const customer = await seedCustomer();
-			const invoiceId = await seedOpenInvoice(customer.id, 3000);
-			const intentId = await seedIntent(
-				customer,
-				invoiceId,
-				3000,
-				PaymentIntentStatus.CANCELED,
-			);
-
-			await callback(success(intentId, 3000));
-
-			expect(await intentStatus(intentId)).toBe(PaymentIntentStatus.SUCCEEDED);
-			expect(await ledgerRows(intentId)).toBeGreaterThan(0);
-			expect(await invoiceRow(invoiceId)).toMatchObject({
-				status: InvoiceStatus.PAID,
-				amount_paid: 3000,
-				amount_due: 0,
-			});
-			const { rows } = await kit.pool.query<{ status: string }>(
-				"select status from provider_event_records where payment_intent_id = $1",
-				[intentId],
-			);
-			expect(rows.map((row) => row.status)).toEqual(["processed"]);
-		});
-
-		test("a late success for an intent already marked FAILED is recorded", async () => {
-			const customer = await seedCustomer();
-			const invoiceId = await seedOpenInvoice(customer.id, 3000);
-			const intentId = await seedIntent(
-				customer,
-				invoiceId,
-				3000,
-				PaymentIntentStatus.FAILED,
-			);
-
-			await callback(success(intentId, 3000));
-
-			expect(await intentStatus(intentId)).toBe(PaymentIntentStatus.SUCCEEDED);
-			expect(await ledgerRows(intentId)).toBeGreaterThan(0);
-			expect((await invoiceRow(invoiceId))?.status).toBe(InvoiceStatus.PAID);
-		});
-
-		test("a late success whose invoice was voided is refunded in full", async () => {
-			const customer = await seedCustomer();
-			const invoiceId = await seedOpenInvoice(customer.id, 3000);
-			const intentId = await seedIntent(
-				customer,
-				invoiceId,
-				3000,
-				PaymentIntentStatus.CANCELED,
-			);
+			await initiateConfiguredPrompt(context, success(intentId, 3000));
 			await kit.pool.query(
 				"update invoices set status = 'VOID', voided_at = now() where id = $1",
 				[invoiceId],
@@ -379,71 +344,58 @@ describe.skipIf(skip !== null)(
 				{ amount: 3000, status: RefundStatus.PROCESSING },
 			]);
 			const refundId = refunds[0]!.id;
+			await callback({
+				...success(intentId, 3000),
+				provider_event_id: "replayed-event",
+			});
+			expect(await refundsFor(intentId)).toHaveLength(1);
 			expect(await refundInitiationJobs(refundId)).toHaveLength(1);
 			expect(await eventCount("refund.created", refundId)).toBe(1);
 		});
 
-		test("a late success whose invoice another payment already paid is refunded in full", async () => {
+		test("a live prompt paid after a separate payment settled the invoice starts one full refund", async () => {
 			const customer = await seedCustomer();
 			const invoiceId = await seedOpenInvoice(customer.id, 3000);
-			const canceledId = await seedIntent(
-				customer,
-				invoiceId,
-				3000,
-				PaymentIntentStatus.CANCELED,
-			);
-			const winnerId = await seedIntent(
+			const lateId = await seedIntent(
 				customer,
 				invoiceId,
 				3000,
 				PaymentIntentStatus.PROCESSING,
 			);
+			await initiateConfiguredPrompt(context, success(lateId, 3000));
+			const winnerId = await seedIntent(
+				customer,
+				undefined,
+				3000,
+				PaymentIntentStatus.PROCESSING,
+			);
 			await callback(success(winnerId, 3000));
+			expect(await intentStatus(winnerId)).toBe(PaymentIntentStatus.SUCCEEDED);
+			await kit.internalAdapter.payInvoiceIfCurrent(
+				invoiceId,
+				[InvoiceStatus.OPEN],
+				{ payment_intent_id: winnerId, amount_paid: 3000 },
+			);
 			expect(await invoiceRow(invoiceId)).toMatchObject({
 				status: InvoiceStatus.PAID,
 				payment_intent_id: winnerId,
 			});
 
-			await callback(success(canceledId, 3000));
+			await callback(success(lateId, 3000));
 
-			expect(await intentStatus(canceledId)).toBe(
-				PaymentIntentStatus.SUCCEEDED,
-			);
-			expect(await ledgerRows(canceledId)).toBeGreaterThan(0);
+			expect(await intentStatus(lateId)).toBe(PaymentIntentStatus.SUCCEEDED);
+			expect(await ledgerRows(lateId)).toBeGreaterThan(0);
 			expect(await invoiceRow(invoiceId)).toMatchObject({
 				status: InvoiceStatus.PAID,
 				amount_paid: 3000,
 				payment_intent_id: winnerId,
 			});
-			const refunds = await refundsFor(canceledId);
+			const refunds = await refundsFor(lateId);
 			expect(refunds).toMatchObject([
 				{ amount: 3000, status: RefundStatus.PROCESSING },
 			]);
 			expect(await refundInitiationJobs(refunds[0]!.id)).toHaveLength(1);
 			expect(await refundsFor(winnerId)).toEqual([]);
-		});
-
-		test("a replayed success for a refunded late payment starts no second refund", async () => {
-			const customer = await seedCustomer();
-			const invoiceId = await seedOpenInvoice(customer.id, 3000);
-			const intentId = await seedIntent(
-				customer,
-				invoiceId,
-				3000,
-				PaymentIntentStatus.CANCELED,
-			);
-			await kit.pool.query(
-				"update invoices set status = 'VOID', voided_at = now() where id = $1",
-				[invoiceId],
-			);
-
-			await callback(success(intentId, 3000));
-			await callback({
-				...success(intentId, 3000),
-				provider_event_id: `EVT_REPLAY_${intentId}`,
-			});
-
-			expect(await refundsFor(intentId)).toHaveLength(1);
 		});
 
 		test("a success callback settles an invoice the dunning sweep marked uncollectible", async () => {
@@ -470,7 +422,7 @@ describe.skipIf(skip !== null)(
 			expect(await eventCount("invoice.paid", invoiceId)).toBe(1);
 		});
 
-		test("the invoice is paid in the same transaction as the intent's success", async () => {
+		const walletInvoice = async () => {
 			const customer = await seedCustomer();
 			const invoiceId = await seedOpenInvoice(customer.id, 3000);
 			const intentId = await seedIntent(
@@ -479,22 +431,107 @@ describe.skipIf(skip !== null)(
 				3000,
 				PaymentIntentStatus.PROCESSING,
 			);
-			const crashingAfterCommit: InternalAdapter = {
-				...kit.internalAdapter,
-				findCheckoutSessionByPaymentIntentId: async () => {
-					throw new Error("worker crashed after the success commit");
-				},
+			const payment = success(intentId, 3000);
+			const delivery = async () =>
+				(
+					await kit.pool.query(
+						"select status, payment_intent_id from provider_event_records where event_type like 'provider.callback.%'",
+					)
+				).rows;
+			const expectSettledOnce = async () => {
+				expect(await intentStatus(intentId)).toBe(
+					PaymentIntentStatus.SUCCEEDED,
+				);
+				expect(await invoiceRow(invoiceId)).toMatchObject({
+					status: InvoiceStatus.PAID,
+					amount_paid: 3000,
+					amount_due: 0,
+				});
+				expect(await eventCount("invoice.paid", invoiceId)).toBe(1);
+				expect(await eventCount("payment_intent.succeeded", intentId)).toBe(1);
+				expect(await ledgerRows(intentId)).toBe(2);
+				expect(await delivery()).toEqual([
+					{ status: "processed", payment_intent_id: intentId },
+				]);
+				expect(
+					(
+						await kit.pool.query(
+							"select status, amount, currency from payment_receipts where payment_intent_id=$1",
+							[intentId],
+						)
+					).rows,
+				).toEqual([{ status: "SETTLED", amount: 3000, currency: "KES" }]);
 			};
+			return { invoiceId, intentId, payment, delivery, expectSettledOnce };
+		};
 
+		test("a failed callback update rolls back the invoice, receipt and ledger until retry", async () => {
+			const { invoiceId, intentId, payment, delivery, expectSettledOnce } =
+				await walletInvoice();
 			await expect(
-				callback(success(intentId, 3000), crashingAfterCommit),
-			).rejects.toThrow("worker crashed after the success commit");
-
-			expect(await intentStatus(intentId)).toBe(PaymentIntentStatus.SUCCEEDED);
+				callback(payment, {
+					...kit.internalAdapter,
+					updateProviderEventRecord: async () => {
+						throw new Error("callback write failed");
+					},
+				}),
+			).rejects.toThrow("callback write failed");
+			expect(await delivery()).toEqual([
+				{ status: "processing", payment_intent_id: null },
+			]);
+			expect(await intentStatus(intentId)).toBe(PaymentIntentStatus.PROCESSING);
 			expect(await invoiceRow(invoiceId)).toMatchObject({
-				status: InvoiceStatus.PAID,
-				amount_paid: 3000,
+				status: InvoiceStatus.OPEN,
+				amount_paid: 0,
+				amount_due: 3000,
 			});
+			expect(await ledgerRows(intentId)).toBe(0);
+			expect(await eventCount("invoice.paid", invoiceId)).toBe(0);
+			expect(
+				(
+					await kit.pool.query(
+						"select id from payment_receipts where payment_intent_id=$1",
+						[intentId],
+					)
+				).rows,
+			).toEqual([]);
+			await callback(payment);
+			await callback(payment);
+			await expectSettledOnce();
+		});
+
+		test("a crash after capture leaves the invoice paid and its callback complete", async () => {
+			const { payment, expectSettledOnce } = await walletInvoice();
+			await expect(
+				callback(payment, {
+					...kit.internalAdapter,
+					createEvent: async (event) => {
+						const saved = await kit.internalAdapter.createEvent(event);
+						if (event.type === EventsEnum.INVOICE_PAID) {
+							await queueAfterTransactionHook(async () => {
+								throw new Error("worker crashed after commit");
+							});
+						}
+						return saved;
+					},
+				}),
+			).rejects.toThrow("worker crashed after commit");
+			await expectSettledOnce();
+			await callback(payment);
+			await expectSettledOnce();
+		});
+
+		test("replay repairs a saved callback left processing on an already settled invoice", async () => {
+			const { payment, delivery, expectSettledOnce } = await walletInvoice();
+			await callback(payment);
+			await kit.pool.query(
+				"update provider_event_records set status='processing', payment_intent_id=null, processed_at=null where event_type like 'provider.callback.%'",
+			);
+			expect(await delivery()).toEqual([
+				{ status: "processing", payment_intent_id: null },
+			]);
+			await callback(payment);
+			await expectSettledOnce();
 		});
 
 		test.each(["PUSH_PROMPT", "PAYER_TRANSFER"] as const)(
@@ -503,12 +540,9 @@ describe.skipIf(skip !== null)(
 				const transfer = flow === "PAYER_TRANSFER";
 				const amount = 100;
 				const currency = transfer ? Currency.USD : Currency.KES;
-				const network = transfer ? NETWORK : "mpesa";
-				const provider = transfer ? PROVIDER : "DARAJA";
-				const account = transfer ? RECEIVING : "600000";
 				const transaction = transfer ? randomHash() : "RCPT_RETRY";
 				const matchKey = "settlement-retry";
-				const assetAmount = BigInt(amount) * (transfer ? 10_000n : 1n);
+
 				const customer = await seedCustomer();
 				const invoiceId = await seedOpenInvoice(customer.id, amount, currency);
 				const intentId = await seedIntent(
@@ -518,63 +552,52 @@ describe.skipIf(skip !== null)(
 					PaymentIntentStatus.PROCESSING,
 					currency,
 				);
-				const attempt = await kit.internalAdapter.createPaymentAttempt({
-					payment_intent_id: intentId,
-					provider,
-					network,
-					account,
-					flow,
-					status: "PENDING",
-					amount,
-					currency,
-					asset_id: transfer ? ASSET : currency,
-					asset_symbol: transfer ? "USDC" : currency,
-					asset_decimals: transfer ? 6 : 2,
-					asset_unit: currency,
-					asset_amount: assetAmount,
-					provider_reference: transfer ? null : matchKey,
-				});
-				const daraja = context.paymentRegistry.adapter("DARAJA");
-				if (!daraja.collect) throw new Error("missing prompt adapter");
-				const paymentRegistry = new ProviderRegistry().register(
-					transfer
-						? lateTransferAdapter({
-								transaction,
-								amount: assetAmount,
-								matchKey,
-							})
-						: {
-								...daraja,
-								collect: {
-									...daraja.collect,
-									query: async () => ({
-										status: "succeeded",
-										receipt: transaction,
-										amount: assetAmount,
-										payer: customer.phone_number ?? null,
-										raw: {},
-									}),
-								},
-							},
-				);
-				const deps = (internalAdapter: InternalAdapter) => ({
-					context: { ...context, internalAdapter, paymentRegistry },
-					internalAdapter,
-					adapter: kit.adapter,
-					queues,
-					apiVersion: DEFAULT_VERSION,
-				});
-				let receiptId: string | undefined;
-				if (transfer) {
+				const payment = {
+					...success(intentId, amount),
+					provider_receipt_number: transaction,
+				};
+				const prepare = async () => {
+					if (!transfer) {
+						const { request } = await initiateConfiguredPrompt(
+							context,
+							payment,
+						);
+						return {
+							id: request.attempt_id,
+							verify: (internal: InternalAdapter) =>
+								callback(payment, internal),
+						};
+					}
+					const assetAmount = BigInt(amount) * 10_000n;
+					const attempt = await kit.internalAdapter.createPaymentAttempt({
+						payment_intent_id: intentId,
+						provider: PROVIDER,
+						network: NETWORK,
+						account: RECEIVING,
+						flow: "PAYER_TRANSFER",
+						status: "PENDING",
+						amount,
+						currency,
+						asset_id: ASSET,
+						asset_symbol: "USDC",
+						asset_decimals: 6,
+						asset_unit: currency,
+						asset_amount: assetAmount,
+						provider_reference: null,
+					});
+					const paymentRegistry = new ProviderRegistry().register(
+						lateTransferAdapter({ transaction, amount: assetAmount, matchKey }),
+					);
+					transferRegistry = paymentRegistry;
 					await kit.internalAdapter.createPaymentAttemptMatchKey({
 						attempt_id: attempt.id,
-						provider,
-						network,
+						provider: PROVIDER,
+						network: NETWORK,
 						match_key: matchKey,
 					});
 					const receipt = await kit.internalAdapter.createPaymentReceipt({
-						provider,
-						network,
+						provider: PROVIDER,
+						network: NETWORK,
 						asset_id: ASSET,
 						asset_amount: assetAmount.toString(),
 						provider_transaction_id: transaction,
@@ -583,25 +606,29 @@ describe.skipIf(skip !== null)(
 						currency,
 						provider_transaction_time: "20300101000000",
 						occurred_at: Math.floor(START.getTime() / 1000),
-						account,
+						account: RECEIVING,
 						payer_phone_number: "",
 						payer_type: "address",
 						payer_identifier: PAYER,
 						payer_is_masked: false,
 						raw: { transaction, match_keys: [matchKey] },
 					});
-					receiptId = receipt.id;
-				}
-				const verify = (internalAdapter: InternalAdapter) =>
-					receiptId
-						? handleReceiptVerify(
-								{ receipt_id: receiptId, network },
-								deps(internalAdapter),
-							)
-						: handleAttemptCheck(
-								{ attempt_id: attempt.id, network },
-								deps(internalAdapter),
-							);
+					return {
+						id: attempt.id,
+						verify: (internalAdapter: InternalAdapter) =>
+							handleReceiptVerify(
+								{ receipt_id: receipt.id, network: NETWORK },
+								{
+									context: { ...context, internalAdapter, paymentRegistry },
+									internalAdapter,
+									adapter: kit.adapter,
+									queues,
+									apiVersion: DEFAULT_VERSION,
+								},
+							),
+					};
+				};
+				const { id: attemptId, verify } = await prepare();
 				const allocations = async () =>
 					(
 						await kit.pool.query(
@@ -623,7 +650,7 @@ describe.skipIf(skip !== null)(
 					PaymentIntentStatus.PROCESSING,
 				);
 				expect(
-					(await kit.internalAdapter.findPaymentAttempt(attempt.id))?.status,
+					(await kit.internalAdapter.findPaymentAttempt(attemptId))?.status,
 				).toBe("PENDING");
 				expect((await invoiceRow(invoiceId))?.status).toBe(InvoiceStatus.OPEN);
 				expect(await eventCount("payment_intent.succeeded", intentId)).toBe(0);
@@ -709,7 +736,7 @@ describe.skipIf(skip !== null)(
 			const paymentMethod = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: customer.phone_number! },
-				provider: "DARAJA",
+				provider: "wallet",
 			});
 
 			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.

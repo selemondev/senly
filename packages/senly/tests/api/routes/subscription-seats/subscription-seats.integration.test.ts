@@ -296,6 +296,36 @@ describe.skipIf(skip !== null)("subscription seats (real PostgreSQL)", () => {
 		expect(await storedState(item.id)).toEqual({ quantity: 3, assigned: 3 });
 	});
 
+	test("replacing subscription items counts every assigned seat past 100 and skips revoked seats", async () => {
+		const item = await seedItem(102);
+		await kit.pool.query(
+			`insert into subscription_seats (id, subscription_item_id, external_seat_id)
+			 select gen_random_uuid(), $1, 'member-' || n from generate_series(1, 102) n`,
+			[stripPrefix(item.id)],
+		);
+		await kit.pool.query(
+			`update subscription_seats set status = 'REVOKED', revoked_at = now()
+			 where subscription_item_id = $1 and external_seat_id = 'member-1'`,
+			[stripPrefix(item.id)],
+		);
+		const replace = (quantity: number) =>
+			kit.internalAdapter.updateSubscription(item.subscription_id, {
+				items: [{ price_id: item.price_id, quantity }],
+			});
+		await expect(replace(100)).rejects.toMatchObject({
+			errorCode: "SEAT_QUANTITY_BELOW_ASSIGNED",
+		});
+		expect(await storedState(item.id)).toEqual({
+			quantity: 102,
+			assigned: 101,
+		});
+		await replace(101);
+		expect(await storedState(item.id)).toEqual({
+			quantity: 101,
+			assigned: 101,
+		});
+	});
+
 	test("item quantity can be lowered to the assigned seat count", async () => {
 		const item = await seedItem(3);
 		for (const user of ["a", "b"]) {

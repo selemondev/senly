@@ -1,7 +1,7 @@
+import { PROVIDER_CATALOG } from "@senly/provider/catalog";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { activate } from "@/core/providers/activation";
-import { PROVIDER_CATALOG } from "@/core/providers/catalog";
 import { loadProviders, readProviderEnvironment } from "@/core/providers/load";
 import { providersStartupLine } from "@/core/providers/startup-line";
 import type {
@@ -456,7 +456,7 @@ describe("provider loader", () => {
 		vi.stubEnv("DARAJA_PASS_KEY", "pk_acme_c42e");
 		vi.stubEnv("DATABASE_URL", "postgres://acme");
 
-		const snapshot = readProviderEnvironment();
+		const snapshot = readProviderEnvironment(PROVIDER_CATALOG);
 
 		expect(Object.getPrototypeOf(snapshot)).toBeNull();
 		expect(Object.isFrozen(snapshot)).toBe(true);
@@ -532,7 +532,8 @@ describe("provider loader", () => {
 		for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
 		for (const name of Object.keys(pollution)) vi.stubEnv(name, undefined);
 		const clean = await loadProviders({
-			env: readProviderEnvironment(),
+			catalog: PROVIDER_CATALOG,
+			env: readProviderEnvironment(PROVIDER_CATALOG),
 			baseURL: null,
 			storedMode: null,
 		});
@@ -547,8 +548,9 @@ describe("provider loader", () => {
 		const prototype = Object.prototype as PollutedEnvPrototype;
 		Object.assign(prototype, pollution);
 		try {
-			const snapshot = readProviderEnvironment();
+			const snapshot = readProviderEnvironment(PROVIDER_CATALOG);
 			const polluted = await loadProviders({
+				catalog: PROVIDER_CATALOG,
 				env: snapshot,
 				baseURL: null,
 				storedMode: null,

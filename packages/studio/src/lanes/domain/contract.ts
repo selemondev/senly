@@ -25,6 +25,7 @@ import {
 } from "@senly/core/schemas";
 import { REFUND_TRANSFER_STATES } from "@senly/machines/refund_transfer/refund_transfer.machine";
 import { X402_PAYMENT_STATES } from "@senly/machines/x402_payment/x402_payment.machine";
+import type { PaymentMethod } from "@senly/provider";
 import * as z from "zod";
 
 export { publishedCurrencySchema };
@@ -117,6 +118,7 @@ export const domainErrorCodeSchema = z.enum([
 	"payout_already_processing",
 	"payout_outcome_unknown",
 	"payout_status_changed",
+	"payout_recipient_changed",
 	"payout_recipient_missing",
 	"payout_amount_not_whole",
 	"payout_initiator_not_configured",
@@ -628,17 +630,31 @@ export const decodePaymentMethodListQuery = (
 	});
 };
 
-export const paymentMethodCreateInputSchema = z.discriminatedUnion("type", [
-	paymentMethodCreateRequestSchema.extend({ type: z.undefined().optional() }),
-	paymentMethodCreateRequestSchema.extend({
-		type: z.literal("mobile_money"),
-		network: z.string().trim().min(1),
-	}),
-]);
+const networkMetadataIssue = {
+	message: "Choose the payment network when adding a payment method.",
+	path: ["metadata", "network"],
+};
+
+export const paymentMethodCreateInputSchema = z
+	.discriminatedUnion("type", [
+		paymentMethodCreateRequestSchema.extend({ type: z.undefined().optional() }),
+		paymentMethodCreateRequestSchema.extend({
+			type: z.literal("mobile_money"),
+			network: z.string().trim().min(1),
+		}),
+	])
+	.refine(
+		(input) => input.metadata?.network === undefined,
+		networkMetadataIssue,
+	);
 export type PaymentMethodCreateInput = z.input<
 	typeof paymentMethodCreateInputSchema
 >;
-export const paymentMethodUpdateInputSchema = paymentMethodUpdateRequestSchema;
+export const paymentMethodUpdateInputSchema =
+	paymentMethodUpdateRequestSchema.refine(
+		(input) => input.metadata?.network === undefined,
+		networkMetadataIssue,
+	);
 export type PaymentMethodUpdateInput = z.input<
 	typeof paymentMethodUpdateInputSchema
 >;
@@ -1416,6 +1432,7 @@ export const paymentIntentCallbackSchema = z.enum([
 export type PaymentIntentCallback = z.infer<typeof paymentIntentCallbackSchema>;
 
 export const paymentIntentSummarySchema = z.object({
+	supportsRefunds: z.boolean().optional(),
 	id: z.string(),
 	status: paymentIntentStatusSchema,
 	provider: z.string(),
@@ -1444,11 +1461,17 @@ export const paymentIntentListSchema = z.object({
 });
 export type PaymentIntentList = z.infer<typeof paymentIntentListSchema>;
 
-export const transactionChannelSchema = z.enum([
-	"push_prompt",
-	"payer_transfer",
-	"reversal",
-]);
+type RecordedChannel =
+	| Lowercase<PaymentMethod["flow"] | "UNSOLICITED">
+	| "reversal";
+export const transactionChannelSchema = z.enum({
+	hosted: "hosted",
+	popup: "popup",
+	push_prompt: "push_prompt",
+	payer_transfer: "payer_transfer",
+	unsolicited: "unsolicited",
+	reversal: "reversal",
+} satisfies { [K in RecordedChannel]: K });
 export type TransactionChannel = z.infer<typeof transactionChannelSchema>;
 
 export const transactionSummarySchema = z.object({
@@ -1465,8 +1488,9 @@ export const transactionSummarySchema = z.object({
 	failureCode: z.string().nullable().default(null),
 	failureMessage: z.string().nullable().default(null),
 	providerCode: z.string().nullable().default(null),
-	channel: transactionChannelSchema.default("push_prompt"),
+	channel: transactionChannelSchema.nullable().default(null),
 	phoneNumber: z.string().nullable().default(null),
+	receiptId: z.string().nullable().default(null),
 	receiptNumber: z.string().nullable().default(null),
 	invoiceId: z.string().nullable().default(null),
 	invoiceNumber: z.string().nullable().default(null),
@@ -1984,6 +2008,7 @@ export const refundIdSchema = z
 
 export const refundDetailSchema = z.object({
 	refund: refundSummarySchema.extend({
+		supportedMode: refundModeSchema.nullable().default(null),
 		customerId: z.string(),
 		customerName: z.string().nullable(),
 		transactionId: z.string().nullable(),
@@ -2015,6 +2040,15 @@ export const refundDetailSchema = z.object({
 	callbacks: z.array(providerCallbackSummarySchema),
 });
 export type RefundDetail = z.infer<typeof refundDetailSchema>;
+export const refundAllowsAttachTransaction = (
+	refund: RefundDetail["refund"],
+): boolean =>
+	refund.mode === "recorded" &&
+	refund.supportedMode === "recorded" &&
+	refund.network !== null &&
+	refund.status === "PENDING" &&
+	refund.transferStatus === "awaiting_transfer";
+
 export type RefundFull = RefundDetail["refund"];
 
 export const operatorActorSchema = z
@@ -2044,7 +2078,7 @@ export type RefundReasonInput = z.infer<typeof refundReasonInputSchema>;
 export const refundCreateInputSchema = z
 	.object({
 		paymentIntentId: paymentIntentIdSchema,
-		mode: refundCreateModeSchema.default("provider"),
+		mode: refundCreateModeSchema,
 		amount: z.number().int().positive().optional(),
 		reason: refundReasonInputSchema.optional(),
 		description: z.string().trim().max(500).optional(),
@@ -2092,7 +2126,10 @@ export type RefundAttachTransactionInput = z.input<
 >;
 
 export const refundTargetSchema = z.object({
-	mode: z.enum(["provider", "recorded", "none"]),
+	strictStep: z.literal(true).optional(),
+	mode: refundModeSchema,
+	partialRefunds: z.boolean(),
+	externalReversal: z.boolean(),
 	network: z.string().nullable(),
 	networkName: z.string().nullable(),
 	payer: z.string().nullable(),
@@ -2100,6 +2137,24 @@ export const refundTargetSchema = z.object({
 	refundable: z.number().int().nonnegative(),
 });
 export type RefundTarget = z.infer<typeof refundTargetSchema>;
+
+export const allowsRefundStep = (
+	target: RefundTarget,
+	mode: RefundCreateMode,
+	amount: number,
+): boolean =>
+	mode === "external_reversal" ||
+	amount % target.step === 0 ||
+	(!target.strictStep && amount === target.refundable);
+
+export const allowsRefundMode = (
+	target: RefundTarget,
+	mode: RefundCreateMode,
+): boolean =>
+	mode === target.mode ||
+	(mode === "external_reversal" &&
+		target.mode === "provider" &&
+		target.externalReversal);
 
 export const payerMatchesSenderSchema = z.enum(["claimed", "none"]);
 export type PayerMatchesSender = z.infer<typeof payerMatchesSenderSchema>;
@@ -2118,9 +2173,39 @@ export type PaymentAttemptDisputeFacts = z.infer<
 	typeof paymentAttemptDisputeFactsSchema
 >;
 
+type AttemptKind = "checkout" | "prompt" | "transfer";
+const attemptKinds = new Map<string, AttemptKind>(
+	Object.entries({
+		HOSTED: "checkout",
+		POPUP: "checkout",
+		PUSH_PROMPT: "prompt",
+		PAYER_TRANSFER: "transfer",
+		UNSOLICITED: "transfer",
+	} satisfies Record<PaymentMethod["flow"] | "UNSOLICITED", AttemptKind>),
+);
+
+export const paymentAttemptKind = (flow: string) =>
+	attemptKinds.get(flow.toUpperCase()) ?? "unknown";
+
+export const settledAttempt = <T extends { status?: string }>(
+	attempts: readonly T[],
+) =>
+	attempts.findLast((attempt) => attempt.status === "SUCCEEDED") ??
+	attempts.findLast((attempt) => attempt.status === "SUCCEEDED_LATE");
+
+const promptText = z.string().regex(/\S/).nullable().catch(null);
+export const promptMetadataSchema = z.object({
+	provider_receipt_number: promptText,
+	checkout_request_id: promptText,
+	CheckoutRequestID: promptText,
+	merchant_request_id: promptText,
+	MerchantRequestID: promptText,
+});
+
 export const paymentAttemptSummarySchema = z.object({
 	id: z.string(),
 	provider: z.string(),
+	providerReference: z.string().nullable().default(null),
 	network: z.string(),
 	networkName: z.string(),
 	flow: z.string(),
@@ -2174,6 +2259,7 @@ export type PaymentIntentFull = z.infer<typeof paymentIntentFullSchema>;
 export const paymentIntentDetailSchema = z.object({
 	intent: paymentIntentFullSchema,
 	attempts: z.array(paymentAttemptSummarySchema).default([]),
+	attemptsTruncated: z.boolean().default(false),
 	events: z.array(eventSummarySchema),
 	transactions: z.array(transactionSummarySchema),
 	refunds: z.array(refundSummarySchema),
@@ -3114,6 +3200,7 @@ export const discountRedemptionSchema = z.object({
 	invoiceId: z.string().nullable(),
 	subscriptionId: z.string().nullable(),
 	discountAmount: z.number().int(),
+	currency: publishedCurrencySchema,
 	createdAt: z.string(),
 });
 export type DiscountRedemption = z.infer<typeof discountRedemptionSchema>;
@@ -3613,6 +3700,7 @@ export const payoutCallbackSchema = z.enum([
 export type PayoutCallback = z.infer<typeof payoutCallbackSchema>;
 
 export const payoutSummarySchema = z.object({
+	provider: z.string(),
 	id: z.string(),
 	customerId: z.string(),
 	customerName: z.string().nullable(),
@@ -3661,6 +3749,7 @@ export type PayoutNotice = z.infer<typeof payoutNoticeSchema>;
 
 export const payoutDetailSchema = z.object({
 	payout: payoutSummarySchema.extend({
+		canProcess: z.boolean().default(false),
 		originatorConversationId: z.string(),
 		fee: z.number().int().nullable(),
 		error: paymentErrorSchema.nullable(),
@@ -3736,7 +3825,39 @@ export const decodePayoutListQuery = (
 	});
 };
 
+export const payoutTermsSchema = z.object({
+	provider: z.string().min(1),
+	currency: publishedCurrencySchema,
+	min: z.number().int().positive(),
+	max: z.number().int().positive(),
+	step: z.number().int().positive(),
+});
+export type PayoutTerms = z.infer<typeof payoutTermsSchema>;
+
+export const payoutAmountIssue = (
+	terms: PayoutTerms | null,
+	money: { currency: string; amount: number },
+) => {
+	if (!terms || terms.currency !== money.currency) return "currency";
+	if (money.amount < terms.min) return "min";
+	if (money.amount > terms.max) return "max";
+	if (money.amount % terms.step !== 0) return "step";
+	return null;
+};
+
+export const payoutNeedsReview = (
+	payout: Pick<
+		PayoutDetail["payout"],
+		"status" | "needsReconciliation" | "sendStatus" | "notices"
+	>,
+) =>
+	payout.needsReconciliation ||
+	(payout.status === "PENDING" && payout.sendStatus !== "not_sent") ||
+	payout.sendStatus === "outcome_unknown" ||
+	payout.notices.length > 0;
+
 export const payoutCreateInputSchema = z.object({
+	expectedPhoneNumber: z.string().trim().min(1).max(32),
 	customerId: customerIdSchema,
 	amount: z.number().int().positive().max(PAYOUT_AMOUNT_MAX),
 	currency: publishedCurrencySchema,
@@ -3752,14 +3873,19 @@ export const payoutCreateInputSchema = z.object({
 });
 export type PayoutCreateInput = z.input<typeof payoutCreateInputSchema>;
 
+const accountBalanceAppSchema = z.string().min(1);
+export type AccountBalanceApp = z.infer<typeof accountBalanceAppSchema>;
+export const balanceInputSchema = z.strictObject({
+	app: accountBalanceAppSchema.optional(),
+});
 export const accountBalanceSnapshotSchema = z.object({
-	app: z.string().nullable().default(null),
-	readAt: z.string().nullable(),
-	completedAt: z.string().nullable(),
+	app: accountBalanceAppSchema,
+	readAt: z.iso.datetime().nullable(),
+	completedAt: z.iso.datetime().nullable(),
 	accounts: z.array(
 		z.object({
-			name: z.string(),
-			currency: z.string(),
+			name: z.string().trim().min(1),
+			currency: publishedCurrencySchema,
 			available: z.number().int(),
 		}),
 	),
@@ -3769,7 +3895,7 @@ export type AccountBalanceSnapshot = z.infer<
 >;
 
 export const accountBalanceRequestedSchema = z.object({
-	requestedAt: z.string(),
+	requestedAt: z.iso.datetime(),
 });
 export type AccountBalanceRequested = z.infer<
 	typeof accountBalanceRequestedSchema
@@ -4931,20 +5057,43 @@ export const networkReportSchema = z.object({
 	slug: z.string(),
 	name: z.string(),
 	mode: z.enum(["live", "test"]),
-	rail: z.enum(["mobile_money", "stablecoin"]),
+	channels: z.array(z.string()).optional(),
+	testClockPorts: z
+		.array(z.enum(["collect", "observe", "refund", "payout"]))
+		.optional(),
+	canSavePhone: z.boolean(),
 	assets: z.array(z.string()),
 	state: networkStateSchema,
-	ports: z.array(z.enum(["collect", "refund", "payout"])),
+	ports: z.array(z.enum(["collect", "refund", "payout", "observe"])),
 	reasons: z.array(providerReasonSchema),
 	warnings: z.array(providerReasonSchema),
 });
 export type NetworkReport = z.infer<typeof networkReportSchema>;
 
+const callbackRoute = z.object({
+	delivery: z.enum(["queue", "forward", "validation", "return"]).optional(),
+	name: z.string().min(1),
+	method: z.enum(["GET", "POST"]),
+});
+export const providerCallbackRouteSchema = z.discriminatedUnion("automatic", [
+	callbackRoute.extend({ automatic: z.literal(true) }),
+	callbackRoute.extend({
+		automatic: z.undefined().optional(),
+		url: z
+			.string()
+			.regex(/^https?:\/\/[^@?#\\\s]+$/)
+			.pipe(z.url()),
+	}),
+]);
+export type ProviderCallbackRoute = z.infer<typeof providerCallbackRouteSchema>;
+
 export const providerReportEntrySchema = z.object({
+	testClockOnly: z.literal(true).optional(),
 	key: z.string(),
 	name: z.string(),
 	adapterId: z.string(),
 	status: z.enum(["active", "inactive"]),
+	callbacks: z.array(providerCallbackRouteSchema).optional(),
 	packages: z.array(
 		z.object({
 			name: z.string(),
@@ -4956,13 +5105,57 @@ export const providerReportEntrySchema = z.object({
 });
 export type ProviderReportEntry = z.infer<typeof providerReportEntrySchema>;
 
+const payoutChoices = z
+	.union([z.array(payoutTermsSchema), payoutTermsSchema.nullable()])
+	.transform((value) => (Array.isArray(value) ? value : value ? [value] : []));
+
+const balanceApp = z.object({
+	provider: z.string().min(1),
+	app: accountBalanceAppSchema.optional(),
+});
+export type BalanceApp = z.infer<typeof balanceApp>;
+
 export const providersReportSchema = z.object({
+	balanceApps: z.array(balanceApp).optional(),
+	balanceProvider: z.string().min(1).nullable().optional(),
+	payouts: z
+		.object({
+			regular: payoutChoices,
+			testClock: payoutChoices,
+		})
+		.optional(),
 	mode: z.enum(["live", "test", "none"]),
 	storedMode: z.enum(["live", "test"]).nullable(),
 	currencies: z.array(z.string()),
 	providers: z.array(providerReportEntrySchema),
 });
 export type ProvidersReportView = z.infer<typeof providersReportSchema>;
+
+export const phoneNetworks = (
+	report: ProvidersReportView,
+	testClock = false,
+) => {
+	const networks = report.providers.flatMap((provider) =>
+		provider.networks
+			.filter((network) =>
+				testClock
+					? network.testClockPorts?.includes("collect")
+					: network.canSavePhone,
+			)
+			.map((network) => ({
+				provider: provider.adapterId,
+				id: network.id,
+				slug: network.slug,
+				name: network.name,
+			})),
+	);
+	const names = Map.groupBy(networks, (network) => network.name);
+	return networks.map((network) =>
+		(names.get(network.name)?.length ?? 0) > 1
+			? { ...network, name: `${network.name} (${network.provider})` }
+			: network,
+	);
+};
 
 export const x402PaymentIdSchema = z
 	.string()

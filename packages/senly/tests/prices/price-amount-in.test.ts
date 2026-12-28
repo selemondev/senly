@@ -1,9 +1,11 @@
 import { describe, expect, test } from "vitest";
 
 import {
+	type PriceTierWithOptions,
 	type PriceWithCurrencyOptions,
 	priceAmountIn,
 } from "@/core/prices/currency-options";
+import { partialFake } from "@/test-support/partial-fake";
 
 const flatPrice = (
 	overrides: Partial<PriceWithCurrencyOptions> = {},
@@ -17,28 +19,40 @@ const flatPrice = (
 });
 
 const tieredPrice = (
-	overrides: Partial<PriceWithCurrencyOptions> = {},
-): PriceWithCurrencyOptions => ({
-	model: "TIERED",
-	currency: "KES",
-	unit_amount: 0,
-	billing_threshold_amount_gte: 500_000,
-	tiers: [
-		{ id: 1, up_to: 100, unit_amount: 1_000, flat_amount: 0, currency: "KES" },
-		{
-			id: 2,
-			up_to: null,
-			unit_amount: 800,
-			flat_amount: 5_000,
-			currency: "KES",
-		},
-	],
-	currency_options: [],
-	tier_currency_options: [],
-	...overrides,
-});
+	overrides: Partial<Omit<PriceWithCurrencyOptions, "tiers">> & {
+		tiers?: PriceTierWithOptions[];
+	} = {},
+): PriceWithCurrencyOptions =>
+	partialFake<PriceWithCurrencyOptions>({
+		model: "TIERED",
+		currency: "KES",
+		unit_amount: 0,
+		billing_threshold_amount_gte: 500_000,
+		tiers: [
+			{
+				id: 1,
+				up_to: 100,
+				unit_amount: 1_000,
+				flat_amount: 0,
+				currency: "KES",
+			},
+			{
+				id: 2,
+				up_to: null,
+				unit_amount: 800,
+				flat_amount: 5_000,
+				currency: "KES",
+			},
+		],
+		currency_options: [],
+		tier_currency_options: [],
+		...overrides,
+	});
 
 describe("priceAmountIn", () => {
+	test("an unknown code cannot resolve a stored amount", () => {
+		expect(priceAmountIn(flatPrice({ currency: "ZZZ" }), "ZZZ")).toBeNull();
+	});
 	test("returns the price's own amount when the currency matches", () => {
 		const price = flatPrice({
 			billing_threshold_amount_gte: 100_000,
@@ -141,6 +155,22 @@ describe("priceAmountIn", () => {
 				},
 			],
 		});
+	});
+
+	test("a finite prefix cannot price a volume purchase even within the first tier", () => {
+		const price = tieredPrice({
+			model: "VOLUME",
+			tiers: [
+				{
+					id: 1,
+					up_to: 100,
+					unit_amount: 500,
+					flat_amount: 0,
+					currency: "KES",
+				},
+			],
+		});
+		expect(priceAmountIn(price, "KES")).toBeNull();
 	});
 
 	test("returns tiered option amounts only when every tier has an entry for the currency", () => {

@@ -194,7 +194,7 @@ export const createMeterCreditsHelpers = (ctx: BaseHelpers) => {
 	): Promise<boolean> => {
 		if (remainder.expires_at === null) return false;
 		const unrenewed = (
-			await findMany("subscriptions", [
+			await findAll("subscriptions", [
 				{ field: "customer_id", value: remainder.customer_id },
 				{
 					field: "status",
@@ -219,7 +219,7 @@ export const createMeterCreditsHelpers = (ctx: BaseHelpers) => {
 				subscription.final_invoice_due_at !== null,
 		);
 		unrenewed.push(
-			...(await findMany("subscriptions", [
+			...(await findAll("subscriptions", [
 				{ field: "customer_id", value: remainder.customer_id },
 				{ field: "usage_invoice_due_at", value: null, operator: "ne" },
 				{
@@ -317,14 +317,14 @@ export const createMeterCreditsHelpers = (ctx: BaseHelpers) => {
 			);
 			const credits = new Map(
 				(
-					await findMany("customer_meter_credits", [
+					await findAll("customer_meter_credits", [
 						{ field: "id", value: creditIds, operator: "in" },
 					])
 				).map((credit) => [credit.id, credit]),
 			);
 			const remainders = new Map(
 				(
-					await findMany("customer_meter_credit_remainders", [
+					await findAll("customer_meter_credit_remainders", [
 						{
 							field: "customer_meter_credit_id",
 							value: creditIds,
@@ -340,7 +340,7 @@ export const createMeterCreditsHelpers = (ctx: BaseHelpers) => {
 				grantIds.length === 0
 					? []
 					: (
-							await findMany("benefit_grants", [
+							await findAll("benefit_grants", [
 								{ field: "id", value: grantIds, operator: "in" },
 								{ field: "status", value: BenefitGrantStatus.GRANTED },
 							])

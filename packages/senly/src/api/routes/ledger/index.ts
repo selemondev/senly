@@ -54,11 +54,16 @@ export const listLedgerEntries = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const { limit, starting_after, ending_before, ...filter } = ctx.query;
 			return ctx.json(
-				await listLedgerEntryPage(ctx.context.adapter, filter, {
-					limit,
-					starting_after,
-					ending_before,
-				}),
+				await listLedgerEntryPage(
+					ctx.context.adapter,
+					filter,
+					{
+						limit,
+						starting_after,
+						ending_before,
+					},
+					ctx.context.options.version,
+				),
 				{ status: 200 },
 			);
 		},
@@ -91,13 +96,20 @@ export const exportLedgerEntries = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) =>
-			new Response(ledgerEntriesCsv(ctx.context.adapter, ctx.query), {
-				status: 200,
-				headers: {
-					"Content-Type": "text/csv; charset=utf-8",
-					"Content-Disposition": 'attachment; filename="ledger-entries.csv"',
+			new Response(
+				await ledgerEntriesCsv(
+					ctx.context.adapter,
+					ctx.query,
+					ctx.context.options.version,
+				),
+				{
+					status: 200,
+					headers: {
+						"Content-Type": "text/csv; charset=utf-8",
+						"Content-Disposition": 'attachment; filename="ledger-entries.csv"',
+					},
 				},
-			}),
+			),
 	);
 
 export const listLedgerFindings = (rateLimiter: RateLimiters) =>
@@ -179,7 +191,14 @@ export const retrieveLedgerBalances = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) =>
-			ctx.json(await buildLedgerBalances(ctx.context.adapter, ctx.query), {
-				status: 200,
-			}),
+			ctx.json(
+				await buildLedgerBalances(
+					ctx.context.adapter,
+					ctx.query,
+					ctx.context.options.version,
+				),
+				{
+					status: 200,
+				},
+			),
 	);

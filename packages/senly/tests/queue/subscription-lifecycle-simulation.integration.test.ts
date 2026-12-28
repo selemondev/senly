@@ -24,9 +24,7 @@ import {
 
 import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
-import { quantizeToShillingMinorUnits } from "@/core/providers/daraja/money-scale";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import {
 	handleSubscriptionDunning,
 	handleSubscriptionRenewal,
@@ -46,8 +44,8 @@ import type {
 	SubscriptionJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -55,6 +53,9 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+
+const { settleConfiguredPrompt, settlementRegistry } =
+	await createSettlementFixture("wallet");
 
 const skip = integrationUnavailableReason();
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -153,7 +154,7 @@ describe.skipIf(skip !== null)(
 		let context: PaymentContext;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			kit = await createTestDatabase(undefined, () => settlementRegistry);
 			redis = await createTestRedis();
 			queues = createQueues({
 				email: true,
@@ -172,7 +173,7 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: queues,
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry: settlementRegistry,
 				runtimeEvents: { emit: <T>(value: T) => value },
 				plugins: [],
 				pluginEvents: {},
@@ -231,7 +232,7 @@ describe.skipIf(skip !== null)(
 					type: "phone",
 					value: customer.phone_number ?? "+254700000000",
 				},
-				provider: "DARAJA",
+				provider: "wallet",
 			});
 			const dueOnReceipt = Math.floor(seed / 2) % 2 === 0;
 			const wholeShillings = dueOnReceipt;
@@ -403,7 +404,7 @@ describe.skipIf(skip !== null)(
 						currency: Currency.KES,
 						phone_number: invoice.customer_phone ?? "+254700000000",
 						customer_id: invoice.customer_id,
-						provider: "DARAJA",
+						provider: "wallet",
 						invoice_id: invoice.id,
 						subscription_id: invoice.subscription_id ?? undefined,
 					},
@@ -422,23 +423,17 @@ describe.skipIf(skip !== null)(
 					"update invoices set payment_intent_id = $2 where id = $1",
 					[stripPrefix(invoice.id), intentId],
 				);
-				await handlePaymentCallbackDurable(
-					{
-						provider: "DARAJA",
-						provider_account_id: "600000",
-						payment_intent_id: intentId,
-						provider_transaction_id: `ws_CO_${intentId}`,
-						provider_event_id: `EVT_${intentId}`,
-						provider_event_payload_hash: `hash_${intentId}`,
-						result_code: resultCode,
-						result_description: resultCode === 0 ? "Success" : "Cancelled",
-						amount: quantizeToShillingMinorUnits(invoice.amount_due),
-					},
-					context,
-					kit.internalAdapter,
-					kit.adapter,
-					DEFAULT_VERSION,
-				);
+				await settleConfiguredPrompt(context, {
+					provider: "wallet",
+					provider_account_id: "600000",
+					payment_intent_id: intentId,
+					provider_transaction_id: `ws_CO_${intentId}`,
+					provider_event_id: `EVT_${intentId}`,
+					provider_event_payload_hash: `hash_${intentId}`,
+					result_code: resultCode,
+					result_description: resultCode === 0 ? "Success" : "Cancelled",
+					amount: invoice.amount_due,
+				});
 				trace.push(
 					`${now.toISOString()} pay ${invoice.number} ${invoice.amount_due} -> ${resultCode === 0 ? "ok" : "failed"}`,
 				);

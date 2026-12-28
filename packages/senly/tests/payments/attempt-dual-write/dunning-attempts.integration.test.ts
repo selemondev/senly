@@ -9,14 +9,7 @@ import {
 	SubscriptionStatus,
 } from "@senly/shared";
 import type { Job } from "bullmq";
-import {
-	afterAll,
-	beforeAll,
-	beforeEach,
-	describe,
-	expect,
-	test,
-} from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { handleInvoiceAutoCharge } from "@/core/queue/workers/invoices";
@@ -30,36 +23,26 @@ import { DEFAULT_VERSION } from "@/core/utils/version";
 import { MIGRATED_ENGINES } from "@/test-support/migrated-database";
 import { integrationUnavailableReason } from "@/test-support/mysql-harness";
 
-import type { StkHarness } from "./stk-harness";
-import { AMOUNT, startStkHarness, stkCallbackBody } from "./stk-harness";
+import { AMOUNT, promptMerchant } from "./configured-stk";
 
 const PHONE = "+254722333444";
-const PAYER_IDENTIFIER = "254722333444";
+const PAYER_IDENTIFIER = "+254722333444";
 
 describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 	"customer retries on Daraja write one payment attempt per confirmation on %s",
 	(engine) => {
 		setDefaultTimeout(60_000);
-		let h: StkHarness;
-
-		beforeAll(async () => {
-			h = await startStkHarness(engine, "attempt-dunning");
-		}, 300_000);
-
-		afterAll(async () => {
-			await h?.teardown();
-		}, 60_000);
-
-		beforeEach(async () => {
-			await h.reset();
+		const merchant = promptMerchant(engine, "600000");
+		let h: ReturnType<typeof merchant>;
+		beforeEach(() => {
+			h = merchant();
 		});
-
 		const seedPastDueInvoice = async () => {
 			const customer = await h.createCustomer(PHONE);
 			const method = await h.db.internal.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: PHONE },
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const product = await h.db.internal.createProduct(
 				productCreateRequestSchema.parse({
@@ -138,15 +121,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			}
 		};
 
-		const declinePrompt = async (checkoutRequestId: string) => {
-			h.pushPlans.push({ kind: "accept", checkoutRequestId });
-			await h.runInitiations();
-			h.queryResults.set(checkoutRequestId, "1032");
-			await h.deliverStkCallback(
-				stkCallbackBody(checkoutRequestId, 1032, PHONE),
-			);
-		};
-
 		test("only customer confirmations open attempts on the invoice intent", async () => {
 			const { subscriptionId, invoiceId, methodId } =
 				await seedPastDueInvoice();
@@ -164,8 +138,11 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			expect(
 				await h.db.internal.findPaymentIntentsByInvoice(invoiceId),
 			).toEqual([]);
-			await h.payOpenInvoice(addPrefix("invoices", invoiceId), methodId);
-			await declinePrompt("ws_CO_DUN_1");
+			const intent1 = await h.payOpenInvoice(
+				addPrefix("invoices", invoiceId),
+				methodId,
+			);
+			await h.answer(intent1, "ws_CO_DUN_1", PHONE);
 
 			await handleSubscriptionDunning(
 				h.context,
@@ -190,16 +167,23 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			await runAutoCharges(invoiceId);
 			const [pending] =
 				await h.db.internal.findPaymentIntentsByInvoice(invoiceId);
-			expect(await h.attemptsOf(pending!.id)).toHaveLength(1);
-			await h.payOpenInvoice(addPrefix("invoices", invoiceId), methodId);
-			await declinePrompt("ws_CO_DUN_2");
+			expect(
+				await h.db.internal.listPaymentAttemptsForIntent(pending!.id),
+			).toHaveLength(1);
+			const intent2 = await h.payOpenInvoice(
+				addPrefix("invoices", invoiceId),
+				methodId,
+			);
+			await h.answer(intent2, "ws_CO_DUN_2", PHONE);
 
 			const intents = (
 				await h.db.internal.findPaymentIntentsByInvoice(invoiceId)
 			).toSorted((a, b) => stripPrefix(a.id).localeCompare(stripPrefix(b.id)));
 			const perIntent = await Promise.all(
 				intents.map(async (intent) => {
-					const attempts = await h.attemptsOf(intent.id);
+					const attempts = await h.db.internal.listPaymentAttemptsForIntent(
+						intent.id,
+					);
 					return {
 						status: intent.status,
 						transaction: attempts.at(-1)?.provider_reference ?? null,
@@ -225,17 +209,29 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 							provider_reference: "ws_CO_DUN_1",
 							dunning_attempt: null,
 							payer_identifier: PAYER_IDENTIFIER,
-							last_error: expect.objectContaining({ provider_code: "1032" }),
+							last_error: expect.objectContaining({
+								code: "transaction_cancelled",
+								provider_code: "1032",
+								type: "payment_error",
+							}),
 						},
 						{
 							status: "FAILED",
 							provider_reference: "ws_CO_DUN_2",
 							dunning_attempt: null,
 							payer_identifier: PAYER_IDENTIFIER,
-							last_error: expect.objectContaining({ provider_code: "1032" }),
+							last_error: expect.objectContaining({
+								code: "transaction_cancelled",
+								provider_code: "1032",
+								type: "payment_error",
+							}),
 						},
 					],
-					last_error: expect.objectContaining({ provider_code: "1032" }),
+					last_error: expect.objectContaining({
+						code: "transaction_cancelled",
+						provider_code: "1032",
+						type: "payment_error",
+					}),
 				},
 			]);
 		});

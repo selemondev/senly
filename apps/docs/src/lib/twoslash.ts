@@ -103,6 +103,9 @@ export function computeTypesFingerprint(): string {
 		join(SNIPPETS_DIR, "webhook-redis.ts"),
 		join(SNIPPETS_DIR, "auth.ts"),
 		join(PACKAGES_DIR, "senly/dist/index.d.ts"),
+		...Object.entries(snippetConfig.compilerOptions.paths)
+			.filter(([name]) => name.startsWith("@senlys/provider/"))
+			.flatMap(([, files]) => files.map((file) => resolve(file))),
 		join(PACKAGES_DIR, "email/dist/index.d.ts"),
 		join(PACKAGES_DIR, "mcp/dist/index.d.ts"),
 		join(PACKAGES_DIR, "sandbox/dist/index.d.ts"),

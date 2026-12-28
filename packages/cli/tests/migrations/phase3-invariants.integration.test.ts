@@ -13,7 +13,6 @@ import type { ColumnIR, TableIR } from "@senly/schema/engine";
 import { buildSchema } from "@senly/schema/engine";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { SENLY_TABLES_VERSION } from "@/core/db/schema";
 import {
 	assertInvariants,
 	checkInvariants,
@@ -209,12 +208,12 @@ const releasedTable = (table: TableIR): TableIR => {
 	};
 };
 
-const currentTables = resolveSenlyTablesAtVersion(SENLY_TABLES_VERSION).tables;
+const previousTables = resolveSenlyTablesAtVersion("2026-11-26").tables;
 
 const legacyFixtureSchema = buildSchema({
-	schemaVersion: SENLY_TABLES_VERSION,
+	schemaVersion: "2026-11-26",
 	tables: Object.fromEntries(
-		Object.entries(currentTables).map(([key, builder]) => [
+		Object.entries(previousTables).map(([key, builder]) => [
 			key,
 			"$ir" in builder ? releasedTable(builder.$ir()) : builder,
 		]),

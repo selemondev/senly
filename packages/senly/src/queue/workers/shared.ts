@@ -1,3 +1,4 @@
+import { paymentErrorFor } from "@senly/errors";
 import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import { refundLifecycle } from "@senly/machines/refund/refund.transition.machine";
 import {
@@ -18,7 +19,8 @@ import { IN_FLIGHT_PAYMENT_INTENT_STATUSES } from "@/core/invoices/void-invoice"
 import { closeLiveAttempts } from "@/core/payments/attempts/attempt-rounds";
 import { readIntentProviderState } from "@/core/payments/attempts/intent-provider-state";
 import {
-	paymentErrorForOwner,
+	neutralPaymentErrorSource,
+	paymentErrorSource,
 	type PaymentErrorRegistry,
 } from "@/core/payments/provider-errors";
 import type {
@@ -233,14 +235,15 @@ export const failInvoiceOpenIntentsInTransaction = async (
 		);
 		const failureError =
 			intentState.last_error ??
-			paymentErrorForOwner(
-				stores.paymentRegistry ?? { errorWording: () => undefined },
-				{
-					provider: intentState.provider,
-					network: refreshed.latest_attempt?.network,
-				},
+			paymentErrorFor(
 				"unknown_error",
 				realClock.now(),
+				intentState.provider && stores.paymentRegistry
+					? paymentErrorSource(stores.paymentRegistry, {
+							provider: intentState.provider,
+							network: refreshed.latest_attempt?.network,
+						})
+					: neutralPaymentErrorSource,
 			);
 		const event = await internalAdapter.createEvent({
 			type: EventsEnum.PAYMENT_INTENT_FAILED,
