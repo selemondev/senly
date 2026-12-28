@@ -232,10 +232,8 @@ type RouterEndpoint = {
 	};
 };
 
-const routerEndpoints = (
-	version: "2026-11-26" | "2026-12-27" = VERSION,
-): RouterEndpoint[] =>
-	Object.values(getRouterEndpoints(testContext, version)).filter(
+const routerEndpoints = (): RouterEndpoint[] =>
+	Object.values(getRouterEndpoints(testContext)).filter(
 		(value): value is RouterEndpoint =>
 			value instanceof Function && "path" in value && "options" in value,
 	);
@@ -259,17 +257,15 @@ const operations = readOperations(document);
 
 describe("buildOpenApiDocument", () => {
 	test("MCP reviews every mounted mutation, including routes hidden from OpenAPI", () => {
-		const mounted = routerEndpoints("2026-12-27").flatMap(
-			({ path, options }) => {
-				const methods = z
-					.union([z.string(), z.array(z.string())])
-					.parse(options.method);
-				return [methods]
-					.flat()
-					.filter((method) => !["GET", "OPTIONS", "HEAD"].includes(method))
-					.map((method) => method + " " + path.replace(/:(\w+)/g, "{$1}"));
-			},
-		);
+		const mounted = routerEndpoints().flatMap(({ path, options }) => {
+			const methods = z
+				.union([z.string(), z.array(z.string())])
+				.parse(options.method);
+			return [methods]
+				.flat()
+				.filter((method) => !["GET", "OPTIONS", "HEAD"].includes(method))
+				.map((method) => method + " " + path.replace(/:(\w+)/g, "{$1}"));
+		});
 		expect([...new Set(mounted)].sort()).toEqual(
 			Object.keys(mutationPolicies).sort(),
 		);

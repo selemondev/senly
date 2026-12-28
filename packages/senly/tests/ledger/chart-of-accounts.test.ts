@@ -27,12 +27,13 @@ import type { DBAdapter } from "@/core/types/db/adapter";
 import type { DbRevenueRecognitionSliceInsert } from "@/core/types/db/schema/db";
 import { partialFake } from "@/test-support/partial-fake";
 
-const NETWORK_BY_CURRENCY: Record<Currency, postings.LedgerNetwork> = {
+const FIXTURE_CURRENCIES = [Currency.KES, Currency.USD] as const;
+type FixtureCurrency = (typeof FIXTURE_CURRENCIES)[number];
+
+const NETWORK_BY_CURRENCY: Record<FixtureCurrency, postings.LedgerNetwork> = {
 	[Currency.KES]: { provider: "DARAJA", name: "M-PESA" },
 	[Currency.USD]: { provider: "STABLECOIN", name: "USDC" },
 };
-
-const FIXTURE_CURRENCIES: readonly Currency[] = [Currency.KES, Currency.USD];
 
 interface RecordedLedgerRow {
 	id: string;
@@ -253,7 +254,7 @@ describe("CHART_OF_ACCOUNTS", () => {
 interface PostingBuilderCase {
 	readonly builderName: string;
 	readonly variant: string;
-	readonly build: (currency: Currency) => LedgerGroup;
+	readonly build: (currency: FixtureCurrency) => LedgerGroup;
 }
 
 const POSTING_BUILDER_CASES: readonly PostingBuilderCase[] = [
@@ -555,7 +556,7 @@ const POSTING_BUILDER_CASES: readonly PostingBuilderCase[] = [
 const NON_BUILDER_EXPORTS = new Set(["PAYOUT_SOURCE", "PAYOUT_FEE_SOURCE"]);
 
 interface PayoutCase {
-	currency: Currency;
+	currency: FixtureCurrency;
 	fee: number | null;
 	fromBalance: number;
 	expectedGroups: number;

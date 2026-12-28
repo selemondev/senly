@@ -1,4 +1,5 @@
 import { ApiError } from "@senly/errors";
+import type { ProviderRegistry as ConfiguredRegistry } from "@senly/provider";
 import type { Job, Queue } from "bullmq";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -21,6 +22,7 @@ import { createTunnelPlugin } from "@/core/plugins/tunnel";
 import type { provisionRelay } from "@/core/plugins/tunnel/reconcile";
 import { defineSenlyPlugin } from "@/core/plugins/types";
 import { validatePluginGraph } from "@/core/plugins/validate";
+import type { ProvidersReport } from "@/core/providers/types";
 import { isUnrecoverableError } from "@/core/queue/bullmq";
 import { replayCallbackIntake } from "@/core/queue/workers/callback-intake";
 import { createRuntimeEvents } from "@/core/runtime/events";
@@ -447,7 +449,7 @@ describe("plugin callback intake and replay", () => {
 			}),
 		});
 	const paymentRegistry = new ProviderRegistry(
-		partialFake({
+		partialFake<ProvidersReport>({
 			providers: [
 				{
 					key: "shop",
@@ -457,7 +459,7 @@ describe("plugin callback intake and replay", () => {
 			],
 		}),
 		{},
-		partialFake({
+		partialFake<ConfiguredRegistry>({
 			payments: {},
 			sources: [{ registration: "shop" }],
 			payoutSources: [],
@@ -559,7 +561,7 @@ describe("plugin callback intake and replay", () => {
 		expect(queued).toHaveLength(0);
 	});
 
-	it.each([400, 429, 503])(
+	it.each([400, 429, 503] as const)(
 		"uses the replay endpoint status %i to decide whether to retry",
 		async (status) => {
 			const queued: CallbackIntakeJobData[] = [];
