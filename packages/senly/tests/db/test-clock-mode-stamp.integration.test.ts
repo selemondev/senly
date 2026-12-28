@@ -1,3 +1,4 @@
+import { darajaCatalogEntry } from "@senly/provider/catalog";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -9,6 +10,7 @@ import {
 } from "@/core/providers/load";
 import type { EnvSnapshot } from "@/core/providers/types";
 import type { InternalAdapter } from "@/core/types/context";
+import { databasePaymentRegistry } from "@/test-support/database-payment-registry";
 import type { MigratedDatabase } from "@/test-support/migrated-database";
 import {
 	MIGRATED_ENGINES,
@@ -53,6 +55,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		const fullStart = async (env: EnvSnapshot) => {
 			const input = {
 				env,
+				catalog: [darajaCatalogEntry],
 				baseURL: null,
 				storedMode: await readStoredMode(db.internal),
 			};
@@ -64,7 +67,10 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		};
 
 		const instanceIn = (mode: "live" | "test") =>
-			createInternalAdapter(db.adapter, { runningPaymentMode: () => mode });
+			createInternalAdapter(db.adapter, {
+				paymentRegistry: databasePaymentRegistry(),
+				runningPaymentMode: () => mode,
+			});
 
 		const createIntent = async (testClockId: string | null) => {
 			const customerId = uuidv7();

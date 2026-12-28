@@ -10,7 +10,7 @@ import {
 	test,
 } from "vitest";
 
-import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
+import { DEFAULT_VERSION } from "@/core/utils/version";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -25,11 +25,13 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 	"PUSH_PROMPT attempt give-up time (real Postgres)",
 	() => {
 		let kit: TestDatabase;
+		const registry = createTestPaymentRegistry();
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			kit = await createTestDatabase(DEFAULT_VERSION, () => registry);
 		}, 120_000);
 		afterAll(async () => {
+			registry.shutdown();
 			await kit?.teardown();
 		});
 		beforeEach(async () => {
@@ -45,14 +47,11 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				customer_id: customer.id,
 				amount: 1_000,
 				currency: Currency.KES,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
-			return createInternalAdapter(kit.adapter, {
-				instanceSecret: "pg-harness-instance-secret-0123456789abcdef",
-				paymentRegistry: () => createTestPaymentRegistry(),
-			}).createPaymentAttempt({
+			return kit.internalAdapter.createPaymentAttempt({
 				payment_intent_id: intent.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				network: "mpesa",
 				account: "174379",
 				flow: "PUSH_PROMPT",

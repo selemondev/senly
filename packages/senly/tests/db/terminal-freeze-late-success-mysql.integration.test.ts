@@ -17,6 +17,7 @@ import {
 	integrationUnavailableReason,
 } from "@/test-support/mysql-harness";
 import { partialFake } from "@/test-support/partial-fake";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const skip = integrationUnavailableReason();
 
@@ -26,6 +27,7 @@ describe.skipIf(skip !== null)(
 		setDefaultTimeout(60_000);
 		let mysql: MySQLHarness;
 		let internal: InternalAdapter;
+		const registry = createTestPaymentRegistry();
 
 		beforeAll(async () => {
 			mysql = await createMySQLHarness();
@@ -40,10 +42,13 @@ describe.skipIf(skip !== null)(
 			});
 			const options = partialFake<SenlyOptions>({ version: DEFAULT_VERSION });
 			const adapter = drizzleAdapter(runtime)(options);
-			internal = createInternalAdapter(adapter);
+			internal = createInternalAdapter(adapter, {
+				paymentRegistry: () => registry,
+			});
 		}, 240_000);
 
 		afterAll(async () => {
+			registry.shutdown();
 			await mysql?.teardown();
 		});
 
@@ -58,7 +63,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254712345678",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const canceled = await internal.updatePaymentIntentStatusIfCurrent(
 				intent.id,
@@ -96,7 +101,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: "+254712345679",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const succeeded = await internal.updatePaymentIntentStatusIfCurrent(
 				intent.id,

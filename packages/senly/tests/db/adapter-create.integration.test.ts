@@ -1,4 +1,4 @@
-import { TestClockStatus } from "@senly/shared";
+import { Currency, TestClockStatus } from "@senly/shared";
 import { Kysely, PostgresDialect } from "kysely";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as z from "zod";
@@ -171,13 +171,14 @@ describeIntegration("adapter create", () => {
 						: "2026-01-01T00:00:00.000Z",
 				);
 			default:
-				return column.name === "currency"
-					? "KES"
+				return column.name === "currency" || column.name === "settled_currency"
+					? Currency.KES
 					: `x${randomUuid().slice(0, 8)}`;
 		}
 	};
 
 	const insertParent = async (table: string): Promise<string> => {
+		if (table === "currencies") return Currency.KES;
 		const columns = await columnsOf(table);
 		const names: string[] = [];
 		const values: unknown[] = [];
@@ -322,14 +323,13 @@ describeIntegration("adapter create", () => {
 		it("stamps updated_at equal to created_at on every table without an explicit updated_at", async () => {
 			const tables = await modelsWithTimestamps();
 			expect(tables.length).toBeGreaterThan(0);
-			expect(tables).toEqual(
-				expect.arrayContaining([
-					"credit_notes",
-					"entitlement_overrides",
-					"portal_sessions",
-					"usage_alerts",
-				]),
-			);
+			const required = [
+				"credit_notes",
+				"entitlement_overrides",
+				"portal_sessions",
+				"usage_alerts",
+			];
+			expect(tables).toEqual(expect.arrayContaining(required));
 
 			const mismatches: string[] = [];
 			const verified: string[] = [];
@@ -352,6 +352,7 @@ describeIntegration("adapter create", () => {
 					});
 					created = true;
 				} catch (error) {
+					if (required.includes(table)) throw error;
 					const cause = error instanceof Error ? (error.cause ?? "") : "";
 					const text = String(error) + String(cause);
 					if (text.includes('column "updated_at"')) mismatches.push(table);
@@ -373,14 +374,7 @@ describeIntegration("adapter create", () => {
 				await database.unguardedQuery([table], `delete from "${table}"`);
 			}
 			expect(mismatches).toEqual([]);
-			expect(verified).toEqual(
-				expect.arrayContaining([
-					"credit_notes",
-					"entitlement_overrides",
-					"portal_sessions",
-					"usage_alerts",
-				]),
-			);
+			expect(verified).toEqual(expect.arrayContaining(required));
 		}, 120_000);
 	});
 });

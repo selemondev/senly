@@ -10,6 +10,7 @@ import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import * as schema from "@/core/generated/drizzle/pg/schema";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
+import { databasePaymentRegistry } from "@/test-support/database-payment-registry";
 
 const modeSchema = z.enum(["live", "test"]);
 
@@ -60,6 +61,7 @@ const adapter = drizzleAdapter(db, {
 	provider: "pg",
 })({}) as DBAdapter<SenlyOptions>;
 const internal = createInternalAdapter(adapter, {
+	paymentRegistry: databasePaymentRegistry(),
 	runningPaymentMode: () => mode,
 	runningNetworkAccount: (provider, network) =>
 		provider === "DARAJA" && network === "mpesa" ? account : null,
