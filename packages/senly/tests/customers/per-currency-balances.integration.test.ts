@@ -30,6 +30,7 @@ import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { creditPaymentReceipt } from "@/core/payments/credit-payment-receipt";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters, RedisClient } from "@/core/types/redis";
+import { darajaFixtureEnv, darajaRegistryFactory } from "@/test-support/daraja";
 import type { MigratedDatabase } from "@/test-support/migrated-database";
 import {
 	MIGRATED_ENGINES,
@@ -38,7 +39,13 @@ import {
 } from "@/test-support/migrated-database";
 import { integrationUnavailableReason } from "@/test-support/mysql-harness";
 import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
+import { payoutSecret } from "@/test-support/payout-registry";
+
+const createTestPaymentRegistry = await darajaRegistryFactory({
+	...darajaFixtureEnv(),
+	DARAJA_B2C_INITIATOR_NAME: "sender",
+	DARAJA_B2C_SECURITY_CREDENTIAL: "test-credential",
+});
 
 const WRITER = { apiVersion: "2026-11-26", requestId: "req_per_currency" };
 
@@ -46,15 +53,20 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 	"per-currency balances, conditional debits, drift guard and payout daily limit lock on %s",
 	(engine) => {
 		let db: MigratedDatabase;
+		const paymentRegistry = createTestPaymentRegistry();
 		let internalAdapter: ReturnType<typeof createInternalAdapter>;
 
 		beforeAll(async () => {
 			db = await startMigratedDatabase(engine, schemaWithout([]));
-			internalAdapter = createInternalAdapter(db.adapter);
+			internalAdapter = createInternalAdapter(db.adapter, {
+				paymentRegistry: () => paymentRegistry,
+				instanceSecret: payoutSecret,
+			});
 			await internalAdapter.ensureInvoiceNumberSequence();
 		}, 300_000);
 
 		afterAll(async () => {
+			paymentRegistry.shutdown();
 			await db?.teardown();
 		}, 60_000);
 
@@ -170,7 +182,8 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				tunnelURL: "",
 				adapter: db.adapter,
 				internalAdapter,
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry,
+				secret: payoutSecret,
 				runtimeEvents: { emit: <T>(value: T) => value },
 				requestId: "payout-race",
 				plugins: [],
@@ -282,7 +295,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 						async () => {
 							const receiptCode = `PB${randomUUID().replaceAll("-", "").slice(0, 10).toUpperCase()}`;
 							const receipt = await internalAdapter.createPaymentReceipt({
-								provider: "DARAJA",
+								provider: "daraja",
 								network: "mpesa",
 								asset_id: "KES",
 								asset_amount: String(amount),
@@ -327,7 +340,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				expect(third.created).toBe(true);
 
 				const ops = getAdapterOperations(db.adapter);
-				const creditsBefore = await ops.findMany(
+				const creditsBefore = await ops.findAll(
 					"customer_balance_transactions",
 					[
 						{ field: "customer_id", value: rawCustomerId },
@@ -395,7 +408,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				expect(
 					await readCustomerBalance(ops, rawCustomerId, Currency.KES),
 				).toBe(2_500);
-				const allMovements = await ops.findMany(
+				const allMovements = await ops.findAll(
 					"customer_balance_transactions",
 					[
 						{ field: "customer_id", value: rawCustomerId },
@@ -728,7 +741,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				agent_identity_id: identity.id,
 				name: "KES policy",
 				limits: [{ currency: Currency.KES, max_amount: 50_000 }],
-				allowed_providers: ["DARAJA"],
+				allowed_providers: ["daraja"],
 				required_approvals: 1,
 				approval_window_minutes: 60,
 			});
@@ -755,7 +768,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					{
 						totalAmount: 10_000,
 						currency: Currency.KES,
-						provider: "DARAJA",
+						provider: "daraja",
 					},
 					{ ...policy, limits: emptyLimits },
 				);

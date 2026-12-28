@@ -96,7 +96,7 @@ const makeRelay = () => {
 
 const lastFrame = (socket: FakeSocket) => {
 	const frame = openFrame(KEY, socket.sent.at(-1) ?? "");
-	if (!frame) throw new Error("no signed frame");
+	if (frame?.t !== "req") throw new Error("Expected a signed request frame");
 	return frame;
 };
 
