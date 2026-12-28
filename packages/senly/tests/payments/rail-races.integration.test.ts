@@ -31,6 +31,7 @@ import {
 } from "@/core/ledger/postings";
 import { resolveRefundTaxPortion } from "@/core/payments/refund-ledger";
 import { KES_MPESA, KES_DARAJA } from "@/test-support/ledger-network";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -61,7 +62,7 @@ const withDeadlockGuard = <T>(work: Promise<T>, ms = 15_000): Promise<T> =>
 	]);
 
 const AMOUNT = 1500;
-const PROVIDER = "DARAJA";
+const PROVIDER = "daraja";
 const PROVIDER_ACCOUNT_ID = "600000";
 const SETTLE_FROM = [
 	PaymentIntentStatus.REQUIRES_CONFIRMATION,
@@ -75,7 +76,8 @@ describe.skipIf(skip !== null)("settlement rail-races (real Postgres)", () => {
 	let kit: TestDatabase;
 
 	beforeAll(async () => {
-		kit = await createTestDatabase();
+		const registry = createTestPaymentRegistry();
+		kit = await createTestDatabase(undefined, () => registry);
 	}, 120_000);
 
 	afterAll(async () => {
