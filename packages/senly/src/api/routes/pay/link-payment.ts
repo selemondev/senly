@@ -210,6 +210,7 @@ export const requirePaymentPhoneNumber = (
 	body: { phone_number?: unknown } | undefined,
 	currency?: string,
 	catalog?: Catalog,
+	testClockId?: string | null,
 ): string => {
 	const parsedPhoneNumber = z.string().safeParse(body?.phone_number);
 	const rawPhoneNumber = parsedPhoneNumber.success
@@ -224,7 +225,12 @@ export const requirePaymentPhoneNumber = (
 		);
 	}
 
-	const phoneNumber = normalizePromptPhone(rawPhoneNumber, currency, catalog);
+	const phoneNumber = normalizePromptPhone(
+		rawPhoneNumber,
+		currency,
+		catalog,
+		testClockId,
+	);
 	if (phoneNumber === null) {
 		throw new ApiError(
 			"Enter a mobile number supported by the payment provider, including its country code.",

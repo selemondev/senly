@@ -382,6 +382,20 @@ type AttemptFields = Partial<PaymentAttemptInsert> & {
 	status: PaymentAttemptStatus;
 };
 
+function intentPromptProvider(
+	stores: AttemptWriteStores,
+	intent: PromptAttemptIntent,
+) {
+	return (
+		intent.provider ??
+		promptProvider(
+			intent.currency,
+			stores.paymentRegistry?.catalog,
+			intent.test_clock_id ?? null,
+		)
+	);
+}
+
 function promptNetwork(
 	stores: AttemptWriteStores,
 	provider: string,
@@ -440,10 +454,7 @@ const create = async (
 	const previous = latest
 		? null
 		: await stores.internalAdapter.findPaymentIntentLatestAttemptId(intentId);
-	const provider =
-		fields.provider ??
-		intent.provider ??
-		promptProvider(intent.currency, stores.paymentRegistry?.catalog);
+	const provider = fields.provider ?? intentPromptProvider(stores, intent);
 	const testClockId = intent.test_clock_id ?? null;
 	const timing =
 		stores.paymentRegistry?.timing(provider, testClockId) ??
@@ -816,9 +827,7 @@ export const recordSentPrompt = (
 					...keyRaw(key),
 					merchant_request_id: prompt.merchantRequestId,
 				},
-				attempt?.provider ??
-					intent.provider ??
-					promptProvider(intent.currency, stores.paymentRegistry?.catalog),
+				attempt?.provider ?? intentPromptProvider(stores, intent),
 			);
 		const ended =
 			intent.status !== PaymentIntentStatus.PROCESSING &&
@@ -974,8 +983,7 @@ export const settlePromptAttempt = (
 					intent.id,
 					reference,
 					raw(undefined),
-					intent.provider ??
-						promptProvider(intent.currency, stores.paymentRegistry?.catalog),
+					intentPromptProvider(stores, intent),
 				)),
 			});
 		}
@@ -1204,9 +1212,7 @@ export const settleUnsolicitedAttempt = (
 					intent.id,
 					reference,
 					baseRaw,
-					options?.provider ??
-						intent.provider ??
-						promptProvider(intent.currency, stores.paymentRegistry?.catalog),
+					options?.provider ?? intentPromptProvider(stores, intent),
 				),
 			);
 		}
@@ -1311,8 +1317,7 @@ export const writeDirectAttemptState = (
 					intent.id,
 					patch.provider_transaction_id,
 					raw,
-					intent.provider ??
-						promptProvider(intent.currency, stores.paymentRegistry?.catalog),
+					intentPromptProvider(stores, intent),
 				),
 			);
 		}

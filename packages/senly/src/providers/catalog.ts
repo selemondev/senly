@@ -2,10 +2,11 @@ import { ApiError } from "@senly/errors";
 import type { ProviderRegistry as ConnectedRegistry } from "@senly/provider";
 import * as z from "zod";
 
+import { currentClock } from "../context/clock";
 import { networkVariables } from "./activation";
 import type { ConfiguredProviders } from "./configured";
 import { providerScope } from "./scope";
-import type { Catalog, ProviderDescription } from "./types";
+import type { Catalog, CatalogNetwork, ProviderDescription } from "./types";
 export const RESERVED_PROVIDER_SLUGS: readonly string[] = [
 	"URL",
 	"TUNNEL",
@@ -37,6 +38,11 @@ export function catalogProviderOrUndefined(
 		: undefined;
 }
 
+type PromptNetwork = CatalogNetwork & {
+	readonly testClockOnly?: true;
+	readonly supportsTestClock?: boolean;
+};
+
 export function buildProviderCatalog(
 	{ providers, transfers, mode }: ConfiguredProviders,
 	activeMethods?: ConnectedRegistry["methods"],
@@ -53,8 +59,12 @@ export function buildProviderCatalog(
 				secret,
 			})),
 			networks: Object.entries(
-				activeMethods ? (activeMethods[key] ?? {}) : definition.methods,
-			).map(([channel, method]) => ({
+				!activeMethods || definition.testClockOnly
+					? definition.methods
+					: (activeMethods[key] ?? {}),
+			).map(([channel, method]): PromptNetwork => ({
+				testClockOnly: definition.testClockOnly,
+				supportsTestClock: Boolean(method.simulation),
 				id: method.network ?? channel,
 				slug: method.network ?? channel,
 				normalizePhone: method.normalizePhone,
@@ -106,21 +116,41 @@ export const loadCatalogPeer = async (
 	return parsed.success ? (parsed.data as LoadedPeerModule) : null;
 };
 
-export function promptProvider(currency?: string, catalog = currentCatalog()) {
-	const entries = catalog.filter((entry) =>
-		entry.networks.some(
-			(network) =>
-				network.flow === "PUSH_PROMPT" &&
-				(!currency || network.assets.some((asset) => asset.unit === currency)),
+export function promptChannels(
+	currency?: string,
+	catalog = currentCatalog(),
+	testClockId = currentClock().testClockId,
+) {
+	const channels = catalog.flatMap(({ adapterId, networks }) =>
+		networks.flatMap((network: PromptNetwork) =>
+			network.flow === "PUSH_PROMPT" &&
+			(!currency || network.assets.some((asset) => asset.unit === currency))
+				? [{ provider: adapterId, network }]
+				: [],
 		),
 	);
-	if (entries.length !== 1 || !entries[0])
+	if (testClockId)
+		return channels.filter(({ network }) => network.supportsTestClock);
+	const connected = channels.filter(({ network }) => !network.testClockOnly);
+	return connected.length ? connected : channels;
+}
+
+export function promptProvider(
+	currency?: string,
+	catalog = currentCatalog(),
+	testClockId = currentClock().testClockId,
+) {
+	const channels = promptChannels(currency, catalog, testClockId);
+	const [provider, other] = new Set(
+		channels.map((channel) => channel.provider),
+	);
+	if (!provider || other !== undefined)
 		throw new ApiError(
 			"A phone payment requires one available provider for this currency.",
 			"PAYMENT_METHOD_INACTIVE",
 			409,
 		);
-	return entries[0].adapterId;
+	return provider;
 }
 export const currencySupportsPushPrompt = (
 	currency: string,
