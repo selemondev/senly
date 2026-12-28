@@ -8,6 +8,7 @@ import { noCoreInClientEntryRule } from "./rules/no-core-in-client-entry.ts";
 import { noDirectTerminalDetectionRule } from "./rules/no-direct-terminal-detection.ts";
 import { noDirectTimeReadRule } from "./rules/no-direct-time-read.ts";
 import { noTestCodeInSourceRule } from "./rules/no-test-code-in-source.ts";
+import { optionalPeerImportRule } from "./rules/optional-peer-import.ts";
 import { providerImportBoundaryRule } from "./rules/provider-import-boundary.ts";
 import {
 	createProviderNamesRule,
@@ -24,6 +25,7 @@ const senlyPlugin = eslintCompatPlugin({
 		"no-direct-terminal-detection": noDirectTerminalDetectionRule,
 		"no-direct-time-read": noDirectTimeReadRule,
 		"no-test-code-in-source": noTestCodeInSourceRule,
+		"optional-peer-import": optionalPeerImportRule,
 		"provider-import-boundary": providerImportBoundaryRule,
 		"provider-names": createProviderNamesRule(loadProviderNamesBaseline()),
 	},

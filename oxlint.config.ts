@@ -76,6 +76,10 @@ export default defineConfig({
 	},
 	overrides: [
 		{
+			files: ["packages/{senly,provider}/src/**/*.{ts,tsx,mts,cts,js,mjs,cjs}"],
+			rules: { "senly/optional-peer-import": "error" },
+		},
+		{
 			files: ["packages/**/src/**/*.ts", "packages/**/src/**/*.tsx"],
 			plugins: ["eslint", "typescript"],
 			rules: {
