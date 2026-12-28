@@ -1,3 +1,5 @@
+import { trimTrailing } from "@senly/shared";
+
 import { providerNetworkPinKey } from "../account-match";
 import { invalidVariable } from "../reasons";
 import {
@@ -65,7 +67,7 @@ export const parseRpcUrls = (raw: string): ParsedRpcUrls => {
 		}
 		// URL fragments never reach the RPC server.
 		parsed.hash = "";
-		parsed.hostname = parsed.hostname.replace(/\.+$/, "");
+		parsed.hostname = trimTrailing(parsed.hostname, ".");
 		const normalized = parsed.href;
 		if (seen.has(normalized)) {
 			return { ok: false };
@@ -82,12 +84,12 @@ export const isPublicRpcHost = (
 ): boolean => {
 	let hostname: string;
 	try {
-		hostname = new URL(url).hostname.toLowerCase().replace(/\.+$/, "");
+		hostname = trimTrailing(new URL(url).hostname.toLowerCase(), ".");
 	} catch {
 		return false;
 	}
 	return network.public_rpc_hosts.some(
-		(blocked) => blocked.toLowerCase().replace(/\.+$/, "") === hostname,
+		(blocked) => trimTrailing(blocked.toLowerCase(), ".") === hostname,
 	);
 };
 

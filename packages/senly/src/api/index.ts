@@ -1,5 +1,6 @@
 import { ApiError, EndpointError } from "@senly/errors";
 import type { ErrorContext, ErrorContextValue } from "@senly/errors/types";
+import { trimTrailing } from "@senly/shared";
 import { isProductionEnv } from "@senly/std-env";
 import type {
 	EndpointContext,
@@ -1160,7 +1161,7 @@ type RouterEndpoints = Parameters<typeof createRouter>[0];
 
 const requestSegments = (basePath: string, request: Request) => {
 	const pathname = new URL(request.url).pathname;
-	const base = basePath === "/" ? "" : basePath.replace(/\/+$/, "");
+	const base = trimTrailing(basePath, "/");
 	if (base && !pathname.startsWith(`${base}/`)) return null;
 	const path = pathname.slice(base.length);
 	if (path.length === 0 || /\/{2,}/.test(path) || path.endsWith("/")) {

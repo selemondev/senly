@@ -1,3 +1,5 @@
+import { trimTrailing } from "@senly/shared";
+
 import { invalidVariable } from "./reasons";
 import type {
 	EnvSnapshot,
@@ -72,7 +74,7 @@ export const readX402FacilitatorSettings = (
 	}
 	return {
 		state: "configured",
-		url: `${url.origin}${url.pathname.replace(/\/+$/, "")}`,
+		url: url.origin + trimTrailing(url.pathname, "/"),
 		origin: url.origin,
 		token: token === "" ? null : token,
 	};

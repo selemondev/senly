@@ -1,4 +1,5 @@
 import { ProviderUnavailableError } from "@senly/errors";
+import { trimTrailing } from "@senly/shared";
 import * as z from "zod";
 
 import type {
@@ -205,10 +206,10 @@ interface BlockMeta {
 const formatTokenAmount = (amount: bigint, decimals: number): string => {
 	const scale = 10n ** BigInt(decimals);
 	const whole = amount / scale;
-	const fraction = (amount % scale)
-		.toString()
-		.padStart(decimals, "0")
-		.replace(/0+$/, "");
+	const fraction = trimTrailing(
+		(amount % scale).toString().padStart(decimals, "0"),
+		"0",
+	);
 	return fraction === "" ? whole.toString() : `${whole}.${fraction}`;
 };
 

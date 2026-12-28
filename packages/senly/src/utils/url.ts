@@ -1,10 +1,11 @@
 import { SenlyError } from "@senly/errors";
+import { trimTrailing } from "@senly/shared";
 import { getEnvVar } from "@senly/std-env";
 
 const checkHasPath = (url: string): boolean => {
 	try {
 		const parsedUrl = new URL(url);
-		const pathname = parsedUrl.pathname.replace(/\/+$/, "") || "/";
+		const pathname = trimTrailing(parsedUrl.pathname, "/") || "/";
 		return pathname !== "/";
 	} catch {
 		throw new SenlyError(
@@ -40,7 +41,7 @@ const withPath = (url: string, path = "/api/billing") => {
 		return url;
 	}
 
-	const trimmedUrl = url.replace(/\/+$/, "");
+	const trimmedUrl = trimTrailing(url, "/");
 
 	if (!path || path === "/") {
 		return trimmedUrl;

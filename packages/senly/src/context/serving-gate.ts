@@ -7,6 +7,7 @@ import {
 	SenlyError,
 } from "@senly/errors";
 import type { PublicLogger } from "@senly/logger";
+import { trimTrailing } from "@senly/shared";
 import { createLogger } from "@senly/std-env";
 
 import { errorResponse } from "@/core/api/error-response";
@@ -203,7 +204,7 @@ const READINESS_TIMEOUT_MS = 500;
 
 export const isReadyRequest = (request: Request, basePath: string): boolean =>
 	request.method === "GET" &&
-	new URL(request.url).pathname === `${basePath.replace(/\/+$/, "")}/ready`;
+	new URL(request.url).pathname === `${trimTrailing(basePath, "/")}/ready`;
 
 type ReadinessContext = Pick<
 	PaymentContext,
