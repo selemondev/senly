@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
-import { createProviderRegistry, definePaymentProvider } from "../src";
 import type { LookupResult, ObservePort, TransferFact } from "../src";
+import { createProviderRegistry, definePaymentProvider } from "../src";
 
 const signal = new AbortController().signal;
 const transfer: TransferFact = {

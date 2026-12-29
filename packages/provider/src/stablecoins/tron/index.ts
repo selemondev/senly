@@ -1,15 +1,18 @@
 import { createChainAdapter } from "../adapter";
 import type { PaymentProviderAdapter } from "../contract";
-import type { StablecoinRegistryAsset, TronRegistryNetwork } from "../registry";
-import type { SourcePoolOptions } from "../sources";
-import { OBSERVE_SCAN_TIMEOUT_MS } from "../thresholds";
+import type {
+	StablecoinRegistryAsset,
+	TronRegistryNetwork,
+} from "../networks/registry";
+import type { SourcePoolOptions } from "../networks/source-pool";
+import { OBSERVE_SCAN_TIMEOUT_MS } from "../networks/thresholds";
 import {
 	createTronFamily,
 	TRON_SCAN_FIXED_REQUESTS,
 	TRON_SCAN_REQUESTS_PER_TRANSACTION,
-	tronCheckRequestCount,
 	type TronFamilyInput,
 	type TronFamilySource,
+	tronCheckRequestCount,
 } from "./family";
 import { TRON_PROVIDER_ID } from "./settings";
 
@@ -61,10 +64,10 @@ export {
 	parseActiveTronNetworks,
 	parseWatchOnlyTronNetworks,
 	TRON_PROVIDER_ID,
+	type TronNetworkVariables,
 	tronNetworkVariables,
 	tronSources,
 	validateTronNetwork,
-	type TronNetworkVariables,
 } from "./settings";
 export { createTronTwin, type TronTwinInput } from "./twin";
 

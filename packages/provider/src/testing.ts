@@ -1,13 +1,13 @@
 import type {
-	CheckoutInput,
 	CheckoutExperience,
+	CheckoutInput,
 	CollectInput,
 	Collection,
 	PaymentAction,
-	TransferAction,
 	Receipt,
 	SendInput,
 	SendResult,
+	TransferAction,
 } from "./contract";
 import type { ConnectedProvider, PaymentProvider } from "./provider";
 

@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 
 import type { PaymentProviderAdapter } from "../contract";
-import { SOLANA_NETWORKS, type StablecoinRegistryNetwork } from "../registry";
+import {
+	SOLANA_NETWORKS,
+	type StablecoinRegistryNetwork,
+} from "../networks/registry";
 import { createStablecoinTwin, type StablecoinTwinTransfer } from "../twin";
 import {
 	canonicalSolanaAddress,

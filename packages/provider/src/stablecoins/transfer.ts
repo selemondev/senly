@@ -1,17 +1,17 @@
 import { getEnvVar } from "@senly/std-env";
 import * as z from "zod";
 
-import { configFields, type ProviderConfig } from "../config";
-import type { ProviderConnection } from "../provider";
-import { activate, catalogVariableNames } from "./activation";
-import type { PaymentProviderAdapter } from "./contract";
+import { activate, catalogVariableNames } from "../configuration/activation";
 import type {
 	CatalogEntry,
 	EnvSnapshot,
 	InstanceMode,
-	ProvidersReport,
 	LoadedPeerModule,
-} from "./types";
+	ProvidersReport,
+} from "../configuration/catalog";
+import { configFields, type ProviderConfig } from "../configuration/fields";
+import type { ProviderConnection } from "../provider";
+import type { PaymentProviderAdapter } from "./contract";
 
 const peerSchema = z.looseObject({ __loadedPeerModule: z.never().optional() });
 

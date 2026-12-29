@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
-import { createCallbackRoutes, defineCallback } from "../src/callbacks";
-import type { CallbackRequest, CallbackRoutes } from "../src/callbacks";
+import type { CallbackRequest, CallbackRoutes } from "../src/callbacks/routes";
+import { createCallbackRoutes, defineCallback } from "../src/callbacks/routes";
 
 const event = defineCallback({
 	type: "event",

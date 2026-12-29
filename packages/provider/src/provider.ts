@@ -2,42 +2,42 @@ import type { ProviderErrors as PaymentErrorCatalog } from "@senly/errors";
 import { isCurrency } from "@senly/shared";
 import { getEnvVar } from "@senly/std-env";
 
-import {
-	assertProviderKey,
-	providerCallbackRoutes,
-	defineCallback,
-} from "./callbacks";
 import type {
 	BoundCallback,
 	CallbackHandlers,
 	CallbackRelayPolicies,
 	CallbackRoutes,
-} from "./callbacks";
-import { configFields, readConfig } from "./config";
-import type { ProviderConfig, ResolvedConfig } from "./config";
+} from "./callbacks/routes";
+import {
+	assertProviderKey,
+	defineCallback,
+	providerCallbackRoutes,
+} from "./callbacks/routes";
+import type { ProviderConfig, ResolvedConfig } from "./configuration/fields";
+import { configFields, readConfig } from "./configuration/fields";
 import type {
-	Currency,
 	CheckoutExperience,
 	CheckoutInput,
-	CollectInput,
-	PayerResult,
 	CheckoutOptions,
+	CollectInput,
+	Currency,
+	FinalTransfer,
+	PayerResult,
 	PaymentMethod,
 	PaymentMethods,
 	PromptSimulation,
 	ProviderMode,
 	ProviderOperations,
 	RequiredOperations,
-	FinalTransfer,
-	TransferFact,
 	SendInput,
+	TransferFact,
 } from "./contract";
-import { errorResolver } from "./errors";
 import type { ProviderErrors } from "./errors";
-import type { MaintenancePorts } from "./maintenance";
-import { bindOperations } from "./operations";
-import type { ReconciliationPort } from "./reconciliation";
-import type { SplitPayoutFactory } from "./splits";
+import { errorResolver } from "./errors";
+import type { MaintenancePorts } from "./payments/maintenance";
+import { bindOperations } from "./payments/operations";
+import type { ReconciliationPort } from "./payments/reconciliation";
+import type { SplitPayoutFactory } from "./payments/splits";
 import { isText } from "./validation";
 
 export interface ProviderConnection {

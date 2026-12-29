@@ -26,7 +26,7 @@ const types = {
 		"SenlyPluginMiddlewareMount",
 	],
 	"packages/senly/src/plugins/link.ts": ["ResolvedSenlyPlugin"],
-	"packages/provider/src/stablecoins/types.ts": [
+	"packages/provider/src/configuration/catalog.ts": [
 		"CatalogEntry",
 		"CatalogNetwork",
 		"CatalogVariable",

@@ -1,10 +1,14 @@
+import type {
+	EnvSnapshot,
+	LoadedPeerModule,
+	ProvidersReport,
+} from "../../configuration/catalog";
 import {
-	createChainAdapter,
 	type ConfiguredStablecoinNetwork,
+	createChainAdapter,
 } from "../adapter";
 import type { PaymentProviderAdapter } from "../contract";
-import type { SourcePoolOptions } from "../sources";
-import type { EnvSnapshot, ProvidersReport, LoadedPeerModule } from "../types";
+import type { SourcePoolOptions } from "../networks/source-pool";
 import { createEvmFamily } from "./family";
 import {
 	EVM_PROVIDER_ID,

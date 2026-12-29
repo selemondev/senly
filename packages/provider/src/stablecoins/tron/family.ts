@@ -6,12 +6,12 @@ import type { ChainFamily, DoctorResult, ObservedTransfer } from "../contract";
 import { PAYMENT_NETWORK_STALLED } from "../contract";
 import { parseRetryAfterMs } from "../errors";
 import { bytesToHex, keccak256 } from "../evm/keccak";
-import type { RequestBudget } from "../registry";
-import { SourcePool, type SourcePoolOptions } from "../sources";
+import type { RequestBudget } from "../networks/registry";
+import { SourcePool, type SourcePoolOptions } from "../networks/source-pool";
 import {
 	DEFAULT_STALL_AFTER_SECONDS,
 	HISTORY_PROBE_DEPTH_BLOCKS,
-} from "../thresholds";
+} from "../networks/thresholds";
 import {
 	canonicalTronAddress,
 	canonicalTronTransaction,

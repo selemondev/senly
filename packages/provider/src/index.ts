@@ -1,58 +1,63 @@
-export type * from "./contract";
-export type * from "./splits";
-export type * from "./callbacks";
-export type * from "./callback-relay";
-export { resolveCallbackRelay } from "./callback-relay";
+export type { Callback, CallbackSource, Inbound } from "./callbacks/dispatch";
+export type * from "./callbacks/relay";
+export type { CallbackRelayByType as CallbackRelayByKind } from "./callbacks/relay";
+export { resolveCallbackRelay } from "./callbacks/relay";
+export type * from "./callbacks/routes";
+export { defineCallback } from "./callbacks/routes";
 export type {
 	EnvironmentField,
 	ProviderConfig,
 	ResolvedConfig,
-} from "./config";
-export type * from "./provider";
-
-export { defineCallback } from "./callbacks";
-export { env } from "./config";
-export { definePaymentMethod, definePaymentProvider } from "./provider";
+} from "./configuration/fields";
+export { env } from "./configuration/fields";
+export type * from "./contract";
 export type {
 	ProviderError,
-	ResolvedProviderError,
 	ProviderErrorFactories,
 	ProviderErrors,
 	ProviderOperation,
+	ResolvedProviderError,
 } from "./errors";
 export { defineProviderError } from "./errors";
-export { createProviderRegistry, inspectProviderCallbacks } from "./registry";
-export type {
-	ProviderRegistryOptions,
-	ProviderRegistry,
-	Payments,
-} from "./registry";
 export type {
 	PaymentBinding,
-	PreparedCharge,
-	PreparedRefund,
-	PreparedPayout,
 	PaymentRefusal,
-} from "./binding";
-export type {
-	PaymentPlan,
-	PaymentChoice,
-	PaymentCheck,
-	PaymentQuote,
-	PaymentStatus,
-} from "./payments";
-export type { CallbackSource, Inbound, Callback } from "./dispatch";
+	PreparedCharge,
+	PreparedPayout,
+	PreparedRefund,
+} from "./payments/binding";
 export type {
 	Maintenance,
 	MaintenancePorts,
 	ProviderHealth,
-} from "./maintenance";
+} from "./payments/maintenance";
+export * from "./payments/match-keys";
+export type {
+	Lookup,
+	Observations,
+	ScanInput,
+	Stream,
+} from "./payments/observations";
+export type {
+	PaymentCheck,
+	PaymentChoice,
+	PaymentPlan,
+	PaymentQuote,
+	PaymentStatus,
+} from "./payments/plans";
 export type {
 	ReconciliationPort,
-	ReconciliationWindow,
 	ReconciliationSource,
-} from "./reconciliation";
-export type { Stream, Observations, Lookup, ScanInput } from "./observations";
-export * from "./match-keys";
-export * from "./transfer-keys";
+	ReconciliationWindow,
+} from "./payments/reconciliation";
+export type * from "./payments/splits";
+export * from "./payments/transfer-keys";
+export type * from "./provider";
+export { definePaymentMethod, definePaymentProvider } from "./provider";
+export type {
+	Payments,
+	ProviderRegistry,
+	ProviderRegistryOptions,
+} from "./registry";
+export { createProviderRegistry, inspectProviderCallbacks } from "./registry";
 export type { TransferProvider } from "./stablecoins/transfer";

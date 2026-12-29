@@ -1,5 +1,5 @@
 import { type ProviderAsset, toMajorUnitString } from "./contract";
-import type { StablecoinRegistryNetwork } from "./registry";
+import type { StablecoinRegistryNetwork } from "./networks/registry";
 
 export const isOnStablecoinStep = (
 	amount: bigint,

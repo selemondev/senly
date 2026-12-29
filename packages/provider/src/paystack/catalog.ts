@@ -1,4 +1,4 @@
-import { env } from "../config";
+import { env } from "../configuration/fields";
 
 export const paystackSettings = {
 	id: "paystack",

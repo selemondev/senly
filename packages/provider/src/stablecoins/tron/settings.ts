@@ -1,14 +1,14 @@
 import { trimTrailing } from "@senly/shared";
 
-import { providerNetworkPinKey } from "../account-match";
-import { invalidVariable } from "../reasons";
-import { TRON_NETWORKS, type TronRegistryNetwork } from "../registry";
 import type {
 	EnvSnapshot,
 	NetworkReport,
 	ProvidersReport,
 	VariableIssue,
-} from "../types";
+} from "../../configuration/catalog";
+import { invalidVariable } from "../../configuration/issues";
+import { providerNetworkPinKey } from "../accounts";
+import { TRON_NETWORKS, type TronRegistryNetwork } from "../networks/registry";
 import { canonicalTronAddress } from "./address";
 import type { TronFamilySource } from "./family";
 import type { TronActiveNetworkConfig } from "./index";

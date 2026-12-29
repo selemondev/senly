@@ -1,14 +1,18 @@
 import { trimTrailing } from "@senly/shared";
 
-import { providerNetworkPinKey } from "../account-match";
-import { invalidVariable } from "../reasons";
+import type {
+	EnvSnapshot,
+	ProvidersReport,
+	VariableIssue,
+} from "../../configuration/catalog";
+import { invalidVariable } from "../../configuration/issues";
+import { providerNetworkPinKey } from "../accounts";
 import {
-	type EvmRegistryNetwork,
 	EVM_NETWORKS,
+	type EvmRegistryNetwork,
 	type StablecoinRegistryAsset,
 	type StablecoinRegistryNetwork,
-} from "../registry";
-import type { EnvSnapshot, ProvidersReport, VariableIssue } from "../types";
+} from "../networks/registry";
 import { canonicalEvmAddress, isValidConfiguredEvmAddress } from "./address";
 
 export const EVM_PROVIDER_ID = "EVM" as const;

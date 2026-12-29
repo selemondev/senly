@@ -1,12 +1,19 @@
-import { providerNetworkPinKey } from "../account-match";
+import type {
+	EnvSnapshot,
+	ProvidersReport,
+	VariableIssue,
+} from "../../configuration/catalog";
+import { invalidVariable } from "../../configuration/issues";
+import { providerNetworkPinKey } from "../accounts";
 import {
 	evmNetworkVariables,
 	isPublicRpcHost,
 	parseRpcUrls,
 } from "../evm/settings";
-import { invalidVariable } from "../reasons";
-import { SOLANA_NETWORKS, type SolanaRegistryNetwork } from "../registry";
-import type { EnvSnapshot, ProvidersReport, VariableIssue } from "../types";
+import {
+	SOLANA_NETWORKS,
+	type SolanaRegistryNetwork,
+} from "../networks/registry";
 import { canonicalSolanaAddress } from "./address";
 import type { SolanaActiveNetworkConfig } from "./index";
 

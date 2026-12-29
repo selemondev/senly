@@ -1,15 +1,18 @@
-import { darajaCatalogEntry, DARAJA_LEGACY_SECRETS } from "./daraja/catalog";
+import type { ProviderEnvironment } from "./configuration/catalog";
+import {
+	DARAJA_LEGACY_SECRETS,
+	darajaCatalogEntry,
+} from "./daraja/configuration/catalog";
 import { paystackSettings } from "./paystack/catalog";
 import {
 	facilitatorEnvironment,
 	STABLECOIN_CATALOG,
 } from "./stablecoins/catalog";
-import type { ProviderEnvironment } from "./stablecoins/types";
 
 export type {
 	EnvironmentCondition,
 	ProviderEnvironment,
-} from "./stablecoins/types";
+} from "./configuration/catalog";
 
 export const PROVIDER_CATALOG = Object.freeze([
 	darajaCatalogEntry,
@@ -50,4 +53,4 @@ export const PROVIDER_SECRET_NAMES: ReadonlySet<string> = new Set([
 	),
 ]);
 
-export * from "./daraja/catalog";
+export * from "./daraja/configuration/catalog";

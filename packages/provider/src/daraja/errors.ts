@@ -1,16 +1,19 @@
 import {
-	renderPaymentErrorDefinition,
 	type PaymentErrorCode,
 	type PaymentErrorSource,
 	type ProviderErrors,
+	renderPaymentErrorDefinition,
 } from "@senly/errors";
 
 import { defineProviderError } from "../index";
-import { apiErrors } from "./api-errors";
-import { MPESA_ERROR_DEFINITIONS, type MpesaErrorCode } from "./definitions";
-import { wording } from "./wording";
+import { apiErrors } from "./errors/api";
+import { wording } from "./errors/messages";
+import {
+	MPESA_ERROR_DEFINITIONS,
+	type MpesaErrorCode,
+} from "./errors/payment-codes";
 
-export { DARAJA_API_ERROR_CODES } from "./api-errors";
+export { DARAJA_API_ERROR_CODES } from "./errors/api";
 export { MPESA_ERROR_DEFINITIONS, type MpesaErrorCode };
 export const MPESA_NETWORK = "M-PESA";
 

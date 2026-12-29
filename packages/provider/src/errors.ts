@@ -1,13 +1,13 @@
 import {
-	readAgentGuidance,
+	type AgentGuidance,
 	ERROR_TYPE,
+	type ErrorType,
 	PROVIDER_ERROR_OPERATIONS,
 	type ProviderErrorOperation,
-	type AgentGuidance,
-	type ErrorType,
+	readAgentGuidance,
 } from "@senly/shared";
 
-import { assertProviderKey } from "./callbacks";
+import { assertProviderKey } from "./callbacks/routes";
 import { isText } from "./validation";
 
 export type ProviderOperation = ProviderErrorOperation;

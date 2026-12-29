@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { daraja } from "../../src/daraja";
-import type { TransactionStatusResultBody } from "../../src/daraja/types";
+import type { TransactionStatusResultBody } from "../../src/daraja/contracts";
 
 const signal = new AbortController().signal;
 const env = {
