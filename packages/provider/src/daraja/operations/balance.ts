@@ -1,12 +1,12 @@
 import * as z from "zod";
 
 import type { ProviderFact, ProviderFunding, StartResult } from "../../index";
+import { defineProviderLog } from "../../index";
 import { createEvidence } from "../callbacks/evidence";
 import { resultCallback } from "../callbacks/result";
 import { parseAccountBalanceResult } from "../contracts";
-import type { OperationContext } from "../http/connection";
+import type { Connection } from "../http/connection";
 import type { ParsedB2CResult } from "../protocol/messages";
-import { type Application } from "../protocol/settings";
 import { formatTimestamp } from "../protocol/time";
 
 const UTILITY_ACCOUNT = "Utility Account";
@@ -50,13 +50,9 @@ export function payoutBalanceFacts(
 				],
 	);
 }
-export function createBalance(
-	input: OperationContext<"accountBalance"> & {
-		url?: string;
-		app?: Application;
-	},
-) {
-	const { account, app, url, client } = input;
+export function createBalance(input: Connection, url?: string) {
+	const { account, client, settings } = input;
+	const app = settings.balance ? "primary" : "b2c";
 	const callbackEvidence = createEvidence(
 		input,
 		"daraja-balance-v1",
@@ -115,12 +111,18 @@ export function createBalance(
 		{ reference }: { reference: string },
 		signal: AbortSignal,
 	): Promise<StartResult<{ reference: string; evidence: string }>> {
-		if (!url || !app) return { type: "not_sent", reason: "request_not_sent" };
+		if (!url) return { type: "not_sent", reason: "request_not_sent" };
+		const log = defineProviderLog({
+			action: "daraja.balance.send",
+			provider: { provider: input.key },
+			details: { app, mode: input.mode },
+		});
 		try {
 			const acknowledgement = await client.accountBalance(
 				{ app, ...result.urls(url, reference) },
 				{ signal },
 			);
+			log.info("Daraja accepted the balance request.", { outcome: "started" });
 			return {
 				type: "started",
 				reference: acknowledgement.OriginatorConversationID,
@@ -132,7 +134,12 @@ export function createBalance(
 				),
 			};
 		} catch (error) {
-			return input.sendFailure(error);
+			const outcome = input.sendFailure(error);
+			log.warn("Daraja did not confirm the balance request.", {
+				outcome: "degraded",
+				details: { type: outcome.type },
+			});
+			return outcome;
 		}
 	}
 	return { balance: url ? balance : undefined, callback: result.callback };

@@ -1,13 +1,13 @@
 import {
 	type PaymentErrorCode,
-	renderPaymentErrorDefinition,
 	type PaymentErrorDefinition,
+	renderPaymentErrorDefinition,
 	type ServedPaymentErrorCode,
 } from "@senly/errors";
 import { ERROR_TYPE } from "@senly/shared";
 
 import { defineProviderError } from "../../index";
-import { PROVIDER_ID } from "../protocol/settings";
+import { INVALID_TOKEN, PROVIDER_ID } from "../protocol/settings";
 import { wording } from "./messages";
 
 const WAIT_FOR_FINAL_STATE_INSTRUCTION =
@@ -133,7 +133,11 @@ export const paymentErrors = defineProviderError(
 	{
 		invalidAccessToken: {
 			...standardError("invalid_access_token"),
-			match: { collect: ["400.003.01", "404.001.03"] },
+			match: {
+				collect: Object.values(INVALID_TOKEN),
+				refund: [INVALID_TOKEN.stkAndReversal],
+				balance: [INVALID_TOKEN.balance],
+			},
 		},
 		invalidCredentials: {
 			...standardError("invalid_credentials"),

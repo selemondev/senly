@@ -11,27 +11,13 @@ import {
 	kesMoneySchema,
 	outboundIdentitySchema,
 } from "../callbacks/evidence";
+import { payoutLifecycle, payoutResult } from "../callbacks/payout";
 import { resultCallback } from "../callbacks/result";
-import { parseB2CResult } from "../contracts";
-import { paymentErrors } from "../errors/payment-codes";
-import type { OperationContext } from "../http/connection";
-import {
-	MAX_TRANSACTION_MINOR_UNITS,
-	isWholeShillingAmount,
-} from "../protocol/money";
+import type { Connection } from "../http/connection";
+import { validTransaction } from "../protocol/money";
 import { tryNormalizePhoneNumber } from "../protocol/phone";
-import { formatTimestamp } from "../protocol/time";
 import { payoutBalanceFacts } from "./balance";
-
-const finalFailureCodes = new Set<string>([
-	paymentErrors.payoutInsufficientBalance().code,
-	paymentErrors.payoutAmountRejected().code,
-	paymentErrors.payoutLimitExceeded().code,
-	paymentErrors.payoutNotAccepted().code,
-	paymentErrors.payoutInitiatorRejected().code,
-	paymentErrors.payoutRecipientRejected().code,
-	paymentErrors.payoutCredentialLocked().code,
-]);
+import { query, send } from "./dispatch";
 
 const acknowledgementSchema = outboundIdentitySchema.extend({
 	type: z.literal("accepted"),
@@ -41,6 +27,7 @@ const acknowledgementSchema = outboundIdentitySchema.extend({
 const notificationSchema = outboundIdentitySchema.extend({
 	type: z.literal("result"),
 	code: z.string(),
+	conflictingReceipt: z.literal(true).optional(),
 	recipient: z.string().nullable(),
 	transactionId: z.string().optional(),
 	money: kesMoneySchema.optional(),
@@ -51,10 +38,8 @@ const payoutEvidenceSchema = z.discriminatedUnion("type", [
 	notificationSchema,
 ]);
 
-export function createPayout(
-	input: OperationContext<"b2cPayment"> & { url?: string },
-) {
-	const { client, url, account } = input;
+export function createPayout(input: Connection, url?: string) {
+	const { client, account } = input;
 	const callbackEvidence = createEvidence(
 		input,
 		"daraja-payout-v1",
@@ -66,46 +51,21 @@ export function createPayout(
 		!!url,
 		callbackEvidence,
 		(parsed, reference) => {
-			const payment = parseB2CResult(parsed);
-			const {
-				TransactionAmount,
-				TransactionReceipt,
-				TransactionCompletedDateTime,
-				Currency,
-			} = payment.result_parameters;
+			const record = payoutResult(parsed);
+			const { payment, recipient } = record;
 			if (
-				payment.originator_conversation_id !== reference ||
-				(Currency !== undefined && Currency !== "KES") ||
-				(TransactionReceipt &&
-					payment.transaction_id &&
-					TransactionReceipt !== payment.transaction_id) ||
-				(TransactionAmount !== undefined && !payment.amount)
+				!record.valid ||
+				record.isQuery ||
+				payment.originator_conversation_id !== reference
 			)
 				return null;
-			if (TransactionCompletedDateTime) {
-				const completionTimestamp = TransactionCompletedDateTime.replace(
-					/^(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2}):(\d{2})$/,
-					"$3$2$1$4$5$6",
-				);
-				if (
-					payment.completed_at === undefined ||
-					formatTimestamp(payment.completed_at) !== completionTimestamp
-				)
-					return null;
-			}
-			const recipientPhone = payment.receiver_party_public_name?.split(
-				/\s+-\s+/,
-				1,
-			)[0];
-			const recipient =
-				recipientPhone && tryNormalizePhoneNumber(recipientPhone);
-			if (recipientPhone && !recipient) return null;
 			const providerReference = payment.conversation_id;
 			const evidence = callbackEvidence.seal({
 				type: "result",
 				reference,
 				providerReference,
-				code: String(parsed.Result.ResultCode),
+				code: record.code,
+				conflictingReceipt: record.conflictingReceipt || undefined,
 				transactionId: payment.transaction_receipt,
 				recipient: recipient ? recipientKey(reference, recipient) : null,
 				money: payment.amount
@@ -118,25 +78,32 @@ export function createPayout(
 				eventId: callbackEvidence.digest("event", evidence),
 				facts: [
 					{ type: "payout_hint", providerReference },
-					...payoutBalanceFacts(account, payment),
+					...(record.code === "0" &&
+					payment.amount &&
+					payment.transaction_receipt &&
+					recipient
+						? payoutBalanceFacts(account, payment)
+						: []),
 				],
 			};
 		},
 	);
 	const payout: OutboundPort<PayoutInput> = {
-		async send({ reference, destination, money }, signal) {
-			const phone = tryNormalizePhoneNumber(destination);
-			if (!phone) return { type: "refused", providerCode: "2040" };
-			if (
-				money.currency !== "KES" ||
-				money.amount <= 0 ||
-				!isWholeShillingAmount(money.amount) ||
-				money.amount > MAX_TRANSACTION_MINOR_UNITS
-			)
-				return { type: "refused", providerCode: "2" };
-			if (!url || reference !== reference.trim() || reference.length > 100)
-				return { type: "not_sent", reason: "request_not_sent" };
-			try {
+		send: send(
+			input,
+			"payout",
+			async ({ reference, destination, money }, signal) => {
+				const phone = tryNormalizePhoneNumber(destination);
+				if (!phone) return { type: "refused", providerCode: "2040" };
+				if (!validTransaction(money))
+					return { type: "refused", providerCode: "2" };
+				if (
+					!url ||
+					!reference ||
+					reference !== reference.trim() ||
+					reference.length > 100
+				)
+					return { type: "not_sent", reason: "request_not_sent" };
 				const acknowledgement = await client.b2cPayment(
 					{
 						originator_conversation_id: reference,
@@ -162,52 +129,57 @@ export function createPayout(
 						money: { amount: money.amount, currency: money.currency },
 					}),
 				};
-			} catch (error) {
-				return input.sendFailure(error);
-			}
-		},
-		query: defineResultQuery<
-			z.output<typeof acknowledgementSchema>,
-			z.output<typeof notificationSchema>
-		>(callbackEvidence.open, (accepted, notification) => {
-			const { reference, providerReference, destination, money } = accepted;
-			const phone = tryNormalizePhoneNumber(destination);
-			if (
-				!phone ||
-				(notification.recipient &&
-					notification.recipient !== recipientKey(reference, phone))
-			)
-				return conflictingEvidence();
-			const payoutDetails = {
-				account,
-				reference,
-				providerReference,
-				destination,
-				money,
-			};
-			const { code, transactionId, occurredAt } = notification;
-			if (code !== "0") {
-				if (notification.money || occurredAt !== undefined)
+			},
+		),
+		query: query(
+			input,
+			"payout",
+			defineResultQuery<
+				z.output<typeof acknowledgementSchema>,
+				z.output<typeof notificationSchema>
+			>(callbackEvidence.open, (accepted, notification) => {
+				const { reference, providerReference, destination, money } = accepted;
+				const phone = tryNormalizePhoneNumber(destination);
+				if (
+					!phone ||
+					(notification.recipient &&
+						notification.recipient !== recipientKey(reference, phone))
+				)
 					return conflictingEvidence();
-				const reason = paymentErrors.codes.payout.get(code);
-				if (!reason || !finalFailureCodes.has(reason))
+				const payoutDetails = {
+					account,
+					reference,
+					providerReference,
+					destination,
+					money,
+				};
+				const { code, transactionId, occurredAt } = notification;
+				const decision = payoutLifecycle(code);
+				if (decision.status !== "verify") return decision;
+				if (decision.outcome === "failed") {
+					if (
+						notification.conflictingReceipt ||
+						notification.money ||
+						occurredAt !== undefined
+					)
+						return conflictingEvidence();
+					return { ...payoutDetails, status: "failed", providerCode: code };
+				}
+				if (
+					!notification.money ||
+					!transactionId ||
+					!notification.recipient ||
+					occurredAt === undefined
+				)
 					return incompleteEvidence();
-				return { ...payoutDetails, status: "failed", providerCode: code };
-			}
-			if (
-				!notification.money ||
-				!transactionId ||
-				!notification.recipient ||
-				occurredAt === undefined
-			)
-				return incompleteEvidence();
-			return {
-				...payoutDetails,
-				status: "succeeded",
-				transactionId,
-				occurredAt: new Date(occurredAt),
-			};
-		}),
+				return {
+					...payoutDetails,
+					status: "succeeded",
+					transactionId,
+					occurredAt: new Date(occurredAt),
+				};
+			}),
+		),
 	};
 	return { payout: url ? payout : undefined, callback: result.callback };
 }

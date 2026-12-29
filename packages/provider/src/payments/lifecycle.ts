@@ -8,12 +8,17 @@ type PaymentDecision =
 	| { status: "pending" }
 	| { status: "verify"; outcome: "failed" | "succeeded" };
 
+const unknownStatus = z.enum([
+	"pending",
+	"incomplete_evidence",
+	"conflicting_evidence",
+]);
 type StatusCodes = string | readonly string[];
 interface LifecycleDefinition {
 	readonly pending?: StatusCodes;
 	readonly failed: StatusCodes;
 	readonly succeeded: StatusCodes;
-	readonly unknown: "pending" | Review["reason"];
+	readonly unknown: z.input<typeof unknownStatus>;
 }
 
 const statusCode = z.string().refine((code) => code.trim().length > 0);
@@ -25,7 +30,7 @@ const lifecycleSchema = z.strictObject({
 	pending: statusCodes.optional(),
 	failed: statusCodes,
 	succeeded: statusCodes,
-	unknown: z.enum(["pending", "incomplete_evidence", "conflicting_evidence"]),
+	unknown: unknownStatus,
 });
 export function conflictingEvidence(): Review {
 	return { status: "review", reason: "conflicting_evidence" };

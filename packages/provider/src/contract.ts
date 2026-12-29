@@ -159,7 +159,13 @@ export interface PaymentProof {
 }
 
 export type QueryResult =
-	| { status: "review"; reason: "incomplete_evidence" | "conflicting_evidence" }
+	| {
+			status: "review";
+			reason:
+				| "incomplete_evidence"
+				| "conflicting_evidence"
+				| "payment_mismatch";
+	  }
 	| ({ status: "succeeded" } & Receipt & PaymentProof)
 	| { status: "pending" | "not_found" }
 	| ({ status: "failed"; providerCode: string } & PaymentProof)

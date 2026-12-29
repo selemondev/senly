@@ -1,3 +1,4 @@
+export { darajaEnv } from "./configuration/settings";
 export * from "./errors";
 export {
 	type PaybillRegistration,

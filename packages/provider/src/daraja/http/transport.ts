@@ -1,27 +1,80 @@
 import { initialTransition, transition } from "xstate";
 import * as z from "zod";
 
+import { readDarajaBody } from "../protocol/json";
 import {
 	API_HOSTS,
 	type ConnectionSettings,
 	getConsumerCredentials,
+	INVALID_TOKEN,
 	localSandboxUrl,
 } from "../protocol/settings";
 import type {
 	ClientOptions,
-	TransportResponse,
 	TransportRequest,
+	TransportResponse,
 } from "./endpoint";
 import { createTokenCache } from "./oauth";
-import { requestMachine } from "./request.machine";
+import {
+	PAYOUT_PATH,
+	REVERSAL_PATH,
+	refreshablePaths,
+	requestMachine,
+} from "./request.machine";
 import { runWithSignal } from "./signal";
 
-const TOKEN_REJECTIONS = new Set(["400.003.01", "401.002.01", "404.001.03"]);
+const TOKEN_REJECTIONS = new Set<string>([
+	INVALID_TOKEN.c2b,
+	INVALID_TOKEN.balance,
+	INVALID_TOKEN.stkAndReversal,
+]);
+const transactionFields = [
+	"MerchantRequestID",
+	"CheckoutRequestID",
+	"ConversationID",
+	"OriginatorConversationID",
+	"TransactionID",
+	"ResultCode",
+	"Result",
+	"Response",
+];
+const startsPayment = new Set<string>([
+	refreshablePaths.stkPush,
+	REVERSAL_PATH,
+	PAYOUT_PATH,
+]);
 const endpoint = z.string().regex(/^\/[a-zA-Z0-9]+(?:\/[a-zA-Z0-9]+)*$/);
 const responseBody = z.looseObject({
 	errorCode: z.string().optional(),
 	errorMessage: z.string().optional(),
 });
+
+function checkResponse(
+	path: string,
+	status: number,
+	data: z.output<typeof responseBody>,
+) {
+	const hasTransaction = transactionFields.some((field) =>
+		Object.hasOwn(data, field),
+	);
+	if (status === 200) {
+		if ("errorCode" in data || "errorMessage" in data)
+			throw new Error("Contradictory Daraja response.");
+		if (
+			startsPayment.has(path) &&
+			(("ResultCode" in data &&
+				data.ResultCode !== "0" &&
+				data.ResultCode !== 0) ||
+				"Result" in data ||
+				(hasTransaction &&
+					data.ResponseCode !== 0 &&
+					data.ResponseCode !== "0"))
+		)
+			throw new Error("Ambiguous Daraja acknowledgement.");
+	} else if (status < 400 || hasTransaction || "ResponseCode" in data) {
+		throw new Error("Ambiguous Daraja response.");
+	}
+}
 
 function apiHost(settings: ConnectionSettings) {
 	if (settings.environment === "sandbox")
@@ -74,7 +127,7 @@ export function openTransport(
 					throw new Error("Daraja deadline expired.");
 				if (!tokenCache.isCurrent(token)) continue;
 				[state] = transition(requestMachine, state, { type: "SEND" });
-				const { response, parsed } = await runWithSignal(
+				const { status, data } = await runWithSignal(
 					deadlineSignal,
 					async () => {
 						const response = await fetcher(host + path, {
@@ -87,32 +140,42 @@ export function openTransport(
 							redirect: "error",
 							signal: deadlineSignal,
 						});
-						const parsed = responseBody.safeParse(
-							await response.json().catch(() => null),
-						);
-						return { response, parsed };
+						const { status } = response;
+						if (status === 401) tokenCache.invalidate(token);
+						const bytes = new Uint8Array(await response.arrayBuffer());
+						try {
+							return {
+								status,
+								data: readDarajaBody(bytes, responseBody.parse),
+							};
+						} catch (cause) {
+							if (status === 403) return { status, data: null };
+							throw cause;
+						}
 					},
 				);
-				const { status } = response;
-				if (
-					status === 401 ||
-					((status === 400 || status === 404) &&
-						TOKEN_REJECTIONS.has(parsed.data?.errorCode ?? ""))
-				) {
+				if (!data) return { data: null, error: { status } };
+				checkResponse(path, status, data);
+				if (status === 200) return { data, error: null };
+
+				const challenge =
+					((status === 400 || status === 401 || status === 404) &&
+						TOKEN_REJECTIONS.has(data.errorCode ?? "")) ||
+					(status === 401 && data.errorCode === "unauthorized") ||
+					(status === 401 &&
+						path === refreshablePaths.pullTransactions &&
+						data.errorCode === INVALID_TOKEN.pull);
+				if (challenge) {
 					tokenCache.invalidate(token);
 					[state] = transition(requestMachine, state, {
 						type: "TOKEN_REJECTED",
 						path,
 					});
 					if (state.matches("refreshing")) continue;
+				} else if (status === 401) {
+					throw new Error("Unconfirmed Daraja authorization failure.");
 				}
-				if (!parsed.success && (status === 403 || status === 429))
-					return { data: null, error: { status } };
-				if (!parsed.success || (status >= 300 && status < 400))
-					throw new Error("Invalid Daraja response.");
-				return response.ok
-					? { data: parsed.data, error: null }
-					: { error: { ...parsed.data, status }, data: null };
+				return { error: { ...data, status }, data: null };
 			}
 		} catch {
 			if (!state.matches("unsent"))
@@ -122,7 +185,19 @@ export function openTransport(
 			throw error;
 		}
 	}
-	return { request, checkCredentials: primaryTokenCache.checkCredentials };
+	async function checkCredentials(signal: AbortSignal) {
+		if (primaryTokenCache === payoutTokenCache)
+			return primaryTokenCache.checkCredentials(signal);
+		const results = await Promise.all([
+			primaryTokenCache.checkCredentials(signal),
+			payoutTokenCache.checkCredentials(signal),
+		]);
+		if (results.includes("failed")) return "failed" as const;
+		return results.includes("inconclusive")
+			? ("inconclusive" as const)
+			: ("passed" as const);
+	}
+	return { request, checkCredentials };
 }
 
 export function createTransport(

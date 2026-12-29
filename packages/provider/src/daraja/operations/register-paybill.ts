@@ -9,13 +9,10 @@ import type {
 } from "../../index";
 import { callbackBase, type ProviderRegistry } from "../../registry";
 import { configFields } from "../configuration/environment";
-import {
-	connectionEnv,
-	openConnection,
-	requiresHttps,
-} from "../http/connection";
+import { darajaEnv, requiresHttps } from "../configuration/settings";
+import { openConnection } from "../http/connection";
 import { CALL_TIMEOUT_MS } from "../http/endpoint";
-import { PROVIDER_ID, localSandboxUrl } from "../protocol/settings";
+import { localSandboxUrl, PROVIDER_ID } from "../protocol/settings";
 
 export class PaybillUrlError extends Error {
 	constructor(message: string) {
@@ -158,7 +155,7 @@ export async function registerPaybillUrls({
 		throw new PaybillUrlError(
 			"Enable paybill callbacks with DARAJA_C2B_ENABLED=true before registration.",
 		);
-	const config = connectionEnv.read(readEnv, mode).resolve();
+	const config = darajaEnv.read(readEnv, mode).resolve();
 	const connection = await provider.connect({
 		key,
 		baseURL: callbackBaseUrl,
@@ -169,6 +166,7 @@ export async function registerPaybillUrls({
 		const { client, account } = openConnection(
 			config,
 			new URL(callbackBaseUrl),
+			key,
 		);
 		const callback = (
 			name: "c2bValidation" | "c2bConfirmation",

@@ -12,11 +12,10 @@ import {
 
 export { API_ERROR_CODES as DARAJA_API_ERROR_CODES } from "./errors/api";
 export {
+	apiErrorFactories as darajaApiErrors,
 	MPESA_ERROR_DEFINITIONS,
 	MPESA_NETWORK,
 	type MpesaErrorCode,
-	paymentErrors as darajaErrors,
-	apiErrorFactories as darajaApiErrors,
 };
 
 export const {
@@ -38,7 +37,12 @@ export const MPESA_PROVIDER_ERRORS = {
 	wording,
 } as const satisfies ProviderErrors<MpesaErrorCode>;
 
-export const MPESA_ERROR_SOURCE: PaymentErrorSource = {
+export const darajaErrors = Object.freeze({
+	...paymentErrors,
+	...MPESA_PROVIDER_ERRORS,
+});
+
+export const MPESA_ERROR_SOURCE = {
 	networkName: MPESA_NETWORK,
 	errors: MPESA_PROVIDER_ERRORS,
-};
+} satisfies PaymentErrorSource;
