@@ -75,8 +75,19 @@ type Outcome =
 				| "payment_mismatch"
 				| "invalid_provider_response"
 				| "refund_receipt_conflict"
+				| "refund_failed_after_success"
 				| "refund_checks_exhausted";
 	  };
+
+function settledRefund(refund: RefundResponse, status: ProviderRequestStatus) {
+	return (
+		refund.status === RefundStatus.SUCCEEDED &&
+		!refund.test_clock_id &&
+		status === ProviderRequestStatus.ANSWERED &&
+		!!refund.provider_reference &&
+		!!refund.provider_receipt
+	);
+}
 
 async function current(
 	{ deps: { internalAdapter: store }, refund, send, plan }: Work,
@@ -87,9 +98,11 @@ async function current(
 		!locked ||
 		locked.status !== refund.status ||
 		(locked.status !== RefundStatus.PROCESSING &&
+			!settledRefund(refund, expected) &&
 			(locked.status !== RefundStatus.FAILED ||
 				locked.provider_receipt !== null)) ||
 		locked.provider !== refund.provider ||
+		locked.provider_receipt !== refund.provider_receipt ||
 		locked.provider_reference !== refund.provider_reference ||
 		locked.customer_id !== refund.customer_id ||
 		locked.payment_intent_id !== refund.payment_intent_id ||
@@ -195,6 +208,13 @@ async function settle(
 						)
 			: null;
 	const late = refund.status === RefundStatus.FAILED;
+	const settled = settledRefund(refund, expected);
+	if (settled && (outcome.type !== "review" || !events?.hasEvents))
+		return false;
+	const reviewKey =
+		settled && outcome.type === "review"
+			? `${type}:${refund.id}:${outcome.reason}`
+			: undefined;
 	if (
 		late &&
 		(outcome.type !== "succeeded" ||
@@ -217,7 +237,12 @@ async function settle(
 			await store.lockCustomer(refund.customer_id);
 			await store.lockPaymentIntent(refund.payment_intent_id);
 			const locked = await current(work, expected);
-			if (!locked || (outcome.type === "review" && locked.review_required_at))
+			if (!locked) return null;
+			if (reviewKey && (await store.findEventByIdempotencyKey(reviewKey))) {
+				await events?.processed(refund.payment_intent_id);
+				return null;
+			}
+			if (!settled && outcome.type === "review" && locked.review_required_at)
 				return null;
 			if (late || outcome.type === "review") {
 				const intent = await store.findPaymentIntentById(
@@ -233,9 +258,10 @@ async function settle(
 					store,
 					adapter,
 					intent,
-					refund.id,
+					settled ? undefined : refund.id,
 				);
 			}
+			if (settled) return { refund, revoked: [] };
 			const excess = late && refund.amount > refundable;
 			if (outcome.type !== "review")
 				transitionRefund(refund.status, {
@@ -323,7 +349,8 @@ async function settle(
 				object_id: refund.id,
 				api_version: apiVersion,
 				request_id: "refund-check:" + send.reference,
-				idempotency_key: generateEventIdempotencyKey(type, send.reference),
+				idempotency_key:
+					reviewKey ?? generateEventIdempotencyKey(type, send.reference),
 			};
 			if (outcome.type === "review")
 				return {
@@ -351,7 +378,7 @@ async function settle(
 			};
 		},
 		afterEvent: async ({ result }) => {
-			if (!result || outcome.type === "review") return;
+			if (!result || (outcome.type === "review" && !settled)) return;
 			await events?.processed(refund.payment_intent_id);
 			if (!result.excess) return;
 			return store.createEvent({
@@ -643,13 +670,30 @@ export async function checkConfiguredRefund(
 	send: RefundSendState,
 	step: number,
 ) {
+	const result = await checkRefundEvidence(deps, refund, send, step);
+	if (result) return result;
+	const fresh = await deps.internalAdapter.findRefundById(refund.id);
+	const state = await deps.internalAdapter.findRefundSendState(refund.id);
+	const skipped = { status: "skipped" } as const;
+	if (!fresh || !state?.configured || state.reference !== send.reference)
+		return skipped;
+	return (await checkRefundEvidence(deps, fresh, state, step)) ?? skipped;
+}
+
+async function checkRefundEvidence(
+	deps: NeutralJobDependencies,
+	refund: RefundResponse,
+	send: RefundSendState,
+	step: number,
+) {
 	const late =
 		refund.status === RefundStatus.FAILED &&
 		send.send_status === ProviderRequestStatus.ANSWERED &&
 		!!refund.provider_reference &&
 		!refund.provider_receipt;
+	const settled = settledRefund(refund, send.send_status);
 	if (
-		(!late && refund.status !== RefundStatus.PROCESSING) ||
+		(!late && !settled && refund.status !== RefundStatus.PROCESSING) ||
 		send.send_status === ProviderRequestStatus.NOT_SENT ||
 		send.send_status === ProviderRequestStatus.EXHAUSTED
 	)
@@ -657,20 +701,27 @@ export async function checkConfiguredRefund(
 	const { context, signal } = deps;
 	const plan = await resolveConfiguredRefund(context, refund, send);
 	const work = { deps, refund, send, plan };
-	const review = async (
-		reason: Extract<Outcome, { type: "review" }>["reason"],
-	) => {
-		if (late) return { status: "skipped" as const };
-		await settle(work, { type: "review", reason }, send.send_status, null);
-		return { status: "review" as const, refundId: refund.id };
-	};
 	const events = await operationEvidence(
 		context,
 		plan.attempt,
 		refund.provider_reference,
 	);
-	if (late && (!plan.state.claimed || !events.hasEvents))
+	if ((late || settled) && (!plan.state.claimed || !events.hasEvents))
 		return { status: "skipped" as const };
+	const review = async (
+		reason: Extract<Outcome, { type: "review" }>["reason"],
+	) => {
+		if (late) return { status: "skipped" as const };
+		const applied = await settle(
+			work,
+			{ type: "review", reason },
+			send.send_status,
+			events,
+		);
+		if (!applied && events.hasEvents && !settled && !refund.review_required_at)
+			return null;
+		return { status: "review" as const, refundId: refund.id };
+	};
 	const call = await invokeOnceWithSignal(
 		PROVIDER_CALL_SETTINGS.timeoutMs["refund.query"],
 		(s) =>
@@ -689,6 +740,16 @@ export async function checkConfiguredRefund(
 	);
 	await checkProviderState(context);
 	const proof = call.ok ? call.value : null;
+	if (settled) {
+		if (proof?.status === "failed")
+			return review("refund_failed_after_success");
+		if (proof?.status === "succeeded") {
+			if (proof.transactionId !== refund.provider_receipt)
+				return review("refund_receipt_conflict");
+			await events.processed(refund.payment_intent_id);
+			return { status: "skipped" as const };
+		}
+	}
 	if (late && proof?.status === "failed") return { status: "skipped" as const };
 	if (proof?.status === "review")
 		return review(
@@ -719,6 +780,7 @@ export async function checkConfiguredRefund(
 				send.send_status,
 				events,
 			);
+			if (!applied && events.hasEvents) return null;
 			if (!applied) return { status: "skipped" as const };
 		} catch (error) {
 			if (!conflict(error)) throw error;

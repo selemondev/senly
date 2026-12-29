@@ -907,7 +907,9 @@ async function storeEvent(
 					{
 						field: "status",
 						operator: "in",
-						value: refunds.length ? ["PROCESSING", "FAILED"] : ["PROCESSING"],
+						value: refunds.length
+							? ["PROCESSING", "FAILED", "SUCCEEDED"]
+							: ["PROCESSING"],
 					},
 					{
 						field: event.reference ? "reference" : "provider_reference",

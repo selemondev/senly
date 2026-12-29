@@ -1,7 +1,7 @@
 import { createDispatcher } from "./callbacks/dispatch";
 import {
-	validateProviderKey,
 	providerCallbackRoutes,
+	validateProviderKey,
 } from "./callbacks/routes";
 import type { ProviderMode } from "./contract";
 import { indexOptions } from "./options";
@@ -112,6 +112,7 @@ export async function createProviderRegistry({
 	testClock = null,
 }: ProviderRegistryOptions) {
 	const url = callbackBase({ mode, baseURL, merchant, testClock });
+	const scope = digest(merchant, mode, testClock);
 	const entries = new Map<string, Registration>();
 	const connections: ConnectedProvider[] = [];
 	let closing: Promise<void> | undefined;
@@ -143,7 +144,12 @@ export async function createProviderRegistry({
 	}
 	try {
 		for (const [key, definition] of registrations) {
-			const provider = await definition.connect({ key, mode, baseURL: url });
+			const provider = await definition.connect({
+				key,
+				mode,
+				scope,
+				baseURL: url,
+			});
 			connections.push(provider);
 			if (
 				provider.methods !== definition.methods ||

@@ -13,7 +13,7 @@ const providerCredentials = new RegExp(
 
 const PATTERNS: [RegExp, string][] = [
 	[providerCredentials, "$1…"],
-	[/\b(sk_(?:test|live)_)[a-z0-9_=-]+/gi, "$1…"],
+	[/\b([sr]k_(?:test|live)_)[a-z0-9_=-]+/gi, "$1…"],
 	[/(\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]*):[^\s@/]*@/gi, "$1@"],
 	[/\bwhsec_[A-Za-z0-9+/=_-]+/g, "whsec_…"],
 	[/\b(Bearer|Basic)\s+[A-Za-z0-9+/=._~-]{8,}/gi, "$1 …"],

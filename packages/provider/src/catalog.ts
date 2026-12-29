@@ -1,4 +1,9 @@
-import type { ProviderEnvironment } from "./configuration/catalog";
+import type {
+	CatalogVariable,
+	ProviderEnvironment,
+} from "./configuration/catalog";
+import type { FieldRule } from "./configuration/fields";
+import { fieldCondition } from "./configuration/issues";
 import {
 	LEGACY_SECRETS as DARAJA_LEGACY_SECRETS,
 	catalogEntry as darajaCatalogEntry,
@@ -8,6 +13,7 @@ import {
 	facilitatorEnvironment,
 	STABLECOIN_CATALOG,
 } from "./stablecoins/catalog";
+import { providerSettings as stripeSettings } from "./stripe/catalog";
 
 export type {
 	EnvironmentCondition,
@@ -27,6 +33,18 @@ const environment = <Key extends string>(
 	entry: ProviderEnvironment<Key> & { key: string extends Key ? never : Key },
 ): ProviderEnvironment<Key> => entry;
 
+function variables(
+	config: Record<string, CatalogVariable & { rule?: FieldRule }>,
+) {
+	return Object.values(config).map(({ rule, ...variable }) => {
+		if (!rule || variable.condition) return variable;
+		return {
+			...variable,
+			condition: fieldCondition(variable.name, rule.accepts, rule.errorMessage),
+		};
+	});
+}
+
 export const PROVIDER_ENVIRONMENT = Object.freeze([
 	...PROVIDER_CATALOG.map(({ key, name, variables, template }) =>
 		environment({
@@ -38,11 +56,9 @@ export const PROVIDER_ENVIRONMENT = Object.freeze([
 			template,
 		}),
 	),
-	environment({
-		key: paystackSettings.id,
-		name: paystackSettings.name,
-		variables: Object.values(paystackSettings.config),
-	}),
+	...[paystackSettings, stripeSettings].map(({ id, name, config }) =>
+		environment({ key: id, name, variables: variables(config) }),
+	),
 	environment(facilitatorEnvironment),
 ]);
 

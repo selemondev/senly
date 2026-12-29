@@ -458,17 +458,20 @@
         "@solana-program/token": "0.18.0",
         "@solana/kit": "8.6.0",
         "@types/bun": "^1.5.0",
+        "stripe": "23.4.0",
         "typescript": "7.0.2",
         "viem": "2.58.15",
       },
       "peerDependencies": {
         "@solana-program/token": "^0.18.0",
         "@solana/kit": "^8.6.0",
+        "stripe": "^23.4.0",
         "viem": "^2.58.10",
       },
       "optionalPeers": [
         "@solana-program/token",
         "@solana/kit",
+        "stripe",
         "viem",
       ],
     },
@@ -4461,6 +4464,8 @@
     "strip-json-comments": ["strip-json-comments@5.0.3", "", {}, "sha512-1tB5mhVo7U+ETBKNf92xT4hrQa3pm0MZ0PQvuDnWgAAGHDsfp4lPSpiS6psrSiet87wyGPh9ft6wmhOMQ0hDiw=="],
 
     "strip-literal": ["strip-literal@4.0.0", "", { "dependencies": { "js-tokens": "^10.0.0" } }, "sha512-PaqAvfUZKBwc/SLmNZtHmzK+v19Z4O4eS3cKPeGvbIv/U3pnyEq4Tuw3/4v/FwfM8VQaEawsyCcOQ0P+kpwWWw=="],
+
+    "stripe": ["stripe@23.4.0", "", { "peerDependencies": { "@types/node": ">=20" }, "optionalPeers": ["@types/node"] }, "sha512-9TCSxe0M1pQheiq1CwF0at7AOLZn3FWQma5KOk3k239jNZRMbknTsMeNPQO2xCxXEzDAoYn9LNznScfroZq91A=="],
 
     "strtok3": ["strtok3@10.8.0", "", { "dependencies": { "@tokenizer/token": "^0.3.0" } }, "sha512-e6bW3fD6V01DPmcbLfNtn0cjsiHvTKS/hivgbzqYMfHb/nLes4QQ0H5QBxlkPQayF4xv08AvlSgptGwN86Eemw=="],
 

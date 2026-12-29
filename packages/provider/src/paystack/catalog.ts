@@ -1,5 +1,5 @@
 import { env } from "../configuration/fields";
-import { fieldCondition } from "../configuration/issues";
+import { isHttpsRedirect } from "../validation";
 
 const integrationId = {
 	accepts: (value: string) => /^[1-9][0-9]*$/.test(value.trim()),
@@ -18,11 +18,6 @@ export const providerSettings = {
 		}),
 		integrationId: {
 			...env.required("PAYSTACK_INTEGRATION_ID", integrationId),
-			condition: fieldCondition(
-				"PAYSTACK_INTEGRATION_ID",
-				integrationId.accepts,
-				integrationId.errorMessage,
-			),
 			summary: "Integration ID for the Paystack account.",
 			publicPreview: true,
 		},
@@ -35,15 +30,7 @@ export const providerSettings = {
 		},
 		callbackURL: {
 			...env.secret("PAYSTACK_CALLBACK_URL", {
-				accepts(value) {
-					const url = URL.parse(value);
-					return (
-						url?.protocol === "https:" &&
-						/^https:\/\/[^/\\\s@?#]+/i.test(value) &&
-						!url.username &&
-						!url.password
-					);
-				},
+				accepts: isHttpsRedirect,
 				errorMessage: "Use an HTTPS PAYSTACK_CALLBACK_URL without credentials.",
 			}),
 			optional: true,
