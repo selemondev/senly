@@ -346,7 +346,6 @@ export const createPaymentAttemptsMethods = (
 						value: new Date(asOf.getTime() - SUPERSEDED_PAYMENT_RECOVERY_MS),
 						operator: "gte",
 					},
-					{ field: "provider_reference", value: null, operator: "ne" },
 					{ field: "receipt_id", value: null },
 					{ field: "payer_removed_at", value: null },
 				]),

@@ -8,7 +8,7 @@ import type {
 	InternalAdapter,
 	PaymentAttemptRecord,
 } from "@/core/types/context";
-import { type Metadata, jsonValueSchema } from "@/core/utils/metadata";
+import { jsonValueSchema, type Metadata } from "@/core/utils/metadata";
 
 export const INTERNAL_ATTEMPT_RAW_KEYS: ReadonlySet<string> = new Set([
 	"initiation_attempt",
@@ -30,21 +30,40 @@ export function chargeDelivery(attempt: PaymentAttemptRecord) {
 	return pendingCharge.safeParse(attempt.raw).data?.charge_delivery;
 }
 
+export interface ChargeCheck {
+	delivery?: string;
+	providerReference?: string;
+}
+
 export function closedChargeSchedule(
 	attempt: PaymentAttemptRecord,
 	at: Date,
-	checkedDelivery?: string,
+	check?: ChargeCheck,
 ) {
 	const delivery = chargeDelivery(attempt);
+	const reference = check?.providerReference;
+	if (
+		reference &&
+		attempt.provider_reference &&
+		attempt.provider_reference !== reference
+	)
+		throw new ApiError(
+			"The verified payment belongs to a different checkout.",
+			"INVALID_STATUS_TRANSITION",
+			409,
+		);
+	const verified =
+		reference && !attempt.provider_reference
+			? { provider_reference: reference }
+			: {};
 	if (
 		!delivery ||
-		delivery === checkedDelivery ||
-		!attempt.provider_reference ||
+		delivery === check?.delivery ||
 		attempt.receipt_id ||
 		attempt.payer_removed_at
 	)
-		return { next_check_at: null };
-	return { next_check_at: at, reconciliation_required_at: at };
+		return { ...verified, next_check_at: null };
+	return { ...verified, next_check_at: at, reconciliation_required_at: at };
 }
 const jsonObjectSchema = z.record(z.string(), jsonValueSchema).catch({});
 const nonEmptyString = z.string().min(1).optional().catch(undefined);

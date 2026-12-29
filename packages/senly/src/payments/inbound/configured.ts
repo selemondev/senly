@@ -979,7 +979,12 @@ async function storeEvent(
 					{ limit: 2, lock: "update" },
 				);
 				const row = rows.length === 1 ? rows[0] : undefined;
-				if (!row || (references[0] && row.provider_reference !== references[0]))
+				if (
+					!row ||
+					(row.provider_reference &&
+						references[0] &&
+						row.provider_reference !== references[0])
+				)
 					return;
 				if (
 					row.status === "SUCCEEDED_LATE" ||
@@ -1006,7 +1011,7 @@ async function storeEvent(
 				)
 					return row;
 				const raw = chargeEnvelope.loose().safeParse(row.raw).data;
-				if (!raw || !row.provider_reference) return row;
+				if (!raw || (!row.provider_reference && !references[0])) return row;
 				const now = realClock.now();
 				const closed = row.status === "FAILED" || row.status === "SUPERSEDED";
 				await db.update("payment_attempts", [{ field: "id", value: row.id }], {
