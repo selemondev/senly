@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { createProviderRegistry, type ProviderRegistry } from "../../src";
 import { daraja } from "../../src/daraja";
-import { SANDBOX_PASS_KEY } from "../../src/daraja/protocol";
+import { SANDBOX_PASS_KEY } from "../../src/daraja/api/protocol";
 
 const signal = new AbortController().signal;
 const baseURL = "https://shop.example/api";

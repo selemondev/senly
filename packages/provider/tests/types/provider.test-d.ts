@@ -27,7 +27,7 @@ import {
 	defineProviderError,
 	env,
 } from "../../src";
-import type { AccountBalanceAccount } from "../../src/daraja/contracts";
+import type { AccountBalanceAccount } from "../../src/daraja/api/contracts";
 import type { refuse } from "../../src/payments/binding";
 
 const fields = {

@@ -7,7 +7,7 @@ import { fieldCondition } from "./configuration/issues";
 import {
 	LEGACY_SECRETS as DARAJA_LEGACY_SECRETS,
 	catalogEntry as darajaCatalogEntry,
-} from "./daraja/configuration/catalog";
+} from "./daraja/catalog";
 import { providerSettings as paystackSettings } from "./paystack/catalog";
 import {
 	facilitatorEnvironment,
@@ -81,4 +81,4 @@ export {
 	CATALOG_NETWORK as DARAJA_CATALOG_NETWORK,
 	LEGACY_SECRETS as DARAJA_LEGACY_SECRETS,
 	catalogEntry as darajaCatalogEntry,
-} from "./daraja/configuration/catalog";
+} from "./daraja/catalog";

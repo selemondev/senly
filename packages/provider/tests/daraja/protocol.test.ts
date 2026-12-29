@@ -10,7 +10,7 @@ import {
 	resolveReversalUrls,
 	resolveTransactionStatusUrls,
 	tryNormalizeShortCode,
-} from "../../src/daraja/protocol";
+} from "../../src/daraja/api/protocol";
 
 test("an STK password preserves the leading zeros in a short code", () => {
 	const businessShortCode = normalizeShortCode(" 00123 ");
