@@ -1,5 +1,9 @@
 import type { IngestionStrategy, StrategyContext } from "../../types";
-import { type LanguageModelLike, meterLanguageModel } from "./ai-sdk";
+import {
+	isLanguageModel,
+	type LanguageModelLike,
+	meterLanguageModel,
+} from "./ai-sdk";
 import {
 	type AnthropicClientLike,
 	isAnthropic,
@@ -26,6 +30,17 @@ export type LLMModel =
 	| AnthropicClientLike
 	| TanStackTextAdapterLike;
 
+const isSupported = (model: LLMModel) => {
+	// Untyped callers can pass a model ID string or null, which `in` rejects with an unhelpful error.
+	const candidate: LLMModel = Object(model);
+	return (
+		isOpenAI(candidate) ||
+		isAnthropic(candidate) ||
+		isTanStackAI(candidate) ||
+		isLanguageModel(candidate)
+	);
+};
+
 /** Wraps an AI SDK model, an OpenAI or Anthropic SDK client, or a TanStack AI text adapter, and sends the token usage of every model call. */
 export class LLMStrategy<
 	Model extends LLMModel,
@@ -34,6 +49,11 @@ export class LLMStrategy<
 	readonly #model: Model;
 
 	constructor(model: Model) {
+		if (!isSupported(model)) {
+			throw new TypeError(
+				"LLMStrategy cannot meter this model. Pass an AI SDK model, an OpenAI or Anthropic SDK client, or a TanStack AI text adapter.",
+			);
+		}
 		this.#model = model;
 	}
 

@@ -1,3 +1,4 @@
+import type { LLMModel } from "./index";
 import type { SendUsage, TokenUsage } from "./usage";
 import { overrideMethods } from "./usage";
 
@@ -28,6 +29,9 @@ export interface LanguageModelLike {
 		stream: ReadableStream<{ type: string; usage?: LanguageModelUsage }>;
 	}>;
 }
+
+export const isLanguageModel = (model: LLMModel): model is LanguageModelLike =>
+	"doGenerate" in model && "doStream" in model;
 
 const countOf = (tokens: InputTokens | OutputTokens) =>
 	tokens instanceof Object ? (tokens.total ?? 0) : (tokens ?? 0);
