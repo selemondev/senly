@@ -1,3 +1,4 @@
+import { providerSettings as bachsSettings } from "./bachs/catalog";
 import type {
 	CatalogVariable,
 	ProviderEnvironment,
@@ -56,14 +57,16 @@ export const PROVIDER_ENVIRONMENT = Object.freeze([
 			template,
 		}),
 	),
-	...[paystackSettings, stripeSettings].map(({ id, name, config }) =>
-		environment({ key: id, name, variables: variables(config) }),
+	...[bachsSettings, paystackSettings, stripeSettings].map(
+		({ id, name, config }) =>
+			environment({ key: id, name, variables: variables(config) }),
 	),
 	environment(facilitatorEnvironment),
 ]);
 
 export const PROVIDER_SECRET_NAMES: ReadonlySet<string> = new Set([
 	...DARAJA_LEGACY_SECRETS,
+	...bachsSettings.additionalSecrets,
 	...PROVIDER_ENVIRONMENT.flatMap(({ variables }) =>
 		variables.flatMap(({ name, secret }) => (secret ? [name] : [])),
 	),
