@@ -288,3 +288,16 @@ test("lost, cancelled or unreadable POST replies leave an unknown outcome and do
 	}
 	expect(posts).toBe(4);
 });
+
+test("a failed token refresh after dispatch leaves an unknown outcome", async () => {
+	let issued = 0;
+	const { request, unsent } = connect((req) => {
+		if (req.method === "POST") return Response.json({}, { status: 401 });
+		if (++issued === 1) return token("expired");
+		return new Response(null, { status: 403 });
+	});
+	await expect(request(input())).rejects.toThrow(
+		"Daraja request outcome is unknown.",
+	);
+	expect(unsent.size).toBe(0);
+});
