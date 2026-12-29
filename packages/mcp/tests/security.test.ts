@@ -215,7 +215,13 @@ describe("Varlock env-schema & leak scanner", () => {
 		const specNames = SENLY_ENV_SPECIFICATIONS.map((spec) => spec.name);
 		expect(specNames).not.toContain("SENLY_BASE_URL");
 		expect(specNames).not.toContain("MPESA_CONSUMER_KEY");
-		expect(specNames).not.toContain("STRIPE_SECRET_KEY");
+		expect(SENLY_ENV_SPECIFICATIONS).toContainEqual(
+			expect.objectContaining({
+				name: "STRIPE_SECRET_KEY",
+				group: "stripe",
+				sensitive: true,
+			}),
+		);
 		expect(specNames).toContain("SENLY_URL");
 		expect(specNames).toContain("DARAJA_CONSUMER_KEY");
 		expect(specNames).toContain("SENLY_SOLANA_ADDRESS");

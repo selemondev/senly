@@ -24,7 +24,7 @@ import type {
 	TransferFact,
 } from "../contract";
 import type { ConnectedProvider } from "../provider";
-import { isText } from "../validation";
+import { isHttpsRedirect, isText } from "../validation";
 
 function requireText(value: string) {
 	if (!isText(value))
@@ -283,15 +283,7 @@ function readAction(
 		case "redirect": {
 			if (method.flow !== "HOSTED") break;
 			const { url } = action;
-			const parsed = URL.parse(url);
-			if (
-				!isText(url) ||
-				!/^https:\/\/[^/\\\s@?#]+(?:[/?#]|$)/i.test(url) ||
-				/[\s\\]/.test(url) ||
-				parsed?.protocol !== "https:" ||
-				parsed.username ||
-				parsed.password
-			)
+			if (!isText(url) || !isHttpsRedirect(url))
 				throw new TypeError("Expected an HTTPS checkout URL.");
 			return { type, url };
 		}

@@ -9,6 +9,7 @@
     "paystack",
     "provider",
     "senly",
+    "stripe",
     "typescript"
   ],
   "bugs": {
@@ -125,6 +126,15 @@
       "import": "./dist/paystack/index.js",
       "default": "./dist/paystack/index.js"
     },
+    "./stripe": {
+      "dev-source": {
+        "types": "./src/stripe/index.ts",
+        "default": "./dist/stripe/index.js"
+      },
+      "types": "./dist/stripe/index.d.ts",
+      "import": "./dist/stripe/index.js",
+      "default": "./dist/stripe/index.js"
+    },
     "./package.json": "./package.json",
     "./evm": {
       "dev-source": {
@@ -205,7 +215,7 @@
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
-    "build:js": "bun build ./src/index.ts ./src/testing.ts ./src/daraja/index.ts ./src/daraja/errors.ts ./src/daraja/protocol/index.ts ./src/daraja/contracts.ts ./src/daraja/credentials.ts ./src/daraja/client.ts ./src/paystack/index.ts ./src/evm/index.ts ./src/solana/index.ts ./src/tron/index.ts ./src/stablecoins/index.ts ./src/stablecoins/catalog.ts ./src/transfer-contract.ts ./src/stablecoins/solana/local.ts ./src/catalog.ts --root ./src --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external && bun build ./src/client.ts --outdir ./dist --target browser --format esm --sourcemap=linked --packages external",
+    "build:js": "bun build ./src/index.ts ./src/testing.ts ./src/daraja/index.ts ./src/daraja/errors.ts ./src/daraja/protocol/index.ts ./src/daraja/contracts.ts ./src/daraja/credentials.ts ./src/daraja/client.ts ./src/paystack/index.ts ./src/stripe/index.ts ./src/evm/index.ts ./src/solana/index.ts ./src/tron/index.ts ./src/stablecoins/index.ts ./src/stablecoins/catalog.ts ./src/transfer-contract.ts ./src/stablecoins/solana/local.ts ./src/catalog.ts --root ./src --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external && bun build ./src/client.ts --outdir ./dist --target browser --format esm --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "lint": "oxlint .",
     "check:fast": "bun check --no-script --incremental --project tsconfig.json",
@@ -230,15 +240,20 @@
     "@solana-program/token": "0.18.0",
     "@solana/kit": "8.6.0",
     "@types/bun": "^1.5.0",
+    "stripe": "23.4.0",
     "typescript": "7.0.2",
     "viem": "2.58.15"
   },
   "peerDependencies": {
     "@solana-program/token": "^0.18.0",
     "@solana/kit": "^8.6.0",
+    "stripe": "^23.4.0",
     "viem": "^2.58.10"
   },
   "peerDependenciesMeta": {
+    "stripe": {
+      "optional": true
+    },
     "viem": {
       "optional": true
     },

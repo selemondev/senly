@@ -9,16 +9,16 @@ import type {
 	CallbackRoutes,
 } from "./callbacks/routes";
 import {
-	validateProviderKey,
 	defineCallback,
 	providerCallbackRoutes,
+	validateProviderKey,
 } from "./callbacks/routes";
 import type {
 	EnvInput,
 	ProviderConfig,
 	ResolvedConfig,
 } from "./configuration/fields";
-import { providerEnv, ProviderConfigError } from "./configuration/fields";
+import { ProviderConfigError, providerEnv } from "./configuration/fields";
 import type {
 	CheckoutExperience,
 	CheckoutInput,
@@ -38,6 +38,7 @@ import type {
 } from "./contract";
 import type { ProviderErrors } from "./errors";
 import { errorResolver } from "./errors";
+import { digest } from "./payments/binding";
 import type { MaintenancePorts } from "./payments/maintenance";
 import { bindOperations } from "./payments/operations";
 import type { ReconciliationPort } from "./payments/reconciliation";
@@ -45,6 +46,7 @@ import { isText } from "./validation";
 
 export interface ProviderConnection {
 	readonly readEnv?: (name: string) => string | undefined;
+	readonly scope?: string;
 	/** Absolute URL of the Senly handler, including its base path. */
 	readonly baseURL: string;
 	readonly mode: ProviderMode;
@@ -85,6 +87,7 @@ export interface ProviderContext<
 > {
 	readonly key: string;
 	readonly mode: ProviderMode;
+	readonly scope: string;
 	/** Enabled channel IDs for this merchant, in selection order. */
 	readonly channel: readonly Channel[];
 	readonly checkout: CheckoutOptions;
@@ -561,7 +564,13 @@ export function definePaymentProvider<
 					};
 				}
 			},
-			async connect({ key = id, mode, baseURL, readEnv }: ProviderConnection) {
+			async connect({
+				key = id,
+				mode,
+				scope,
+				baseURL,
+				readEnv,
+			}: ProviderConnection) {
 				if (mode !== "test" && mode !== "live")
 					throw new TypeError("Expected test or live mode.");
 				const routes = providerCallbackRoutes(
@@ -577,6 +586,7 @@ export function definePaymentProvider<
 				const adapter = await definition.create({
 					key,
 					mode,
+					scope: scope ?? digest("default", mode, null),
 					channel,
 					checkout,
 					config: values,
