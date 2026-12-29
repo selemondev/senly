@@ -1,14 +1,13 @@
 import { setDefaultTimeout } from "bun:test";
 
 import { ProviderWatchCursorStatus } from "@senly/machines";
-import { daraja } from "@senly/provider/daraja";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import {
 	readWindowStream,
 	type ReadWindowStreamInput,
 } from "@/core/payments/observe/window-stream";
-import { inspectConfigured } from "@/core/providers/configured";
+import { databasePaymentRegistry } from "@/test-support/database-payment-registry";
 import {
 	type MigratedDatabase,
 	MIGRATED_ENGINES,
@@ -16,23 +15,16 @@ import {
 	startMigratedDatabase,
 } from "@/test-support/migrated-database";
 import { integrationUnavailableReason } from "@/test-support/mysql-harness";
-import { installCatalog } from "@/test-support/provider-scope";
 
 describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 	"Provider window persistence on %s",
 	(engine) => {
 		setDefaultTimeout(120000);
 		let db: MigratedDatabase;
-		let restore: () => void;
 		beforeAll(async () => {
-			restore = installCatalog(
-				inspectConfigured({
-					providers: { mobile: daraja() },
-					mode: "test",
-					baseURL: "https://merchant.example",
-				}).input,
-			);
-			db = await startMigratedDatabase(engine, schemaWithout([]));
+			db = await startMigratedDatabase(engine, schemaWithout([]), {
+				paymentRegistry: databasePaymentRegistry("mobile"),
+			});
 		}, 300000);
 		afterAll(async () => {
 			await db?.teardown();

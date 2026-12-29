@@ -36,7 +36,8 @@ import { INVOICE_PAID_DATA } from "@/test-support/event-data";
 import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 
-const { settleConfiguredPrompt } = await createSettlementFixture();
+export const { settleConfiguredPrompt: settleCallback, settlementRegistry } =
+	await createSettlementFixture();
 
 export interface ReceivedRequest {
 	path: string;
@@ -434,8 +435,6 @@ export const callbackContext = (
 	tunnelURL: "",
 	internalQueues: queues,
 });
-
-export const settleCallback = settleConfiguredPrompt;
 
 export const invoiceRow = async (database: TestDatabase, invoiceId: string) => {
 	const { rows } = await database.pool.query<{

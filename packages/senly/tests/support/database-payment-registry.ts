@@ -6,10 +6,10 @@ import { tron } from "@senly/provider/tron";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { buildProviderCatalog } from "@/core/providers/catalog";
 
-export function databasePaymentRegistry() {
+export function databasePaymentRegistry(darajaId = "DARAJA") {
 	const catalog = buildProviderCatalog({
 		mode: "test",
-		providers: { DARAJA: daraja() },
+		providers: { [darajaId]: daraja() },
 		transfers: [evm(), solana(), tron()],
 	});
 	const registry = new ProviderRegistry(null, {}, undefined, catalog);

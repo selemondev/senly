@@ -44,6 +44,7 @@ import {
 	seedEndpoint,
 	seedPayableInvoice,
 	settleCallback,
+	settlementRegistry,
 	startOwnedRedis,
 	startReceiver,
 	startWorkers,
@@ -84,7 +85,7 @@ describe.skipIf(skip !== null)(
 				savedEnv[key] = process.env[key];
 				process.env[key] = value;
 			}
-			database = await createTestDatabase();
+			database = await createTestDatabase(undefined, () => settlementRegistry);
 			redis = await startOwnedRedis();
 			receiver = await startReceiver();
 			const prefix = `test-webhook-outage-${randomUUID().slice(0, 8)}`;
