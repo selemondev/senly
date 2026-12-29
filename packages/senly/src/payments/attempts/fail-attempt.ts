@@ -20,7 +20,10 @@ import type { DBAdapter } from "@/core/types/db/adapter";
 import type { ApiVersion } from "@/core/utils/version";
 
 import { isLivePaymentAttempt } from "./attempt-rounds";
-import { closedChargeSchedule } from "./intent-provider-state";
+import {
+	type ChargeCheck,
+	closedChargeSchedule,
+} from "./intent-provider-state";
 import { movePaymentAttempt } from "./status";
 
 const ATTEMPT_FAILED_SOURCES = paymentIntentLifecycle.sources({
@@ -52,7 +55,7 @@ export const failAttemptAndIntent = async (
 	options: {
 		expiresBy?: Date;
 		invoiceFailure?: "record" | "defer";
-		checkedDelivery?: string;
+		check?: ChargeCheck;
 		onlyUnsent?: boolean;
 	} = {},
 ): Promise<{
@@ -112,11 +115,7 @@ export const failAttemptAndIntent = async (
 				{ type: "FAIL" },
 				{
 					last_error: paymentError,
-					...closedChargeSchedule(
-						live,
-						realClock.now(),
-						options.checkedDelivery,
-					),
+					...closedChargeSchedule(live, realClock.now(), options.check),
 				},
 			);
 			const paymentIntent =

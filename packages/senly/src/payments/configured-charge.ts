@@ -26,8 +26,8 @@ import { checkProviderState } from "@/core/providers/configured";
 import { lastErrorSchema } from "@/core/schemas/versions/2026-11-26/api/payment-intent.schema";
 import { openSecret, sealSecret } from "@/core/security/secret-box";
 import type {
-	PaymentContext,
 	PaymentAttemptRecord,
+	PaymentContext,
 } from "@/core/types/context";
 
 import { isLivePaymentAttempt } from "./attempts/attempt-rounds";
@@ -36,9 +36,11 @@ import {
 	rawPayloadSchema,
 } from "./attempts/fail-attempt";
 import {
+	type ChargeCheck,
 	chargeDelivery,
 	chargeEnvelope,
 	closedChargeSchedule,
+	isConfiguredCharge,
 } from "./attempts/intent-provider-state";
 import { movePaymentAttempt } from "./attempts/status";
 import {
@@ -54,7 +56,8 @@ import {
 	type PaymentProgressType,
 } from "./progress-events";
 import { configuredFailure, paymentErrorSource } from "./provider-errors";
-export { isConfiguredCharge } from "./attempts/intent-provider-state";
+
+export { isConfiguredCharge };
 export const checkoutPaymentAction = z.discriminatedUnion("type", [
 	z.object({
 		type: z.literal("redirect"),
@@ -229,7 +232,7 @@ async function failCharge(
 	attempt: PaymentAttemptRecord,
 	sessionId: string | null,
 	reason?: ResolvedProviderError,
-	checkedDelivery?: string,
+	check?: ChargeCheck,
 ) {
 	const error = chargeFailure(ctx, attempt, reason);
 	if (sessionId === null) {
@@ -243,7 +246,7 @@ async function failCharge(
 			attempt,
 			error,
 			"attempt-failed:" + attempt.id,
-			{ checkedDelivery },
+			{ check },
 		);
 		if (!result.attempt)
 			throw new ApiError(
@@ -262,13 +265,15 @@ async function failCharge(
 			);
 			const current = locked.find((row) => row.id === attempt.id);
 			if (!current) throw new Error("Payment attempt missing during failure.");
+			if (!isLivePaymentAttempt(current))
+				return { intent: null, failed: current };
 			const failed = await movePaymentAttempt(
 				ctx,
-				attempt,
+				current,
 				{ type: "FAIL" },
 				{
 					last_error: error,
-					...closedChargeSchedule(current, realClock.now(), checkedDelivery),
+					...closedChargeSchedule(current, realClock.now(), check),
 					checked_at: realClock.now(),
 				},
 			);
@@ -280,18 +285,21 @@ async function failCharge(
 			if (!intent) throw new Error("Payment intent changed during failure.");
 			return { intent, failed };
 		},
-		event: ({ intent }) => ({
-			type: EventsEnum.PAYMENT_INTENT_FAILED,
-			data: { payment_intent: intent, error },
-			object_type: "payment_intent",
-			object_id: intent.id,
-			api_version: ctx.version,
-			request_id: "payment-failed:" + attempt.id,
-			idempotency_key: generateEventIdempotencyKey(
-				EventsEnum.PAYMENT_INTENT_FAILED,
-				intent.id,
-			),
-		}),
+		event: ({ intent }) =>
+			intent
+				? {
+						type: EventsEnum.PAYMENT_INTENT_FAILED,
+						data: { payment_intent: intent, error },
+						object_type: "payment_intent",
+						object_id: intent.id,
+						api_version: ctx.version,
+						request_id: "payment-failed:" + attempt.id,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.PAYMENT_INTENT_FAILED,
+							intent.id,
+						),
+					}
+				: null,
 		requireTransaction: true,
 	});
 	return result.failed;
@@ -364,7 +372,10 @@ async function recordClosedSend(
 				[current.status],
 				{
 					status: current.status,
-					next_check_at: reply.type === "started" ? realClock.now() : null,
+					next_check_at:
+						reply.type === "started" || chargeDelivery(current)
+							? realClock.now()
+							: null,
 					...(reply.type === "started" && {
 						provider_reference: reply.providerReference,
 						raw: {
@@ -568,45 +579,51 @@ async function finishPaidAttempt(
 
 export async function checkCharge(
 	ctx: PaymentContext,
-	attempt: PaymentAttemptRecord,
+	initial: PaymentAttemptRecord,
 	signal?: AbortSignal,
-) {
+): Promise<void> {
 	signal?.throwIfAborted();
-	if (attempt.status === "SUCCEEDED") return finishPaidAttempt(ctx, attempt);
-	if (attempt.status === "SUCCEEDED_LATE") return;
-	if (attempt.receipt_id && attempt.reconciliation_required_at) return;
-	const live = isLivePaymentAttempt(attempt);
+	if (initial.status === "SUCCEEDED") return finishPaidAttempt(ctx, initial);
+	if (initial.status === "SUCCEEDED_LATE" || initial.payer_removed_at) return;
+	if (initial.receipt_id && initial.reconciliation_required_at) return;
+	const live = isLivePaymentAttempt(initial);
 	const checked = realClock.now();
-	const age = checked.getTime() - attempt.created_at.getTime();
-	let retryAt: Date | null = null;
+	const age = checked.getTime() - initial.created_at.getTime();
 	const late =
 		!live &&
-		attempt.next_check_at &&
-		attempt.reconciliation_required_at &&
-		attempt.provider_reference &&
-		!attempt.payer_removed_at;
-	let checkedDelivery = chargeDelivery(attempt);
-	if (live || late) {
-		const scheduled =
-			await ctx.internalAdapter.updatePaymentAttemptStatusIfCurrent(
-				attempt.id,
-				[attempt.status],
-				{
-					status: attempt.status,
-					checked_at: checked,
-					next_check_at: new Date(
-						checked.getTime() + Math.max(15000, Math.min(3600000, age)),
-					),
-					...(age >= 3600000 &&
-						!attempt.reconciliation_required_at && {
-							reconciliation_required_at: checked,
-						}),
-				},
-			);
-		if (!scheduled) return;
-		checkedDelivery = chargeDelivery(scheduled);
-		retryAt = scheduled.next_check_at;
+		initial.next_check_at &&
+		initial.reconciliation_required_at &&
+		(initial.provider_reference || chargeDelivery(initial));
+	const attempt =
+		live || late
+			? await ctx.internalAdapter.updatePaymentAttemptStatusIfCurrent(
+					initial.id,
+					[initial.status],
+					{
+						status: initial.status,
+						checked_at: checked,
+						next_check_at: new Date(
+							checked.getTime() + Math.max(15000, Math.min(3600000, age)),
+						),
+						...(age >= 3600000 &&
+							!initial.reconciliation_required_at && {
+								reconciliation_required_at: checked,
+							}),
+					},
+				)
+			: initial;
+	if (!attempt) {
+		const current = await ctx.internalAdapter.findPaymentAttempt(initial.id);
+		if (
+			current &&
+			current.status !== initial.status &&
+			isConfiguredCharge(current)
+		)
+			return checkCharge(ctx, current, signal);
+		return;
 	}
+	const checkedDelivery = chargeDelivery(attempt);
+	const retryAt = attempt.next_check_at;
 	await checkProviderState(ctx);
 	const { charge, evidence, sessionId } = readCharge(ctx, attempt);
 	const timeout = AbortSignal.timeout(30000);
@@ -639,7 +656,18 @@ export async function checkCharge(
 			throw error;
 		});
 	await checkProviderState(ctx);
-	if (late && proof.status !== "succeeded" && proof.status !== "pending") {
+	const check: ChargeCheck = {
+		delivery: checkedDelivery,
+		...(proof.status === "failed" && {
+			providerReference: proof.providerReference,
+		}),
+	};
+	if (
+		late &&
+		proof.status !== "succeeded" &&
+		proof.status !== "pending" &&
+		!(proof.status === "not_found" && !attempt.provider_reference)
+	) {
 		await runWithTransaction(
 			ctx.adapter,
 			async () => {
@@ -659,7 +687,7 @@ export async function checkCharge(
 					[current.status],
 					{
 						status: current.status,
-						...closedChargeSchedule(current, realClock.now(), checkedDelivery),
+						...closedChargeSchedule(current, realClock.now(), check),
 					},
 				);
 			},
@@ -693,7 +721,7 @@ export async function checkCharge(
 				attempt,
 				sessionId,
 				proof.error,
-				checkedDelivery,
+				check,
 			);
 			if (failed.status === "FAILED")
 				promptProgress(ctx, failed, charge, PaymentProgress.VERIFIED, {
