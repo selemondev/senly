@@ -1,18 +1,18 @@
 import { setDefaultTimeout } from "bun:test";
 import { createHmac } from "node:crypto";
 
+import type {
+	PayoutInput,
+	QueryInput,
+	QueryResult,
+	RefundInput,
+	StartResult,
+} from "@senly/provider";
 import {
-	defineProviderError,
 	definePaymentProvider,
+	defineProviderError,
 	env,
 	type PaymentProvider,
-} from "@senly/provider";
-import type {
-	RefundInput,
-	QueryInput,
-	PayoutInput,
-	QueryResult,
-	StartResult,
 } from "@senly/provider";
 import { daraja } from "@senly/provider/daraja";
 import { paystack } from "@senly/provider/paystack";
@@ -43,21 +43,22 @@ import { cloudflare, createTunnelPlugin } from "@/core/plugins/tunnel";
 import { runningRelays } from "@/core/plugins/tunnel/connectors";
 import { describeProviders } from "@/core/providers/catalog";
 import { inspectProviders } from "@/core/providers/load";
-import { refundCheckJobId, payoutCheckJobId } from "@/core/queue/queues/jobs";
 import {
 	attemptCheckJobId,
+	payoutCheckJobId,
 	receiptVerifyJobId,
+	refundCheckJobId,
 } from "@/core/queue/queues/jobs";
 import { replayCallbackIntake } from "@/core/queue/workers/callback-intake";
 import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
 import {
-	handlePayoutSend,
 	handlePayoutCheck,
+	handlePayoutSend,
 } from "@/core/queue/workers/neutral-payouts";
 import { handleReceiptVerify } from "@/core/queue/workers/neutral-receipts";
 import {
-	handleRefundSend,
 	handleRefundCheck,
+	handleRefundSend,
 } from "@/core/queue/workers/neutral-refunds";
 import { closeRunningSenly } from "@/core/runtime/instance";
 import { openSecret } from "@/core/security/secret-box";
@@ -79,9 +80,9 @@ import {
 
 import {
 	KEY,
+	type RelayWorker,
 	startWorker,
 	until,
-	type RelayWorker,
 } from "../plugins/tunnel/relay-harness";
 
 const skip = integrationUnavailableReason() ?? redisUnavailableReason();
@@ -521,6 +522,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 			vi.stubEnv("PAYSTACK_CALLBACK_URL", "https://shop.example/return");
 			const initialized: unknown[] = [];
 			let reference = "";
+			let metadata = {};
 			let verified = false;
 			const authorizationURL = "https://checkout.paystack.com/test-session";
 			const relay = await behindRelay(
@@ -530,6 +532,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 						const body = JSON.parse(String(init.body));
 						initialized.push(body);
 						reference = body.reference;
+						metadata = JSON.parse(body.metadata);
 						return Response.json({
 							status: true,
 							data: { reference, authorization_url: authorizationURL },
@@ -543,6 +546,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 								integration: 123,
 								id: 31415,
 								reference,
+								metadata,
 								channel: experience === "provider" ? "mobile_money" : "card",
 								amount: 702,
 								currency: "KES",
@@ -572,13 +576,20 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 					channels:
 						experience === "provider" ? ["card", "mobile_money"] : ["card"],
 					callback_url: "https://shop.example/return",
+					metadata: expect.any(String),
 				},
 			]);
 			const webhook =
 				order.ctx.paymentRegistry.activation!.providers[0]!.callbacks![0]!.url;
 			const body = JSON.stringify({
 				event: "charge.success",
-				data: { domain: "test", integration: 123, reference },
+				data: {
+					domain: "test",
+					integration: 123,
+					reference,
+					id: 31415,
+					metadata,
+				},
 			});
 			const signature = createHmac("sha512", key).update(body).digest("hex");
 			const notify = (payload: string, signed = signature) =>
@@ -658,13 +669,16 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 			vi.stubEnv("PAYSTACK_CALLBACK_URL", "");
 			const sends: unknown[] = [];
 			let payment = "";
+			let metadata = "";
 			let reference = "";
 			let processed = false;
 			let unavailable = false;
 			vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
 				const api = "https://api.paystack.co";
 				if (url === api + "/transaction/initialize") {
-					payment = JSON.parse(String(init.body)).reference;
+					const body = JSON.parse(String(init.body));
+					payment = body.reference;
+					metadata = body.metadata;
 					return Response.json({
 						status: true,
 						data: {
@@ -679,6 +693,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 						data: {
 							id: 3245,
 							reference: payment,
+							metadata,
 							domain: "test",
 							integration: 123,
 							channel: "card",

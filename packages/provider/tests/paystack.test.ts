@@ -93,11 +93,15 @@ test("default checkout sends only the selected channel and requires an email", a
 	});
 	expect(calls).toHaveLength(0);
 	const attempt = await prepare(registry);
-	expect(await payments.collect(attempt, signal)).toEqual({
+	const started = await payments.collect(attempt, signal);
+	expect(started).toEqual({
 		type: "started",
 		providerReference: reference,
+		evidence: expect.any(String),
 		nextAction: { type: "redirect", url },
 	});
+	if (started.type !== "started" || !started.evidence)
+		throw new Error("Missing Paystack checkout evidence.");
 	expect(calls[0]?.url).toBe("https://api.paystack.co/transaction/initialize");
 	expect(calls[0]?.init).toMatchObject({
 		redirect: "error",
@@ -111,7 +115,19 @@ test("default checkout sends only the selected channel and requires an email", a
 		currency: "KES",
 		channels: ["card"],
 		callback_url: "https://shop.example/complete",
+		metadata: JSON.stringify({ senly: started.evidence }),
 	});
+	reply = Response.json({ status: true, data: charge });
+	expect(
+		await payments.query(
+			{
+				...attempt,
+				providerReference: reference,
+				evidence: [started.evidence],
+			},
+			signal,
+		),
+	).toEqual({ status: "review", reason: "incomplete_evidence" });
 });
 
 test("provider checkout forwards only channels supported for this currency", async () => {

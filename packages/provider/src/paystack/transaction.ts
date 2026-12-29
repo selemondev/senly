@@ -1,150 +1,99 @@
 import * as z from "zod";
 
-import type { CollectInput, CollectPort } from "../contract";
+import type {
+	CollectInput,
+	CollectPort,
+	QueryInput,
+	QueryResult,
+} from "../contract";
+import { conflictingEvidence, incompleteEvidence } from "../payments/lifecycle";
+import type { Connection } from "./client";
+import { lookup, write } from "./operations";
 import {
-	conflictingEvidence,
-	incompleteEvidence,
-	definePaymentLifecycle,
-} from "../payments/lifecycle";
-import {
-	type Connection,
-	currencies,
-	definePost,
-	identifier,
-	defineQuery,
-	minorAmount,
+	initialized,
+	paymentMoney,
+	type Transaction,
+	transactionReference,
+	verifiedTransaction,
 	wireAmount,
-} from "./client";
+} from "./records";
+import { verify } from "./verification.machine";
 
 const email = z.email();
-const invalidEmail = {
-	type: "refused",
-	providerCode: "invalid_email",
-} as const;
-const transactionReference = z.string().regex(/^(?!\.{1,2}$)[a-zA-Z0-9.=-]+$/);
-const initialize = definePost(
-	"/transaction/initialize",
-	z.object({
-		reference: z.string(),
-		authorization_url: z.url({
-			protocol: /^https$/,
-			hostname: /^checkout\.paystack\.com$/,
-		}),
-	}),
-);
-const transaction = z.object({
-	status: z.literal(true),
-	data: z.looseObject({
-		domain: z.enum(["test", "live"]),
-		integration: z.string().optional(),
-		reference: z.string(),
-		status: z.string(),
-	}),
-});
-const payment = transaction.shape.data.extend({
-	channel: z.string().min(1),
-	currency: z.enum(currencies),
-	amount: z.int().positive(),
-});
-const receipt = payment.extend({
-	id: identifier,
-	paid_at: z.iso.datetime({ offset: true }),
-});
 
 export function preparePayer({ payer }: CollectInput) {
 	if (!payer.email) return { type: "needs_input", field: "email" } as const;
-	const parsed = email.safeParse(payer.email);
-	if (!parsed.success) return invalidEmail;
-	return { type: "ready", payer: { email: parsed.data } } as const;
+	const result = email.safeParse(payer.email);
+	if (!result.success)
+		return { type: "refused", providerCode: "invalid_email" } as const;
+	return { type: "ready", payer: { email: result.data } } as const;
 }
 
-const paymentLifecycle = definePaymentLifecycle({
-	pending: ["abandoned", "pending", "queued", "processing", "ongoing"],
-	failed: "failed",
-	succeeded: "success",
-	unknown: "conflicting_evidence",
-});
-
-const queryTransaction = defineQuery({
-	reference: transactionReference,
-	path: (reference) => "/transaction/verify/" + reference,
-	response: transaction,
-	notFoundOn404: true,
-	unavailable: "Paystack verification is unavailable.",
-	resolve({ data }, { reference }, { mode, account }) {
-		const { domain, status, integration, reference: verifiedReference } = data;
-		if (
-			domain !== mode ||
-			verifiedReference !== reference ||
-			(integration !== undefined && integration !== account)
-		)
-			return conflictingEvidence();
-		const decision = paymentLifecycle(status);
-		if (decision.status !== "verify") return decision;
-		const result = payment.safeParse(data);
-		if (!result.success) return incompleteEvidence();
-		const { currency, channel, amount } = result.data;
-		const amountMinorUnits = minorAmount({ currency, amount });
-		if (!Number.isSafeInteger(amountMinorUnits)) return conflictingEvidence();
-		const paymentDetails = {
-			reference,
-			providerReference: verifiedReference,
-			account,
-			channel,
-			money: { amount: amountMinorUnits, currency },
-		};
-		if (decision.outcome === "failed")
-			return { ...paymentDetails, status: "failed", providerCode: "failed" };
-		const confirmed = receipt.safeParse(data);
-		if (!confirmed.success) return incompleteEvidence();
-		return {
-			...paymentDetails,
-			status: "succeeded",
-			transactionId: confirmed.data.id,
-			occurredAt: new Date(confirmed.data.paid_at),
-		};
-	},
-});
-
-export function createCollectionPort(
+function verifyPayment(
 	connection: Connection,
-	callbackURL?: string,
-): CollectPort {
+	input: QueryInput,
+	record: Transaction,
+): QueryResult {
+	const decision = verify(connection, input, record);
+	if (decision.status !== "verify") return decision;
+
+	const { reference, channel, currency, amount, id, paid_at } = record;
+	if (!channel || !currency || !amount) return incompleteEvidence();
+	const money = paymentMoney({ amount, currency });
+	if (!money) return conflictingEvidence();
+	const proof = {
+		account: connection.account,
+		channel,
+		reference,
+		providerReference: reference,
+		money,
+	};
+	if (decision.outcome === "failed")
+		return { ...proof, status: "failed", providerCode: "failed" };
+	if (!id || !paid_at) return incompleteEvidence();
+	return {
+		...proof,
+		status: "succeeded",
+		transactionId: id,
+		occurredAt: paid_at,
+	};
+}
+
+export function collection(connection: Connection): CollectPort {
 	return {
 		async send(input, signal) {
-			const prepared = preparePayer(input);
-			if (prepared.type !== "ready") return invalidEmail;
 			const { money, reference, channel } = input;
+			const request = write(connection, "collect", money);
+			const prepared = preparePayer(input);
+			if (prepared.type !== "ready") return request.refuse("invalid_email");
 			const amount = wireAmount(money);
-			if (
-				!transactionReference.safeParse(reference).success ||
-				!Number.isSafeInteger(amount)
-			)
-				return { type: "refused", providerCode: "invalid_request" };
-			const result = await initialize(
-				connection.headers,
+			if (!transactionReference.safeParse(reference).success || !amount)
+				return request.refuse("invalid_request");
+
+			const tag = connection.tag(reference);
+			return request.send(
 				{
 					email: prepared.payer.email,
 					reference,
 					amount: String(amount),
 					currency: money.currency,
 					channels: channel,
-					callback_url: callbackURL,
+					metadata: JSON.stringify({ senly: tag }),
+					callback_url: connection.config.callbackURL,
 				},
+				initialized,
 				signal,
+				(data) => {
+					if (data.reference !== reference) return;
+					return {
+						type: "started",
+						providerReference: reference,
+						evidence: tag,
+						nextAction: { type: "redirect", url: data.authorization_url },
+					} as const;
+				},
 			);
-			if (result.type !== "accepted") return result;
-			if (result.data.reference !== reference)
-				return { type: "outcome_unknown" };
-			const url = new URL(result.data.authorization_url);
-			if (url.port || url.username || url.password)
-				return { type: "outcome_unknown" };
-			return {
-				type: "started",
-				providerReference: reference,
-				nextAction: { type: "redirect", url: url.href },
-			};
 		},
-		query: queryTransaction(connection),
+		query: lookup(connection, "collect", verifiedTransaction, verifyPayment),
 	};
 }

@@ -6,9 +6,11 @@ import {
 	type CallbackHandlers,
 	type CallbackRequest,
 	defineCallback,
-	type ProviderMode,
+	defineProviderLog,
 } from "../index";
-import { parsePayload, refundReference } from "./client";
+import type { Connection } from "./client";
+import { apiErrors } from "./errors";
+import { chargeIdentity, parsePayload, refundHint } from "./records";
 
 export const routes = {
 	webhook: defineCallback({
@@ -19,113 +21,128 @@ export const routes = {
 	}),
 };
 
-const charge = z.object({
-	event: z.literal("charge.success"),
-	data: z.object({
-		domain: z.enum(["test", "live"]),
-		integration: z.string().optional(),
-		reference: z.string().min(1),
-	}),
-});
-
-const refund = z.object({
+const notice = z.object({
 	event: z.enum([
+		"charge.success",
 		"refund.pending",
 		"refund.processing",
 		"refund.needs-attention",
 		"refund.processed",
 		"refund.failed",
 	]),
-	data: z.object({
-		domain: z.enum(["test", "live"]).optional(),
-		integration: z.string().optional(),
-		refund_reference: refundReference.nullish(),
-		reference: refundReference.nullish(),
-	}),
+	data: z.unknown(),
 });
 
-function matches(signature: string, expected: Uint8Array) {
+function matches(signature: string | null, expected: Uint8Array) {
 	return (
+		!!signature &&
 		/^[0-9a-f]{128}$/.test(signature) &&
 		timingSafeEqual(Buffer.from(signature, "hex"), expected)
 	);
 }
 
 function authentic(
-	request: CallbackRequest,
-	secret: string,
-	signingSecret?: string,
+	{ headers, body, receivedAt }: CallbackRequest,
+	{ secretKey, webhookSecret }: Connection["config"],
 ) {
-	const { headers, body, receivedAt } = request;
-	const signed = headers.get("paystack-signature");
-	if (!signingSecret) {
-		const legacy = headers.get("x-paystack-signature");
-		return (
-			!!legacy &&
-			matches(legacy, createHmac("sha512", secret).update(body).digest())
+	if (!webhookSecret) {
+		return matches(
+			headers.get("x-paystack-signature"),
+			createHmac("sha512", secretKey).update(body).digest(),
 		);
 	}
-	if (!signed) return false;
-	const fields = signed.split(",").map((field) => field.trim());
-	const timestamps = fields.filter((field) => field.startsWith("t="));
-	const time = timestamps[0]?.slice(2);
-	if (timestamps.length !== 1 || !time || !/^\d+$/.test(time)) return false;
-	const skew = Math.abs(Number(time) - Math.floor(receivedAt.getTime() / 1000));
-	if (!(skew <= 300)) return false;
-	const expected = createHmac("sha512", signingSecret)
-		.update(time + ".")
+	const header = headers.get("paystack-signature");
+	if (!header) return false;
+	const fields = header.split(",").map((field) => field.trim());
+	const times = fields.filter((field) => field.startsWith("t="));
+	const time = times[0]?.slice(2);
+	if (times.length !== 1 || !time || !/^\d+$/.test(time)) return false;
+	const skew = Math.abs(Math.floor(receivedAt.getTime() / 1000) - Number(time));
+	if (!Number.isFinite(skew) || skew > 300) return false;
+	const expected = createHmac("sha512", webhookSecret)
+		.update(`${time}.`)
 		.update(body)
 		.digest();
 	return fields.some((field) => {
-		const hex = /^v1=whk_[^:,]+:([0-9a-f]{128})$/.exec(field)?.[1];
-		return !!hex && matches(hex, expected);
+		const [, signature] = /^v1=whk_[^:,\s]+:([0-9a-f]{128})$/.exec(field) ?? [];
+		return matches(signature ?? null, expected);
 	});
 }
 
-export function createCallbacks(
-	mode: ProviderMode,
-	account: string,
-	secret: string,
-	signingSecret?: string,
+export function callbacks(
+	connection: Connection,
 ): CallbackHandlers<typeof routes> {
+	const { key, account, mode, config } = connection;
+	const provider = { provider: key, callbackType: "webhook" };
 	return {
 		webhook: {
-			verify: (request) => authentic(request, secret, signingSecret),
+			verify(request) {
+				if (authentic(request, config)) return true;
+				const error = apiErrors.PAYSTACK_INVALID_SIGNATURE;
+				defineProviderLog({
+					provider,
+					action: "paystack.webhook.verify",
+					outcome: "ignored",
+					error,
+				}).warn(error.message);
+				return false;
+			},
 			handle({ body }) {
 				const response = new Response(null, { status: 200 });
-				const payload = parsePayload(new TextDecoder().decode(body));
-				const notice = refund.safeParse(payload);
-				if (notice.success) {
-					const { event, data } = notice.data;
-					const reference = data.refund_reference ?? data.reference;
-					if (
-						!reference ||
-						(data.reference && data.reference !== reference) ||
-						(data.domain !== undefined && data.domain !== mode) ||
-						(data.integration !== undefined && data.integration !== account)
-					)
-						return { response, eventId: null, facts: [] };
-					return {
-						response,
-						eventId: event + ":" + reference,
-						reference,
-						facts: [{ type: "refund_hint", providerReference: reference }],
-					};
+				const ignored = { response, eventId: null, facts: [] };
+				const message = parsePayload(body, notice);
+				if (!message) return ignored;
+				const { event, data } = message;
+				const charge = event === "charge.success";
+				const record = charge
+					? chargeIdentity.safeParse(data).data
+					: refundHint.safeParse(data).data;
+				const reference =
+					record &&
+					("metadata" in record
+						? record.reference
+						: (record.refund_reference ?? record.reference));
+				const log = defineProviderLog({
+					provider: { provider: key, callbackType: event },
+					action: "paystack.webhook.handle",
+				});
+				if (!record || !reference) {
+					const error = apiErrors.PAYSTACK_INVALID_WEBHOOK;
+					log.warn(error.message, { error, outcome: "ignored" });
+					return ignored;
 				}
-				const parsed = charge.safeParse(payload);
+				const tag = "metadata" in record ? record.metadata.senly : undefined;
 				if (
-					!parsed.success ||
-					parsed.data.data.domain !== mode ||
-					(parsed.data.data.integration !== undefined &&
-						parsed.data.data.integration !== account)
-				)
-					return { response, eventId: null, facts: [] };
-				const { reference } = parsed.data.data;
+					(record.domain !== undefined && record.domain !== mode) ||
+					(record.integration !== undefined &&
+						record.integration !== account) ||
+					(record.reference && record.reference !== reference) ||
+					(tag !== undefined && tag !== connection.tag(reference))
+				) {
+					const error = apiErrors.PAYSTACK_WEBHOOK_MISMATCH;
+					log.warn(error.message, { error, outcome: "ignored" });
+					return ignored;
+				}
+
+				const evidence =
+					"metadata" in record
+						? tag
+							? (record.id ?? "charge.success")
+							: undefined
+						: record.refund_id;
 				return {
 					response,
-					eventId: "charge.success:" + reference,
+					eventId: evidence
+						? `${event}:${reference}:${evidence}`
+						: `${event}:${reference}`,
+					evidence,
 					reference,
-					facts: [{ type: "attempt_hint", providerReference: reference }],
+					facts: [
+						{
+							type: charge ? "attempt_hint" : "refund_hint",
+							providerReference: reference,
+						},
+					],
 				};
 			},
 		},
