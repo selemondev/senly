@@ -20,6 +20,7 @@ export const SECRET_KEYS = normalizedSet([
 	"signature",
 	"x-signature",
 	"x-daraja-signature",
+	"verif-hash",
 	"webhook_secret",
 ]);
 
