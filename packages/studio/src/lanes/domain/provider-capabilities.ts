@@ -141,12 +141,13 @@ export const phonePayoutTerms = (
 
 export const simulatedPorts = (methods: readonly PaymentMethod[]) => {
 	const ports = new Set<"collect" | "refund" | "payout" | "observe">();
-	for (const { simulation } of methods) {
+	for (const { simulation, refundable } of methods) {
 		if (!simulation) continue;
 		ports.add("collect");
 		if (simulation.transfer) ports.add("observe");
 		if (simulation.payoutFailures) ports.add("payout");
-		if (Object.keys(simulation.refundStep ?? {}).length) ports.add("refund");
+		if (refundable !== false && Object.keys(simulation.refundStep ?? {}).length)
+			ports.add("refund");
 	}
 	return [...ports];
 };
@@ -181,6 +182,7 @@ export const registeredRefund = (
 		if (
 			(method.network ?? id) !== network ||
 			method.flow === "PAYER_TRANSFER" ||
+			method.refundable === false ||
 			(flow !== undefined && flow !== method.flow) ||
 			!method.currencies.includes(currency)
 		)

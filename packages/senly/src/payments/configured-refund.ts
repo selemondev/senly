@@ -16,7 +16,7 @@ import { stripPrefix } from "@/core/db/utils";
 import { checkProviderState } from "@/core/providers/configured";
 import type { RefundResponse } from "@/core/schemas";
 import { openSecret, sealSecret } from "@/core/security/secret-box";
-import type { PaymentContext, InternalAdapter } from "@/core/types/context";
+import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 
 import { ClockPrompt } from "./clock-prompt";
 import { isConfiguredCharge, readCharge } from "./configured-charge";
@@ -36,6 +36,7 @@ const receiptSchema = z.object({
 	transactionId: z.string(),
 	account: z.string(),
 	channel: z.string().optional(),
+	refundable: z.boolean().optional(),
 	occurredAt: z.coerce.date(),
 	money: z.object({ amount: z.int().positive(), currency: z.enum(Currency) }),
 });
@@ -292,13 +293,32 @@ export async function configuredRefundSource(
 	)
 		throw unsupported();
 	const payload = openSecret(event.raw_payload, ctx.secret);
-	const proof = receiptSchema.parse(JSON.parse(payload));
+	let proof = receiptSchema.parse(JSON.parse(payload));
 	if (
 		digest(payload) !== event.payload_hash ||
 		proof.transactionId !== originalTransactionId ||
 		proof.providerReference !== attempt.provider_reference
 	)
 		throw unsupported();
+	if (proof.refundable === false) {
+		if (
+			proof.channel &&
+			registry.methods[attempt.provider]?.[proof.channel]?.refundable === false
+		)
+			throw unsupported();
+		const current = await registry.payments.query(
+			{ ...charge, providerReference: proof.providerReference },
+			AbortSignal.timeout(30000),
+		);
+		if (
+			current.status !== "succeeded" ||
+			current.transactionId !== originalTransactionId ||
+			current.channel !== proof.channel ||
+			current.refundable !== true
+		)
+			throw unsupported();
+		proof = current;
+	}
 	return {
 		provider: attempt.provider,
 		async prepare(amount: number) {

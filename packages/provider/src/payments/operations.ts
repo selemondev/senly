@@ -350,7 +350,9 @@ export async function sendOnce<T extends StartResult>(
 }
 
 function proof(result: PaymentProof): PaymentProof {
-	const { reference, providerReference, account } = result;
+	const { reference, providerReference, account, refundable } = result;
+	if (refundable !== undefined && refundable !== true && refundable !== false)
+		throw new TypeError("Expected a boolean refund eligibility flag.");
 	requireText(reference);
 	requireText(providerReference);
 	requireText(account);
@@ -375,6 +377,7 @@ function proof(result: PaymentProof): PaymentProof {
 		providerReference,
 		account,
 		money: { amount, currency },
+		...(refundable !== undefined && { refundable }),
 		...details,
 	};
 }
