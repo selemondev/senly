@@ -4,6 +4,7 @@
   "description": "Contracts, callback verification and test helpers for Senly payment providers.",
   "keywords": [
     "daraja",
+    "flutterwave",
     "mpesa",
     "payments",
     "paystack",
@@ -126,6 +127,15 @@
       "import": "./dist/bachs/index.js",
       "default": "./dist/bachs/index.js"
     },
+    "./flutterwave": {
+      "dev-source": {
+        "types": "./src/flutterwave/index.ts",
+        "default": "./dist/flutterwave/index.js"
+      },
+      "types": "./dist/flutterwave/index.d.ts",
+      "import": "./dist/flutterwave/index.js",
+      "default": "./dist/flutterwave/index.js"
+    },
     "./paystack": {
       "dev-source": {
         "types": "./src/paystack/index.ts",
@@ -224,7 +234,7 @@
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
-    "build:js": "bun build ./src/index.ts ./src/testing.ts ./src/daraja/index.ts ./src/daraja/errors.ts ./src/daraja/api/protocol.ts ./src/daraja/api/contracts.ts ./src/daraja/api/credentials.ts ./src/daraja/api/client.ts ./src/bachs/index.ts ./src/paystack/index.ts ./src/stripe/index.ts ./src/evm/index.ts ./src/solana/index.ts ./src/tron/index.ts ./src/stablecoins/index.ts ./src/stablecoins/catalog.ts ./src/transfer-contract.ts ./src/stablecoins/solana/local.ts ./src/catalog.ts --root ./src --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external && bun build ./src/client.ts --outdir ./dist --target browser --format esm --sourcemap=linked --packages external",
+    "build:js": "bun build ./src/index.ts ./src/testing.ts ./src/daraja/index.ts ./src/daraja/errors.ts ./src/daraja/api/protocol.ts ./src/daraja/api/contracts.ts ./src/daraja/api/credentials.ts ./src/daraja/api/client.ts ./src/bachs/index.ts ./src/flutterwave/index.ts ./src/paystack/index.ts ./src/stripe/index.ts ./src/evm/index.ts ./src/solana/index.ts ./src/tron/index.ts ./src/stablecoins/index.ts ./src/stablecoins/catalog.ts ./src/transfer-contract.ts ./src/stablecoins/solana/local.ts ./src/catalog.ts --root ./src --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external && bun build ./src/client.ts --outdir ./dist --target browser --format esm --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "lint": "oxlint .",
     "check:fast": "bun check --no-script --incremental --project tsconfig.json",
