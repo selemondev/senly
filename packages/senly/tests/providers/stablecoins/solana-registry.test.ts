@@ -20,7 +20,7 @@ import type { JsonValue } from "@/core/utils/metadata";
 const MAINNET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 const DEVNET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
 const ADDRESS = solanaSimulatedAccount(new TextEncoder().encode("merchant"));
-const LOADED = { kind: "loaded" } as const;
+const LOADED = { type: "loaded" } as const;
 
 const report = (env: Record<string, string>) =>
 	activate({
@@ -144,7 +144,7 @@ describe("solana catalogue entry", () => {
 		});
 		const devnet = provider?.networks.find((n) => n.id === DEVNET);
 		expect(devnet?.state).toBe("unset");
-		expect(devnet?.reasons.map((reason) => reason.kind)).toEqual([
+		expect(devnet?.reasons.map((reason) => reason.type)).toEqual([
 			"missing_variable",
 			"missing_variable",
 		]);
@@ -160,7 +160,7 @@ describe("solana catalogue entry", () => {
 			DEVNET,
 		);
 		expect(devnet?.reasons).toEqual([
-			{ kind: "test_network_on_live_instance" },
+			{ type: "test_network_on_live_instance" },
 		]);
 	});
 
@@ -175,7 +175,7 @@ describe("solana catalogue entry", () => {
 		expect(mainnet?.state).not.toBe("active");
 		expect(mainnet?.reasons).toContainEqual(
 			expect.objectContaining({
-				kind: "invalid_variable",
+				type: "invalid_variable",
 				variable: "SENLY_SOLANA_RPC_URLS",
 				code: "STABLECOIN_RPC_URL_PUBLIC",
 			}),
@@ -195,7 +195,7 @@ describe("solana catalogue entry", () => {
 		expect(mainnet?.state).toBe("invalid");
 		expect(mainnet?.reasons).toContainEqual(
 			expect.objectContaining({
-				kind: "invalid_variable",
+				type: "invalid_variable",
 				variable: "SENLY_SOLANA_ASSETS",
 				code,
 			}),

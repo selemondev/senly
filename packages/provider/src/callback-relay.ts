@@ -39,22 +39,22 @@ export type CallbackRelayByKind = {
 };
 
 export function resolveCallbackRelay(
-	kind: keyof CallbackRelayByKind,
+	type: keyof CallbackRelayByKind,
 	input?: CallbackRelayPolicy,
 ): CallbackRelayPolicy {
 	const result = relayPolicy.safeParse(
 		input === undefined
-			? { delivery: kind === "event" ? "forward" : kind }
+			? { delivery: type === "event" ? "forward" : type }
 			: input,
 	);
 	if (
 		!result.success ||
-		(kind === "event"
+		(type === "event"
 			? result.data.delivery !== "queue" && result.data.delivery !== "forward"
-			: result.data.delivery !== kind)
+			: result.data.delivery !== type)
 	)
 		throw new TypeError(
-			`Invalid relay policy for a callback of kind "${kind}".`,
+			`Invalid relay policy for a callback of type "${type}".`,
 		);
 	return Object.freeze(result.data);
 }

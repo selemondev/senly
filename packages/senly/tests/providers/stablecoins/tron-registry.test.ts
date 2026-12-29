@@ -179,7 +179,7 @@ describe("tron catalogue entry", () => {
 			NILE,
 		);
 		expect(nile?.state).not.toBe("active");
-		expect(nile?.reasons).toEqual([{ kind: "test_network_on_live_instance" }]);
+		expect(nile?.reasons).toEqual([{ type: "test_network_on_live_instance" }]);
 	});
 
 	it("makes tron inactive with STABLECOIN_ASSET_NOT_ISSUED_ON_NETWORK for SENLY_TRON_ASSETS=USDC", () => {
@@ -190,7 +190,7 @@ describe("tron catalogue entry", () => {
 		expect(mainnet?.state).not.toBe("active");
 		expect(mainnet?.reasons).toContainEqual(
 			expect.objectContaining({
-				kind: "invalid_variable",
+				type: "invalid_variable",
 				variable: "SENLY_TRON_ASSETS",
 				code: "STABLECOIN_ASSET_NOT_ISSUED_ON_NETWORK",
 			}),
@@ -210,7 +210,7 @@ describe("tron catalogue entry", () => {
 		expect(mainnet?.state).not.toBe("active");
 		expect(mainnet?.reasons).toContainEqual(
 			expect.objectContaining({
-				kind: "invalid_variable",
+				type: "invalid_variable",
 				variable: "SENLY_TRON_ASSETS",
 				code,
 			}),

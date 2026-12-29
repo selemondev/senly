@@ -66,7 +66,7 @@ const sandboxProvider = () => {
 		version: 1,
 		name: "Example",
 		methods: { mobile, card },
-		callbacks: { payment: { kind: "event", method: "POST", path: "/payment" } },
+		callbacks: { payment: { type: "event", method: "POST", path: "/payment" } },
 		create: ({ key }) => ({
 			collect: sandbox.collect,
 			callbacks: {
@@ -76,7 +76,7 @@ const sandboxProvider = () => {
 						eventId: key + "-event-1",
 						response: new Response("OK"),
 						facts: [
-							{ kind: "attempt_hint", providerReference: "sandbox-attempt-1" },
+							{ type: "attempt_hint", providerReference: "sandbox-attempt-1" },
 						],
 					}),
 				},
@@ -104,7 +104,7 @@ test("a lost prompt response can be reconciled by original reference without res
 			signal,
 		),
 	).toEqual({
-		kind: "refused",
+		type: "refused",
 		providerCode: "idempotency_conflict",
 	});
 });
@@ -183,7 +183,7 @@ test("create receives the merchant selection and send receives only the channels
 					async send(payment) {
 						sent.push(payment.channel);
 						return {
-							kind: "started",
+							type: "started",
 							providerReference: payment.reference,
 							nextAction: {
 								type: "redirect",
@@ -220,7 +220,7 @@ test("create receives the merchant selection and send receives only the channels
 		money: input.money,
 		payer: { email: "customer@example.com" },
 	};
-	expect((await hosted.collect!.send(payment, signal)).kind).toBe("started");
+	expect((await hosted.collect!.send(payment, signal)).type).toBe("started");
 	await hosted.collect!.send(
 		{
 			...payment,
@@ -280,7 +280,7 @@ test("hosted checkout resolves only declared fields and keeps secrets out of met
 			token: env.secret("SENLY_EXAMPLE_TEST_TOKEN"),
 			account: env.optional("SENLY_EXAMPLE_TEST_ACCOUNT"),
 		},
-		callbacks: { back: { kind: "return", method: "GET", path: "/return" } },
+		callbacks: { back: { type: "return", method: "GET", path: "/return" } },
 		create({ config, callbacks }) {
 			const redirect = new URL("https://pay.example/checkout");
 			redirect.searchParams.set("return", callbacks.url("back"));
@@ -290,7 +290,7 @@ test("hosted checkout resolves only declared fields and keeps secrets out of met
 				collect: {
 					async send({ reference }) {
 						return {
-							kind: "started",
+							type: "started",
 							providerReference: reference,
 							nextAction: { type: "redirect", url: redirect.href },
 						};
@@ -316,7 +316,7 @@ test("hosted checkout resolves only declared fields and keeps secrets out of met
 			signal,
 		);
 		expect(result).toMatchObject({
-			kind: "started",
+			type: "started",
 			nextAction: {
 				type: "redirect",
 				url: "https://pay.example/checkout?return=https%3A%2F%2Facme.example%2Fapi%2Fbilling%2Fproviders%2Fhosted%2Freturn",
@@ -343,7 +343,7 @@ test("channel selection preserves the provider's confirmation currency", () => {
 			},
 			card,
 		},
-		callbacks: { payment: { kind: "event", method: "POST", path: "/payment" } },
+		callbacks: { payment: { type: "event", method: "POST", path: "/payment" } },
 		create() {
 			throw new Error("Registration must not connect to the provider.");
 		},
@@ -375,7 +375,7 @@ test("phone prompts require an event even if a browser return is available", () 
 			name: "Mobile",
 			version: 1,
 			methods: { mobile },
-			callbacks: { back: { kind: "return", method: "GET", path: "/back" } },
+			callbacks: { back: { type: "return", method: "GET", path: "/back" } },
 			create: () => ({
 				collect: sandbox.collect,
 				callbacks: { back: { handle: () => new Response() } },
@@ -414,7 +414,7 @@ test("a transfer requires matching instructions and reports only observed curren
 						cursor: "block-1",
 						transfers: [
 							{
-								kind: "transfer",
+								type: "transfer",
 								network: "base",
 								asset: "USDC",
 								trust: "seen",
@@ -487,18 +487,18 @@ test("an aborted charge is either unsent or uncertain and is never retried", asy
 		money: { currency: "USD", amount: 1200 } as const,
 	};
 	expect(await collect!.send(charge, AbortSignal.abort())).toEqual({
-		kind: "not_sent",
+		type: "not_sent",
 		reason: "request_not_sent",
 	});
 	expect(await collect!.send(charge, cancel.signal)).toEqual({
-		kind: "outcome_unknown",
+		type: "outcome_unknown",
 	});
 	expect(
 		await collect!.send(
 			{ ...charge, reference: "attempt-2", idempotencyKey: "request-2" },
 			signal,
 		),
-	).toEqual({ kind: "outcome_unknown" });
+	).toEqual({ type: "outcome_unknown" });
 	expect(attempts).toEqual(["attempt-1", "attempt-2"]);
 });
 
@@ -724,7 +724,7 @@ test("refund and payout refusals use their own error messages for the same provi
 	});
 	const outbound = {
 		async send() {
-			return { kind: "refused", providerCode: "101" } as const;
+			return { type: "refused", providerCode: "101" } as const;
 		},
 		async query() {
 			return { status: "pending" } as const;
@@ -767,7 +767,7 @@ test("refund and payout refusals use their own error messages for the same provi
 		{ ...input, destination: "merchant" },
 		signal,
 	);
-	if (refund.kind !== "refused" || payout.kind !== "refused")
+	if (refund.type !== "refused" || payout.type !== "refused")
 		throw new Error("Expected refusals.");
 	expect(example.errorFor("refund", refund.providerCode)).toMatchObject({
 		code: "already_refunded",
@@ -799,7 +799,7 @@ test("a non-HTTPS redirect after dispatch never reaches checkout", async () => {
 			{ ...input, method: "card", money: { currency: "USD", amount: 100 } },
 			signal,
 		),
-	).toEqual({ kind: "outcome_unknown" });
+	).toEqual({ type: "outcome_unknown" });
 });
 
 test("a phone approval prompt stays pending until a verified receipt is available", async () => {
@@ -807,7 +807,7 @@ test("a phone approval prompt stays pending until a verified receipt is availabl
 	const { collect } = await example().connect(connection);
 	const result = await collect!.send(input, signal);
 	if (
-		result.kind !== "started" ||
+		result.type !== "started" ||
 		result.nextAction.type !== "approve_on_phone"
 	)
 		throw new Error("Missing phone approval.");

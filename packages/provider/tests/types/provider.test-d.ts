@@ -82,8 +82,8 @@ expectTypeOf<Methods["collect"]>().toEqualTypeOf<CollectPort<"card">>();
 expectTypeOf<Methods["observe"]>().toEqualTypeOf<ObservePort<"bank">>();
 
 type Handlers = CallbackHandlers<{
-	event: { method: "POST"; path: "/event"; kind: "event" };
-	back: { method: "GET"; path: "/back"; kind: "return" };
+	event: { method: "POST"; path: "/event"; type: "event" };
+	back: { method: "GET"; path: "/back"; type: "return" };
 }>;
 expectTypeOf<Handlers["event"]["verify"]>().toBeFunction();
 expectTypeOf<Handlers["back"]["verify"]>().toBeUndefined();
@@ -139,9 +139,9 @@ expectTypeOf<Simulated<"POPUP">>().not.toExtend<PaymentMethod>();
 expectTypeOf<Simulated<"PAYER_TRANSFER">>().not.toExtend<PaymentMethod>();
 
 type Policies = CallbackRelayPolicies<{
-	event: { kind: "event"; method: "POST"; path: "/event" };
-	decision: { kind: "validation"; method: "POST"; path: "/decision" };
-	back: { kind: "return"; method: "GET"; path: "/back" };
+	event: { type: "event"; method: "POST"; path: "/event" };
+	decision: { type: "validation"; method: "POST"; path: "/decision" };
+	back: { type: "return"; method: "GET"; path: "/back" };
 }>;
 type Queue = {
 	delivery: "queue";

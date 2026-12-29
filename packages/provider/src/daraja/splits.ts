@@ -160,7 +160,7 @@ export function createSplitPayout(input: {
 		"daraja-payout-v1",
 		z.never(),
 	);
-	const key = (kind: string) => proof.digest("split-token", kind);
+	const key = (type: string) => proof.digest("split-token", type);
 	const balanceKey = proof.digest("split-balance", "KES");
 	const queryKey = (id: string, conversation: string) =>
 		proof.digest("split-query", JSON.stringify([id, conversation]));
@@ -168,10 +168,10 @@ export function createSplitPayout(input: {
 		resultCallbackPath,
 		timeoutCallbackPath,
 		callTimeoutMs: DARAJA_CALL_TIMEOUT_MS,
-		signCallbackToken: (id, at, kind = "result") =>
-			signCallbackToken(id, key(kind), at),
-		verifyCallbackToken: (token, at, kind = "result") =>
-			verifyCallbackToken(token, key(kind), at),
+		signCallbackToken: (id, at, type = "result") =>
+			signCallbackToken(id, key(type), at),
+		verifyCallbackToken: (token, at, type = "result") =>
+			verifyCallbackToken(token, key(type), at),
 		hasCallbackTokenSecret: () => true,
 		isAllowedCallbackIp: (ip) =>
 			!!ip && isAllowedDarajaCallbackIp(ip, sourceIps),

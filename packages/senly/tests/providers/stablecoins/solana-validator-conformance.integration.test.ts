@@ -259,8 +259,8 @@ describe.skipIf(unavailable !== null)(
 				offset: 0n,
 				entropy: PRO_PLAN_ENTROPY,
 			});
-			expect(prepared.kind).toBe("prepared");
-			if (prepared.kind !== "prepared") return;
+			expect(prepared.type).toBe("prepared");
+			if (prepared.type !== "prepared") return;
 			const referenceKey = referenceMatchKey({
 				recipient: fixture.recipient,
 				assetId: fixture.asset.id,
@@ -288,7 +288,7 @@ describe.skipIf(unavailable !== null)(
 			);
 			const fact = scanned.facts.find(
 				(item): item is TransferFact =>
-					item.kind === "transfer" && item.transaction === short,
+					item.type === "transfer" && item.transaction === short,
 			);
 			expect(fact).toMatchObject({
 				amount: 10_300_000n,

@@ -31,7 +31,7 @@ export async function createClockBillingApp(
 			};
 			observe?.(prompt);
 			if (refuse?.(prompt))
-				return { kind: "refused" as const, providerCode: "400.008.01" };
+				return { type: "refused" as const, providerCode: "400.008.01" };
 			return send(input, signal);
 		});
 	return {

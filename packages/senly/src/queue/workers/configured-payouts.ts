@@ -129,17 +129,17 @@ export async function sendConfiguredPayout(
 		(s) => port.send(attempt, s),
 		signal,
 	);
-	const result = call.ok ? call.value : { kind: "outcome_unknown" as const };
+	const result = call.ok ? call.value : { type: "outcome_unknown" as const };
 	const sent = ProviderRequestStatus.SENT;
-	if (result.kind === "not_sent") {
+	if (result.type === "not_sent") {
 		await updateSend(deps, payout, claimedBinding, sent, {
 			provider_metadata: { configured_payout: sealed },
 			send_status: transitionProviderRequest(sent, { type: "RELEASE" }),
 			sent_at: null,
 		});
-		return { status: result.kind };
+		return { status: result.type };
 	}
-	if (result.kind === "refused") {
+	if (result.type === "refused") {
 		const hash = eventHashOf(
 			JSON.stringify([attempt.binding.fingerprint, result.error.code]),
 		);
@@ -151,10 +151,10 @@ export async function sendConfiguredPayout(
 			{ kind: "failed", error: result.error },
 			{ eventId: "refusal-" + hash, payloadHash: hash, evidence: null },
 		);
-		return { status: result.kind };
+		return { status: result.type };
 	}
 	const started =
-		result.kind === "started" && result.providerReference.length <= 100;
+		result.type === "started" && result.providerReference.length <= 100;
 	const changes: Parameters<InternalAdapter["updatePayout"]>[1] = {
 		send_status: transitionProviderRequest(sent, {
 			type: started ? "ANSWER" : "OUTCOME_UNKNOWN",

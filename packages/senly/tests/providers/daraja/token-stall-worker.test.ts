@@ -21,8 +21,8 @@ test("concurrent payment and refund workers share one stalled OAuth sequence and
 	const pending = Promise.all([prompt("pi_1"), reverse()]);
 	await vi.advanceTimersByTimeAsync(27_000);
 	expect(await pending).toEqual([
-		{ kind: "not_sent", reason: "request_not_sent" },
-		{ kind: "not_sent", reason: "request_not_sent" },
+		{ type: "not_sent", reason: "request_not_sent" },
+		{ type: "not_sent", reason: "request_not_sent" },
 	]);
 	await vi.advanceTimersByTimeAsync(31_000);
 	expect(requests).toEqual(
@@ -44,7 +44,7 @@ test.each(["collect", "refund"] as const)(
 		});
 		const pending = operation === "collect" ? prompt("pi_1") : reverse();
 		await vi.advanceTimersByTimeAsync(30_000);
-		expect(await pending).toEqual({ kind: "outcome_unknown" });
+		expect(await pending).toEqual({ type: "outcome_unknown" });
 		expect(posts).toEqual([
 			operation === "collect"
 				? "/mpesa/stkpush/v1/processrequest"

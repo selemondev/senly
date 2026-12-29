@@ -258,7 +258,7 @@ export const prepareConfirmRoute = (
 		offset,
 		entropy: randomBytes(16),
 	});
-	if (outcome.kind === "refused") {
+	if (outcome.type === "refused") {
 		throw new ApiError(
 			`Payment could not be prepared on ${route.network.name}`,
 			outcome.code,

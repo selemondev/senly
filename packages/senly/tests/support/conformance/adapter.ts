@@ -374,7 +374,7 @@ const payerFor = (context: CaseContext): string =>
 
 interface CallOutcome {
 	ok?: boolean;
-	kind?: string;
+	type?: string;
 	failure?: { kind: string } | null;
 }
 
@@ -385,7 +385,7 @@ interface OnceOperation {
 		calls: ProviderCalls,
 		reference: string,
 		signal?: AbortSignal,
-	): Promise<CallOutcome & { kind: string }>;
+	): Promise<CallOutcome & { type: string }>;
 }
 
 interface ReadOperation {
@@ -754,7 +754,7 @@ const exactlyOnceCase = (context: CaseContext) => async () => {
 			expect(provider.requests() - requestsBefore, label).toBeLessThanOrEqual(
 				1,
 			);
-			expect(outcome.kind, label).toBe(
+			expect(outcome.type, label).toBe(
 				fault === "none" ? "started" : "outcome_unknown",
 			);
 		}
@@ -832,7 +832,7 @@ const abortDuringSendCase = (context: CaseContext) => async () => {
 	await sleep(20);
 
 	expect(outcome).toEqual({
-		kind: "outcome_unknown",
+		type: "outcome_unknown",
 		failure: { kind: "aborted" },
 	});
 	expect(countOf(session, "collect.send")).toBe(1);
@@ -855,7 +855,7 @@ const oneEffectPerReferenceCase =
 		const lost = await operation.run(first.calls, reference);
 		provider.fault("none");
 		context.outcomes.push(lost);
-		expect(lost.kind).toBe("outcome_unknown");
+		expect(lost.type).toBe("outcome_unknown");
 
 		for (let redrive = 0; redrive < 2; redrive += 1) {
 			const session = openSession(context);
@@ -883,7 +883,7 @@ const unrecognisedRefundCodeCase = (context: CaseContext) => async () => {
 	context.outcomes.push(outcome);
 
 	expect(countOf(session, "refund.start")).toBe(1);
-	expect(outcome.kind).toBe("outcome_unknown");
+	expect(outcome.type).toBe("outcome_unknown");
 };
 
 const sweep = async (context: CaseContext): Promise<string[]> => {
@@ -1038,7 +1038,7 @@ const prepareBoundsCase = (context: CaseContext) => async () => {
 		expectedAmount: belowMinAmount,
 	});
 	context.outcomes.push(belowMin);
-	expect(belowMin.kind).toBe("refused");
+	expect(belowMin.type).toBe("refused");
 
 	if (asset.step > 1n) {
 		const offStep = session.calls.prepare({
@@ -1046,7 +1046,7 @@ const prepareBoundsCase = (context: CaseContext) => async () => {
 			expectedAmount: asset.min + 1n,
 		});
 		context.outcomes.push(offStep);
-		expect(offStep.kind).toBe("refused");
+		expect(offStep.type).toBe("refused");
 	}
 
 	if (asset.max !== null) {
@@ -1055,7 +1055,7 @@ const prepareBoundsCase = (context: CaseContext) => async () => {
 			expectedAmount: asset.max + asset.step,
 		});
 		context.outcomes.push(aboveMax);
-		expect(aboveMax.kind).toBe("refused");
+		expect(aboveMax.type).toBe("refused");
 	}
 
 	const wrongAsset = session.calls.prepare({
@@ -1074,10 +1074,10 @@ const prepareBoundsCase = (context: CaseContext) => async () => {
 	});
 	context.outcomes.push(wrongAsset, wrongNetwork, valid);
 
-	expect(wrongAsset.kind).toBe("refused");
-	expect(wrongNetwork.kind).toBe("refused");
-	expect(valid.kind).toBe("prepared");
-	if (valid.kind === "prepared") {
+	expect(wrongAsset.type).toBe("refused");
+	expect(wrongNetwork.type).toBe("refused");
+	expect(valid.type).toBe("prepared");
+	if (valid.type === "prepared") {
 		expect(valid.amount).toBe(asset.min);
 	}
 	expect(provider.requests()).toBe(requestsBefore);
@@ -1096,9 +1096,9 @@ const inboundIdempotencyCase = (context: CaseContext) => async () => {
 		context.outcomes.push(first, second);
 		expect(first.ok).toBe(true);
 		expect(second).toEqual(first);
-		if (first.ok && first.value.kind === "accepted") {
+		if (first.ok && first.value.type === "accepted") {
 			for (const fact of first.value.facts) {
-				if (fact.kind !== "transfer") continue;
+				if (fact.type !== "transfer") continue;
 				expect(fact.transaction.length).toBeGreaterThan(0);
 				expect(fact.receipt.length).toBeGreaterThan(0);
 				expect(fact.network.length).toBeGreaterThan(0);
@@ -1117,8 +1117,8 @@ const inboundIdempotencyCase = (context: CaseContext) => async () => {
 		context.outcomes.push(broken);
 		expect(broken.ok).toBe(true);
 		if (broken.ok) {
-			expect(broken.value.kind).toBe("unreadable");
-			if (broken.value.kind === "unreadable") {
+			expect(broken.value.type).toBe("unreadable");
+			if (broken.value.type === "unreadable") {
 				expect(broken.value.bodyBytes).toBe(1);
 				expect(broken.value.bodySha256).toMatch(/^[0-9a-f]{64}$/);
 			}
@@ -1135,9 +1135,9 @@ const collectStoredEvents = async (
 	for (const request of context.harness.samples.inbound) {
 		const handled = await session.calls.handle(request);
 		context.outcomes.push(handled);
-		if (!handled.ok || handled.value.kind !== "accepted") continue;
+		if (!handled.ok || handled.value.type !== "accepted") continue;
 		for (const fact of handled.value.facts) {
-			if (fact.kind === "attempt_hint") {
+			if (fact.type === "attempt_hint") {
 				events.push({
 					route: request.route,
 					receivedAt: NOW,
@@ -1355,8 +1355,8 @@ const observeScanCase = (context: CaseContext) => async () => {
 		expect(equalWindow.value.next.order).toBe(sample.upTo.order);
 		if (context.network.flow === "PAYER_TRANSFER") {
 			for (const fact of equalWindow.value.facts) {
-				expect(fact.kind).toBe("transfer");
-				if (fact.kind === "transfer") {
+				expect(fact.type).toBe("transfer");
+				if (fact.type === "transfer") {
 					expect(fact.trust).toBe("seen");
 				}
 			}
@@ -1578,7 +1578,7 @@ const unknownCodesCase = (context: CaseContext) => async () => {
 		context.outcomes.push(handled);
 		expect(handled.ok).toBe(true);
 		if (handled.ok) {
-			expect(["accepted", "ignored"]).toContain(handled.value.kind);
+			expect(["accepted", "ignored"]).toContain(handled.value.type);
 		}
 	}
 };
@@ -1606,7 +1606,7 @@ const cacheClearRecoveryCase = (context: CaseContext) => async () => {
 	if (send !== undefined) {
 		const started = await send.run(session.calls, "conformance-cache-midflow");
 		context.outcomes.push(started);
-		expect(started.kind).toBe("started");
+		expect(started.type).toBe("started");
 	}
 
 	const loadsBeforeClear = provider.cacheLoads?.() ?? 0;

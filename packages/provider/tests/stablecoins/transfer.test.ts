@@ -41,7 +41,7 @@ test("an explicit empty asset list never enables the default assets", () => {
 			(network) => network.slug === "tron_nile",
 		)?.reasons,
 	).toContainEqual(
-		expect.objectContaining({ kind: "invalid_variable", code: "ASSETS_EMPTY" }),
+		expect.objectContaining({ type: "invalid_variable", code: "ASSETS_EMPTY" }),
 	);
 });
 

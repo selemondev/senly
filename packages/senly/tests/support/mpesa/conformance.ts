@@ -588,7 +588,7 @@ export function darajaConformanceCases(
 			const before = Date.now();
 			const started = await send(p, signal);
 			if (
-				started.kind !== "started" ||
+				started.type !== "started" ||
 				started.nextAction.type !== "approve_on_phone"
 			)
 				throw Error("No payment prompt");
@@ -601,13 +601,13 @@ export function darajaConformanceCases(
 			const prepare = p.preparePayer!;
 			const input = { ...collect, channel: ["mpesa"] };
 			expect(prepare(input)).toEqual({
-				kind: "ready",
+				type: "ready",
 				payer: { phone: "254706506361" },
 			});
 			expect(prepare({ ...input, payer: { phone: "254706506361" } })).toEqual(
 				prepare(input),
 			);
-			expect(prepare({ ...input, payer: { phone: "bad" } }).kind).toBe(
+			expect(prepare({ ...input, payer: { phone: "bad" } }).type).toBe(
 				"refused",
 			);
 			for (const amount of [
@@ -617,11 +617,11 @@ export function darajaConformanceCases(
 				p.methods.mpesa!.maximumAmount!.KES! + 100,
 			]) {
 				expect(
-					prepare({ ...input, money: { amount, currency: "KES" } }).kind,
+					prepare({ ...input, money: { amount, currency: "KES" } }).type,
 				).toBe("refused");
 			}
 			expect(
-				prepare({ ...input, money: { amount: 100, currency: "USD" } }).kind,
+				prepare({ ...input, money: { amount: 100, currency: "USD" } }).type,
 			).toBe("refused");
 			expect(f.provider.requests()).toBe(0);
 		},
@@ -650,7 +650,7 @@ export function darajaConformanceCases(
 					if (f.provider.requests() !== before + 1)
 						throw Error(name + ".send under " + fault);
 					assertPrivate(outcome);
-					expect(outcome.kind).toBe(
+					expect(outcome.type).toBe(
 						fault === "none" ? "started" : "outcome_unknown",
 					);
 				}
@@ -661,7 +661,7 @@ export function darajaConformanceCases(
 		"refund.send reports outcome_unknown for an unrecognised acknowledgement",
 		async (p, f) => {
 			f.provider.fault("unknown_code");
-			expect(await refund(p, signal)).toEqual({ kind: "outcome_unknown" });
+			expect(await refund(p, signal)).toEqual({ type: "outcome_unknown" });
 			expect(f.provider.effects("refund")).toBe(0);
 		},
 	);
@@ -670,7 +670,7 @@ export function darajaConformanceCases(
 		async (p, f) => {
 			f.provider.fault("hang");
 			expect(await send(p, AbortSignal.timeout(100))).toEqual({
-				kind: "outcome_unknown",
+				type: "outcome_unknown",
 			});
 			expect(f.provider.requests()).toBe(1);
 		},
@@ -699,7 +699,7 @@ export function darajaConformanceCases(
 		"inbound verification rejects invalid tokens and confirms a repeated signed prompt only with a matching query",
 		async (p, f) => {
 			const started = await send(p, signal);
-			if (started.kind !== "started" || !started.evidence)
+			if (started.type !== "started" || !started.evidence)
 				throw Error("Missing acceptance");
 			const query = {
 				...check,
@@ -721,12 +721,12 @@ export function darajaConformanceCases(
 				{ body: new Uint8Array() },
 			]) {
 				expect(
-					(await route.dispatch({ ...request, ...patch }, signal)).kind,
+					(await route.dispatch({ ...request, ...patch }, signal)).type,
 				).toBe("untrusted");
 			}
 			const first = await route.dispatch(request, signal);
 			const next = await route.dispatch(request, signal);
-			if (first.kind !== "event" || next.kind !== "event" || !first.evidence)
+			if (first.type !== "event" || next.type !== "event" || !first.evidence)
 				throw Error("Missing signed callback");
 			expect(next.eventId).toEqual(first.eventId);
 			assertPrivate(first.facts);
@@ -745,7 +745,7 @@ export function darajaConformanceCases(
 		"unknown response codes remain pending without another send",
 		async (p, f) => {
 			const started = await send(p, signal);
-			if (started.kind !== "started" || !started.evidence)
+			if (started.type !== "started" || !started.evidence)
 				throw Error("Missing acceptance");
 			f.provider.fault("unknown_code");
 			const result = await p.collect!.query(
@@ -773,14 +773,14 @@ export function darajaConformanceCases(
 					receivedAt: new Date(),
 				};
 				expect(
-					(await route.dispatch({ ...request, sourceIp: null }, signal)).kind,
+					(await route.dispatch({ ...request, sourceIp: null }, signal)).type,
 				).toBe("untrusted");
 				const first = await route.dispatch(request, signal);
 				const second = await route.dispatch(request, signal);
-				expect(first.kind).toBe(
+				expect(first.type).toBe(
 					name === "c2bValidation" ? "validation" : "event",
 				);
-				if (first.kind === "event" && second.kind === "event")
+				if (first.type === "event" && second.type === "event")
 					expect(second.eventId).toEqual(first.eventId);
 			}
 		},
@@ -789,7 +789,7 @@ export function darajaConformanceCases(
 		"fresh provider instances recover an in-flight query without sharing OAuth tokens",
 		async (p, f, reconnect) => {
 			const started = await send(p, signal);
-			if (started.kind !== "started" || !started.evidence)
+			if (started.type !== "started" || !started.evidence)
 				throw Error("Missing acceptance");
 			const loads = f.provider.cacheLoads!();
 			const fresh = await reconnect();

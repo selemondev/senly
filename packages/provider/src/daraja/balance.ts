@@ -38,7 +38,7 @@ export function payoutBalanceFacts(
 			? []
 			: [
 					{
-						kind: "balance",
+						type: "balance",
 						account,
 						name,
 						asOf,
@@ -91,7 +91,7 @@ export function createBalance(input: {
 		const facts = report.accounts.map(({ name, currency, available }) => {
 			keys.add(JSON.stringify([name, currency]));
 			return {
-				kind: "balance" as const,
+				type: "balance" as const,
 				account,
 				name,
 				asOf,
@@ -110,14 +110,14 @@ export function createBalance(input: {
 		{ reference }: { reference: string },
 		signal: AbortSignal,
 	): Promise<StartResult<{ reference: string; evidence: string }>> {
-		if (!url || !app) return { kind: "not_sent", reason: "request_not_sent" };
+		if (!url || !app) return { type: "not_sent", reason: "request_not_sent" };
 		try {
 			const ack = await client.accountBalance(
 				{ app, ...result.urls(url, reference) },
 				{ signal },
 			);
 			return {
-				kind: "started",
+				type: "started",
 				reference: ack.OriginatorConversationID,
 				providerReference: ack.ConversationID,
 				evidence: correlation(
@@ -128,8 +128,8 @@ export function createBalance(input: {
 			};
 		} catch (error) {
 			return error instanceof Object && input.unsent.has(error)
-				? { kind: "not_sent", reason: "request_not_sent" }
-				: { kind: "outcome_unknown" };
+				? { type: "not_sent", reason: "request_not_sent" }
+				: { type: "outcome_unknown" };
 		}
 	}
 	return { balance: url ? balance : undefined, callback: result.callback };

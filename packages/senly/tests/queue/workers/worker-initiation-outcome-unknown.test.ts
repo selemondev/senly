@@ -71,13 +71,13 @@ test("a callback for a lost acknowledgement identifies only its original prompt"
 	const dispatch = (query: URLSearchParams) =>
 		registry.dispatch({ ...request, query }, AbortSignal.timeout(1000));
 	expect(await dispatch(new URLSearchParams())).toMatchObject({
-		kind: "untrusted",
+		type: "untrusted",
 	});
 	expect(await dispatch(request.query)).toMatchObject({
-		kind: "event",
+		type: "event",
 		event: {
 			reference: attempt.reference,
-			facts: [{ kind: "attempt_hint", providerReference: "checkout-1" }],
+			facts: [{ type: "attempt_hint", providerReference: "checkout-1" }],
 		},
 	});
 	await check();

@@ -95,7 +95,7 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 		send,
 		query,
 		async balance() {
-			return { kind: "started", providerReference: "balances" };
+			return { type: "started", providerReference: "balances" };
 		},
 	});
 	kit.internalAdapter = createInternalAdapter(kit.adapter, {
@@ -174,7 +174,7 @@ export const createPayoutHarness = async (): Promise<PayoutHarness> => {
 		delete options.payouts;
 		send
 			.mockReset()
-			.mockResolvedValue({ kind: "started", providerReference: "remote" });
+			.mockResolvedValue({ type: "started", providerReference: "remote" });
 		query.mockReset().mockResolvedValue({ status: "pending" });
 	};
 	let seeded = 0;

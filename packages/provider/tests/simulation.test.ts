@@ -30,7 +30,7 @@ function factory(simulation: PromptSimulation) {
 		name: "Example",
 		version: 1,
 		methods: { mobile: { ...mobile, simulation } },
-		callbacks: { result: { kind: "event", method: "POST", path: "/result" } },
+		callbacks: { result: { type: "event", method: "POST", path: "/result" } },
 		create() {
 			throw new Error("Simulation must not connect to a provider.");
 		},

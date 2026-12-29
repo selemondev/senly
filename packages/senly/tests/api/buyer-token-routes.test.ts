@@ -1612,8 +1612,8 @@ describe("buyer token routes and checkout client end-to-end", () => {
 			}),
 			collect: {
 				normalizePayer: () => null,
-				prepare: () => ({ kind: "refused", code: "UNSUPPORTED" }),
-				send: async () => ({ kind: "started", providerReference: "x" }),
+				prepare: () => ({ type: "refused", code: "UNSUPPORTED" }),
+				send: async () => ({ type: "started", providerReference: "x" }),
 				query: async () => ({ status: "pending", raw: null }),
 				lookup: async () => ({ status: "not_found" }),
 			},
@@ -1798,7 +1798,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 				prepare: ({ expectedAmount }) => {
 					prepareCalls += 1;
 					return {
-						kind: "prepared",
+						type: "prepared",
 						amount: expectedAmount,
 						account: depositAddress,
 						matchKeys: [],
@@ -1813,7 +1813,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 						},
 					};
 				},
-				send: async () => ({ kind: "started", providerReference: "x" }),
+				send: async () => ({ type: "started", providerReference: "x" }),
 				query: async () => ({ status: "pending", raw: null }),
 				lookup: async () => ({ status: "not_found" }),
 			},
@@ -2094,7 +2094,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 			collect: {
 				normalizePayer: () => null,
 				prepare: ({ expectedAmount }) => ({
-					kind: "prepared",
+					type: "prepared",
 					amount: expectedAmount,
 					account: network.accounts[0] ?? "",
 					matchKeys: [],
@@ -2332,7 +2332,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 					prepareCalls += 1;
 					const reserved = expectedAmount + 4_213n;
 					return {
-						kind: "prepared",
+						type: "prepared",
 						amount: reserved,
 						account: depositAddress,
 						matchKeys: [],
@@ -2634,7 +2634,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 				collect: {
 					normalizePayer: () => null,
 					prepare: ({ expectedAmount }) => ({
-						kind: "prepared",
+						type: "prepared",
 						amount: expectedAmount,
 						account: evmBaseNetwork.accounts[0] ?? "",
 						matchKeys: [],
@@ -3011,7 +3011,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 			collect: {
 				normalizePayer: () => null,
 				prepare: ({ expectedAmount }) => ({
-					kind: "prepared",
+					type: "prepared",
 					amount: expectedAmount + 4213n,
 					expectedAmount,
 					offset: 4213n,

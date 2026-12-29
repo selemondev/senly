@@ -55,10 +55,10 @@ export interface PaymentChoice extends PaymentQuote, OperationInput {
 	readonly payer: SendInput["payer"];
 }
 export type PaymentPlan =
-	| { kind: "ready"; attempt: PreparedCharge }
-	| { kind: "needs_input"; field: keyof SendInput["payer"] }
+	| { type: "ready"; attempt: PreparedCharge }
+	| { type: "needs_input"; field: keyof SendInput["payer"] }
 	| {
-			kind: "waiting_for_transfer";
+			type: "waiting_for_transfer";
 			attempt: PreparedCharge;
 			action: TransferAction;
 			matchKeys: readonly string[];
@@ -79,13 +79,13 @@ function normalize<T extends StartResult>(
 	entry: Registration,
 	operation: RegistryOperation,
 	result: T,
-): Exclude<T, { kind: "refused" }> | PaymentRefusal;
+): Exclude<T, { type: "refused" }> | PaymentRefusal;
 function normalize(
 	entry: Registration,
 	operation: RegistryOperation,
 	result: StartResult,
 ) {
-	return result.kind === "refused"
+	return result.type === "refused"
 		? refused(entry, operation, result.providerCode)
 		: result;
 }
@@ -213,11 +213,11 @@ export function createPayments(
 			payer,
 		});
 		if (preparation) {
-			switch (preparation.kind) {
+			switch (preparation.type) {
 				case "needs_input":
 					if (!["email", "phone", "address"].includes(preparation.field))
 						throw new TypeError("Unknown payer field.");
-					return { kind: "needs_input", field: preparation.field };
+					return { type: "needs_input", field: preparation.field };
 				case "refused":
 					return refused(entry, "collect", preparation.providerCode);
 				case "ready":
@@ -228,13 +228,13 @@ export function createPayments(
 			}
 		}
 		if (method.flow === "PUSH_PROMPT" && !payer.phone)
-			return { kind: "needs_input", field: "phone" };
+			return { type: "needs_input", field: "phone" };
 		const request = { ...operation, payer };
 		const attempt = Object.freeze({
 			...request,
 			binding: bind(entry, "collect", channel, request),
 		});
-		if (method.flow !== "PAYER_TRANSFER") return { kind: "ready", attempt };
+		if (method.flow !== "PAYER_TRANSFER") return { type: "ready", attempt };
 		if (!provider.observe) throw new TypeError("Missing transfer support.");
 		const action = await provider.observe.prepare(
 			{ ...request, method: id },
@@ -273,7 +273,7 @@ export function createPayments(
 						reference: action.reference ?? null,
 					});
 		return {
-			kind: "waiting_for_transfer",
+			type: "waiting_for_transfer",
 			attempt,
 			action,
 			matchKeys,
@@ -408,7 +408,7 @@ export function createPayments(
 			if (!destination) return refuse("PAYOUT_UNAVAILABLE");
 			const request = { ...operation, destination };
 			return {
-				kind: "ready",
+				type: "ready",
 				attempt: Object.freeze({
 					...request,
 					binding: bind(entry, "payout", [], request),
@@ -420,7 +420,7 @@ export function createPayments(
 			const entry = entries.get(input.binding.registration);
 			if (!entry || !matches(entry, input, "payout"))
 				return refuse("PAYOUT_UNAVAILABLE");
-			return { kind: "ready", attempt: input } as const;
+			return { type: "ready", attempt: input } as const;
 		},
 		async send(input: PreparedPayout, signal: AbortSignal) {
 			const entry = resolve(input, "payout");
@@ -473,17 +473,17 @@ export function createPayments(
 					{ payment: input.payment, destination },
 					signal,
 				);
-				if (checked.kind === "refused") return checked;
+				if (checked.type === "refused") return checked;
 				if (!checked.matchesPayer)
 					return {
-						kind: "review",
+						type: "review",
 						reason: "refund_destination_mismatch",
 					} as const;
 				destination = checked.address;
 			}
 			const request = { ...operation, originalTransactionId, destination };
 			return {
-				kind: "ready",
+				type: "ready",
 				attempt: Object.freeze({
 					...request,
 					binding: bind(entry, "refund", [], request),
@@ -495,7 +495,7 @@ export function createPayments(
 			const entry = entries.get(input.binding.registration);
 			if (!entry?.provider.refund || !matches(entry, input, "refund"))
 				return refuse("REFUND_UNAVAILABLE");
-			return { kind: "ready", attempt: input } as const;
+			return { type: "ready", attempt: input } as const;
 		},
 		async send(input: PreparedRefund, signal: AbortSignal) {
 			const entry = resolve(input, "refund");

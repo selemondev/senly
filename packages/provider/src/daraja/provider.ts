@@ -41,12 +41,12 @@ function preparePayer({ money, payer }: CollectInput): PayerResult {
 		money.amount > DARAJA_MAX_TRANSACTION_MINOR_UNITS ||
 		!isWholeShillingAmount(money.amount)
 	)
-		return { kind: "refused", providerCode: "2" };
-	if (!payer.phone) return { kind: "needs_input", field: "phone" };
+		return { type: "refused", providerCode: "2" };
+	if (!payer.phone) return { type: "needs_input", field: "phone" };
 	const phone = tryNormalizePhoneNumber(payer.phone);
 	return phone
-		? { kind: "ready", payer: { phone } }
-		: { kind: "refused", providerCode: "400.002.02" };
+		? { type: "ready", payer: { phone } }
+		: { type: "refused", providerCode: "400.002.02" };
 }
 
 export const daraja = definePaymentProvider({
@@ -112,27 +112,27 @@ export const daraja = definePaymentProvider({
 	config: darajaConfig,
 	requiresHttps,
 	callbacks: {
-		stk: { kind: "event", method: "POST", path: "/stk", automatic: true },
+		stk: { type: "event", method: "POST", path: "/stk", automatic: true },
 		reversal: {
-			kind: "event",
+			type: "event",
 			method: "POST",
 			path: "/reversal",
 			automatic: true,
 		},
-		payout: { kind: "event", method: "POST", path: "/payout", automatic: true },
+		payout: { type: "event", method: "POST", path: "/payout", automatic: true },
 		balance: {
-			kind: "event",
+			type: "event",
 			method: "POST",
 			path: "/balance",
 			automatic: true,
 		},
 		c2bValidation: {
-			kind: "validation",
+			type: "validation",
 			method: "POST",
 			path: "/c2b/validation",
 		},
 		c2bConfirmation: {
-			kind: "event",
+			type: "event",
 			method: "POST",
 			path: "/c2b/confirmation",
 		},
@@ -242,9 +242,9 @@ export const daraja = definePaymentProvider({
 			collect: {
 				async send(input, signal) {
 					const prepared = preparePayer(input);
-					if (prepared.kind === "refused") return prepared;
-					if (prepared.kind !== "ready" || !prepared.payer.phone)
-						return { kind: "refused", providerCode: "400.002.02" };
+					if (prepared.type === "refused") return prepared;
+					if (prepared.type !== "ready" || !prepared.payer.phone)
+						return { type: "refused", providerCode: "400.002.02" };
 					const { reference, money } = input;
 					const phone = prepared.payer.phone;
 					const now = new Date();
@@ -259,7 +259,7 @@ export const daraja = definePaymentProvider({
 							{ signal },
 						);
 						return {
-							kind: "started",
+							type: "started",
 							providerReference: ack.CheckoutRequestID,
 							evidence: evidence.accepted(
 								reference,
@@ -275,7 +275,7 @@ export const daraja = definePaymentProvider({
 						};
 					} catch (cause) {
 						if (cause instanceof Object && unsent.has(cause))
-							return { kind: "not_sent", reason: "request_not_sent" };
+							return { type: "not_sent", reason: "request_not_sent" };
 						if (
 							cause instanceof ApiError &&
 							cause.statusCode >= 400 &&
@@ -296,9 +296,9 @@ export const daraja = definePaymentProvider({
 									"transaction_in_progress",
 								].includes(cause.errorCode)
 							)
-								return { kind: "refused", providerCode: code };
+								return { type: "refused", providerCode: code };
 						}
-						return { kind: "outcome_unknown" };
+						return { type: "outcome_unknown" };
 					}
 				},
 				async query(input, signal) {

@@ -53,7 +53,7 @@ const localNetworkReport = (
 		env: { NODE_ENV: "test", ...env } as EnvSnapshot,
 		baseURL: null,
 		storedMode,
-		peers: { solana: { kind: "loaded" }, evm: { kind: "loaded" } },
+		peers: { solana: { type: "loaded" }, evm: { type: "loaded" } },
 		pins: {},
 	})
 		.providers.find((provider) => provider.key === "solana")
@@ -114,7 +114,7 @@ describe("solana_local registry row", () => {
 		});
 		expect(localNetworkReport(LOCAL_ENV, "live")).toMatchObject({
 			state: "mode_blocked",
-			reasons: [{ kind: "instance_mode_changed", stored: "live" }],
+			reasons: [{ type: "instance_mode_changed", stored: "live" }],
 		});
 		expect(
 			localNetworkReport(
@@ -127,7 +127,7 @@ describe("solana_local registry row", () => {
 			),
 		).toMatchObject({
 			state: "mode_blocked",
-			reasons: [{ kind: "test_network_on_live_instance" }],
+			reasons: [{ type: "test_network_on_live_instance" }],
 		});
 	});
 });

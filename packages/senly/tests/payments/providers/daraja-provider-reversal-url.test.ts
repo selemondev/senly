@@ -44,7 +44,7 @@ it("signs separate result and timeout URLs on the configured instance for each r
 				},
 				AbortSignal.timeout(3000),
 			),
-		).toMatchObject({ kind: "started" });
+		).toMatchObject({ type: "started" });
 		const urls = requests.at(-1)!;
 		for (const target of urls) {
 			expect(target.origin + target.pathname).toBe(

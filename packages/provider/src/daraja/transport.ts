@@ -48,9 +48,9 @@ const FAILURE_COOLDOWN_MS = 30000;
 const EXPIRY_MARGIN_MS = 60000;
 type Token = { value: string; refreshAt: number; expiresAt: number };
 type TokenReply =
-	| { kind: "issued"; token: Token }
-	| { kind: "refused"; status: number }
-	| { kind: "transient" | "invalid" };
+	| { type: "issued"; token: Token }
+	| { type: "refused"; status: number }
+	| { type: "transient" | "invalid" };
 
 async function issueToken(
 	host: string,
@@ -59,7 +59,7 @@ async function issueToken(
 	caller?: AbortSignal,
 ): Promise<TokenReply> {
 	const { key, secret } = credentials;
-	if (!key?.trim() || !secret?.trim()) return { kind: "invalid" };
+	if (!key?.trim() || !secret?.trim()) return { type: "invalid" };
 	const authorization = Buffer.from(key + ":" + secret).toString("base64");
 	const timeout = AbortSignal.timeout(TOKEN_REQUEST_TIMEOUT_MS);
 	const signal = caller ? AbortSignal.any([caller, timeout]) : timeout;
@@ -77,13 +77,13 @@ async function issueToken(
 			if (!response.ok) {
 				await response.body?.cancel().catch(() => {});
 				return RETRYABLE_OAUTH_STATUSES.has(response.status)
-					? { kind: "transient" }
-					: { kind: "refused", status: response.status };
+					? { type: "transient" }
+					: { type: "refused", status: response.status };
 			}
 			const body: unknown = await response.json().catch(() => null);
-			if (body === null) return { kind: "invalid" };
+			if (body === null) return { type: "invalid" };
 			const result = tokenResponse.safeParse(body);
-			if (!result.success) return { kind: "transient" };
+			if (!result.success) return { type: "transient" };
 			const seconds = Number(result.data.expires_in);
 			const ttl =
 				Number.isFinite(seconds) && seconds > 0
@@ -91,7 +91,7 @@ async function issueToken(
 					: 3600000;
 			const expiresAt = Date.now() + ttl;
 			return {
-				kind: "issued",
+				type: "issued",
 				token: {
 					value: result.data.access_token,
 					refreshAt: expiresAt - Math.min(600000, ttl / 2),
@@ -100,7 +100,7 @@ async function issueToken(
 			};
 		});
 	} catch {
-		return { kind: "transient" };
+		return { type: "transient" };
 	}
 }
 
@@ -122,9 +122,9 @@ export async function probeDarajaCredentials(
 		fetcher,
 		signal,
 	);
-	if (result.kind === "issued") return "passed";
+	if (result.type === "issued") return "passed";
 	if (
-		result.kind === "refused" &&
+		result.type === "refused" &&
 		(result.status === 400 || result.status === 401)
 	)
 		return "failed";
@@ -149,18 +149,18 @@ function tokenCache(
 	async function refresh(): Promise<Token> {
 		for (let attempt = 0; ; attempt++) {
 			const reply = await issueToken(host, credentials, fetcher);
-			if (reply.kind === "issued") {
+			if (reply.type === "issued") {
 				cached = reply.token;
 				retryAt = 0;
 				return cached;
 			}
 			const delay = RETRY_DELAYS_MS[attempt];
-			if (reply.kind === "transient" && delay !== undefined) {
+			if (reply.type === "transient" && delay !== undefined) {
 				await new Promise<void>((resolve) => setTimeout(resolve, delay));
 				continue;
 			}
-			if (reply.kind !== "invalid") retryAt = Date.now() + FAILURE_COOLDOWN_MS;
-			if (reply.kind !== "transient") cached = undefined;
+			if (reply.type !== "invalid") retryAt = Date.now() + FAILURE_COOLDOWN_MS;
+			if (reply.type !== "transient") cached = undefined;
 			return fallback();
 		}
 	}

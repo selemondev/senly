@@ -31,7 +31,7 @@ const demo = definePaymentProvider({
 				async send(input, signal) {
 					const result = await sandbox.collect.send(input, signal);
 					if (
-						result.kind !== "started" ||
+						result.type !== "started" ||
 						result.nextAction.type !== "redirect"
 					)
 						return result;
@@ -72,10 +72,10 @@ try {
 		reference: "order-1-attempt-1",
 		idempotencyKey: "order-1-attempt-1",
 	});
-	if (plan.kind !== "ready") throw new Error("The checkout is incomplete.");
+	if (plan.type !== "ready") throw new Error("The checkout is incomplete.");
 	const signal = AbortSignal.timeout(5000);
 	const result = await payments.collect(plan.attempt, signal);
-	if (result.kind !== "started" || result.nextAction.type !== "redirect")
+	if (result.type !== "started" || result.nextAction.type !== "redirect")
 		throw new Error("Missing checkout URL.");
 	const checkout = new URL(result.nextAction.url);
 	if (checkout.searchParams.getAll("channel").join(",") !== "card,mobile_money")

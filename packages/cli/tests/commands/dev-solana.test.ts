@@ -605,16 +605,16 @@ describe("senly dev on Local Solana", () => {
 		expect(local?.state).toBe("peer_missing");
 		expect(local?.reasons).toEqual([
 			expect.objectContaining({
-				kind: "missing_package",
+				type: "missing_package",
 				package: "@solana/kit",
 			}),
 			expect.objectContaining({
-				kind: "missing_package",
+				type: "missing_package",
 				package: "@solana-program/token",
 			}),
 		]);
 		expect(local?.reasons[0]).toMatchObject({
-			kind: "missing_package",
+			type: "missing_package",
 			install: { npm: expect.stringMatching(/^npm install @solana/) },
 		});
 		const check = checkProviderReport(report, []);

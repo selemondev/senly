@@ -109,12 +109,12 @@ describe("Daraja comparePhones hardening, C2B timestamp units, and schema bounds
 			new AbortController().signal,
 		);
 
-		expect(result.kind).toBe("event");
-		if (result.kind !== "event") return;
+		expect(result.type).toBe("event");
+		if (result.type !== "event") return;
 		expect(result.facts).toHaveLength(1);
 		const fact = result.facts[0];
-		expect(fact?.kind).toBe("transfer");
-		if (fact?.kind !== "transfer") return;
+		expect(fact?.type).toBe("transfer");
+		if (fact?.type !== "transfer") return;
 		expect(fact.occurredAt.toISOString()).toBe("2026-11-05T09:00:00.000Z");
 	});
 

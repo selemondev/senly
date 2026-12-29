@@ -120,7 +120,7 @@ const served = (
 		ports.add("collect.query");
 		if (
 			configured.callbacks.some(
-				(route) => route.registration === adapter.id && route.kind === "event",
+				(route) => route.registration === adapter.id && route.type === "event",
 			)
 		)
 			ports.add("inbound");
@@ -148,50 +148,32 @@ const served = (
 const routeKey = (route: InboundRoute): string =>
 	`${route.method} ${route.path}`;
 
-type InactiveReason = Exclude<
-	Reason,
-	{ kind: "missing_package" | "package_load_failed" }
->;
+const publicReason = (reason: Reason) => {
+	if (
+		reason.type === "missing_package" ||
+		reason.type === "package_load_failed"
+	)
+		return { kind: reason.type, package: reason.package };
+	const { type, ...fields } = reason;
+	return { kind: type, ...fields };
+};
 
-type PublicReason =
-	| InactiveReason
-	| { kind: "missing_package" | "package_load_failed"; package: string };
-
-const publicReason = (reason: Reason): PublicReason =>
-	reason.kind === "missing_package" || reason.kind === "package_load_failed"
-		? { kind: reason.kind, package: reason.package }
-		: reason;
-
-const reasonPhrase = (reason: PublicReason): string => {
-	switch (reason.kind) {
+const reasonPhrase = (reason: Reason): string => {
+	switch (reason.type) {
 		case "missing_variable":
 			return `missing_variable ${[reason.variable, ...(reason.alternatives ?? [])].join(" or ")}`;
 		case "invalid_variable":
 			return `invalid_variable ${reason.variable} (${reason.code}): ${reason.fix.replace(/\.$/, "")}`;
 		case "missing_package":
 		case "package_load_failed":
-			return `${reason.kind} ${reason.package}`;
+			return `${reason.type} ${reason.package}`;
 		case "instance_mode_changed":
 			return `instance_mode_changed (stored mode ${reason.stored})`;
 		case "test_network_on_live_instance":
 		case "receiving_account_changed":
-			return reason.kind;
+			return reason.type;
 	}
 };
-
-const inactiveNetworks = (provider: ProviderReport) =>
-	provider.networks
-		.filter((network) => network.state !== "active")
-		.map((network) => ({
-			id: network.id,
-			state: network.state,
-			reasons: network.reasons.map(publicReason),
-		}));
-
-const inactiveReasonPhrases = (provider: ProviderReport): string[] =>
-	inactiveNetworks(provider).flatMap((network) =>
-		network.reasons.map(reasonPhrase),
-	);
 
 export type RefusalAudience = "buyer" | "operator";
 
@@ -214,12 +196,22 @@ const paymentMethodInactiveError = (
 			400,
 			{ provider: provider.key },
 		);
-	const reasons = inactiveReasonPhrases(provider);
+	const inactive = provider.networks.filter(
+		(network) => network.state !== "active",
+	);
+	const reasons = inactive.flatMap((network) =>
+		network.reasons.map(reasonPhrase),
+	);
+	const networks = inactive.map(({ id, state, reasons }) => ({
+		id,
+		state,
+		reasons: reasons.map(publicReason),
+	}));
 	const error = new ApiError(
 		`${provider.name} is inactive on this server: ${reasons.join(" | ")}. Senly sent nothing to the provider.`,
 		"PAYMENT_METHOD_INACTIVE",
 		400,
-		{ provider: provider.key, networks: inactiveNetworks(provider) },
+		{ provider: provider.key, networks },
 	);
 	error.guidance = paymentMethodInactiveGuidance(provider.name, reasons);
 	return error;

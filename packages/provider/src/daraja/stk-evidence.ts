@@ -18,14 +18,14 @@ const money = z.object({
 	amount: z.int().positive(),
 	currency: z.literal("KES"),
 });
-const record = z.discriminatedUnion("kind", [
+const record = z.discriminatedUnion("type", [
 	identity.extend({
-		kind: z.literal("accepted"),
+		type: z.literal("accepted"),
 		requested: money,
 		phone: z.string(),
 	}),
 	identity.extend({
-		kind: z.literal("callback"),
+		type: z.literal("callback"),
 		code: z.string(),
 		money: money.optional(),
 		receipt: z.string().optional(),
@@ -34,8 +34,8 @@ const record = z.discriminatedUnion("kind", [
 	}),
 ]);
 type RecordData = z.output<typeof record>;
-type Accepted = Extract<RecordData, { kind: "accepted" }>;
-type Notification = Extract<RecordData, { kind: "callback" }>;
+type Accepted = Extract<RecordData, { type: "accepted" }>;
+type Notification = Extract<RecordData, { type: "callback" }>;
 
 function mergeNotification(
 	left: Notification,
@@ -90,7 +90,7 @@ export function createStkEvidence(
 					input.providerReference !== data.checkout)
 			)
 				return null;
-			if (data.kind === "accepted") {
+			if (data.type === "accepted") {
 				if (accepted) return null;
 				accepted = data;
 			} else {
@@ -132,7 +132,7 @@ export function createStkEvidence(
 		)
 			return null;
 		const evidence = seal({
-			kind: "callback",
+			type: "callback",
 			reference,
 			checkout: payment.checkout_request_id,
 			merchant: payment.merchant_request_id,
@@ -163,7 +163,7 @@ export function createStkEvidence(
 		) {
 			if (requested.currency !== "KES") throw new Error("Expected KES.");
 			return seal({
-				kind: "accepted",
+				type: "accepted",
 				reference,
 				checkout,
 				merchant,
@@ -187,7 +187,7 @@ export function createStkEvidence(
 				reference,
 				evidence,
 				eventId,
-				facts: [{ kind: "attempt_hint" as const, providerReference }],
+				facts: [{ type: "attempt_hint" as const, providerReference }],
 				response: Response.json({ ResultCode: 0, ResultDesc: "Accepted" }),
 			};
 		},

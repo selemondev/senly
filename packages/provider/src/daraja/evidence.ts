@@ -10,7 +10,7 @@ import {
 	verifyCallbackToken,
 } from "./protocol";
 
-export function createEvidence<T>(
+export function createEvidence<T extends { type: string }>(
 	secret: string,
 	scope: string,
 	sourceIps: readonly string[],
@@ -27,8 +27,8 @@ export function createEvidence<T>(
 			.digest("base64url");
 	const tokenKey = digest("token", "");
 
-	function seal(data: T) {
-		const value = JSON.stringify(data);
+	function seal({ type, ...fields }: T) {
+		const value = JSON.stringify({ kind: type, ...fields });
 		return digest("evidence", value) + "." + value;
 	}
 
@@ -43,7 +43,8 @@ export function createEvidence<T>(
 			!timingSafeEqual(signature, expected)
 		)
 			return null;
-		return schema.safeParse(JSON.parse(payload)).data;
+		const { kind, ...fields } = JSON.parse(payload);
+		return schema.safeParse({ ...fields, type: kind }).data;
 	}
 
 	function reference(request: CallbackRequest) {

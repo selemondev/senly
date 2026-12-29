@@ -232,7 +232,7 @@ describe("EVM provider activation and configuration validation", () => {
 			),
 		).toMatchObject({
 			state: "mode_blocked",
-			reasons: [{ kind: "instance_mode_changed", stored: "live" }],
+			reasons: [{ type: "instance_mode_changed", stored: "live" }],
 		});
 
 		const blockedByLiveNetwork = activateEvm({
@@ -247,7 +247,7 @@ describe("EVM provider activation and configuration validation", () => {
 			),
 		).toMatchObject({
 			state: "mode_blocked",
-			reasons: [{ kind: "test_network_on_live_instance" }],
+			reasons: [{ type: "test_network_on_live_instance" }],
 		});
 	});
 
@@ -286,7 +286,7 @@ describe("EVM provider activation and configuration validation", () => {
 			state: "peer_missing",
 			reasons: [
 				{
-					kind: "missing_package",
+					type: "missing_package",
 					package: "viem",
 					install: {
 						npm: "npm install viem",
@@ -319,7 +319,7 @@ describe("EVM provider activation and configuration validation", () => {
 			state: "invalid",
 			reasons: [
 				expect.objectContaining({
-					kind: "invalid_variable",
+					type: "invalid_variable",
 					variable: "SENLY_BASE_ASSETS",
 					code: "STABLECOIN_ASSET_NOT_ISSUED_ON_NETWORK",
 				}),
@@ -345,7 +345,7 @@ describe("EVM provider activation and configuration validation", () => {
 				state: "invalid",
 				reasons: [
 					expect.objectContaining({
-						kind: "invalid_variable",
+						type: "invalid_variable",
 						variable: "SENLY_BASE_ASSETS",
 					}),
 				],
@@ -369,7 +369,7 @@ describe("EVM provider activation and configuration validation", () => {
 				state: "invalid",
 				reasons: [
 					expect.objectContaining({
-						kind: "invalid_variable",
+						type: "invalid_variable",
 						variable: "SENLY_BASE_ADDRESS",
 						code: "STABLECOIN_RECEIVING_ADDRESS_INVALID",
 					}),
@@ -387,7 +387,7 @@ describe("EVM provider activation and configuration validation", () => {
 			state: "invalid",
 			reasons: [
 				expect.objectContaining({
-					kind: "invalid_variable",
+					type: "invalid_variable",
 					variable: "SENLY_BASE_RPC_URLS",
 					code: "STABLECOIN_RPC_URL_PUBLIC",
 				}),
@@ -543,7 +543,7 @@ describe("confirm amount limits and prepare purity", () => {
 
 		expect(first).toEqual(second);
 		expect(first).toMatchObject({
-			kind: "prepared",
+			type: "prepared",
 			amount: 25_000_042n,
 		});
 	});

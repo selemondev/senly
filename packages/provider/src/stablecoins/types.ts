@@ -42,10 +42,10 @@ export interface ProviderEnvironment<Key extends string = string> {
 }
 
 export type Requirement =
-	| { kind: "all"; variables: readonly string[] }
-	| { kind: "one_of"; variables: readonly string[] }
+	| { type: "all"; variables: readonly string[] }
+	| { type: "one_of"; variables: readonly string[] }
 	| {
-			kind: "fallback";
+			type: "fallback";
 			prefer: readonly Requirement[];
 			otherwise: readonly Requirement[];
 	  };
@@ -63,7 +63,7 @@ export interface ValidationContext {
 
 export type VariableIssue = Extract<
 	Reason,
-	{ kind: "missing_variable" | "invalid_variable" }
+	{ type: "missing_variable" | "invalid_variable" }
 >;
 
 export interface CatalogAsset {
@@ -150,29 +150,29 @@ export type InvalidVariableCode =
 
 export type Reason =
 	| {
-			kind: "missing_variable";
+			type: "missing_variable";
 			variable: string;
 			alternatives?: readonly string[];
 	  }
 	| {
-			kind: "invalid_variable";
+			type: "invalid_variable";
 			variable: string;
 			code: InvalidVariableCode;
 			fix: string;
 	  }
 	| {
-			kind: "missing_package";
+			type: "missing_package";
 			package: string;
 			install: { npm: string; pnpm: string; yarn: string; bun: string };
 	  }
-	| { kind: "package_load_failed"; package: string; errorClass: string }
-	| { kind: "test_network_on_live_instance" }
-	| { kind: "instance_mode_changed"; stored: InstanceMode }
-	| { kind: "receiving_account_changed" };
+	| { type: "package_load_failed"; package: string; errorClass: string }
+	| { type: "test_network_on_live_instance" }
+	| { type: "instance_mode_changed"; stored: InstanceMode }
+	| { type: "receiving_account_changed" };
 
 export type PeerResult =
-	| { kind: "loaded" }
-	| Extract<Reason, { kind: "missing_package" | "package_load_failed" }>;
+	| { type: "loaded" }
+	| Extract<Reason, { type: "missing_package" | "package_load_failed" }>;
 
 export type NetworkState =
 	| "unset"

@@ -164,7 +164,7 @@ export class ConfiguredPrompt implements PaymentProviderAdapter {
 			},
 			signal,
 		);
-		if (plan.kind !== "ready") return plan;
+		if (plan.type !== "ready") return plan;
 		const { binding } = plan.attempt;
 		if (
 			binding.flow !== "PUSH_PROMPT" ||

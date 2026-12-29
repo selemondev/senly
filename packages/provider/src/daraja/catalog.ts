@@ -32,12 +32,12 @@ export const envText = (env: EnvSnapshot, name: string): string | undefined =>
 const text = envText;
 
 const all = (...variables: string[]): Requirement => ({
-	kind: "all",
+	type: "all",
 	variables,
 });
 
 const oneOf = (...variables: string[]): Requirement => ({
-	kind: "one_of",
+	type: "one_of",
 	variables,
 });
 
@@ -76,7 +76,7 @@ const callbackBaseIssue = (
 	}
 	const senlyURL = text(env, "SENLY_URL");
 	if (senlyURL === undefined) {
-		return { kind: "missing_variable", variable: "SENLY_URL" };
+		return { type: "missing_variable", variable: "SENLY_URL" };
 	}
 	return HTTPS_URL.test(senlyURL)
 		? null
@@ -225,17 +225,17 @@ export const DARAJA_PAYOUT_GROUP: VariableGroup = {
 	warnWhenUnset: false,
 	requirements: [
 		{
-			kind: "fallback",
+			type: "fallback",
 			prefer: [all("DARAJA_B2C_CONSUMER_KEY", "DARAJA_B2C_CONSUMER_SECRET")],
 			otherwise: [all("DARAJA_CONSUMER_KEY", "DARAJA_CONSUMER_SECRET")],
 		},
 		{
-			kind: "fallback",
+			type: "fallback",
 			prefer: [all("DARAJA_B2C_SHORT_CODE")],
 			otherwise: [all("DARAJA_BUSINESS_SHORT_CODE")],
 		},
 		{
-			kind: "fallback",
+			type: "fallback",
 			prefer: [
 				all("DARAJA_B2C_INITIATOR_NAME"),
 				oneOf(

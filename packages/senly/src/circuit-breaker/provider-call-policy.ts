@@ -109,10 +109,10 @@ export type ReadOutcome<T> = (
 	| { ok: false; failure: ProviderCallFailure | { kind: "breaker_open" } }
 ) & { attempts: number };
 
-export type OnceOutcome<T extends { kind: string }> =
-	| Exclude<T, { kind: "outcome_unknown" }>
-	| { kind: "outcome_unknown"; failure: ProviderCallFailure | null }
-	| { kind: "not_sent"; reason: "breaker_open" | "aborted" };
+export type OnceOutcome<T extends { type: string }> =
+	| Exclude<T, { type: "outcome_unknown" }>
+	| { type: "outcome_unknown"; failure: ProviderCallFailure | null }
+	| { type: "not_sent"; reason: "breaker_open" | "aborted" };
 
 export interface ProviderCallOptions {
 	shutdown?: AbortSignal;
@@ -449,7 +449,7 @@ export const createProviderCalls = (
 		return invoke(method, run, outer);
 	};
 
-	const once = async <T extends { kind: string }>(
+	const once = async <T extends { type: string }>(
 		network: string,
 		method: ProviderCallMethod,
 		run: Call<T>,
@@ -457,26 +457,26 @@ export const createProviderCalls = (
 	): Promise<OnceOutcome<T>> => {
 		const breaker = breakerFor(network);
 		const outer = outerSignal(caller);
-		if (outer?.aborted) return { kind: "not_sent", reason: "aborted" };
+		if (outer?.aborted) return { type: "not_sent", reason: "aborted" };
 		const result = await guarded(breaker, method, run, outer);
 		if (!result.ok) {
 			return result.failure.kind === "breaker_open"
-				? { kind: "not_sent", reason: "breaker_open" }
-				: { kind: "outcome_unknown", failure: result.failure };
+				? { type: "not_sent", reason: "breaker_open" }
+				: { type: "outcome_unknown", failure: result.failure };
 		}
 		const value: unknown = result.value;
 		if (
 			!(value instanceof Object) ||
 			value instanceof Function ||
-			!("kind" in value)
+			!("type" in value)
 		) {
 			return {
-				kind: "outcome_unknown",
+				type: "outcome_unknown",
 				failure: defect(method, describeValueType(value)),
 			};
 		}
 		if (isAnswered(result.value)) return result.value;
-		return { kind: "outcome_unknown", failure: null };
+		return { type: "outcome_unknown", failure: null };
 	};
 
 	const read = async <T>(
@@ -709,7 +709,7 @@ export const createProviderCalls = (
 	};
 };
 
-const isAnswered = <T extends { kind: string }>(
+const isAnswered = <T extends { type: string }>(
 	value: T,
-): value is Exclude<T, { kind: "outcome_unknown" }> =>
-	value.kind !== "outcome_unknown";
+): value is Exclude<T, { type: "outcome_unknown" }> =>
+	value.type !== "outcome_unknown";

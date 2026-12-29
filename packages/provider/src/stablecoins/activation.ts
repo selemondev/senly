@@ -21,7 +21,7 @@ import type {
 	VariableIssue,
 } from "./types";
 
-type MissingVariable = Extract<Reason, { kind: "missing_variable" }>;
+type MissingVariable = Extract<Reason, { type: "missing_variable" }>;
 
 interface ActivationInput {
 	catalog: Catalog;
@@ -39,7 +39,7 @@ const isSet = (env: EnvSnapshot, name: string): boolean =>
 	(env[name]?.trim() ?? "") !== "";
 
 const requirementVariables = (requirement: Requirement): string[] =>
-	requirement.kind === "fallback"
+	requirement.type === "fallback"
 		? [
 				...requirement.prefer.flatMap(requirementVariables),
 				...requirement.otherwise.flatMap(requirementVariables),
@@ -53,7 +53,7 @@ const evaluate = (
 	let touched = false;
 	const missing: MissingVariable[] = [];
 	for (const requirement of requirements) {
-		if (requirement.kind === "fallback") {
+		if (requirement.type === "fallback") {
 			const preferred = evaluate(env, requirement.prefer);
 			const chosen = preferred.touched
 				? preferred
@@ -64,17 +64,17 @@ const evaluate = (
 		}
 		const set = requirement.variables.filter((name) => isSet(env, name));
 		touched ||= set.length > 0;
-		if (requirement.kind === "all") {
+		if (requirement.type === "all") {
 			for (const variable of requirement.variables) {
 				if (!isSet(env, variable)) {
-					missing.push({ kind: "missing_variable", variable });
+					missing.push({ type: "missing_variable", variable });
 				}
 			}
 			continue;
 		}
 		const [variable, ...alternatives] = requirement.variables;
 		if (set.length === 0 && variable !== undefined) {
-			missing.push({ kind: "missing_variable", variable, alternatives });
+			missing.push({ type: "missing_variable", variable, alternatives });
 		}
 	}
 	return { touched, missing };
@@ -92,13 +92,13 @@ export const prefersFallback = (
 ): boolean => {
 	const requirement = group.requirements.find(
 		(candidate) =>
-			candidate.kind === "fallback" &&
+			candidate.type === "fallback" &&
 			candidate.prefer.some((preferred) =>
 				requirementVariables(preferred).includes(preferredVariable),
 			),
 	);
 	return (
-		requirement?.kind === "fallback" &&
+		requirement?.type === "fallback" &&
 		evaluate(env, requirement.prefer).touched
 	);
 };
@@ -232,10 +232,10 @@ const modeBlock = (
 		mode !== "none" &&
 		mode !== input.storedMode
 	) {
-		return { kind: "instance_mode_changed", stored: input.storedMode };
+		return { type: "instance_mode_changed", stored: input.storedMode };
 	}
 	if (mode === "live" && network.mode(input.env) === "test") {
-		return { kind: "test_network_on_live_instance" };
+		return { type: "test_network_on_live_instance" };
 	}
 	return null;
 };
@@ -308,7 +308,7 @@ const networkReport = (
 	if (blocked) return inactive("mode_blocked", [blocked]);
 	if (variables.issues.length > 0) {
 		return inactive(
-			variables.issues.some((issue) => issue.kind === "missing_variable")
+			variables.issues.some((issue) => issue.type === "missing_variable")
 				? "incomplete"
 				: "invalid",
 			variables.issues,
@@ -317,7 +317,7 @@ const networkReport = (
 	const peer = Object.hasOwn(input.peers, providerKey)
 		? input.peers[providerKey]
 		: undefined;
-	if (peer !== undefined && peer.kind !== "loaded") {
+	if (peer !== undefined && peer.type !== "loaded") {
 		return inactive("peer_missing", [peer]);
 	}
 	const pinKey = providerNetworkPinKey(adapterId, network.id);
@@ -335,7 +335,7 @@ const networkReport = (
 			network.canonicalAccount,
 		)
 	) {
-		return inactive("account_pending", [{ kind: "receiving_account_changed" }]);
+		return inactive("account_pending", [{ type: "receiving_account_changed" }]);
 	}
 
 	const ports: ProviderPort[] = [network.required.port];
@@ -389,7 +389,7 @@ export const activate = (
 			packages: entry.peers.map((dependency) => ({
 				name: dependency.name,
 				range: dependency.range,
-				loaded: peer?.kind === "loaded",
+				loaded: peer?.type === "loaded",
 			})),
 			networks,
 		};

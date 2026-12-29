@@ -197,7 +197,7 @@ export async function preparePayout(
 		reference,
 		idempotencyKey: reference,
 	});
-	if (plan.kind !== "ready") throw unsupported();
+	if (plan.type !== "ready") throw unsupported();
 	const { binding } = plan.attempt;
 	return {
 		provider: binding.registration,
@@ -250,7 +250,7 @@ export async function resolveConfiguredPayout(
 		reference,
 		idempotencyKey: reference,
 	});
-	if (plan.kind !== "ready") throw unsupported();
+	if (plan.type !== "ready") throw unsupported();
 	return { port, attempt: plan.attempt, state };
 }
 

@@ -204,7 +204,7 @@ export async function createProviderRegistry({
 				(!isText(balanceCallback) ||
 					!provider.maintenance?.balance ||
 					!provider.callbacks.some(
-						(route) => route.kind === "event" && route.name === balanceCallback,
+						(route) => route.type === "event" && route.name === balanceCallback,
 					))
 			)
 				throw new TypeError(
@@ -213,7 +213,7 @@ export async function createProviderRegistry({
 			if (
 				provider.maintenance?.balance !== undefined &&
 				(!(provider.maintenance.balance instanceof Function) ||
-					!provider.callbacks.some((route) => route.kind === "event"))
+					!provider.callbacks.some((route) => route.type === "event"))
 			) {
 				throw new TypeError(
 					"A balance request requires a callable balance operation and an event callback.",
@@ -321,14 +321,14 @@ export async function createProviderRegistry({
 			sources: Object.freeze(registered.map((entry) => entry.source)),
 			callbacks: Object.freeze(
 				registered.flatMap(({ provider }) =>
-					provider.callbacks.map(({ name, url, method, kind, relay }) =>
+					provider.callbacks.map(({ name, url, method, type, relay }) =>
 						Object.freeze({
 							registration: provider.key,
 							relay,
 							name,
 							url,
 							method,
-							kind,
+							type,
 						}),
 					),
 				),

@@ -89,12 +89,12 @@ export interface SplitPayoutTransport {
 	signCallbackToken(
 		splitPayoutId: string,
 		now: Date,
-		kind?: "result" | "timeout",
+		type?: "result" | "timeout",
 	): string | null;
 	verifyCallbackToken(
 		token: string | null | undefined,
 		now: Date,
-		kind?: "result" | "timeout",
+		type?: "result" | "timeout",
 	): string | null;
 	hasCallbackTokenSecret(): boolean;
 	isAllowedCallbackIp(sourceIp: string | null): boolean;

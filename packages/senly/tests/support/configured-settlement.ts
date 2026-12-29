@@ -100,7 +100,7 @@ export async function createSettlementFixture(
 						},
 					}),
 				}),
-		callbacks: { payment: { kind: "event", method: "POST", path: "/payment" } },
+		callbacks: { payment: { type: "event", method: "POST", path: "/payment" } },
 		create() {
 			return {
 				account,
@@ -114,7 +114,7 @@ export async function createSettlementFixture(
 								at: new Date(),
 							});
 						return {
-							kind: "started",
+							type: "started",
 							providerReference: "refund-" + request.reference,
 						};
 					},
@@ -146,7 +146,7 @@ export async function createSettlementFixture(
 						if (!providerReference)
 							throw new Error("Missing test wallet reference");
 						return {
-							kind: "started",
+							type: "started",
 							providerReference,
 							evidence: JSON.stringify({
 								...money,
@@ -214,7 +214,7 @@ export async function createSettlementFixture(
 								evidence: JSON.stringify(event),
 								facts: [
 									{
-										kind: "attempt_hint",
+										type: "attempt_hint",
 										providerReference: event.provider_transaction_id,
 									},
 								],

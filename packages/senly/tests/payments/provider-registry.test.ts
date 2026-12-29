@@ -91,7 +91,7 @@ const callback = (path: string, network = "acme"): InboundRoute => ({
 	method: "POST",
 	path,
 	network,
-	handle: async () => ({ kind: "ignored", reason: "duplicate" }),
+	handle: async () => ({ type: "ignored", reason: "duplicate" }),
 });
 
 const registrationCode = (register: () => void): string | null => {

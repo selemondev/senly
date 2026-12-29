@@ -111,21 +111,21 @@ export const paystack = definePaymentProvider({
 			callbacks: paystackCallbacks(mode, account, secretKey, webhookSecret),
 			refund: paystackRefunds(mode, account, headers),
 			preparePayer({ payer }) {
-				if (!payer.email) return { kind: "needs_input", field: "email" };
+				if (!payer.email) return { type: "needs_input", field: "email" };
 				if (!email.safeParse(payer.email).success)
-					return { kind: "refused", providerCode: "invalid_email" };
-				return { kind: "ready", payer: { email: payer.email } };
+					return { type: "refused", providerCode: "invalid_email" };
+				return { type: "ready", payer: { email: payer.email } };
 			},
 			collect: {
 				async send({ money, reference, channel, payer }, signal) {
 					if (!email.safeParse(payer.email).success)
-						return { kind: "refused", providerCode: "invalid_email" };
+						return { type: "refused", providerCode: "invalid_email" };
 					const amount = wireAmount(money);
 					if (
 						!referencePattern.test(reference) ||
 						!Number.isSafeInteger(amount)
 					)
-						return { kind: "refused", providerCode: "invalid_request" };
+						return { type: "refused", providerCode: "invalid_request" };
 					const response = await fetch(
 						"https://api.paystack.co/transaction/initialize",
 						{
@@ -144,20 +144,20 @@ export const paystack = definePaymentProvider({
 						},
 					);
 					if (response.status === 401 || response.status === 403)
-						return { kind: "refused", providerCode: String(response.status) };
+						return { type: "refused", providerCode: String(response.status) };
 					if (response.status === 400 && rejectedRequest(await response.text()))
-						return { kind: "refused", providerCode: "invalid_request" };
-					if (!response.ok) return { kind: "outcome_unknown" };
+						return { type: "refused", providerCode: "invalid_request" };
+					if (!response.ok) return { type: "outcome_unknown" };
 					const parsed = checkout.safeParse(
 						parsePayload(await response.text()),
 					);
 					if (!parsed.success || parsed.data.data.reference !== reference)
-						return { kind: "outcome_unknown" };
+						return { type: "outcome_unknown" };
 					const url = new URL(parsed.data.data.authorization_url);
 					if (url.port || url.username || url.password)
-						return { kind: "outcome_unknown" };
+						return { type: "outcome_unknown" };
 					return {
-						kind: "started",
+						type: "started",
 						providerReference: reference,
 						nextAction: { type: "redirect", url: url.href },
 					};

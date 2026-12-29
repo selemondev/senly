@@ -24,11 +24,11 @@ test("concurrent duplicate sends preserve one payment and all conflicting reques
 	const sends = await Promise.all(
 		Array.from({ length: 64 }, () => bank.collect.send(payment, signal)),
 	);
-	expect(sends.filter((s) => s.kind === "outcome_unknown")).toHaveLength(1);
+	expect(sends.filter((s) => s.type === "outcome_unknown")).toHaveLength(1);
 	for (const send of sends) {
-		if (send.kind === "outcome_unknown") continue;
+		if (send.type === "outcome_unknown") continue;
 		expect(send).toEqual({
-			kind: "started",
+			type: "started",
 			providerReference: "sandbox-r1",
 			nextAction: { type: "popup", accessCode: "abc" },
 		});
@@ -45,7 +45,7 @@ test("concurrent duplicate sends preserve one payment and all conflicting reques
 	];
 	for (const edit of edits) {
 		expect(await bank.collect.send({ ...payment, ...edit }, signal)).toEqual({
-			kind: "refused",
+			type: "refused",
 			providerCode: "idempotency_conflict",
 		});
 	}
@@ -79,14 +79,14 @@ test("a provider checkout retry keeps its original channel selection", async () 
 		channel: ["card", "wallet"],
 	};
 	const first = await bank.collect.send(request, signal);
-	expect(first.kind).toBe("started");
+	expect(first.type).toBe("started");
 	expect(await bank.collect.send(structuredClone(request), signal)).toEqual(
 		first,
 	);
 	expect(
 		await bank.collect.send({ ...request, channel: ["wallet"] }, signal),
 	).toEqual({
-		kind: "refused",
+		type: "refused",
 		providerCode: "idempotency_conflict",
 	});
 });

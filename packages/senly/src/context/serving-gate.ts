@@ -62,7 +62,7 @@ const evaluateReadinessBlockers = async (
 			activation.providers.some((provider) =>
 				provider.networks.some((network) =>
 					network.reasons.some(
-						(reason) => reason.kind === "instance_mode_changed",
+						(reason) => reason.type === "instance_mode_changed",
 					),
 				),
 			);
@@ -77,7 +77,7 @@ const evaluateReadinessBlockers = async (
 		let accountDrift = activation.providers.some((provider) =>
 			provider.networks.some((network) =>
 				network.reasons.some(
-					(reason) => reason.kind === "receiving_account_changed",
+					(reason) => reason.type === "receiving_account_changed",
 				),
 			),
 		);

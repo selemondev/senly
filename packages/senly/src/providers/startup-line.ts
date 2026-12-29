@@ -6,7 +6,7 @@ import type { ProvidersReport, Reason } from "./types";
 const terminal = createLogger({ level: "info" });
 
 const reasonText = (reason: Reason): string => {
-	switch (reason.kind) {
+	switch (reason.type) {
 		case "missing_variable":
 			return `missing_variable ${[reason.variable, ...(reason.alternatives ?? [])].join(" or ")}`;
 		case "invalid_variable":

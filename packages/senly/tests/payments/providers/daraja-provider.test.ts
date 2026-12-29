@@ -43,7 +43,7 @@ async function query(reply: Response) {
 				: accepted(),
 	);
 	const started = await prompt("pi1");
-	if (started.kind !== "started" || !started.evidence)
+	if (started.type !== "started" || !started.evidence)
 		throw new Error("Missing accepted prompt");
 	return provider.collect!.query!(
 		{

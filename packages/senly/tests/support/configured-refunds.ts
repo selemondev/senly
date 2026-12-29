@@ -45,12 +45,12 @@ export async function refundFixture() {
 			return {
 				account,
 				collect: sandbox.collect,
-				preparePayer: ({ payer }) => ({ kind: "ready", payer }),
+				preparePayer: ({ payer }) => ({ type: "ready", payer }),
 				refund: {
 					async send(input) {
 						issued.set(input.reference, input);
 						return {
-							kind: "started",
+							type: "started",
 							providerReference: "return-" + input.reference,
 						};
 					},
@@ -106,10 +106,10 @@ export async function refundFixture() {
 		const option = payments.options(choice)[0];
 		if (!option) throw new Error("Missing card option");
 		const plan = await payments.prepare({ ...choice, optionId: option.id });
-		if (plan.kind !== "ready") throw new Error("Could not prepare charge");
+		if (plan.type !== "ready") throw new Error("Could not prepare charge");
 		const signal = AbortSignal.timeout(3000);
 		const started = await payments.collect(plan.attempt, signal);
-		if (started.kind !== "started") throw new Error("Could not send charge");
+		if (started.type !== "started") throw new Error("Could not send charge");
 		sandbox.confirm(id, "payment-" + id, new Date());
 		const proof = await payments.query(
 			{ ...plan.attempt, providerReference: started.providerReference },
@@ -134,7 +134,7 @@ export async function refundFixture() {
 			idempotencyKey: reference,
 			money: { currency: intent.currency, amount: data.amount },
 		});
-		if (plan.kind !== "ready") throw new Error("Could not prepare refund");
+		if (plan.type !== "ready") throw new Error("Could not prepare refund");
 		const { originalTransactionId, binding } = plan.attempt;
 		const state = {
 			originalTransactionId,

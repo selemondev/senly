@@ -53,13 +53,13 @@ export interface PrepareInput {
 
 export type PrepareResult =
 	| {
-			kind: "prepared";
+			type: "prepared";
 			amount: bigint;
 			account: string;
 			matchKeys: readonly string[];
 			nextAction: NextActionBody;
 	  }
-	| { kind: "refused"; code: string };
+	| { type: "refused"; code: string };
 
 export interface SendInput {
 	paymentIntentId: string;
@@ -73,7 +73,7 @@ export interface SendInput {
 }
 
 export type SendResult = StartResult<{
-	kind: "started";
+	type: "started";
 	providerReference: string;
 	providerFacts?: Facts;
 }>;
@@ -124,8 +124,8 @@ export type RefundDestinationRefusal =
 	| "look_alike";
 
 export type RefundDestinationCheck =
-	| { kind: "accepted"; address: string; matchesPayer: boolean }
-	| { kind: "refused"; reason: RefundDestinationRefusal };
+	| { type: "accepted"; address: string; matchesPayer: boolean }
+	| { type: "refused"; reason: RefundDestinationRefusal };
 
 export interface RefundDestinationInput {
 	network: string;
@@ -164,7 +164,7 @@ export interface InboundResponse {
 
 export type InboundResult =
 	| {
-			kind: "accepted";
+			type: "accepted";
 			eventId: string | null;
 			providerCode: string | null;
 			facts: readonly ProviderFact[];
@@ -172,12 +172,12 @@ export type InboundResult =
 			response?: InboundResponse;
 	  }
 	| {
-			kind: "ignored";
+			type: "ignored";
 			reason: "not_for_this_account" | "duplicate";
 			response?: InboundResponse;
 	  }
 	| {
-			kind: "unreadable";
+			type: "unreadable";
 			code: "BODY_NOT_JSON" | "BODY_SCHEMA_MISMATCH";
 			detail: string;
 			bodyBytes: number;
@@ -250,7 +250,7 @@ export interface RefundStartInput {
 }
 
 export type RefundStartResult = StartResult<{
-	kind: "started";
+	type: "started";
 	providerRefundReference: string | null;
 }>;
 
@@ -282,7 +282,7 @@ export interface PayoutStartInput {
 }
 
 export type PayoutStartResult = StartResult<{
-	kind: "started";
+	type: "started";
 	providerPayoutReference: string | null;
 }>;
 
@@ -311,7 +311,7 @@ export interface BalanceRequestInput {
 }
 
 export type BalanceRequestResult = StartResult<{
-	kind: "started";
+	type: "started";
 	reference: string;
 	providerReference: string;
 }>;
@@ -455,9 +455,9 @@ export interface X402RequirementsInput {
 }
 
 export type X402RequirementsResult =
-	| { kind: "required"; requirements: X402Requirements }
+	| { type: "required"; requirements: X402Requirements }
 	| {
-			kind: "refused";
+			type: "refused";
 			code:
 				| "PAYMENT_METHOD_NOT_SUPPORTED_FOR_INVOICE"
 				| "INVALID_AMOUNT"
@@ -501,14 +501,14 @@ export type X402InspectRefusal =
 
 export type X402InspectResult =
 	| {
-			kind: "accepted";
+			type: "accepted";
 			payer: string;
 			nonce: string;
 			validAfter: Date;
 			validBefore: Date;
 			matchKey: string;
 	  }
-	| { kind: "refused"; code: X402InspectRefusal };
+	| { type: "refused"; code: X402InspectRefusal };
 
 export interface AuthorizationStateInput {
 	network: string;

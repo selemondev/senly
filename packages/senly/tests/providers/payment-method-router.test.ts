@@ -79,7 +79,7 @@ const callback = (path: string): InboundRoute => ({
 	method: "POST",
 	path,
 	network: "mpesa",
-	handle: async () => ({ kind: "ignored", reason: "duplicate" }),
+	handle: async () => ({ type: "ignored", reason: "duplicate" }),
 });
 
 const unusedPort = (): never => {

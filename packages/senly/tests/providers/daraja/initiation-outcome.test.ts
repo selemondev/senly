@@ -53,7 +53,7 @@ describe("an STK push answered by a documented refusal", () => {
 			const { send, posts } = await initiation(() =>
 				Response.json({ errorCode, errorMessage }, { status }),
 			);
-			expect(await send()).toEqual({ kind: "refused", providerCode });
+			expect(await send()).toEqual({ type: "refused", providerCode });
 			expect(posts).toHaveLength(1);
 		},
 	);
@@ -88,7 +88,7 @@ describe("ambiguous responses after dispatch", () => {
 			const { send, posts } = await initiation(() =>
 				Response.json({ errorCode, errorMessage }, { status }),
 			);
-			expect(await send()).toEqual({ kind: "outcome_unknown" });
+			expect(await send()).toEqual({ type: "outcome_unknown" });
 			const challenge =
 				status === 401 ||
 				errorCode === "404.001.03" ||
@@ -113,7 +113,7 @@ describe("ambiguous responses after dispatch", () => {
 			const { reverse, posts } = await initiation(() =>
 				Response.json({ errorCode, errorMessage: "Rejected" }, { status }),
 			);
-			expect(await reverse()).toEqual({ kind: "outcome_unknown" });
+			expect(await reverse()).toEqual({ type: "outcome_unknown" });
 			expect(posts).toEqual(["/mpesa/reversal/v1/request"]);
 		},
 	);
@@ -133,7 +133,7 @@ describe("ambiguous responses after dispatch", () => {
 		const { send, posts } = await initiation(() => {
 			throw cause;
 		});
-		expect(await send()).toEqual({ kind: "outcome_unknown" });
+		expect(await send()).toEqual({ type: "outcome_unknown" });
 		expect(posts).toHaveLength(1);
 	});
 
@@ -146,7 +146,7 @@ describe("ambiguous responses after dispatch", () => {
 		],
 	] as const)("%s cannot prove rejection", async (_, body) => {
 		const { send, posts } = await initiation(() => new Response(body));
-		expect(await send()).toEqual({ kind: "outcome_unknown" });
+		expect(await send()).toEqual({ type: "outcome_unknown" });
 		expect(posts).toHaveLength(1);
 	});
 });
@@ -162,11 +162,11 @@ describe("failures before dispatch", () => {
 			);
 		});
 		expect(await prompt("pi1")).toEqual({
-			kind: "not_sent",
+			type: "not_sent",
 			reason: "request_not_sent",
 		});
 		expect(await reverse()).toEqual({
-			kind: "not_sent",
+			type: "not_sent",
 			reason: "request_not_sent",
 		});
 		expect(requests).toEqual(["/oauth/v1/generate"]);

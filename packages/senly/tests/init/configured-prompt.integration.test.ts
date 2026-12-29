@@ -118,7 +118,7 @@ describe.skipIf(skip !== null)(
 						amountStep: { KES: 100 },
 					},
 				},
-				callbacks: { event: { kind: "event", path: "/event", method: "POST" } },
+				callbacks: { event: { type: "event", path: "/event", method: "POST" } },
 				create() {
 					return {
 						account: "merchant-account",
@@ -126,7 +126,7 @@ describe.skipIf(skip !== null)(
 							amountStep: { KES: 2 },
 							async send(input) {
 								refunds.push(input);
-								return { kind: "started", providerReference: "return-1" };
+								return { type: "started", providerReference: "return-1" };
 							},
 							async query({ reference }) {
 								return {
@@ -142,16 +142,16 @@ describe.skipIf(skip !== null)(
 							},
 						},
 						preparePayer: ({ payer }) => ({
-							kind: "ready",
+							type: "ready",
 							payer: { phone: payer.phone?.slice(1) },
 						}),
 						collect: {
 							async send(input) {
 								sends.push(input);
 								if (refuseFirst && sends.length === 1)
-									return { kind: "refused", providerCode: "declined" };
+									return { type: "refused", providerCode: "declined" };
 								return {
-									kind: "started",
+									type: "started",
 									providerReference: "payment-1",
 									evidence: "private-ticket",
 									nextAction: {

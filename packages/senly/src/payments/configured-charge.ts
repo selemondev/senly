@@ -358,15 +358,15 @@ async function recordClosedSend(
 				[current.status],
 				{
 					status: current.status,
-					next_check_at: reply.kind === "started" ? realClock.now() : null,
-					...(reply.kind === "started" && {
+					next_check_at: reply.type === "started" ? realClock.now() : null,
+					...(reply.type === "started" && {
 						provider_reference: reply.providerReference,
 						raw: {
 							...rawPayloadSchema.parse(current.raw),
 							...sealCharge(ctx, { ...state, evidence: reply.evidence }),
 						},
 					}),
-					...(reply.kind === "started" || reply.kind === "outcome_unknown"
+					...(reply.type === "started" || reply.type === "outcome_unknown"
 						? {
 								reconciliation_required_at:
 									current.reconciliation_required_at ?? realClock.now(),
@@ -409,9 +409,9 @@ export async function sendCharge(
 			state.charge,
 			signal ? AbortSignal.any([signal, timeout]) : timeout,
 		)
-		.catch(() => ({ kind: "outcome_unknown" as const }));
+		.catch(() => ({ type: "outcome_unknown" as const }));
 	const saved = await saveSendReply(ctx, attempt, state, sent);
-	return { attempt: saved, outcome: sent.kind };
+	return { attempt: saved, outcome: sent.type };
 }
 
 async function saveSendReply(
@@ -422,10 +422,10 @@ async function saveSendReply(
 ) {
 	const { charge } = state;
 	try {
-		switch (sent.kind) {
+		switch (sent.type) {
 			case "refused":
 			case "not_sent": {
-				const reason = sent.kind === "refused" ? sent.error : undefined;
+				const reason = sent.type === "refused" ? sent.error : undefined;
 				const failed = await failCharge(ctx, attempt, state.sessionId, reason);
 				if (failed.status === "SUPERSEDED")
 					return recordClosedSend(ctx, attempt, sent);

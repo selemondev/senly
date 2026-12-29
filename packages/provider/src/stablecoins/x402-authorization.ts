@@ -59,20 +59,20 @@ export const createX402Authorization = (input: {
 		);
 		if (entry === undefined) {
 			return {
-				kind: "refused",
+				type: "refused",
 				code: "PAYMENT_METHOD_NOT_SUPPORTED_FOR_INVOICE",
 			};
 		}
 		const { configured, asset } = entry;
 		const baseUnits = amount * 10n ** BigInt(asset.decimals - 2);
 		if (amount <= 0n || baseUnits < asset.x402.min) {
-			return { kind: "refused", code: "INVALID_AMOUNT" };
+			return { type: "refused", code: "INVALID_AMOUNT" };
 		}
 		if (baseUnits > asset.x402.max) {
-			return { kind: "refused", code: "PAYMENT_AMOUNT_EXCEEDS_LIMIT" };
+			return { type: "refused", code: "PAYMENT_AMOUNT_EXCEEDS_LIMIT" };
 		}
 		return {
-			kind: "required",
+			type: "required",
 			requirements: {
 				scheme: "exact",
 				network: x402NetworkOf(asset),
@@ -91,8 +91,8 @@ export const createX402Authorization = (input: {
 		now,
 	): X402InspectResult => {
 		const refuse = (
-			code: Extract<X402InspectResult, { kind: "refused" }>["code"],
-		): X402InspectResult => ({ kind: "refused", code });
+			code: Extract<X402InspectResult, { type: "refused" }>["code"],
+		): X402InspectResult => ({ type: "refused", code });
 		const networkEntries = entries.filter(
 			({ asset }) => x402NetworkOf(asset) === expected.network,
 		);
@@ -154,7 +154,7 @@ export const createX402Authorization = (input: {
 		if (validBefore <= nowSeconds) return refuse("X402_EXPIRED");
 		const nonce = authorization.nonce.toLowerCase();
 		return {
-			kind: "accepted",
+			type: "accepted",
 			payer,
 			nonce,
 			validAfter: new Date(Number(validAfter) * 1000),

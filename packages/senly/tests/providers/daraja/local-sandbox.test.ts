@@ -127,12 +127,12 @@ describe("Senly's Daraja client against the local sandbox", () => {
 				idempotencyKey: "once",
 				payer: { phone: "0708000001" },
 			});
-			if (plan.kind !== "ready") throw new Error("Expected a payment attempt");
+			if (plan.type !== "ready") throw new Error("Expected a payment attempt");
 			const sent = await registry.payments.collect(
 				plan.attempt,
 				NO_CANCEL.signal,
 			);
-			if (sent.kind !== "started" || !sent.evidence)
+			if (sent.type !== "started" || !sent.evidence)
 				throw new Error("Expected a prompt");
 			await sandbox.sandbox.callbacksSettled();
 			const [callback] = received;
@@ -150,7 +150,7 @@ describe("Senly's Daraja client against the local sandbox", () => {
 				},
 				NO_CANCEL.signal,
 			);
-			if (event.kind !== "event" || !event.event.evidence)
+			if (event.type !== "event" || !event.event.evidence)
 				throw new Error("Expected callback evidence");
 			expect(
 				await registry.payments.query(

@@ -10,25 +10,25 @@ import { readFact } from "./operations";
 import { isText } from "./validation";
 
 export type CallbackRelayPolicies<R extends CallbackRoutes> = {
-	readonly [Name in keyof R]?: CallbackRelayByKind[R[Name]["kind"]];
+	readonly [Name in keyof R]?: CallbackRelayByKind[R[Name]["type"]];
 };
 
 export type CallbackRoute =
 	| {
-			readonly kind: "event";
+			readonly type: "event";
 			readonly relay?: CallbackRelayByKind["event"];
 			readonly method: "POST";
 			readonly path: string;
 			readonly automatic?: true;
 	  }
 	| {
-			readonly kind: "validation";
+			readonly type: "validation";
 			readonly relay?: CallbackRelayByKind["validation"];
 			readonly method: "POST";
 			readonly path: string;
 	  }
 	| {
-			readonly kind: "return";
+			readonly type: "return";
 			readonly method: "GET";
 			readonly path: string;
 			readonly relay?: CallbackRelayByKind["return"];
@@ -66,20 +66,20 @@ type Handlers = {
 };
 
 export type CallbackHandlers<R extends CallbackRoutes> = {
-	readonly [Name in keyof R]: Handlers[R[Name]["kind"]];
+	readonly [Name in keyof R]: Handlers[R[Name]["type"]];
 };
 
 export type CallbackResult =
-	| ({ kind: "event" } & CallbackEvent)
-	| { kind: "return"; response: Response }
-	| { kind: "validation"; response: Response }
-	| { kind: "untrusted" };
+	| ({ type: "event" } & CallbackEvent)
+	| { type: "return"; response: Response }
+	| { type: "validation"; response: Response }
+	| { type: "untrusted" };
 
 export interface BoundCallback {
 	readonly name: string;
 	readonly relay: CallbackRelayPolicy;
 	readonly method: CallbackRoute["method"];
-	readonly kind: CallbackRoute["kind"];
+	readonly type: CallbackRoute["type"];
 	readonly url: string;
 	readonly dispatch: (
 		request: CallbackRequest,
@@ -108,8 +108,8 @@ export function defineCallback<const Route extends CallbackRoute>(
 		!isText(route.path) ||
 		!PATH.test(route.path) ||
 		!(
-			(route.kind === "return" && route.method === "GET") ||
-			((route.kind === "event" || route.kind === "validation") &&
+			(route.type === "return" && route.method === "GET") ||
+			((route.type === "event" || route.type === "validation") &&
 				route.method === "POST")
 		)
 	) {
@@ -117,7 +117,7 @@ export function defineCallback<const Route extends CallbackRoute>(
 			"Use GET for a browser return and POST for an event or validation. A callback path must start with / and contain only literal path segments.",
 		);
 	}
-	if (route.relay !== undefined) resolveCallbackRelay(route.kind, route.relay);
+	if (route.relay !== undefined) resolveCallbackRelay(route.type, route.relay);
 	return route;
 }
 
@@ -156,7 +156,7 @@ function snapshot(request: CallbackRequest): CallbackRequest {
 
 function bindCallback(
 	name: string,
-	{ method, kind }: CallbackRoute,
+	{ method, type }: CallbackRoute,
 	url: string,
 	handler: Handlers[keyof Handlers] | undefined,
 	relay?: CallbackRelayPolicy,
@@ -167,24 +167,24 @@ function bindCallback(
 	if (!(handle instanceof Function)) {
 		throw new TypeError(`Missing handler for callback "${name}".`);
 	}
-	if (kind !== "return" && !(verify instanceof Function)) {
+	if (type !== "return" && !(verify instanceof Function)) {
 		throw new TypeError(`Missing verifier for callback "${name}".`);
 	}
 	const dispatch: BoundCallback["dispatch"] = async (request, signal) => {
 		signal.throwIfAborted();
 		const received = snapshot(request);
-		if (kind !== "return") {
+		if (type !== "return") {
 			const trusted = await verify?.call(handler, snapshot(received), signal);
 			signal.throwIfAborted();
-			if (trusted !== true) return { kind: "untrusted" };
+			if (trusted !== true) return { type: "untrusted" };
 		}
 		const result = await handle.call(handler, received, signal);
 		signal.throwIfAborted();
-		if (kind !== "event") {
+		if (type !== "event") {
 			if (!(result instanceof Response)) {
 				throw new TypeError(`Callback "${name}" must return a Response.`);
 			}
-			return { kind, response: result };
+			return { type, response: result };
 		}
 		if (result instanceof Response)
 			throw new TypeError(`Invalid event from callback "${name}".`);
@@ -199,7 +199,7 @@ function bindCallback(
 			throw new TypeError(`Invalid event from callback "${name}".`);
 		}
 		return {
-			kind,
+			type,
 			response,
 			facts: Array.from(facts, readFact),
 			eventId,
@@ -207,8 +207,8 @@ function bindCallback(
 			evidence,
 		};
 	};
-	const policy = resolveCallbackRelay(kind, relay);
-	return Object.freeze({ name, method, kind, url, dispatch, relay: policy });
+	const policy = resolveCallbackRelay(type, relay);
+	return Object.freeze({ name, method, type, url, dispatch, relay: policy });
 }
 
 export function providerCallbackRoutes<const R extends CallbackRoutes>(

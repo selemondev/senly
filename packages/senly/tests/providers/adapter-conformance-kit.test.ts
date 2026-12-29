@@ -149,7 +149,7 @@ describe("configured provider conformance kit", () => {
 						...provider,
 						refund: {
 							...provider.refund!,
-							send: async () => ({ kind: "refused", providerCode: "99999" }),
+							send: async () => ({ type: "refused", providerCode: "99999" }),
 						},
 					}),
 				},

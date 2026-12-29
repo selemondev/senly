@@ -47,7 +47,7 @@ describe("Daraja C2B validation amounts", () => {
 			const result = await provider.callbacks
 				.find((c) => c.name === "c2bValidation")!
 				.dispatch(request(amount, reference), signal);
-			if (result.kind !== "validation")
+			if (result.type !== "validation")
 				throw new Error("Expected a validation response");
 			expect(await result.response.json()).toEqual({
 				ResultCode: "0",
@@ -65,7 +65,7 @@ describe("Daraja C2B validation amounts", () => {
 			const validation = await provider.callbacks
 				.find((c) => c.name === "c2bValidation")!
 				.dispatch(request(amount), signal);
-			if (validation.kind !== "validation")
+			if (validation.type !== "validation")
 				throw new Error("Expected a validation response");
 			expect(await validation.response.json()).toEqual({
 				ResultCode: "C2B00013",
@@ -76,10 +76,10 @@ describe("Daraja C2B validation amounts", () => {
 					.find((c) => c.name === "c2bConfirmation")!
 					.dispatch(request(amount), signal),
 			).toMatchObject({
-				kind: "event",
+				type: "event",
 				facts: [
 					{
-						kind: "transfer",
+						type: "transfer",
 						trust: "seen",
 						reference: "INV-000101",
 						value: { baseUnits, currency: "KES", decimals: 2 },

@@ -2396,7 +2396,7 @@ describe("TransferFact keying by (transaction, origin) and quiet low_value recei
 		const blockHash = `0x${"dd".repeat(32)}`;
 
 		const factA: TransferFact = {
-			kind: "transfer",
+			type: "transfer",
 			transaction: txHash,
 			origin: { source: 0, sources: 1, blockId: blockHash, eventIndex: 0 },
 			network: "base",

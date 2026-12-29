@@ -90,19 +90,19 @@ export const lateTransferAdapter = (transfer: {
 	collect: {
 		normalizePayer: (_network, value) => value,
 		prepare: ({ expectedAmount }) => ({
-			kind: "prepared",
+			type: "prepared",
 			amount: expectedAmount,
 			account: RECEIVING,
 			matchKeys: [],
 			nextAction: { type: "approve_on_phone" },
 		}),
-		send: async () => ({ kind: "started", providerReference: "unused" }),
+		send: async () => ({ type: "started", providerReference: "unused" }),
 		query: async () => ({ status: "pending", raw: {} }),
 		lookup: async () => ({
 			status: "final",
 			transfers: [
 				{
-					kind: "transfer",
+					type: "transfer",
 					transaction: transfer.transaction,
 					origin: null,
 					receipt: transfer.transaction,

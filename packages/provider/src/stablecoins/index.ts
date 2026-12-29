@@ -34,7 +34,7 @@ const hasChangedAccount = (
 		(network) =>
 			network.state === "account_pending" &&
 			network.reasons.some(
-				(reason) => reason.kind === "receiving_account_changed",
+				(reason) => reason.type === "receiving_account_changed",
 			),
 	) ?? false;
 
@@ -174,7 +174,7 @@ export const createConfiguredStablecoinAdapters = async (input: {
 			(network) =>
 				network.state === "account_pending" &&
 				network.reasons.some(
-					(reason) => reason.kind === "receiving_account_changed",
+					(reason) => reason.type === "receiving_account_changed",
 				),
 		) ?? false;
 

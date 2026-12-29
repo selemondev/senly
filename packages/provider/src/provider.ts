@@ -69,17 +69,17 @@ export type ProviderFunding = Readonly<
 >;
 
 type EventNames<R extends CallbackRoutes> = {
-	[K in keyof R]: "event" extends R[K]["kind"] ? Exclude<K, ""> : never;
+	[K in keyof R]: "event" extends R[K]["type"] ? Exclude<K, ""> : never;
 }[keyof R] &
 	string;
 
 interface ProviderRuntime<R extends CallbackRoutes = CallbackRoutes> {
-	readonly funding?: "event" extends R[keyof R]["kind"]
+	readonly funding?: "event" extends R[keyof R]["type"]
 		? ProviderFunding
 		: never;
 	readonly relay?: CallbackRelayPolicies<R>;
 	readonly account?: string;
-	readonly maintenance?: "event" extends R[keyof R]["kind"]
+	readonly maintenance?: "event" extends R[keyof R]["type"]
 		? MaintenancePorts<EventNames<R>>
 		: MaintenancePorts<never> & { balance?: never };
 	readonly splitPayout?: SplitPayoutFactory;
@@ -463,7 +463,7 @@ export function definePaymentProvider<
 	);
 	if (
 		Object.values(methods).some((method) => method.flow === "PUSH_PROMPT") &&
-		!Object.values(callbacks).some((route) => route.kind === "event")
+		!Object.values(callbacks).some((route) => route.type === "event")
 	) {
 		throw new TypeError("Phone prompts require a verified event callback.");
 	}

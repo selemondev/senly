@@ -576,7 +576,7 @@ type NetworkReport = ProvidersReport["providers"][number]["networks"][number];
 type NetworkReason = NetworkReport["reasons"][number];
 
 const reasonText = (reason: NetworkReason): string => {
-	switch (reason.kind) {
+	switch (reason.type) {
 		case "missing_variable":
 			return `${[reason.variable, ...(reason.alternatives ?? [])].join(" or ")} is missing`;
 		case "invalid_variable":
@@ -596,9 +596,9 @@ const reasonText = (reason: NetworkReason): string => {
 
 const reasonVariables = (reasons: readonly NetworkReason[]): string[] =>
 	reasons.flatMap((reason) =>
-		reason.kind === "missing_variable"
+		reason.type === "missing_variable"
 			? [reason.variable, ...(reason.alternatives ?? [])]
-			: reason.kind === "invalid_variable"
+			: reason.type === "invalid_variable"
 				? [reason.variable]
 				: [],
 	);
@@ -640,7 +640,7 @@ export const requireProjectPackages = (
 		const missing = provider.packages.filter((entry) => !resolves(entry.name));
 		if (!missing.length) return provider;
 		const reasons = missing.map(({ name }) => ({
-			kind: "missing_package" as const,
+			type: "missing_package" as const,
 			package: name,
 			install: {
 				...new OptionalPackageMissingError(name, provider.name).installCommands,
@@ -714,7 +714,7 @@ export const checkProviderReport = (
 					: `${provider.name} ${network.name}`;
 			if (network.state !== "active" && network.state !== "unset") {
 				const install = network.reasons.flatMap((reason) =>
-					reason.kind === "missing_package"
+					reason.type === "missing_package"
 						? [reason.install[invokingRunner() ?? "npm"]]
 						: [],
 				);
@@ -983,7 +983,7 @@ export const checkX402 = async (input: {
 	const fixUrl = `set ${X402_FACILITATOR_URL_VARIABLE} to the facilitator's https URL, then rerun ${rerun()}`;
 	if (settings.state === "invalid") {
 		if (
-			settings.issue.kind === "invalid_variable" &&
+			settings.issue.type === "invalid_variable" &&
 			settings.issue.code === "X402_FACILITATOR_TOKEN_INVALID"
 		) {
 			return {
@@ -998,7 +998,7 @@ export const checkX402 = async (input: {
 			id: "x402",
 			status: "fail",
 			message:
-				settings.issue.kind !== "invalid_variable"
+				settings.issue.type !== "invalid_variable"
 					? `${X402_FACILITATOR_URL_VARIABLE} is invalid`
 					: settings.issue.code === "X402_FACILITATOR_URL_NOT_HTTPS"
 						? `${X402_FACILITATOR_URL_VARIABLE} must use https outside development and test`

@@ -28,7 +28,7 @@ interface TransferConnection extends Pick<
 }
 
 export interface TransferProvider {
-	readonly kind: "transfer";
+	readonly type: "transfer";
 	readonly id: string;
 	readonly name: string;
 	readonly config: ProviderConfig;
@@ -93,13 +93,13 @@ export function defineTransferProvider(
 		const touched = networks.filter((network) => network.state !== "unset");
 		const missing = (touched.length ? touched : networks).flatMap((network) =>
 			network.reasons.flatMap((reason) =>
-				reason.kind === "missing_variable" ? [reason.variable] : [],
+				reason.type === "missing_variable" ? [reason.variable] : [],
 			),
 		);
 		return { missing, report };
 	}
 	return Object.freeze({
-		kind: "transfer" as const,
+		type: "transfer" as const,
 		id: catalog.key,
 		name: catalog.name,
 		config,

@@ -181,7 +181,7 @@ export const parseWatchOnlyEvmNetworks = (
 		if (
 			networkReport.state !== "account_pending" ||
 			!networkReport.reasons.some(
-				(reason) => reason.kind === "receiving_account_changed",
+				(reason) => reason.type === "receiving_account_changed",
 			)
 		) {
 			continue;

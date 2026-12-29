@@ -23,7 +23,7 @@ test.each(["+254202345678", "25471***5678", "2547"])(
 			payer: { phone },
 		});
 		expect(result).toMatchObject({
-			kind: "refused",
+			type: "refused",
 			error: { code: "invalid_phone_number" },
 		});
 	},

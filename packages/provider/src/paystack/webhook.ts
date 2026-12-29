@@ -7,7 +7,7 @@ import { parsePayload, refundReference } from "./payload";
 
 export const routes = {
 	webhook: {
-		kind: "event",
+		type: "event",
 		method: "POST",
 		path: "/webhook",
 		relay: { delivery: "forward" },
@@ -104,7 +104,7 @@ export function paystackCallbacks(
 						response,
 						eventId: event + ":" + reference,
 						reference,
-						facts: [{ kind: "refund_hint", providerReference: reference }],
+						facts: [{ type: "refund_hint", providerReference: reference }],
 					};
 				}
 				const parsed = charge.safeParse(payload);
@@ -120,7 +120,7 @@ export function paystackCallbacks(
 					response,
 					eventId: "charge.success:" + reference,
 					reference,
-					facts: [{ kind: "attempt_hint", providerReference: reference }],
+					facts: [{ type: "attempt_hint", providerReference: reference }],
 				};
 			},
 		},

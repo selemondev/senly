@@ -118,10 +118,10 @@ const fakeAdapter = () => {
 	const ports = {
 		describe: vi.fn(() => description),
 		normalizePayer: vi.fn((_network: string, value: string) => value.trim()),
-		prepare: vi.fn(() => ({ kind: "refused" as const, code: "unsupported" })),
+		prepare: vi.fn(() => ({ type: "refused" as const, code: "unsupported" })),
 		send: vi.fn(
 			async (_input: SendInput, _signal: AbortSignal): Promise<SendResult> => ({
-				kind: "started",
+				type: "started",
 				providerReference: "ws_1",
 			}),
 		),
@@ -148,7 +148,7 @@ const fakeAdapter = () => {
 				_request: InboundRequest,
 				_signal: AbortSignal,
 			): Promise<InboundResult> => ({
-				kind: "accepted",
+				type: "accepted",
 				eventId: null,
 				providerCode: null,
 				facts: [],
@@ -179,7 +179,7 @@ const fakeAdapter = () => {
 				_input: RefundStartInput,
 				_signal: AbortSignal,
 			): Promise<RefundStartResult> => ({
-				kind: "started",
+				type: "started",
 				providerRefundReference: null,
 			}),
 		),
@@ -194,7 +194,7 @@ const fakeAdapter = () => {
 				_input: PayoutStartInput,
 				_signal: AbortSignal,
 			): Promise<PayoutStartResult> => ({
-				kind: "started",
+				type: "started",
 				providerPayoutReference: null,
 			}),
 		),
@@ -209,7 +209,7 @@ const fakeAdapter = () => {
 				_input: BalanceRequestInput,
 				_signal: AbortSignal,
 			): Promise<BalanceRequestResult> => ({
-				kind: "started",
+				type: "started",
 				reference: "request",
 				providerReference: "answer",
 			}),
@@ -337,7 +337,7 @@ describe("describe, normalizePayer and prepare", () => {
 				offset: 0n,
 				entropy: new Uint8Array(32),
 			}),
-		).toEqual({ kind: "refused", code: "unsupported" });
+		).toEqual({ type: "refused", code: "unsupported" });
 		expect(ports.describe).toHaveBeenCalledTimes(1);
 		expect(ports.normalizePayer).toHaveBeenCalledTimes(1);
 		expect(ports.prepare).toHaveBeenCalledTimes(1);
@@ -406,12 +406,12 @@ describe("timeouts", () => {
 		const pending = calls.send(sendInput);
 		await vi.advanceTimersByTimeAsync(30_000);
 		await expect(pending).resolves.toEqual({
-			kind: "outcome_unknown",
+			type: "outcome_unknown",
 			failure: { kind: "timeout" },
 		});
 		expect(seen?.aborted).toBe(true);
 		await expect(calls.send(sendInput)).resolves.toMatchObject({
-			kind: "started",
+			type: "started",
 		});
 		calls.shutdown();
 		expect(vi.getTimerCount()).toBe(0);
@@ -519,7 +519,7 @@ describe("send, refund.start, payout.start and balance.request", () => {
 		const calls = callsFor(adapter);
 
 		await expect(calls.send(sendInput)).resolves.toEqual({
-			kind: "outcome_unknown",
+			type: "outcome_unknown",
 			failure: { kind: "defect", errorClass: "TypeError" },
 		});
 		expect(ports.send).toHaveBeenCalledTimes(1);
@@ -540,7 +540,7 @@ describe("send, refund.start, payout.start and balance.request", () => {
 		await vi.advanceTimersByTimeAsync(10);
 		caller.abort();
 		await expect(settled(pending)).resolves.toEqual({
-			kind: "outcome_unknown",
+			type: "outcome_unknown",
 			failure: { kind: "aborted" },
 		});
 		expect(ports.send).toHaveBeenCalledTimes(1);
@@ -562,12 +562,12 @@ describe("send, refund.start, payout.start and balance.request", () => {
 		await vi.advanceTimersByTimeAsync(10);
 		caller.abort();
 		await expect(probe).resolves.toEqual({
-			kind: "outcome_unknown",
+			type: "outcome_unknown",
 			failure: { kind: "aborted" },
 		});
 		expect(breaker.opened).toBe(true);
 		await expect(calls.send(sendInput)).resolves.toEqual({
-			kind: "not_sent",
+			type: "not_sent",
 			reason: "breaker_open",
 		});
 		expect(ports.send).toHaveBeenCalledTimes(1);
@@ -581,7 +581,7 @@ describe("send, refund.start, payout.start and balance.request", () => {
 		});
 
 		await expect(calls.send(sendInput)).resolves.toEqual({
-			kind: "outcome_unknown",
+			type: "outcome_unknown",
 			failure: { kind: "defect", errorClass: "Error" },
 		});
 		expect(ports.send).toHaveBeenCalledTimes(1);
@@ -593,7 +593,7 @@ describe("send, refund.start, payout.start and balance.request", () => {
 		const calls = callsFor(adapter);
 
 		await expect(calls.send(sendInput)).resolves.toEqual({
-			kind: "outcome_unknown",
+			type: "outcome_unknown",
 			failure: { kind: "defect", errorClass: "null" },
 		});
 	});
@@ -604,7 +604,7 @@ describe("send, refund.start, payout.start and balance.request", () => {
 		const calls = callsFor(adapter);
 
 		await expect(settled(calls.send(sendInput))).resolves.toEqual({
-			kind: "outcome_unknown",
+			type: "outcome_unknown",
 			failure: { kind: "timeout" },
 		});
 		expect(ports.send).toHaveBeenCalledTimes(1);
@@ -621,7 +621,7 @@ describe("send, refund.start, payout.start and balance.request", () => {
 		await vi.advanceTimersByTimeAsync(10);
 		shutdown.abort();
 		await expect(pending).resolves.toEqual({
-			kind: "outcome_unknown",
+			type: "outcome_unknown",
 			failure: { kind: "aborted" },
 		});
 		expect(ports.send).toHaveBeenCalledTimes(1);
@@ -629,11 +629,11 @@ describe("send, refund.start, payout.start and balance.request", () => {
 
 	test("an adapter's own outcome_unknown is passed through", async () => {
 		const { adapter, ports } = fakeAdapter();
-		ports.send.mockResolvedValue({ kind: "outcome_unknown" });
+		ports.send.mockResolvedValue({ type: "outcome_unknown" });
 		const calls = callsFor(adapter);
 
 		await expect(calls.send(sendInput)).resolves.toEqual({
-			kind: "outcome_unknown",
+			type: "outcome_unknown",
 			failure: null,
 		});
 		expect(ports.send).toHaveBeenCalledTimes(1);
@@ -646,12 +646,12 @@ describe("send, refund.start, payout.start and balance.request", () => {
 		aborted.abort();
 
 		await expect(calls.send(sendInput, aborted.signal)).resolves.toEqual({
-			kind: "not_sent",
+			type: "not_sent",
 			reason: "aborted",
 		});
 		calls.breaker("mpesa").open();
 		await expect(calls.send(sendInput)).resolves.toEqual({
-			kind: "not_sent",
+			type: "not_sent",
 			reason: "breaker_open",
 		});
 		expect(ports.send).not.toHaveBeenCalled();
@@ -663,12 +663,12 @@ describe("send, refund.start, payout.start and balance.request", () => {
 
 		calls.breaker("mpesa").open();
 		await expect(calls.send(sendInput)).resolves.toEqual({
-			kind: "not_sent",
+			type: "not_sent",
 			reason: "breaker_open",
 		});
 		const airtel = { ...sendInput, network: "airtel:ke" };
 		await expect(calls.send(airtel)).resolves.toEqual({
-			kind: "started",
+			type: "started",
 			providerReference: "ws_1",
 		});
 		expect(ports.send).toHaveBeenCalledTimes(1);
@@ -705,7 +705,7 @@ describe("send, refund.start, payout.start and balance.request", () => {
 				payer: null,
 			}),
 		).resolves.toEqual({
-			kind: "outcome_unknown",
+			type: "outcome_unknown",
 			failure: { kind: "unavailable", source: null, retryAfterMs: 5 },
 		});
 		await expect(
@@ -718,7 +718,7 @@ describe("send, refund.start, payout.start and balance.request", () => {
 				recipient: "254708000001",
 			}),
 		).resolves.toEqual({
-			kind: "outcome_unknown",
+			type: "outcome_unknown",
 			failure: { kind: "defect", errorClass: "RangeError" },
 		});
 		await expect(
@@ -728,7 +728,7 @@ describe("send, refund.start, payout.start and balance.request", () => {
 				purpose: "collect",
 			}),
 		).resolves.toEqual({
-			kind: "outcome_unknown",
+			type: "outcome_unknown",
 			failure: { kind: "unavailable", source: null, retryAfterMs: null },
 		});
 		expect(ports.refundStart).toHaveBeenCalledTimes(1);

@@ -68,13 +68,13 @@ const loadPeers = async (entry: CatalogEntry): Promise<PeerResult> => {
 		} catch (error) {
 			if (error instanceof OptionalPackageMissingError) {
 				return {
-					kind: "missing_package",
+					type: "missing_package",
 					package: peer.name,
 					install: { ...error.installCommands },
 				};
 			}
 			return {
-				kind: "package_load_failed",
+				type: "package_load_failed",
 				package: peer.name,
 				errorClass:
 					error instanceof Error
@@ -83,7 +83,7 @@ const loadPeers = async (entry: CatalogEntry): Promise<PeerResult> => {
 			};
 		}
 	}
-	return { kind: "loaded" };
+	return { type: "loaded" };
 };
 
 export const loadProviders = async (input: {

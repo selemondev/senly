@@ -55,7 +55,7 @@ describe("DARAJA_CALLBACK_SOURCE_IPS", () => {
 
 			expect(darajaNetwork(env)?.reasons).toContainEqual(
 				expect.objectContaining({
-					kind: "invalid_variable",
+					type: "invalid_variable",
 					variable: "DARAJA_CALLBACK_SOURCE_IPS",
 					code: "DARAJA_CALLBACK_SOURCE_IPS_INVALID",
 				}),

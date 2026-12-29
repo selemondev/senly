@@ -410,9 +410,9 @@ const buildPluginContext = <Options extends SenlyOptions>(
 			const registry = ctx.paymentRegistry?.configured;
 			if (!registry) return [];
 			const sources = new Map(registry.sources.map((s) => [s.registration, s]));
-			return registry.callbacks.map(({ registration, kind, url, relay }) => {
+			return registry.callbacks.map(({ registration, type, url, relay }) => {
 				const { providerId, mode } = sources.get(registration)!;
-				return { providerId, mode, kind, url, relay };
+				return { providerId, mode, kind: type, url, relay };
 			});
 		},
 		get tunnelURL() {

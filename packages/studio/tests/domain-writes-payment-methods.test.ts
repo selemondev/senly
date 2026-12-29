@@ -881,7 +881,7 @@ describe.skipIf(writeSkip !== null)(
 							},
 						},
 						callbacks: {
-							event: { kind: "event", method: "POST", path: "/event" },
+							event: { type: "event", method: "POST", path: "/event" },
 						},
 						create() {
 							const account = "shop";

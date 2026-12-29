@@ -48,7 +48,7 @@ export async function requestProviderBalance(
 					},
 					signal,
 				);
-	if (result.kind === "refused") {
+	if (result.type === "refused") {
 		const reason =
 			"error" in result
 				? result.error
@@ -86,7 +86,7 @@ export async function requestProviderBalance(
 		};
 		throw error;
 	}
-	if (result.kind !== "started")
+	if (result.type !== "started")
 		throw new ApiError(
 			"The provider did not confirm the balance request.",
 			"PAYMENT_NETWORK_UNAVAILABLE",
