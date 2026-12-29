@@ -1,5 +1,7 @@
 import type { Currency, Money } from "@senly/shared";
 
+import type { SplitPayoutFactory } from "./payments/splits";
+
 export type { Currency, Money } from "@senly/shared";
 export type PaymentMoney = Money<Currency>;
 export type ProviderMode = "test" | "live";
@@ -37,26 +39,28 @@ export type PaymentMethod = {
 	readonly name: string;
 	readonly network?: string;
 	readonly asset?: string;
-	readonly decimals?: number;
 	readonly type: string;
 	readonly currencies: readonly [Currency, ...Currency[]];
 	readonly minimumAmount?: Readonly<Partial<Record<Currency, number>>>;
 	readonly maximumAmount?: Readonly<Partial<Record<Currency, number>>>;
-	/** Convert local mobile numbers to E.164 for a phone prompt. */
-	readonly normalizePhone?: (value: string) => string | null;
 	readonly amountStep?: Readonly<Partial<Record<Currency, number>>>;
 } & (
 	| {
 			readonly flow: "PUSH_PROMPT";
+			readonly normalizePhone?: (value: string) => string | null;
+			readonly decimals?: never;
 			/** Currency for a phone confirmation when this prompt supports several currencies. */
 			readonly confirmationCurrency?: Currency;
 			readonly simulation?: PromptSimulation;
 	  }
-	| {
-			readonly flow: "HOSTED" | "POPUP" | "PAYER_TRANSFER";
+	| ({
+			readonly normalizePhone?: never;
 			readonly confirmationCurrency?: never;
 			readonly simulation?: never;
-	  }
+	  } & (
+			| { readonly flow: "HOSTED" | "POPUP"; readonly decimals?: never }
+			| { readonly flow: "PAYER_TRANSFER"; readonly decimals?: number }
+	  ))
 );
 
 export type PaymentMethods = Readonly<Record<string, PaymentMethod>>;
@@ -265,11 +269,32 @@ export interface RefundPort extends OutboundPort<RefundInput> {
 }
 export type PayoutInput = OperationInput & { destination: string };
 
+export interface PayoutSettings {
+	readonly currencies: readonly Currency[];
+	readonly rules?: Readonly<
+		Partial<
+			Record<
+				Currency,
+				{
+					readonly step: number;
+					readonly min: number;
+					readonly max: number;
+				}
+			>
+		>
+	>;
+	normalizeRecipient?(value: string): string | null;
+	readonly splitPayout?: SplitPayoutFactory;
+}
+
+export type PayoutPort = OutboundPort<PayoutInput> &
+	(PayoutSettings | { readonly [K in keyof PayoutSettings]?: never });
+
 export interface ProviderOperations<Input = SendInput | CheckoutInput> {
 	collect?: Collection<Input>;
 	observe?: ObservePort;
 	refund?: RefundPort;
-	payout?: OutboundPort<PayoutInput>;
+	payout?: PayoutPort;
 }
 
 type MethodsFor<M extends PaymentMethods, F extends PaymentMethod["flow"]> = {

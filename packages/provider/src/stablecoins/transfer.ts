@@ -9,8 +9,12 @@ import type {
 	LoadedPeerModule,
 	ProvidersReport,
 } from "../configuration/catalog";
-import { configFields, type ProviderConfig } from "../configuration/fields";
-import type { ProviderConnection } from "../provider";
+import { configFields } from "../configuration/fields";
+import type {
+	Provider,
+	ProviderConnection,
+	ProviderInspection,
+} from "../provider";
 import type { PaymentProviderAdapter } from "./contract";
 import { networkAccess } from "./networks/settings";
 
@@ -28,21 +32,14 @@ interface TransferConnection extends Pick<
 	readonly watchOnly?: boolean;
 }
 
-export interface TransferProvider {
+export interface TransferProvider extends Provider<
+	TransferConnection,
+	PaymentProviderAdapter,
+	ProviderInspection & { readonly report: ProvidersReport },
+	[pins?: Pins]
+> {
 	readonly type: "transfer";
-	readonly id: string;
-	readonly name: string;
-	readonly config: ProviderConfig;
 	catalog(): CatalogEntry;
-	inspect(
-		readEnv?: ReadEnv,
-		mode?: InstanceMode,
-		pins?: Pins,
-	): {
-		readonly missing: readonly string[];
-		readonly report: ProvidersReport;
-	};
-	connect(input: TransferConnection): Promise<PaymentProviderAdapter>;
 	twin?(): Promise<PaymentProviderAdapter>;
 }
 
@@ -92,12 +89,16 @@ export function defineTransferProvider(
 		});
 		const networks = report.providers.flatMap((provider) => provider.networks);
 		const touched = networks.filter((network) => network.state !== "unset");
-		const missing = (touched.length ? touched : networks).flatMap((network) =>
-			network.reasons.flatMap((reason) =>
-				reason.type === "missing_variable" ? [reason.variable] : [],
-			),
+		const reasons = (touched.length ? touched : networks).flatMap(
+			(network) => network.reasons,
 		);
-		return { missing, report };
+		const missing = reasons.flatMap((reason) =>
+			reason.type === "missing_variable" ? [reason.variable] : [],
+		);
+		const invalid = reasons.filter(
+			(reason) => reason.type === "invalid_variable",
+		);
+		return { missing, ...(invalid.length && { invalid }), report };
 	}
 	return Object.freeze({
 		type: "transfer" as const,
@@ -111,7 +112,7 @@ export function defineTransferProvider(
 		},
 		async connect({ mode, readEnv, pins, now, watchOnly }: TransferConnection) {
 			const env = snapshot(readEnv);
-			const { report } = inspect(env, mode, pins);
+			const { report, invalid } = inspect(env, mode, pins);
 			if (
 				!report.providers.some((provider) =>
 					provider.networks.some(
@@ -120,13 +121,10 @@ export function defineTransferProvider(
 					),
 				)
 			) {
-				const issue = report.providers
-					.flatMap((entry) => entry.networks)
-					.flatMap((network) => network.reasons)
-					.find((reason) => reason.type === "invalid_variable");
+				const fix = invalid?.[0]?.fix;
 				throw new TypeError(
 					`No active ${catalog.name} payment networks in ${mode} mode.` +
-						(issue ? " " + issue.fix : ""),
+						(fix ? " " + fix : ""),
 				);
 			}
 			const peers = new Map<string, LoadedPeerModule>();

@@ -2,7 +2,6 @@ import { ApiError } from "@senly/errors";
 import { trimTrailing } from "@senly/shared";
 import { getEnvVar } from "@senly/std-env";
 
-import { readConfig } from "../../configuration/fields";
 import type {
 	PaymentProvider,
 	ProviderMode,
@@ -10,7 +9,11 @@ import type {
 } from "../../index";
 import { callbackBase, type ProviderRegistry } from "../../registry";
 import { configFields } from "../configuration/environment";
-import { openConnection, requiresHttps } from "../http/connection";
+import {
+	connectionEnv,
+	openConnection,
+	requiresHttps,
+} from "../http/connection";
 import { CALL_TIMEOUT_MS } from "../http/endpoint";
 import { PROVIDER_ID, localSandboxUrl } from "../protocol/settings";
 
@@ -155,7 +158,7 @@ export async function registerPaybillUrls({
 		throw new PaybillUrlError(
 			"Enable paybill callbacks with DARAJA_C2B_ENABLED=true before registration.",
 		);
-	const config = readConfig(configFields, readEnv).resolve();
+	const config = connectionEnv.read(readEnv, mode).resolve();
 	const connection = await provider.connect({
 		key,
 		baseURL: callbackBaseUrl,
@@ -165,7 +168,6 @@ export async function registerPaybillUrls({
 	try {
 		const { client, account } = openConnection(
 			config,
-			mode,
 			new URL(callbackBaseUrl),
 		);
 		const callback = (

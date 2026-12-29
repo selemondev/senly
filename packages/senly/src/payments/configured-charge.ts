@@ -1,5 +1,8 @@
-import { ApiError, paymentErrorFor } from "@senly/errors";
-import { ENVELOPE_ERROR_TYPE } from "@senly/errors/types";
+import {
+	ApiError,
+	customerPaymentMessage,
+	paymentErrorFor,
+} from "@senly/errors";
 import type {
 	Payments,
 	PreparedCharge,
@@ -50,7 +53,7 @@ import {
 	type PaymentProgressDetails,
 	type PaymentProgressType,
 } from "./progress-events";
-import { paymentErrorSource } from "./provider-errors";
+import { configuredFailure, paymentErrorSource } from "./provider-errors";
 export { isConfiguredCharge } from "./attempts/intent-provider-state";
 export const checkoutPaymentAction = z.discriminatedUnion("type", [
 	z.object({
@@ -184,13 +187,33 @@ export function chargeView(
 	if (attempt.status === "SUCCEEDED" || attempt.status === "SUCCEEDED_LATE")
 		return { status: "succeeded" };
 	if (!isLivePaymentAttempt(attempt)) {
-		const error = z.object({ code: z.string(), message: z.string() }).parse(
-			attempt.last_error ?? {
-				code: "PAYMENT_FAILED",
-				message: "This payment ended.",
+		const { data } = lastErrorSchema.safeParse(attempt.last_error);
+		if (!data)
+			return {
+				status: "failed",
+				error: { code: "PAYMENT_FAILED", message: "This payment ended." },
+			};
+		const provider = ctx.options.providers?.[attempt.provider];
+		const declared =
+			data.provider_code &&
+			provider &&
+			"errorFor" in provider &&
+			!provider.paymentErrors
+				? provider.errorFor("collect", data.provider_code)
+				: undefined;
+		return {
+			status: "failed",
+			error: {
+				code: data.code,
+				message:
+					declared?.code === data.code && declared.customerMessage
+						? declared.customerMessage
+						: customerPaymentMessage(
+								data.code,
+								paymentErrorSource(ctx.paymentRegistry, attempt),
+							),
 			},
-		);
-		return { status: "failed", error };
+		};
 	}
 	const { action } = readCharge(ctx, attempt);
 	return { status: "pending", next_action: action ?? { type: "processing" } };
@@ -201,21 +224,7 @@ export function chargeFailure(
 	attempt: PaymentAttemptRecord,
 	reason?: ResolvedProviderError,
 ) {
-	const fallback = paymentErrorFor(
-		"payment_initiation_failed",
-		realClock.now(),
-		paymentErrorSource(ctx.paymentRegistry, attempt),
-		reason?.providerCode,
-	);
-	return {
-		...fallback,
-		type: reason?.type ? ENVELOPE_ERROR_TYPE[reason.type] : fallback.type,
-		code: reason?.code ?? fallback.code,
-		message: reason?.customerMessage ?? "Payment failed. Try again.",
-		action: reason?.action ?? fallback.action,
-		agent: reason?.agent ?? fallback.agent,
-		url: reason?.url ?? fallback.url,
-	};
+	return configuredFailure(ctx.paymentRegistry, attempt, "collect", reason);
 }
 
 async function failCharge(

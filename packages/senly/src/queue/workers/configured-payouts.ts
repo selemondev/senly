@@ -148,7 +148,7 @@ export async function sendConfiguredPayout(
 			payout,
 			claimedBinding,
 			attempt.binding.account,
-			{ kind: "failed", error: result.error },
+			{ type: "failed", error: result.error },
 			{ eventId: "refusal-" + hash, payloadHash: hash, evidence: null },
 		);
 		return { status: result.type };
@@ -214,7 +214,7 @@ export async function checkConfiguredPayout(
 			payout,
 			sealed,
 			attempt.binding.account,
-			{ kind: "review", reason },
+			{ type: "review", reason },
 			{ eventId: "review-" + hash, payloadHash: hash, evidence: null },
 		);
 		return { status: "review" as const, payoutId: payout.id };
@@ -256,9 +256,9 @@ export async function checkConfiguredPayout(
 			return review("invalid_provider_response");
 		const outcome =
 			proof.status === "failed"
-				? { kind: "failed" as const, error: proof.error }
+				? { type: "failed" as const, error: proof.error }
 				: {
-						kind: "succeeded" as const,
+						type: "succeeded" as const,
 						receipt: proof.transactionId,
 						providerReference: proof.providerReference,
 						money: proof.money,
@@ -267,12 +267,12 @@ export async function checkConfiguredPayout(
 		const hash = eventHashOf(
 			JSON.stringify([
 				attempt.binding.fingerprint,
-				outcome.kind,
-				outcome.kind === "succeeded" ? outcome.receipt : outcome.error.code,
+				outcome.type,
+				outcome.type === "succeeded" ? outcome.receipt : outcome.error.code,
 			]),
 		);
 		const id =
-			outcome.kind === "succeeded"
+			outcome.type === "succeeded"
 				? "receipt-" + eventHashOf(outcome.receipt)
 				: "failure-" + hash;
 		try {

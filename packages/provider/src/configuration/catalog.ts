@@ -17,7 +17,7 @@ export interface EnvironmentCondition {
 	readonly accepts: (
 		environment: Readonly<Record<string, string | undefined>>,
 	) => boolean;
-	readonly issue: string;
+	readonly errorMessage: string;
 }
 
 export interface CatalogVariable {
@@ -125,6 +125,7 @@ export interface NetworkDirectoryEntry {
 export type NetworkDirectory = readonly NetworkDirectoryEntry[];
 
 export type InvalidVariableCode =
+	| "PROVIDER_CONFIG_INVALID"
 	| "DARAJA_ENVIRONMENT_UNKNOWN"
 	| "DARAJA_API_URL_INVALID"
 	| "DARAJA_API_URL_LOCAL_IN_PRODUCTION"

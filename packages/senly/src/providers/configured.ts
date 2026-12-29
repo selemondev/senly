@@ -8,6 +8,9 @@ import {
 	createProviderRegistry,
 	inspectProviderCallbacks,
 	type PaymentProvider,
+	type Provider,
+	type ProviderConnection,
+	type ProviderInspection as Inspection,
 	type TransferProvider,
 	type ProviderRegistry,
 } from "@senly/provider";
@@ -36,9 +39,7 @@ export type ConfiguredProviders = {
 	mode: InstanceMode;
 };
 
-function capture(
-	definition: PaymentProvider | TransferProvider,
-): PaymentProvider | TransferProvider {
+function validateProvider(definition: PaymentProvider | TransferProvider) {
 	if (
 		!definition ||
 		("type" in definition
@@ -51,6 +52,14 @@ function capture(
 	) {
 		throw new SenlyError("Pass a configured payment provider to providers.");
 	}
+}
+
+function capture<
+	C extends Pick<ProviderConnection, "mode" | "readEnv">,
+	A,
+	I extends Inspection,
+	Extra extends unknown[],
+>(definition: Provider<C, A, I, Extra>) {
 	const values = new Map<string, string | undefined>();
 	const secrets = [];
 	for (const field of Object.values(definition.config)) {
@@ -60,23 +69,14 @@ function capture(
 	}
 	registerSecretValues(secrets);
 	const readEnv = (name: string) => values.get(name);
-	if ("type" in definition)
-		return Object.freeze({
-			...definition,
-			inspect: (
-				_env: Parameters<TransferProvider["inspect"]>[0],
-				mode?: InstanceMode,
-				pins?: Readonly<Record<string, string>>,
-			) => definition.inspect(readEnv, mode, pins),
-			connect: (input: Parameters<TransferProvider["connect"]>[0]) =>
-				definition.connect({ ...input, readEnv }),
-		});
-	return Object.freeze({
-		...definition,
-		inspect: () => definition.inspect(readEnv),
-		connect: (input: Parameters<PaymentProvider["connect"]>[0]) =>
-			definition.connect({ ...input, readEnv }),
-	});
+	return {
+		inspect: (
+			_env?: ProviderConnection["readEnv"],
+			mode?: InstanceMode,
+			...extra: Extra
+		) => definition.inspect(readEnv, mode, ...extra),
+		connect: (input: C) => definition.connect({ ...input, readEnv }),
+	};
 }
 
 export function captureProviders({
@@ -114,14 +114,14 @@ export function captureProviders({
 	const payments: Record<string, PaymentProvider> = Object.create(null);
 	const transfers: TransferProvider[] = [];
 	const ids = new Set<string>();
-	for (const [key, provider] of Object.entries(providers)) {
-		const definition = capture(provider);
+	for (const [key, definition] of Object.entries(providers)) {
+		validateProvider(definition);
 		if ("type" in definition) {
 			if (key !== definition.id || definition.catalog().key !== key)
 				throw new SenlyError(
 					"Register the transfer provider with its own key: " + definition.id,
 				);
-			transfers.push(definition);
+			transfers.push(Object.freeze({ ...definition, ...capture(definition) }));
 		} else {
 			if (definition.testClockOnly) {
 				if (testClocks !== true || mode === "live" || !isDevelopment())
@@ -134,7 +134,7 @@ export function captureProviders({
 					baseURL: "",
 				});
 			}
-			payments[key] = definition;
+			payments[key] = Object.freeze({ ...definition, ...capture(definition) });
 		}
 		const id = "type" in definition ? definition.catalog().adapterId : key;
 		if (ids.has(id)) throw new SenlyError("Duplicate payment provider ID.");
@@ -289,7 +289,9 @@ function reportFor(
 	).map(([registration, definition]) => {
 		const reasons: Reason[] = [];
 		if (!registry) {
-			for (const variable of definition.inspect().missing)
+			const inspectionResult = definition.inspect(undefined, mode);
+			if (inspectionResult.invalid) reasons.push(...inspectionResult.invalid);
+			for (const variable of inspectionResult.missing)
 				reasons.push({ type: "missing_variable", variable });
 			if (inspection?.httpsRequired.has(registration))
 				reasons.push(invalidVariable("baseURL", "CALLBACK_URL_NOT_HTTPS"));

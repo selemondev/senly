@@ -39,6 +39,7 @@ import {
 import type { Maintenance } from "./maintenance";
 import {
 	acceptsAmount,
+	acceptsPayout,
 	acceptsRefund,
 	InvalidQueryResponse,
 	validateMoney,
@@ -90,8 +91,15 @@ function normalize(
 		: result;
 }
 
-function verified(
-	attempt: BoundOperation,
+export function verified(
+	attempt: Pick<BoundOperation, "reference" | "money"> & {
+		binding: Pick<
+			BoundOperation["binding"],
+			"operation" | "account" | "channel" | "flow"
+		>;
+		originalTransactionId?: string;
+		destination?: string;
+	},
 	providerReference: string | null,
 	proof: PaymentProof,
 ) {
@@ -372,11 +380,7 @@ export function createPayments(
 		validateMoney(money);
 		return active
 			.values()
-			.filter(
-				({ provider }) =>
-					provider.payout &&
-					provider.payoutCurrencies?.includes(money.currency),
-			)
+			.filter((entry) => acceptsPayout(entry.payout, money))
 			.map((entry) => ({
 				id: optionId(entry, "payout", money, []),
 				label: entry.name,
@@ -390,20 +394,13 @@ export function createPayments(
 			ensureOpen();
 			const entry = active.find(
 				(item) =>
-					item.provider.payout &&
-					item.provider.payoutCurrencies?.includes(operation.money.currency) &&
+					acceptsPayout(item.payout, operation.money) &&
 					optionId(item, "payout", operation.money, []) === input.optionId,
 			);
-			if (!entry) return refuse("PAYOUT_UNAVAILABLE");
-			const rule = entry.provider.payoutRules?.[operation.money.currency];
-			const amount = operation.money.amount;
-			if (
-				rule &&
-				(amount < rule.min || amount > rule.max || amount % rule.step !== 0)
-			)
-				return refuse("PAYOUT_UNAVAILABLE");
-			const destination = entry.provider.normalizeRecipient
-				? entry.provider.normalizeRecipient(input.destination)
+			if (!entry?.payout) return refuse("PAYOUT_UNAVAILABLE");
+			const port = entry.payout;
+			const destination = port.normalizeRecipient
+				? port.normalizeRecipient(input.destination)
 				: input.destination;
 			if (!destination) return refuse("PAYOUT_UNAVAILABLE");
 			const request = { ...operation, destination };
@@ -427,9 +424,9 @@ export function createPayments(
 			if (
 				!entry.active ||
 				!entry.provider.payout ||
-				!entry.provider.payoutCurrencies?.includes(input.money.currency)
+				!acceptsPayout(entry.payout, input.money)
 			)
-				throw new Error("The payout provider is unavailable.");
+				return refuse("PAYOUT_UNAVAILABLE");
 			return normalize(
 				entry,
 				"payout",

@@ -9,6 +9,8 @@ import type {
 	SendResult,
 	TransferAction,
 } from "./contract";
+import { collectionRequest } from "./payments/operations";
+import { verified } from "./payments/plans";
 import type { ConnectedProvider, PaymentProvider } from "./provider";
 
 type Started = Extract<SendResult, { type: "started" }>;
@@ -116,11 +118,13 @@ export function createProviderSandbox({ nextAction, account }: SandboxOptions) {
 	};
 }
 
+type Confirmation = readonly string[] | void;
+
 export interface ProviderScenario {
 	readonly provider: ConnectedProvider;
 	readonly input: SendInput | CheckoutInput;
 	readonly expected: "started" | "outcome_unknown";
-	readonly confirm: () => Promise<void> | void;
+	readonly confirm: () => Promise<Confirmation> | Confirmation;
 	readonly account: string;
 	readonly transactionId: string;
 }
@@ -134,29 +138,49 @@ export async function testPaymentProvider(
 		scenario;
 	if (provider.mode !== "test" || !provider.collect)
 		throw new Error("Connect a test provider with collection enabled.");
-	const start = await provider.collect.send(input, signal);
+	if (provider.account !== undefined && provider.account !== account)
+		throw new Error("The test provider account does not match the scenario.");
+	const { method, request } = collectionRequest(
+		provider.methods,
+		provider.checkout.experience,
+		input,
+	);
+	const attempt = {
+		reference: input.reference,
+		money: { ...input.money },
+		binding: {
+			operation: "collect" as const,
+			account,
+			channel: request.channel,
+			flow: method.flow,
+		},
+	};
+	const start = await provider.collect.send(structuredClone(input), signal);
 	if (start.type !== expected)
 		throw new Error(`Expected ${expected}, received ${start.type}.`);
-	const query = {
-		reference: input.reference,
-		providerReference:
-			start.type === "started" ? start.providerReference : null,
-	};
-	await confirm();
+	let providerReference =
+		start.type === "started" ? start.providerReference : null;
+	const evidence = [
+		...(start.type === "started" && start.evidence ? [start.evidence] : []),
+		...((await confirm()) ?? []),
+	];
 	for (const phase of ["confirmation", "repeat lookup"]) {
-		const result = await provider.collect.query(query, signal);
+		const result = await provider.collect.query(
+			{
+				reference: attempt.reference,
+				providerReference,
+				evidence: [...evidence],
+			},
+			signal,
+		);
 		if (
 			result.status !== "succeeded" ||
-			result.reference !== input.reference ||
-			(query.providerReference !== null &&
-				result.providerReference !== query.providerReference) ||
-			result.account !== account ||
-			result.transactionId !== transactionId ||
-			result.money.currency !== input.money.currency ||
-			result.money.amount !== input.money.amount
+			!verified(attempt, providerReference, result) ||
+			result.transactionId !== transactionId
 		) {
 			throw new Error(`Payment ${phase} did not match the expected receipt.`);
 		}
+		providerReference = result.providerReference;
 	}
 }
 

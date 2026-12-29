@@ -1,8 +1,13 @@
 import { isProductionEnv } from "@senly/std-env";
 
-import type { ProviderMode, ResolvedConfig } from "../../index";
+import {
+	type ProviderMode,
+	type ResolvedConfig,
+	defineEnv,
+	ProviderConfigError,
+} from "../../index";
 import { b2cFields, configFields } from "../configuration/environment";
-import { normalizeShortCode } from "../protocol/phone";
+import { tryNormalizeShortCode } from "../protocol/phone";
 import {
 	type InitiatorCredentials,
 	type ConnectionSettings,
@@ -33,7 +38,8 @@ function readInitiatorCredentials(
 ): InitiatorCredentials | undefined {
 	if (!name && !password && !securityCredential) return;
 	if (!name || !!password === !!securityCredential)
-		throw new TypeError(
+		throw new ProviderConfigError(
+			`${prefix}INITIATOR_NAME`,
 			`Set ${prefix}INITIATOR_NAME and exactly one of ${prefix}INITIATOR_PASSWORD or ${prefix}SECURITY_CREDENTIAL.`,
 		);
 	return {
@@ -47,12 +53,16 @@ function paybillMode(enabled?: string, verification?: string) {
 	const c2bEnabled = enabled?.trim();
 	const verificationMode = verification?.trim();
 	if (c2bEnabled && c2bEnabled !== "true" && c2bEnabled !== "false")
-		throw new TypeError("Set DARAJA_C2B_ENABLED to true or false.");
+		throw new ProviderConfigError(
+			"DARAJA_C2B_ENABLED",
+			"Set DARAJA_C2B_ENABLED to true or false.",
+		);
 	if (
 		verificationMode &&
 		(verificationMode !== "pull" || c2bEnabled !== "true")
 	)
-		throw new TypeError(
+		throw new ProviderConfigError(
+			"DARAJA_C2B_VERIFICATION",
 			"Use DARAJA_C2B_VERIFICATION=pull with DARAJA_C2B_ENABLED=true.",
 		);
 	if (c2bEnabled === "true")
@@ -66,61 +76,83 @@ export function requiresHttps(read: (name: string) => string | undefined) {
 	);
 }
 
-export function openConnection(
+function connectionSettings(
 	config: ResolvedConfig<typeof configFields>,
-	mode: ProviderMode,
-	callbackUrl: URL,
+	mode?: ProviderMode,
 ) {
 	const apiUrl = localSandboxUrl(config.apiUrl);
 	const environment = config.environment?.trim();
 	if (
 		config.apiUrl &&
 		(!apiUrl ||
-			mode !== "test" ||
+			mode === "live" ||
 			isProductionEnv() ||
 			environment === "production")
 	)
-		throw new TypeError(
+		throw new ProviderConfigError(
+			"DARAJA_API_URL",
 			"DARAJA_API_URL requires a local sandbox in test mode outside production.",
 		);
 	if (
 		environment &&
-		environment !== (mode === "test" ? "sandbox" : "production")
+		(mode
+			? environment !== (mode === "test" ? "sandbox" : "production")
+			: !["sandbox", "production"].includes(environment))
 	)
-		throw new TypeError(
+		throw new ProviderConfigError(
+			"DARAJA_ENVIRONMENT",
 			"Set DARAJA_ENVIRONMENT to sandbox in test mode or production in live mode.",
 		);
-	if (!apiUrl && callbackUrl.protocol !== "https:")
-		throw new TypeError("Daraja requires an HTTPS callback URL.");
-	const businessShortCode = normalizeShortCode(config.businessShortCode);
+	const businessShortCode = tryNormalizeShortCode(config.businessShortCode);
+	if (!businessShortCode)
+		throw new ProviderConfigError(
+			"DARAJA_BUSINESS_SHORT_CODE",
+			"Invalid Daraja short code. Expected a 5-9 digit shortcode.",
+		);
 	if (
-		mode === "live" &&
+		(mode === "live" || environment === "production") &&
 		(businessShortCode === SANDBOX_SHORT_CODE ||
 			config.passKey.trim() === SANDBOX_PASS_KEY)
 	)
-		throw new TypeError(
+		throw new ProviderConfigError(
+			businessShortCode === SANDBOX_SHORT_CODE
+				? "DARAJA_BUSINESS_SHORT_CODE"
+				: "DARAJA_PASS_KEY",
 			"Daraja sandbox credentials cannot be used in live mode.",
 		);
 	const transactionType = config.transactionType?.trim() ?? "paybill";
 	const tillNumber = config.tillNumber?.trim() ?? "";
 	if (transactionType === "till" && !TILL_NUMBER.test(tillNumber))
-		throw new TypeError("Expected a 5 to 10 digit DARAJA_TILL_NUMBER.");
+		throw new ProviderConfigError(
+			"DARAJA_TILL_NUMBER",
+			"Expected a 5 to 10 digit DARAJA_TILL_NUMBER.",
+		);
 	const callbackSourceIps = [
 		...parseCallbackSourceIps(config.callbackSourceIps),
 	];
 	if (!isValidCallbackSourceIpList(callbackSourceIps))
-		throw new TypeError("Invalid DARAJA_CALLBACK_SOURCE_IPS.");
+		throw new ProviderConfigError(
+			"DARAJA_CALLBACK_SOURCE_IPS",
+			"Invalid DARAJA_CALLBACK_SOURCE_IPS.",
+		);
 	if (transactionType !== "paybill" && transactionType !== "till")
-		throw new TypeError("Expected a paybill or till.");
+		throw new ProviderConfigError(
+			"DARAJA_TRANSACTION_TYPE",
+			"Expected a paybill or till.",
+		);
 	if (transactionType === "paybill" && config.tillNumber)
-		throw new TypeError(
+		throw new ProviderConfigError(
+			"DARAJA_TILL_NUMBER",
 			"Set DARAJA_TRANSACTION_TYPE to till to use a till number.",
 		);
 	const paybill = paybillMode(config.c2bEnabled, config.c2bVerification);
 	if (paybill && transactionType !== "paybill")
-		throw new TypeError("DARAJA_C2B_ENABLED requires a paybill account.");
+		throw new ProviderConfigError(
+			"DARAJA_C2B_ENABLED",
+			"DARAJA_C2B_ENABLED requires a paybill account.",
+		);
 	if (apiUrl) callbackSourceIps.push("127.0.0.1", "::1");
-	const settings: ConnectionSettings = {
+	const settings: ConnectionSettings & { callbackTokenSecret: string } = {
 		apiUrl,
 		environment: mode === "test" ? "sandbox" : "production",
 		stkTarget:
@@ -163,16 +195,22 @@ export function openConnection(
 		b2cShortCode
 	) {
 		if (!!b2cConsumerKey !== !!b2cConsumerSecret)
-			throw new TypeError(
+			throw new ProviderConfigError(
+				"DARAJA_B2C_CONSUMER_KEY",
 				"Set DARAJA_B2C_CONSUMER_KEY and DARAJA_B2C_CONSUMER_SECRET together.",
 			);
 		const payoutInitiator = payoutCredentials ?? primaryInitiator;
 		if (!payoutInitiator)
-			throw new TypeError(
+			throw new ProviderConfigError(
+				"DARAJA_B2C_INITIATOR_NAME",
 				"Set the Daraja initiator name and credentials for payouts.",
 			);
-		if (b2cShortCode && normalizeShortCode(b2cShortCode) !== businessShortCode)
-			throw new TypeError(
+		if (
+			b2cShortCode &&
+			tryNormalizeShortCode(b2cShortCode) !== businessShortCode
+		)
+			throw new ProviderConfigError(
+				"DARAJA_B2C_SHORT_CODE",
 				"DARAJA_B2C_SHORT_CODE must match DARAJA_BUSINESS_SHORT_CODE for this registration.",
 			);
 		settings.payout = {
@@ -187,6 +225,18 @@ export function openConnection(
 		settings.stkTarget.transactionType === "till"
 			? businessShortCode + ":till:" + settings.stkTarget.tillNumber
 			: businessShortCode;
+	return { settings, account, callbackSourceIps, paybill };
+}
+
+export const connectionEnv = defineEnv(configFields, connectionSettings);
+
+export function openConnection(
+	config: ReturnType<typeof connectionSettings>,
+	callbackUrl: URL,
+) {
+	const { settings, account, callbackSourceIps, paybill } = config;
+	if (!settings.apiUrl && callbackUrl.protocol !== "https:")
+		throw new TypeError("Daraja requires an HTTPS callback URL.");
 	const unsentRequestErrors = new WeakSet<object>();
 	function markRequestNotSent(cause: unknown) {
 		if (cause instanceof Object) unsentRequestErrors.add(cause);

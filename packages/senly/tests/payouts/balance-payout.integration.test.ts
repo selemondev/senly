@@ -156,9 +156,9 @@ describe.skipIf(skip !== null)(
 				state.configured,
 				"operating",
 				failed
-					? { kind: "failed", error: bankErrors.refused() }
+					? { type: "failed", error: bankErrors.refused() }
 					: {
-							kind: "succeeded",
+							type: "succeeded",
 							money: { amount: payout.amount, currency: "KES" },
 							providerReference: "AG_seeded",
 							receipt: "receipt",

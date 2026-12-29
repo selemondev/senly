@@ -276,7 +276,8 @@ const variableDetails = new Map(
 						NODE_ENV: env.NODE_ENV ?? "",
 						DARAJA_ENVIRONMENT: env.DARAJA_ENVIRONMENT ?? "",
 					}),
-				issue: "Use a loopback sandbox URL in test mode outside production.",
+				errorMessage:
+					"Use a loopback sandbox URL in test mode outside production.",
 			},
 		},
 		consumerKey: { summary: "Daraja application consumer key." },
@@ -364,7 +365,7 @@ const variableDetails = new Map(
 			publicPreview: true,
 			condition: {
 				accepts: (env) => env.DARAJA_C2B_ENABLED?.trim() === "true",
-				issue: "Set DARAJA_C2B_ENABLED=true to verify Paybill receipts.",
+				errorMessage: "Set DARAJA_C2B_ENABLED=true to verify Paybill receipts.",
 			},
 		},
 	} satisfies Record<
