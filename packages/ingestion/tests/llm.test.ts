@@ -367,3 +367,17 @@ test("streamed SSE metering flushes a final data line that ends without a traili
 		model: "gpt-4.1-nano",
 	});
 });
+
+test.each([
+	["an unsupported SDK client", { models: { generateContent: () => {} } }],
+	["a model without doStream", { doGenerate: () => {} }],
+	["a model ID string", "openai/gpt-4.1-nano"],
+	["null", null],
+])(
+	"LLMStrategy refuses %s instead of leaving its calls unmetered",
+	(_name, model) => {
+		expect(() => Reflect.construct(LLMStrategy, [model])).toThrow(
+			"LLMStrategy cannot meter this model",
+		);
+	},
+);

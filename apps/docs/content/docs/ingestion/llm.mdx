@@ -20,6 +20,8 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 | Anthropic SDK client (`@anthropic-ai/sdk`)          | Messages API                                                             | Emits at `message_stop`                                                   |
 | [TanStack AI](https://tanstack.com/ai) text adapter | `chat()` calls and structured output. Failed calls with usage also emit. | Emits when the call finishes                                              |
 
+`new LLMStrategy()` throws a `TypeError` when you pass any other client or a model ID string.
+
 ## AI SDK
 
 ```bash tab="npm" tab-group="senly-pm"
