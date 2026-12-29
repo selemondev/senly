@@ -1,10 +1,8 @@
 import type { AgentGuidance, ErrorType } from "@senly/shared";
 
-import type { ServedPaymentErrorCode } from "../served-payment-error-codes";
-
 export type ProviderErrorCode = string | number;
 
-export type { ServedPaymentErrorCode };
+export type { ServedPaymentErrorCode } from "../served-payment-error-codes";
 export {
 	ERROR_TYPE,
 	type AgentGuidance,
@@ -82,9 +80,9 @@ export type ErrorGuidance = {
 };
 
 /** Senly's stored and published error for a payment, such as a payment intent's `last_error`. */
-export type PaymentError = {
+export type PaymentError<Code extends string = string> = {
 	type: EnvelopeErrorType;
-	code: ServedPaymentErrorCode;
+	code: Code;
 	message: string;
 	action: string;
 	agent: AgentGuidance;

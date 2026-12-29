@@ -7,11 +7,11 @@ import type {
 export function fieldCondition(
 	name: string,
 	valid: (value: string) => boolean,
-	issue: string,
+	errorMessage: string,
 ): EnvironmentCondition {
 	return {
 		accepts: (environment) => valid(environment[name]?.trim() ?? ""),
-		issue,
+		errorMessage,
 	};
 }
 
@@ -24,6 +24,8 @@ export function receivingAddressIssue(variable: string) {
 }
 
 const FIXES: Record<InvalidVariableCode, (variable: string) => string> = {
+	PROVIDER_CONFIG_INVALID: (variable) =>
+		`Check the value of ${variable} for this payment provider.`,
 	DARAJA_ENVIRONMENT_UNKNOWN: (variable) =>
 		`Set ${variable} to sandbox or production, or remove it to follow NODE_ENV.`,
 	DARAJA_API_URL_INVALID: (variable) =>

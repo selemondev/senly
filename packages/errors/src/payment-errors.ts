@@ -1,4 +1,5 @@
-import { readAgentGuidance } from "@senly/shared";
+import { ERROR_TYPE, readAgentGuidance } from "@senly/shared";
+import * as z from "zod";
 
 import { API_ERROR_GUIDANCE } from "./api-error-agent";
 import {
@@ -10,30 +11,30 @@ import {
 	type ProviderErrors,
 	renderPaymentErrorDefinition,
 } from "./payment-error-definitions";
-import { SERVED_PAYMENT_ERROR_CODES } from "./served-payment-error-codes";
 import { GENERIC_CUSTOMER_PAYMENT_MESSAGE } from "./shared";
 import { ENVELOPE_ERROR_TYPE } from "./types";
-import type {
-	ErrorGuidance,
-	PaymentError,
-	ProviderErrorCode,
-	ServedPaymentErrorCode,
-} from "./types";
+import type { ErrorGuidance, PaymentError, ProviderErrorCode } from "./types";
 import { normalizeProviderErrorCode } from "./utils";
 
 const isPaymentErrorCode = (code: string): code is PaymentErrorCode =>
 	Object.hasOwn(PAYMENT_ERROR_DEFINITIONS, code);
 
-const SERVED_CODES: ReadonlySet<string> = new Set(SERVED_PAYMENT_ERROR_CODES);
+const text = z.string().refine((value) => value.trim().length > 0);
+const providerDefinition = z.object({
+	code: text,
+	type: z.enum(ERROR_TYPE),
+	statusCode: z.int().min(400).max(599),
+	message: text,
+	action: text,
+	customerMessage: text,
+	url: text,
+	agent: z.unknown(),
+});
 
-const isServedPaymentErrorCode = (
-	code: string,
-): code is ServedPaymentErrorCode => SERVED_CODES.has(code);
-
-const definitionFor = (
-	code: string,
+const definitionFor = <Code extends string>(
+	code: Code,
 	source: PaymentErrorSource,
-): PaymentErrorDefinition | undefined => {
+): PaymentErrorDefinition<Code> | undefined => {
 	if (isPaymentErrorCode(code)) {
 		return renderPaymentErrorDefinition(
 			code,
@@ -43,34 +44,30 @@ const definitionFor = (
 	}
 	const definitions: Readonly<Record<string, PaymentErrorDefinition>> =
 		source.errors.definitions ?? {};
-	const definition = Object.hasOwn(definitions, code)
-		? definitions[code]
-		: undefined;
-	if (!definition || definition.code !== code) return undefined;
-	const agent = readAgentGuidance(definition.agent);
-	return agent && { ...definition, agent };
+	if (!Object.hasOwn(definitions, code)) return undefined;
+	const { data } = providerDefinition.safeParse(definitions[code]);
+	if (!data || data.code !== code) return undefined;
+	const agent = readAgentGuidance(data.agent);
+	return agent && { ...data, code, agent };
 };
 
 /** The definition a payment error code takes for this source; unknown codes take `unknown_error`. */
-export const paymentErrorDefinitionFor = (
-	code: string,
+export const paymentErrorDefinitionFor = <Code extends string>(
+	code: Code,
 	source: PaymentErrorSource,
-): PaymentErrorDefinition<ServedPaymentErrorCode> => {
-	const definition = definitionFor(code, source);
-	return definition !== undefined && isServedPaymentErrorCode(definition.code)
-		? { ...definition, code: definition.code }
-		: renderPaymentErrorDefinition(
-				"unknown_error",
-				source.networkName,
-				source.errors.wording,
-			);
-};
+): PaymentErrorDefinition<Code | "unknown_error"> =>
+	definitionFor(code, source) ??
+	renderPaymentErrorDefinition(
+		"unknown_error",
+		source.networkName,
+		source.errors.wording,
+	);
 
-const toPaymentError = (
-	definition: PaymentErrorDefinition<ServedPaymentErrorCode>,
+const toPaymentError = <Code extends string>(
+	definition: PaymentErrorDefinition<Code>,
 	at: Date,
 	providerCode: ProviderErrorCode | null,
-): PaymentError => ({
+): PaymentError<Code> => ({
 	type: ENVELOPE_ERROR_TYPE[definition.type],
 	code: definition.code,
 	message: definition.message,
@@ -83,18 +80,18 @@ const toPaymentError = (
 });
 
 /** The payment error for a Senly payment error code, in the source's wording, stamped with `at`. */
-export const paymentErrorFor = (
-	code: string,
+export const paymentErrorFor = <Code extends string>(
+	code: Code,
 	at: Date,
 	source: PaymentErrorSource,
 	providerCode: ProviderErrorCode | null = null,
-): PaymentError =>
+): PaymentError<Code | "unknown_error"> =>
 	toPaymentError(paymentErrorDefinitionFor(code, source), at, providerCode);
 
 /** A provider result code from one operation, mapped to its payment error; `unmapped` is true when the provider's fallback code stood in. */
 export type ProviderPaymentError = {
 	error: PaymentError;
-	definition: PaymentErrorDefinition<ServedPaymentErrorCode>;
+	definition: PaymentErrorDefinition;
 	unmapped: boolean;
 };
 

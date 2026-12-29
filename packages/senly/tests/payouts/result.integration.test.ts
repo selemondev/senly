@@ -41,13 +41,13 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		});
 		const completed = new Date("2026-01-05T12:00:00Z");
 		const success = (amount = PAYOUT_AMOUNT, currency: Currency = "KES") => ({
-			kind: "succeeded" as const,
+			type: "succeeded" as const,
 			receipt: "receipt",
 			providerReference: "remote",
 			money: { currency, amount },
 			occurredAt: completed,
 		});
-		const failed = { kind: "failed" as const, error: bankErrors.refused() };
+		const failed = { type: "failed" as const, error: bankErrors.refused() };
 		const settle = async (payout: PayoutRecord) => {
 			const state = await h.kit.internalAdapter.findPayoutSendState(payout.id);
 			if (!state?.configured) throw new Error("Missing binding");

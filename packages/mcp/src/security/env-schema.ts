@@ -225,7 +225,8 @@ const validateEnvironmentValue = (
 	const condition =
 		settingsByName.get(specification.name)?.condition ??
 		specification.condition;
-	if (condition && !condition.accepts(environment)) return condition.issue;
+	if (condition && !condition.accepts(environment))
+		return condition.errorMessage;
 	switch (specification.valueType) {
 		case "url": {
 			try {

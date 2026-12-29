@@ -49,10 +49,10 @@ export type ConfiguredReviewReason =
 type ReviewReason = ConfiguredReviewReason | typeof AMOUNT_MISMATCH_REASON;
 
 type PayoutOutcome =
-	| { kind: "ignored" }
-	| { kind: "succeeded" }
-	| { kind: "failed"; error: Omit<PaymentError, "code"> & { code: string } }
-	| { kind: "review"; reason: ReviewReason };
+	| { type: "ignored" }
+	| { type: "succeeded" }
+	| { type: "failed"; error: PaymentError; statusCode: number }
+	| { type: "review"; reason: ReviewReason };
 
 type PayoutChange = {
 	payout: PayoutRecord | null;
@@ -63,7 +63,7 @@ type PayoutChange = {
 const NOT_APPLIED: PayoutChange = {
 	payout: null,
 	providerEvent: null,
-	outcome: { kind: "ignored" },
+	outcome: { type: "ignored" },
 };
 
 const feeFor = (
@@ -84,15 +84,15 @@ export async function settleConfiguredPayout(
 	sealed: string,
 	account: string,
 	verified:
-		| { kind: "failed"; error: ResolvedProviderError }
+		| { type: "failed"; error: ResolvedProviderError }
 		| {
-				kind: "succeeded";
+				type: "succeeded";
 				receipt: string;
 				providerReference: string;
 				money: Money<Currency>;
 				occurredAt: Date;
 		  }
-		| { kind: "review"; reason: ConfiguredReviewReason },
+		| { type: "review"; reason: ConfiguredReviewReason },
 	{
 		eventId,
 		payloadHash,
@@ -108,16 +108,16 @@ export async function settleConfiguredPayout(
 		payout_result: {
 			source: "status",
 			result_code:
-				verified.kind === "succeeded"
+				verified.type === "succeeded"
 					? 0
-					: verified.kind === "failed"
+					: verified.type === "failed"
 						? verified.error.code
 						: verified.reason,
-			result_desc: "Payout " + verified.kind,
-			transaction_id: verified.kind === "succeeded" ? verified.receipt : null,
-			paid_amount: verified.kind === "succeeded" ? verified.money.amount : null,
+			result_desc: "Payout " + verified.type,
+			transaction_id: verified.type === "succeeded" ? verified.receipt : null,
+			paid_amount: verified.type === "succeeded" ? verified.money.amount : null,
 			completed_at:
-				verified.kind === "succeeded" ? verified.occurredAt.getTime() : null,
+				verified.type === "succeeded" ? verified.occurredAt.getTime() : null,
 		},
 	};
 	const rawPayload = serializeProviderPayload(resultFields.payout_result);
@@ -162,7 +162,7 @@ export async function settleConfiguredPayout(
 							status: ProviderEventRecordStatus.IGNORED,
 							processed_at: realClock.now(),
 						});
-						return finish(null, { kind: "ignored" });
+						return finish(null, { type: "ignored" });
 					};
 
 					const metadata = readPayoutMetadataObject(current.provider_metadata);
@@ -191,11 +191,11 @@ export async function settleConfiguredPayout(
 							},
 						);
 						return flagged
-							? finish(flagged, { kind: "review", reason })
+							? finish(flagged, { type: "review", reason })
 							: ignored();
 					};
 
-					if (verified.kind === "review")
+					if (verified.type === "review")
 						return flagReview(
 							verified.reason,
 							paymentErrorForOwner(
@@ -206,7 +206,7 @@ export async function settleConfiguredPayout(
 							),
 						);
 
-					if (verified.kind === "succeeded") {
+					if (verified.type === "succeeded") {
 						if (
 							verified.money.currency !== current.currency ||
 							verified.money.amount !== current.amount
@@ -265,7 +265,7 @@ export async function settleConfiguredPayout(
 						if (!paid) return ignored();
 						balanceEvent = reclaim?.event ?? null;
 						await postSettledPayout(adapter, paid, fromBalance);
-						return finish(paid, { kind: "succeeded" });
+						return finish(paid, { type: "succeeded" });
 					}
 					const lastError = configuredFailure(
 						context.paymentRegistry,
@@ -291,7 +291,11 @@ export async function settleConfiguredPayout(
 						failed,
 						{ apiVersion, requestId: `cb:${eventId}` },
 					);
-					return finish(failed, { kind: "failed", error: lastError });
+					return finish(failed, {
+						type: "failed",
+						error: lastError,
+						statusCode: verified.error.statusCode ?? 402,
+					});
 				},
 				event: (result) => {
 					if (!result.payout) return null;
@@ -302,7 +306,7 @@ export async function settleConfiguredPayout(
 						request_id: `cb:${eventId}`,
 					};
 					const { outcome } = result;
-					if (outcome.kind === "succeeded") {
+					if (outcome.type === "succeeded") {
 						return {
 							...base,
 							type: EventsEnum.PAYOUT_SUCCEEDED,
@@ -313,7 +317,7 @@ export async function settleConfiguredPayout(
 							),
 						};
 					}
-					if (outcome.kind === "failed") {
+					if (outcome.type === "failed") {
 						return {
 							...base,
 							type: EventsEnum.PAYOUT_FAILED,
@@ -324,7 +328,7 @@ export async function settleConfiguredPayout(
 							),
 						};
 					}
-					if (outcome.kind === "review") {
+					if (outcome.type === "review") {
 						return {
 							...base,
 							type: EventsEnum.PAYOUT_REVIEW_REQUIRED,
@@ -334,7 +338,7 @@ export async function settleConfiguredPayout(
 									reason: outcome.reason,
 									payout_amount: payout.amount,
 									paid_amount:
-										verified.kind === "succeeded" &&
+										verified.type === "succeeded" &&
 										verified.money.currency === payout.currency
 											? verified.money.amount
 											: null,
@@ -349,7 +353,7 @@ export async function settleConfiguredPayout(
 					return null;
 				},
 				afterEvent: async ({ result }) => {
-					if (!result.providerEvent || result.outcome.kind === "ignored")
+					if (!result.providerEvent || result.outcome.type === "ignored")
 						return;
 					await internalAdapter.updateProviderEventRecord(
 						result.providerEvent.id,
@@ -358,7 +362,7 @@ export async function settleConfiguredPayout(
 							processed_at: realClock.now(),
 						},
 					);
-					if (result.outcome.kind !== "review") await evidence?.processed();
+					if (result.outcome.type !== "review") await evidence?.processed();
 				},
 			});
 		} catch (error) {
@@ -383,8 +387,8 @@ export async function settleConfiguredPayout(
 	await runCustomerBalanceEffects(context, { event: balanceEvent });
 
 	const { outcome } = change.result;
-	if (!change.result.payout || outcome.kind === "ignored") return;
-	if (outcome.kind === "review") {
+	if (!change.result.payout || outcome.type === "ignored") return;
+	if (outcome.type === "review") {
 		context.logger.error(
 			new Error(
 				`Payout ${payout.id}: the provider reported a result Senly did not settle (${outcome.reason}); left for reconciliation`,
@@ -398,8 +402,8 @@ export async function settleConfiguredPayout(
 			},
 		);
 	}
-	const succeeded = outcome.kind === "succeeded";
-	const review = outcome.kind === "review";
+	const succeeded = outcome.type === "succeeded";
+	const review = outcome.type === "review";
 	await emitPayoutLifecycle(
 		context,
 		internalAdapter,
@@ -420,12 +424,12 @@ export async function settleConfiguredPayout(
 			outcome: succeeded ? "succeeded" : "failed",
 			before: payout,
 			error:
-				outcome.kind === "failed"
+				outcome.type === "failed"
 					? {
 							name: "ProviderError",
 							message: outcome.error.message,
 							code: outcome.error.code,
-							statusCode: 402,
+							statusCode: outcome.statusCode,
 						}
 					: undefined,
 		},

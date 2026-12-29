@@ -1,5 +1,3 @@
-import { isCurrency } from "@senly/shared";
-
 import { createDispatcher } from "./callbacks/dispatch";
 import {
 	validateProviderKey,
@@ -11,6 +9,7 @@ import type { Registration } from "./payments/binding";
 import { digest } from "./payments/binding";
 import { createMaintenance } from "./payments/maintenance";
 import { createObservations } from "./payments/observations";
+import { payoutSettings } from "./payments/operations";
 import { createPayments } from "./payments/plans";
 import type { ConnectedProvider, PaymentProvider } from "./provider";
 import { isText } from "./validation";
@@ -91,7 +90,7 @@ export function inspectProviderCallbacks(options: ProviderRegistryOptions) {
 			httpsRequired.add(registration);
 			return [];
 		}
-		const enabled = provider.inspect().enabledCallbacks;
+		const enabled = provider.inspect(undefined, options.mode).enabledCallbacks;
 		return Object.entries(provider.callbacks)
 			.filter(([name]) => !enabled || enabled.includes(name))
 			.map(([name, { method }]) => ({
@@ -135,7 +134,8 @@ export async function createProviderRegistry({
 	const { registrations, indexed } = registrationsFor(providers, retired);
 	let changedChannels = false;
 	for (const [, definition] of registrations) {
-		const { missing } = definition.inspect();
+		const { missing, invalid } = definition.inspect(undefined, mode);
+		if (invalid?.length) throw new TypeError(invalid[0]!.fix);
 		if (missing.length)
 			throw new Error(
 				"Missing provider environment variables: " + missing.join(", "),
@@ -160,32 +160,6 @@ export async function createProviderRegistry({
 				throw new TypeError(
 					"Expected a matching provider identity and account for " + key + ".",
 				);
-			if (
-				provider.payout &&
-				(!provider.payoutCurrencies?.length ||
-					!provider.payoutCurrencies.every(
-						(value) => isText(value) && isCurrency(value),
-					))
-			)
-				throw new TypeError(
-					"A payout provider must specify its payout currencies.",
-				);
-			for (const [currency, rule] of Object.entries(
-				provider.payoutRules ?? {},
-			)) {
-				if (
-					!isCurrency(currency) ||
-					!provider.payoutCurrencies?.includes(currency) ||
-					!rule ||
-					![rule.step, rule.min, rule.max].every(
-						(limit) => Number.isSafeInteger(limit) && limit > 0,
-					) ||
-					rule.max < rule.min
-				)
-					throw new TypeError(
-						"Expected valid payout limits for a supported currency.",
-					);
-			}
 			for (const [operation, rule] of Object.entries(provider.funding ?? {})) {
 				if (
 					(operation !== "refund" && operation !== "payout") ||
@@ -231,6 +205,7 @@ export async function createProviderRegistry({
 				testClock,
 			});
 			entries.set(key, {
+				payout: provider.payout && payoutSettings(provider.payout, provider),
 				source,
 				provider,
 				name: definition.name,
@@ -286,21 +261,9 @@ export async function createProviderRegistry({
 				),
 			),
 			payoutSources: Object.freeze(
-				registered.flatMap(({ active, source, provider }) =>
-					active && provider.payout && provider.payoutCurrencies
-						? [
-								Object.freeze({
-									registration: source.registration,
-									...(provider.splitPayout && {
-										splitPayout: provider.splitPayout,
-									}),
-									...(provider.payoutRules && { rules: provider.payoutRules }),
-									...(provider.normalizeRecipient && {
-										normalizeRecipient: provider.normalizeRecipient,
-									}),
-									currencies: Object.freeze([...provider.payoutCurrencies]),
-								}),
-							]
+				registered.flatMap(({ active, source, payout }) =>
+					active && payout
+						? [Object.freeze({ registration: source.registration, ...payout })]
 						: [],
 				),
 			),

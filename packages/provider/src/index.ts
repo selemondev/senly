@@ -1,15 +1,19 @@
+export { defineErrorCodes } from "@senly/errors";
+export { createProviderLog as defineProviderLog } from "@senly/logger";
+
 export type { Callback, CallbackSource, Inbound } from "./callbacks/dispatch";
 export type * from "./callbacks/relay";
-export type { CallbackRelayByType as CallbackRelayByKind } from "./callbacks/relay";
 export { resolveCallbackRelay } from "./callbacks/relay";
 export type * from "./callbacks/routes";
 export { defineCallback } from "./callbacks/routes";
 export type {
 	EnvironmentField,
+	DefinedEnv,
+	FieldRule,
 	ProviderConfig,
 	ResolvedConfig,
 } from "./configuration/fields";
-export { env } from "./configuration/fields";
+export { defineEnv, env, ProviderConfigError } from "./configuration/fields";
 export type * from "./contract";
 export type {
 	ProviderError,

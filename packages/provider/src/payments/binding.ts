@@ -8,6 +8,7 @@ import type {
 	PaymentMethod,
 	PaymentMoney,
 	PayoutInput,
+	PayoutSettings,
 	RefundInput,
 	SendInput,
 } from "../contract";
@@ -19,6 +20,7 @@ import { validateOperation } from "./operations";
 export interface Registration {
 	readonly source: CallbackSource;
 	readonly provider: ConnectedProvider;
+	readonly payout?: PayoutSettings;
 	readonly name: string;
 	readonly errorFor: PaymentProvider["errorFor"];
 	readonly active: boolean;

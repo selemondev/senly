@@ -13,18 +13,22 @@ import {
 	defineCallback,
 	providerCallbackRoutes,
 } from "./callbacks/routes";
-import type { ProviderConfig, ResolvedConfig } from "./configuration/fields";
-import { configFields, readConfig } from "./configuration/fields";
+import type {
+	EnvInput,
+	ProviderConfig,
+	ResolvedConfig,
+} from "./configuration/fields";
+import { providerEnv, ProviderConfigError } from "./configuration/fields";
 import type {
 	CheckoutExperience,
 	CheckoutInput,
 	CheckoutOptions,
 	CollectInput,
-	Currency,
 	FinalTransfer,
 	PayerResult,
 	PaymentMethod,
 	PaymentMethods,
+	PayoutPort,
 	PromptSimulation,
 	ProviderMode,
 	ProviderOperations,
@@ -37,7 +41,6 @@ import { errorResolver } from "./errors";
 import type { MaintenancePorts } from "./payments/maintenance";
 import { bindOperations } from "./payments/operations";
 import type { ReconciliationPort } from "./payments/reconciliation";
-import type { SplitPayoutFactory } from "./payments/splits";
 import { isText } from "./validation";
 
 export interface ProviderConnection {
@@ -49,8 +52,34 @@ export interface ProviderConnection {
 	readonly key?: string;
 }
 
+export interface ProviderInspection {
+	readonly missing: readonly string[];
+	readonly invalid?: readonly ProviderConfigError["invalidVariable"][];
+}
+
+export interface Provider<
+	Connection extends Pick<ProviderConnection, "readEnv" | "mode"> =
+		ProviderConnection,
+	Runtime = unknown,
+	Inspection extends ProviderInspection = ProviderInspection,
+	Extra extends unknown[] = [],
+> {
+	readonly [
+		field: `${string}${"Key" | "Secret" | "Token" | "Password" | "Credential"}`
+	]: never;
+	readonly id: string;
+	readonly name: string;
+	readonly config: ProviderConfig;
+	inspect(
+		readEnv?: ProviderConnection["readEnv"],
+		mode?: ProviderMode,
+		...extra: Extra
+	): Inspection;
+	connect(connection: Connection): Promise<Runtime>;
+}
+
 export interface ProviderContext<
-	C extends ProviderConfig,
+	C extends EnvInput,
 	R extends CallbackRoutes,
 	Channel extends string = string,
 > {
@@ -82,22 +111,15 @@ interface ProviderRuntime<R extends CallbackRoutes = CallbackRoutes> {
 	readonly maintenance?: "event" extends R[keyof R]["type"]
 		? MaintenancePorts<EventNames<R>>
 		: MaintenancePorts<never> & { balance?: never };
-	readonly splitPayout?: SplitPayoutFactory;
-	readonly payoutRules?: Readonly<
-		Partial<
-			Record<
-				Currency,
-				{ readonly step: number; readonly min: number; readonly max: number }
-			>
-		>
-	>;
+	readonly splitPayout?: PayoutPort["splitPayout"];
+	readonly payoutRules?: PayoutPort["rules"];
 	readonly reconciliation?: ReconciliationPort;
 	verifyTransfer?(
 		input: TransferFact,
 		signal: AbortSignal,
 	): Promise<FinalTransfer | null>;
 	normalizeRecipient?(value: string): string | null;
-	readonly payoutCurrencies?: readonly Currency[];
+	readonly payoutCurrencies?: PayoutPort["currencies"];
 	preparePayer?(input: CollectInput): PayerResult;
 	shutdown?(): void | Promise<void>;
 }
@@ -118,7 +140,7 @@ type SupportedConfirmation<M extends PaymentMethod> = {
 export interface ProviderDefinition<
 	Id extends string,
 	M extends PaymentMethods,
-	C extends ProviderConfig,
+	C extends EnvInput,
 	R extends CallbackRoutes,
 > {
 	readonly id: Id;
@@ -128,7 +150,7 @@ export interface ProviderDefinition<
 		readonly [K in keyof M]: SupportedConfirmation<M[K]>;
 	};
 	readonly config?: C;
-	readonly errors?: ProviderErrors<NoInfer<Id>>;
+	readonly errors?: PaymentErrorCatalog | ProviderErrors<NoInfer<Id>>;
 	readonly paymentErrors?: () => PaymentErrorCatalog;
 	enabledCallbacks?(
 		env: (name: string) => string | undefined,
@@ -160,26 +182,22 @@ export interface ConnectedProvider<
 export interface PaymentProvider<
 	Id extends string = string,
 	E extends CheckoutExperience = CheckoutExperience,
+> extends Provider<
+	ProviderConnection,
+	ConnectedProvider<E>,
+	ProviderInspection & {
+		readonly enabledCallbacks?: readonly string[];
+	}
 > {
-	readonly [
-		field: `${string}${"Key" | "Secret" | "Token" | "Password" | "Credential"}`
-	]: never;
 	readonly id: Id;
-	readonly name: string;
 	readonly version: 1;
 	readonly methods: PaymentMethods;
 	readonly checkout: CheckoutOptions<E>;
-	readonly config: ProviderConfig;
 	readonly callbacks: CallbackRoutes;
 	readonly requiresHttps?: boolean;
 	readonly testClockOnly?: true;
 	readonly errorFor: ReturnType<typeof errorResolver>;
 	readonly paymentErrors?: () => PaymentErrorCatalog;
-	inspect(readEnv?: ProviderConnection["readEnv"]): {
-		readonly enabledCallbacks?: readonly string[];
-		readonly missing: readonly string[];
-	};
-	connect(connection: ProviderConnection): Promise<ConnectedProvider<E>>;
 }
 
 export interface ProviderOptions<
@@ -373,9 +391,13 @@ function selectMethods(
 						...(method.confirmationCurrency && {
 							confirmationCurrency: method.confirmationCurrency,
 						}),
+						...(method.normalizePhone && {
+							normalizePhone: method.normalizePhone,
+						}),
 					}
-				: { flow }),
-			...(method.normalizePhone && { normalizePhone: method.normalizePhone }),
+				: flow === "PAYER_TRANSFER"
+					? { flow, decimals }
+					: { flow }),
 			...(method.minimumAmount && {
 				minimumAmount: Object.freeze({ ...method.minimumAmount }),
 			}),
@@ -385,7 +407,6 @@ function selectMethods(
 			...(method.amountStep && {
 				amountStep: Object.freeze({ ...method.amountStep }),
 			}),
-			decimals,
 			network,
 			asset,
 			name,
@@ -430,7 +451,7 @@ function providerCheckoutMethods(methods: PaymentMethods, explicit: boolean) {
 export function definePaymentProvider<
 	const Id extends string,
 	const M extends PaymentMethods,
-	const C extends ProviderConfig = Record<never, never>,
+	const C extends EnvInput = Record<never, never>,
 	const R extends CallbackRoutes = Record<never, never>,
 >(definition: ProviderDefinition<Id, M, C, R>) {
 	const { id, name, version, requiresHttps = false } = definition;
@@ -443,8 +464,11 @@ export function definePaymentProvider<
 		definition.methods,
 		Object.keys(definition.methods),
 	);
-	const errorFor = errorResolver(id, definition.errors);
-	const paymentErrors = definition.paymentErrors?.();
+	const paymentErrors =
+		definition.errors && !("resolve" in definition.errors)
+			? definition.errors
+			: definition.paymentErrors?.();
+	const errorFor = errorResolver(id, definition.errors ?? paymentErrors, name);
 	if (
 		paymentErrors?.providerId !== undefined &&
 		paymentErrors.providerId !== id
@@ -452,7 +476,7 @@ export function definePaymentProvider<
 		throw new TypeError(
 			"The payment error catalog belongs to another provider.",
 		);
-	const config = configFields(definition.config);
+	const environment = providerEnv(definition.config);
 	const callbacks: CallbackRoutes = Object.freeze(
 		Object.fromEntries(
 			Object.entries(definition.callbacks ?? {}).map(([key, route]) => [
@@ -512,19 +536,30 @@ export function definePaymentProvider<
 			version,
 			methods: active,
 			checkout,
-			config,
+			config: environment.fields,
 			callbacks,
 			get requiresHttps() {
 				return needsHttps();
 			},
 			errorFor,
 			...(paymentErrors && { paymentErrors: () => paymentErrors }),
-			inspect(readEnv?: ProviderConnection["readEnv"]) {
-				const missing = readConfig(config, readEnv).missing;
-				const enabledCallbacks = definition.enabledCallbacks?.(
-					readEnv ?? getEnvVar,
-				);
-				return enabledCallbacks ? { missing, enabledCallbacks } : { missing };
+			inspect(readEnv?: ProviderConnection["readEnv"], mode?: ProviderMode) {
+				const settings = environment.read(readEnv, mode);
+				const { missing } = settings;
+				try {
+					if (!missing.length) settings.resolve();
+					const enabledCallbacks = definition.enabledCallbacks?.(
+						readEnv ?? getEnvVar,
+					);
+					return enabledCallbacks ? { missing, enabledCallbacks } : { missing };
+				} catch (error) {
+					if (!(error instanceof ProviderConfigError)) throw error;
+					return {
+						missing,
+						invalid: [error.invalidVariable],
+						enabledCallbacks: [],
+					};
+				}
 			},
 			async connect({ key = id, mode, baseURL, readEnv }: ProviderConnection) {
 				if (mode !== "test" && mode !== "live")
@@ -538,12 +573,13 @@ export function definePaymentProvider<
 				);
 				if (!routes)
 					throw new TypeError(name + " requires an HTTPS callback URL.");
+				const values = environment.read(readEnv, mode).resolve();
 				const adapter = await definition.create({
 					key,
 					mode,
 					channel,
 					checkout,
-					config: readConfig(config, readEnv).resolve(),
+					config: values,
 					callbacks: { url: routes.url },
 				});
 				try {
@@ -552,6 +588,12 @@ export function definePaymentProvider<
 						adapter.relay,
 						definition.enabledCallbacks?.(readEnv ?? getEnvVar),
 					);
+					const operations = bindOperations(
+						active,
+						adapter,
+						checkout.experience,
+					);
+					const { payout } = operations;
 					return Object.freeze({
 						id,
 						key,
@@ -573,26 +615,13 @@ export function definePaymentProvider<
 									]),
 								),
 							),
-						splitPayout: adapter.splitPayout,
-						payoutRules:
-							adapter.payoutRules &&
-							Object.freeze(
-								Object.fromEntries(
-									Object.entries(adapter.payoutRules).map(
-										([currency, rule]) => [
-											currency,
-											Object.freeze({ ...rule }),
-										],
-									),
-								),
-							),
-						normalizeRecipient: adapter.normalizeRecipient?.bind(adapter),
-						payoutCurrencies:
-							adapter.payoutCurrencies &&
-							Object.freeze([...adapter.payoutCurrencies]),
+						splitPayout: payout?.splitPayout,
+						payoutRules: payout?.rules,
+						normalizeRecipient: payout?.normalizeRecipient,
+						payoutCurrencies: payout?.currencies,
 						preparePayer: adapter.preparePayer?.bind(adapter),
 						shutdown: adapter.shutdown?.bind(adapter),
-						...bindOperations(active, adapter, checkout.experience),
+						...operations,
 					});
 				} catch (error) {
 					await adapter.shutdown?.();

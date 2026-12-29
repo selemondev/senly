@@ -99,9 +99,9 @@ export async function sendClockPayout(
 			sealed,
 			"simulation:" + plan.provider,
 			error
-				? { kind: "failed", error }
+				? { type: "failed", error }
 				: {
-						kind: "succeeded",
+						type: "succeeded",
 						receipt: "sim_receipt_" + reference,
 						providerReference: sent.conversation_id!,
 						money: money(sent.amount, sent.currency),

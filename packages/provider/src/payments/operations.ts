@@ -10,6 +10,8 @@ import type {
 	PaymentMethods,
 	PaymentMoney,
 	PaymentProof,
+	PayoutPort,
+	PayoutSettings,
 	ProviderFact,
 	ProviderOperations,
 	QueryInput,
@@ -21,6 +23,7 @@ import type {
 	StartResult,
 	TransferFact,
 } from "../contract";
+import type { ConnectedProvider } from "../provider";
 import { isText } from "../validation";
 
 function requireText(value: string) {
@@ -234,7 +237,7 @@ function validateMethod(methods: PaymentMethods, input: SendInput) {
 	return method;
 }
 
-function collectionRequest(
+export function collectionRequest(
 	methods: PaymentMethods,
 	experience: CheckoutExperience,
 	input: SendInput | CheckoutInput,
@@ -479,9 +482,102 @@ function bindRefund(port: RefundPort): RefundPort {
 	return Object.freeze(refund);
 }
 
+export function acceptsPayout(
+	port: PayoutSettings | undefined,
+	{ amount, currency }: PaymentMoney,
+) {
+	if (!port?.currencies.includes(currency)) return false;
+	const rule = port.rules?.[currency];
+	return (
+		!rule ||
+		(amount >= rule.min && amount <= rule.max && amount % rule.step === 0)
+	);
+}
+
+type PayoutOptions = Pick<
+	ConnectedProvider,
+	"payoutCurrencies" | "payoutRules" | "normalizeRecipient" | "splitPayout"
+>;
+
+export function payoutSettings(
+	port: PayoutPort,
+	options: PayoutOptions,
+): PayoutSettings {
+	const { currencies = options.payoutCurrencies, rules = options.payoutRules } =
+		port;
+	if (
+		(options.payoutRules !== undefined && rules !== options.payoutRules) ||
+		(options.payoutCurrencies !== undefined &&
+			currencies !== options.payoutCurrencies)
+	)
+		throw new TypeError("Declare payout currencies and limits in one place.");
+	if (
+		!Array.isArray(currencies) ||
+		!currencies.length ||
+		new Set(currencies).size !== currencies.length ||
+		!Array.from(currencies).every((value) => isText(value) && isCurrency(value))
+	)
+		throw new TypeError(
+			"A payout provider must specify its payout currencies.",
+		);
+	if (
+		rules !== undefined &&
+		(Object(rules) !== rules ||
+			![null, Object.prototype].includes(Object.getPrototypeOf(rules)))
+	)
+		throw new TypeError("Expected payout limits by currency.");
+	const limits = Object.entries(rules ?? {}).map(([currency, rule]) => {
+		if (
+			!isCurrency(currency) ||
+			!currencies.includes(currency) ||
+			!rule ||
+			![rule.step, rule.min, rule.max].every(
+				(limit) => Number.isSafeInteger(limit) && limit > 0,
+			) ||
+			rule.max - (rule.max % rule.step) < rule.min
+		)
+			throw new TypeError(
+				"Expected valid payout limits for a supported currency.",
+			);
+		return [
+			currency,
+			Object.freeze({ step: rule.step, min: rule.min, max: rule.max }),
+		] as const;
+	});
+	return Object.freeze({
+		currencies: Object.freeze([...currencies]),
+		rules: rules && Object.freeze(Object.fromEntries(limits)),
+		normalizeRecipient:
+			port.normalizeRecipient?.bind(port) ??
+			options.normalizeRecipient?.bind(options),
+		splitPayout: port.splitPayout ?? options.splitPayout,
+	});
+}
+
+function bindPayout(port: PayoutPort, options: PayoutOptions): PayoutPort {
+	const bound = outbound(port, (input) => input.destination);
+	if (
+		port.currencies === undefined &&
+		options.payoutCurrencies === undefined &&
+		port.rules === undefined &&
+		options.payoutRules === undefined
+	)
+		return bound;
+	const settings = payoutSettings(port, options);
+	return Object.freeze<PayoutPort>({
+		...settings,
+		async send(input, signal) {
+			if (!acceptsPayout(settings, input.money))
+				return { type: "refused", providerCode: "PAYOUT_UNAVAILABLE" };
+			return bound.send(input, signal);
+		},
+		query: bound.query,
+	});
+}
+
 export function bindOperations(
 	methods: PaymentMethods,
-	ports: ProviderOperations<CollectInput>,
+	ports: ProviderOperations<CollectInput> & PayoutOptions,
 	experience: CheckoutExperience,
 ): ProviderOperations {
 	const { collect, observe, refund, payout } = ports;
@@ -593,7 +689,6 @@ export function bindOperations(
 		};
 	}
 	if (refund) operations.refund = bindRefund(refund);
-	if (payout)
-		operations.payout = outbound(payout, (input) => input.destination);
+	if (payout) operations.payout = bindPayout(payout, ports);
 	return Object.freeze(operations);
 }

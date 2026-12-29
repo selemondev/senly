@@ -1,7 +1,11 @@
 import {
+	type PaymentErrorDefinition,
+	type ProviderErrors as PaymentErrorCatalog,
+	providerPaymentError,
+} from "@senly/errors";
+import {
 	type AgentGuidance,
 	ERROR_TYPE,
-	type ErrorType,
 	PROVIDER_ERROR_OPERATIONS,
 	type ProviderErrorOperation,
 	readAgentGuidance,
@@ -12,17 +16,12 @@ import { isText } from "./validation";
 
 export type ProviderOperation = ProviderErrorOperation;
 
-export interface ProviderError<Id extends string = string> {
+export type ProviderError<Id extends string = string> = Readonly<
+	Pick<PaymentErrorDefinition, "code" | "message" | "action"> &
+		Partial<PaymentErrorDefinition>
+> & {
 	readonly providerId?: Id;
-	readonly code: string;
-	readonly message: string;
-	readonly action: string;
-	readonly statusCode?: number;
-	readonly customerMessage?: string;
-	readonly type?: ErrorType;
-	readonly agent?: Readonly<AgentGuidance>;
-	readonly url?: string;
-}
+};
 
 export interface ResolvedProviderError extends ProviderError {
 	readonly providerCode?: string;
@@ -302,12 +301,36 @@ export function defineProviderError(
 
 export function errorResolver(
 	providerId: string,
-	errors?: ProviderErrors,
+	errors?: PaymentErrorCatalog | ProviderErrors,
+	networkName = providerId,
 ): (
 	operation: ProviderOperation,
 	code: string | number,
 ) => ResolvedProviderError | undefined {
 	if (errors === undefined) return () => undefined;
+	if (!("resolve" in errors)) {
+		if (!isText(errors.fallback) || !errors.codes)
+			throw new TypeError(
+				`Expected an error catalog for provider "${providerId}".`,
+			);
+		const source = { networkName, errors };
+		return (operation, code) => {
+			const { definition, error, unmapped } = providerPaymentError(
+				operation,
+				code,
+				new Date(),
+				source,
+			);
+			return Object.freeze({
+				...definition,
+				providerId,
+				...(!unmapped &&
+					error.provider_code !== null && {
+						providerCode: error.provider_code,
+					}),
+			});
+		};
+	}
 	if (errors.providerId !== providerId || !(errors.resolve instanceof Function))
 		throw new TypeError(
 			`Expected an error catalog for provider "${providerId}".`,

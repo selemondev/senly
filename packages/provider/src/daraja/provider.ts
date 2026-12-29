@@ -1,10 +1,9 @@
 import { defineCallback, definePaymentProvider } from "../index";
-import { configFields } from "./configuration/environment";
 import { buildC2BValidationResponse } from "./contracts";
 import { MPESA_PROVIDER_ERRORS } from "./errors";
 import { apiErrorFactories } from "./errors/api";
-import { paymentErrors } from "./errors/payment-codes";
 import {
+	connectionEnv,
 	enabledCallbacks,
 	openConnection,
 	requiresHttps,
@@ -37,9 +36,8 @@ export const provider = definePaymentProvider({
 	name: "M-PESA",
 	version: 1,
 	methods: { mpesa },
-	errors: paymentErrors,
-	paymentErrors: () => MPESA_PROVIDER_ERRORS,
-	config: configFields,
+	errors: MPESA_PROVIDER_ERRORS,
+	config: connectionEnv,
 	requiresHttps,
 	callbacks: {
 		stk: automaticEvent("/stk"),
@@ -68,7 +66,7 @@ export const provider = definePaymentProvider({
 			sendFailure,
 			callbackSourceIps,
 			paybill,
-		} = openConnection(config, mode, stkCallbackUrl);
+		} = openConnection(config, stkCallbackUrl);
 		const paybillCallbacks = createC2B({
 			account,
 			sourceIps: callbackSourceIps,
@@ -77,7 +75,7 @@ export const provider = definePaymentProvider({
 		const operationContext = {
 			client,
 			account,
-			secret: config.callbackTokenSecret,
+			secret: settings.callbackTokenSecret,
 			scope,
 			sourceIps: callbackSourceIps,
 			sendFailure,
@@ -108,19 +106,19 @@ export const provider = definePaymentProvider({
 			preparePayer: stkPush.preparePayer,
 			...(paybill === "pull" && createPaybillPull(account, client)),
 			refund: reversal.refund,
-			payout,
-			splitPayout: payout ? createSplitPayout(operationContext) : undefined,
-			payoutCurrencies: payout ? ["KES"] : undefined,
-			payoutRules: payout
-				? {
-						KES: {
-							step: KES_MINOR_UNITS_PER_SHILLING,
-							min: KES_MINOR_UNITS_PER_SHILLING,
-							max: MAX_TRANSACTION_MINOR_UNITS,
-						},
-					}
-				: undefined,
-			normalizeRecipient: payout ? tryNormalizePhoneNumber : undefined,
+			payout: payout && {
+				...payout,
+				splitPayout: createSplitPayout(operationContext),
+				currencies: ["KES"],
+				rules: {
+					KES: {
+						step: KES_MINOR_UNITS_PER_SHILLING,
+						min: KES_MINOR_UNITS_PER_SHILLING,
+						max: MAX_TRANSACTION_MINOR_UNITS,
+					},
+				},
+				normalizeRecipient: tryNormalizePhoneNumber,
+			},
 			funding: fundingFor(
 				!!reversal.refund,
 				!!payout,

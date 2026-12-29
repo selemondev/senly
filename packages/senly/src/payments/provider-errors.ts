@@ -142,18 +142,27 @@ export const paymentErrorForOwner: (
 export function configuredFailure(
 	registry: PaymentErrorRegistry,
 	owner: PaymentErrorOwner,
-	operation: "refund" | "payout",
-	reason: ResolvedProviderError,
+	operation: "collect" | "refund" | "payout",
+	reason?: ResolvedProviderError,
 ) {
-	const fallback = paymentErrorForOwner(
-		registry,
-		owner,
-		operation === "refund"
-			? "refund_initiation_failed"
-			: "payout_initiation_failed",
-		realClock.now(),
-		reason.providerCode,
+	const source = paymentErrorSource(registry, owner);
+	const at = realClock.now();
+	if (reason && source.errors.providerId) {
+		const error = paymentErrorFor(reason.code, at, source, reason.providerCode);
+		if (error.code === reason.code) return error;
+	}
+	const fallbackCode = {
+		collect: "payment_initiation_failed",
+		refund: "refund_initiation_failed",
+		payout: "payout_initiation_failed",
+	} as const;
+	const fallback = paymentErrorFor(
+		fallbackCode[operation],
+		at,
+		source,
+		reason?.providerCode,
 	);
+	if (!reason) return fallback;
 	return {
 		...fallback,
 		code: reason.code,
