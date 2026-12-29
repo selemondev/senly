@@ -1,16 +1,14 @@
-import {
-	defineEnv,
-	definePaymentMethod,
-	definePaymentProvider,
-} from "../index";
-import { providerSettings } from "./catalog";
-import { currencies } from "./client";
-import { PAYSTACK_PROVIDER_ERRORS } from "./errors";
-import { createRefundPort } from "./refund";
-import { createCollectionPort, preparePayer } from "./transaction";
-import { createCallbacks, routes } from "./webhook";
+import { definePaymentMethod, definePaymentProvider } from "../index";
+import { paystackEnv, providerSettings } from "./catalog";
+import { connect, health } from "./client";
+import { source } from "./errors";
+import { currencies, maximumAmount } from "./records";
+import { refunds } from "./refund";
+import { collection, preparePayer } from "./transaction";
+import { callbacks, routes } from "./webhook";
 
-export { paymentErrors as paystackErrors } from "./errors";
+export { paystackErrors } from "./errors";
+export { paystackEnv };
 
 const minimumAmount = {
 	NGN: 5000,
@@ -21,48 +19,46 @@ const minimumAmount = {
 	XOF: 1,
 } as const satisfies Record<(typeof currencies)[number], number>;
 
+const card = definePaymentMethod({
+	name: "Card",
+	type: "card",
+	flow: "HOSTED",
+	currencies,
+	minimumAmount,
+	maximumAmount,
+});
+
+const mobileMoney = definePaymentMethod({
+	name: "Mobile money",
+	type: "mobile_money",
+	flow: "HOSTED",
+	currencies: ["GHS", "KES", "XOF"],
+	minimumAmount: {
+		GHS: minimumAmount.GHS,
+		KES: minimumAmount.KES,
+		XOF: minimumAmount.XOF,
+	},
+	maximumAmount,
+});
+
 export const paystack = definePaymentProvider({
 	id: providerSettings.id,
 	name: providerSettings.name,
-	config: defineEnv(providerSettings.config),
 	version: 1,
-	methods: {
-		card: definePaymentMethod({
-			name: "Card",
-			type: "card",
-			currencies,
-			minimumAmount,
-			flow: "HOSTED",
-		}),
-		mobile_money: definePaymentMethod({
-			name: "Mobile money",
-			type: "mobile_money",
-			currencies: ["GHS", "KES", "XOF"],
-			minimumAmount: {
-				GHS: minimumAmount.GHS,
-				KES: minimumAmount.KES,
-				XOF: minimumAmount.XOF,
-			},
-			flow: "HOSTED",
-		}),
-	},
-	errors: PAYSTACK_PROVIDER_ERRORS,
-	callbacks: routes,
+	config: paystackEnv,
+	errors: source.errors,
 	requiresHttps: true,
-	create({ config, mode }) {
-		const { secretKey, webhookSecret, callbackURL } = config;
-		const account = config.integrationId.trim();
-		const headers = {
-			Authorization: "Bearer " + secretKey,
-			"Content-Type": "application/json",
-		};
-		const connection = { mode, account, headers };
+	methods: { card, mobile_money: mobileMoney },
+	callbacks: routes,
+	create(context) {
+		const connection = connect(context);
 		return {
-			account,
-			callbacks: createCallbacks(mode, account, secretKey, webhookSecret),
-			refund: createRefundPort(connection),
+			account: connection.account,
 			preparePayer,
-			collect: createCollectionPort(connection, callbackURL),
+			collect: collection(connection),
+			refund: refunds(connection),
+			callbacks: callbacks(connection),
+			maintenance: { health: (_, signal) => health(connection, signal) },
 		};
 	},
 });

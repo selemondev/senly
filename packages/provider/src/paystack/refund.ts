@@ -1,145 +1,114 @@
 import * as z from "zod";
 
-import type { OutboundPort, RefundInput } from "../contract";
+import type { QueryInput, QueryResult, RefundPort } from "../contract";
+import { conflictingEvidence, incompleteEvidence } from "../payments/lifecycle";
+import type { Connection } from "./client";
+import { lookup, write } from "./operations";
 import {
-	conflictingEvidence,
-	incompleteEvidence,
-	definePaymentLifecycle,
-} from "../payments/lifecycle";
-import {
-	type Connection,
+	acceptedRefund,
 	currencies,
-	definePost,
 	identifier,
-	defineQuery,
-	minorAmount,
+	paymentMoney,
+	type RefundPage,
+	refundPage,
 	refundReference,
 	wireAmount,
-} from "./client";
+} from "./records";
+import { verify } from "./verification.machine";
 
-const timestamp = z.iso.datetime({ offset: true });
-const refund = z.object({
-	id: identifier,
-	integration: identifier,
-	domain: z.enum(["test", "live"]),
-	reference: refundReference,
-	transaction: z.union([
-		identifier,
-		z.object({ id: identifier }).transform((value) => value.id),
-	]),
-	currency: z.enum(currencies),
-	amount: z.int().positive(),
-	status: z.string().min(1),
-});
-const createRefund = definePost("/refund", refund);
-const listed = z.object({
-	status: z.literal(true),
-	data: z.array(
-		refund.extend({
-			refunded_at: timestamp.nullish(),
-			updatedAt: timestamp.nullish(),
-			createdAt: timestamp.optional(),
-		}),
-	),
-	meta: z.object({ total: z.int().nonnegative() }).optional(),
-});
+const currency = z.enum(currencies);
 
-const refundLifecycle = definePaymentLifecycle({
-	pending: ["pending", "processing"],
-	failed: "failed",
-	succeeded: "processed",
-	unknown: "incomplete_evidence",
-});
-
-const queryRefund = defineQuery({
-	reference: refundReference,
-	path: (reference) => "/refund?reference=" + reference,
-	response: listed,
-	unavailable: "Paystack refund verification is unavailable.",
-	resolve({ data, meta }, { reference, evidence }, { mode, account }) {
-		if (data.length > 1 || (meta && meta.total !== data.length))
-			return conflictingEvidence();
-		const verifiedRefund = data[0];
-		if (!verifiedRefund) return { status: "not_found" };
-		if (
-			verifiedRefund.domain !== mode ||
-			verifiedRefund.integration !== account ||
-			verifiedRefund.reference !== reference ||
-			evidence?.some((id) => id !== verifiedRefund.id)
-		)
-			return conflictingEvidence();
-		const amount = minorAmount(verifiedRefund);
-		if (!Number.isSafeInteger(amount)) return conflictingEvidence();
-		const decision = refundLifecycle(verifiedRefund.status);
-		if (decision.status !== "verify") return decision;
-		const paymentDetails = {
-			account,
-			reference,
-			providerReference: verifiedRefund.reference,
-			originalTransactionId: verifiedRefund.transaction,
-			money: { amount, currency: verifiedRefund.currency },
-		};
-		if (decision.outcome === "failed")
-			return { ...paymentDetails, status: "failed", providerCode: "failed" };
-		const refundedAt =
-			verifiedRefund.refunded_at ??
-			verifiedRefund.updatedAt ??
-			verifiedRefund.createdAt;
-		if (!refundedAt) return incompleteEvidence();
-		return {
-			...paymentDetails,
-			status: "succeeded",
-			transactionId: verifiedRefund.id,
-			occurredAt: new Date(refundedAt),
-		};
-	},
-});
-
-export function createRefundPort(
+function verifyRefund(
 	connection: Connection,
-): OutboundPort<RefundInput> {
-	const { mode, account, headers } = connection;
+	input: QueryInput,
+	page: RefundPage,
+): QueryResult {
+	const { data, meta } = page;
+	if (
+		data.length > 1 ||
+		(meta &&
+			(meta.total !== data.length ||
+				(meta.skipped ?? 0) !== 0 ||
+				(meta.page ?? 1) !== 1 ||
+				(meta.pageCount ?? 1) > 1 ||
+				(meta.pageCount === 0 && data.length !== 0)))
+	)
+		return conflictingEvidence();
+
+	const record = data[0];
+	if (!record) return { status: "not_found" };
+	const decision = verify(connection, input, record);
+	if (decision.status !== "verify") return decision;
+	const money = paymentMoney(record);
+	if (!money) return conflictingEvidence();
+	const proof = {
+		account: record.integration,
+		reference: record.reference,
+		providerReference: record.reference,
+		originalTransactionId: record.transaction.id,
+		money,
+	};
+	if (decision.outcome === "failed")
+		return { ...proof, status: "failed", providerCode: "failed" };
+	const occurredAt =
+		record.refunded_at ??
+		record.updatedAt ??
+		record.updated_at ??
+		record.createdAt ??
+		record.created_at;
+	if (!occurredAt) return incompleteEvidence();
+	return {
+		...proof,
+		status: "succeeded",
+		transactionId: record.id,
+		occurredAt,
+	};
+}
+
+export function refunds(connection: Connection): RefundPort {
 	return {
 		async send(
 			{ money, reference, originalTransactionId, destination },
 			signal,
 		) {
+			const request = write(connection, "refund", money);
 			const amount = wireAmount(money);
 			if (
 				destination !== undefined ||
+				!amount ||
 				!refundReference.safeParse(reference).success ||
 				!identifier.safeParse(originalTransactionId).success ||
-				!Number.isSafeInteger(amount) ||
-				!refund.shape.currency.safeParse(money.currency).success
+				!currency.safeParse(money.currency).success
 			)
-				return { type: "refused", providerCode: "invalid_request" };
-			const result = await createRefund(
-				headers,
+				return request.refuse("invalid_request");
+
+			return request.send(
 				{
 					transaction: originalTransactionId,
 					reference,
-					currency: money.currency,
 					amount,
+					currency: money.currency,
 				},
+				acceptedRefund,
 				signal,
+				(data) => {
+					if (
+						data.domain !== connection.mode ||
+						data.integration !== connection.account ||
+						data.reference !== reference ||
+						data.transaction.id !== originalTransactionId ||
+						data.currency !== money.currency ||
+						data.amount !== amount
+					)
+						return;
+					return {
+						type: "started",
+						providerReference: reference,
+						evidence: data.id,
+					} as const;
+				},
 			);
-			if (result.type !== "accepted") return result;
-			const acceptedRefund = result.data;
-			if (
-				acceptedRefund.domain !== mode ||
-				acceptedRefund.integration !== account ||
-				acceptedRefund.reference !== reference ||
-				acceptedRefund.transaction !== originalTransactionId ||
-				acceptedRefund.amount !== amount ||
-				acceptedRefund.currency !== money.currency
-			)
-				return { type: "outcome_unknown" };
-			return {
-				type: "started",
-				providerReference: reference,
-				evidence: acceptedRefund.id,
-			};
 		},
-		query: queryRefund(connection),
+		query: lookup(connection, "refund", refundPage, verifyRefund),
 	};
 }

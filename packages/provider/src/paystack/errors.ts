@@ -1,7 +1,37 @@
-import type { PaymentErrorDefinition, ProviderErrors } from "@senly/errors";
+import {
+	defineErrorCodes,
+	type PaymentErrorDefinition,
+	type PaymentErrorSource,
+	type ProviderErrors,
+} from "@senly/errors";
 import { ERROR_TYPE } from "@senly/errors/types";
 
 import { defineProviderError } from "../errors";
+
+export const apiErrors = defineErrorCodes({
+	PAYSTACK_INVALID_SIGNATURE:
+		"The Paystack webhook signature is invalid. Check the signing secret, timestamp and raw request body.",
+	PAYSTACK_WEBHOOK_MISMATCH:
+		"Paystack sent a notification for another account, mode or payment. Check the webhook endpoint.",
+	PAYSTACK_INVALID_WEBHOOK:
+		"Paystack sent an incomplete notification. Check the transaction or refund in Paystack.",
+	PAYSTACK_ACCESS_DENIED:
+		"Paystack denied access. Check the secret key, payment mode and IP allowlist.",
+	PAYSTACK_HEALTH_UNAVAILABLE:
+		"Paystack did not return the payment session timeout. Retry the integration check.",
+	PAYSTACK_QUERY_UNAVAILABLE:
+		"Paystack did not confirm the result. Retry the lookup with the original reference.",
+	PAYSTACK_RECORD_NOT_FOUND:
+		"Paystack has no record for this reference. Check the account and payment mode.",
+	PAYSTACK_INCOMPLETE_EVIDENCE:
+		"Paystack returned an incomplete record. Verify the original transaction before settlement.",
+	PAYSTACK_CONFLICTING_EVIDENCE:
+		"The Paystack records disagree. Compare the account, reference and receipt before settlement.",
+	PAYSTACK_REVERSED:
+		"Paystack reversed this payment. Check the refund or dispute before settlement.",
+	PAYSTACK_REFUND_NEEDS_ATTENTION:
+		"Paystack needs the buyer’s bank details. Complete the existing refund in Paystack.",
+});
 
 const definitions = {
 	paystack_invalid_email: {
@@ -44,7 +74,7 @@ const definitions = {
 			retry: "none",
 			needs_customer: false,
 			instruction:
-				"Check GET /refunds/:id and the original Paystack transaction. Do not issue another refund automatically.",
+				"Check GET /refund/:id and the original Paystack transaction. Do not send another refund automatically.",
 		},
 		customerMessage: "The refund failed. Contact the seller for help.",
 		url: "https://paystack.com/docs/api/refund/",
@@ -95,9 +125,24 @@ const definitions = {
 		customerMessage: "Contact the seller to finish the payment.",
 		url: "https://paystack.com/docs/api/transaction/",
 	},
+	paystack_outcome_unknown: {
+		code: "paystack_outcome_unknown",
+		type: ERROR_TYPE.PROVIDER,
+		statusCode: 503,
+		message: "Paystack did not confirm whether it accepted the request.",
+		action: "Look up the payment or refund by its original reference.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Wait for verification. Do not create another payment or refund.",
+		},
+		customerMessage: "The result is pending. Please wait before trying again.",
+		url: "https://paystack.com/docs/payments/verify-payments/",
+	},
 } as const satisfies Record<string, PaymentErrorDefinition>;
 
-export const paymentErrors = defineProviderError("paystack", {
+const factories = defineProviderError("paystack", {
 	invalidEmail: {
 		...definitions.paystack_invalid_email,
 		match: { collect: ["invalid_email"] },
@@ -124,10 +169,17 @@ export const paymentErrors = defineProviderError("paystack", {
 	},
 });
 
-export const PAYSTACK_PROVIDER_ERRORS = {
-	providerId: paymentErrors.providerId,
-	codes: paymentErrors.codes,
+const catalog = {
+	providerId: "paystack",
+	codes: factories.codes,
 	fallback: "unknown_error",
 	definitions,
-	apiGuidance: paymentErrors.apiGuidance,
+	apiGuidance: factories.apiGuidance,
 } as const satisfies ProviderErrors<keyof typeof definitions>;
+
+export const source = {
+	networkName: "Paystack",
+	errors: catalog,
+} satisfies PaymentErrorSource;
+
+export const paystackErrors = Object.freeze({ ...factories, ...catalog });

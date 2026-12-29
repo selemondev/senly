@@ -1,5 +1,3 @@
-import { providerPaymentError } from "@senly/errors";
-import { ERROR_TYPE } from "@senly/errors/types";
 import type Stripe from "stripe";
 
 import {
@@ -12,6 +10,7 @@ import {
 	type StartResult,
 } from "../index";
 import { digest } from "../payments/binding";
+import { defineFailureLog } from "../payments/failure-log";
 import { conflictingEvidence } from "../payments/lifecycle";
 import { type Connection, createRequest } from "./client";
 import { apiErrors, source, stripeErrors } from "./errors";
@@ -29,35 +28,10 @@ interface Write {
 	checkOriginal: ReturnType<typeof createRequest>["checkOriginal"];
 }
 
-function failureLog(
-	log: ReturnType<typeof defineProviderLog>,
-	operation: Operation,
-	providerCode: string,
-) {
-	const unknown = providerCode === "outcome_unknown";
-	const error = unknown
-		? stripeErrors.definitions.stripe_outcome_unknown
-		: providerPaymentError(operation, providerCode, new Date(), source)
-				.definition;
-	log.set({
-		outcome: unknown ? "degraded" : "failed",
-		error: {
-			code: error.code,
-			message: error.message,
-			statusCode: error.statusCode,
-		},
-		details: {
-			providerCode,
-			action: error.action,
-			retry: error.agent.retry,
-			needsCustomer: error.agent.needs_customer,
-			url: error.url,
-		},
-	});
-	if (unknown || error.type === ERROR_TYPE.AUTHENTICATION)
-		log.error(error.message);
-	else log.warn(error.message);
-}
+const logFailure = defineFailureLog(
+	source,
+	stripeErrors.definitions.stripe_outcome_unknown,
+);
 
 function refusal({ sdk }: Connection, operation: Operation, cause: unknown) {
 	if (!(cause instanceof sdk.errors.StripeError)) return;
@@ -113,7 +87,7 @@ export function createSend<O extends Operation>(
 			details: { mode },
 		});
 		if (!reference.safeParse(input.reference).success) {
-			failureLog(log, operation, "invalid_request");
+			logFailure(log, operation, "invalid_request");
 			return { type: "refused", providerCode: "invalid_request" };
 		}
 		const request = createRequest(connection, operation, log, signal);
@@ -158,10 +132,10 @@ export function createSend<O extends Operation>(
 				);
 				break;
 			case "refused":
-				failureLog(log, operation, result.providerCode);
+				logFailure(log, operation, result.providerCode);
 				break;
 			case "outcome_unknown":
-				failureLog(log, operation, "outcome_unknown");
+				logFailure(log, operation, "outcome_unknown");
 		}
 		return result;
 	};
@@ -226,7 +200,7 @@ export function createQuery(
 			}
 			case "failed":
 				log.set({ payment: { ...result.money, status: result.status } });
-				failureLog(log, operation, result.providerCode);
+				logFailure(log, operation, result.providerCode);
 				break;
 			case "succeeded":
 				log.info(
