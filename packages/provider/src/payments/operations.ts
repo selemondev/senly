@@ -395,7 +395,8 @@ function checkedQuery(port: {
 				case "review":
 					if (
 						result.reason !== "incomplete_evidence" &&
-						result.reason !== "conflicting_evidence"
+						result.reason !== "conflicting_evidence" &&
+						result.reason !== "payment_mismatch"
 					)
 						throw new TypeError("Invalid payment review reason.");
 					return { status: result.status, reason: result.reason };

@@ -6,6 +6,8 @@ import { discardResponse } from "../../http";
 import { runWithSignal } from "./signal";
 
 const tokenResponse = z.object({
+	error: z.never().optional(),
+	errorCode: z.never().optional(),
 	access_token: z.string().regex(/^[a-zA-Z0-9._~+/-]+=*$/),
 	expires_in: z
 		.union([z.string().regex(/^\d+$/).transform(Number), z.number()])
@@ -51,7 +53,7 @@ async function issueToken(
 					signal,
 				},
 			);
-			if (!response.ok) {
+			if (response.status !== 200) {
 				await discardResponse(response);
 				return RETRYABLE_OAUTH_STATUSES.has(response.status)
 					? { type: "transient", previousToken: "retain" }

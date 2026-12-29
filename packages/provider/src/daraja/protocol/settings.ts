@@ -4,6 +4,13 @@ export const SHORT_CODE = /^\d{5,9}$/;
 
 export const PROVIDER_ID = "daraja";
 
+export const INVALID_TOKEN = {
+	c2b: "400.003.01",
+	balance: "401.002.01",
+	stkAndReversal: "404.001.03",
+	pull: "401.001",
+} as const;
+
 export const SANDBOX_SHORT_CODE = "174379";
 export const SANDBOX_PASS_KEY =
 	"bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919";

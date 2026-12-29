@@ -1,11 +1,71 @@
 import type * as z from "zod";
 
 import type { CallbackEvent, CallbackRequest } from "../../index";
-import { transactionStatusResultSchema } from "../contracts";
+import {
+	type ParsedTransactionStatusResult,
+	parseAmountMinorUnits,
+	transactionStatusResultSchema,
+} from "../contracts";
+import { readDarajaBody } from "../protocol/json";
+import { validTransaction } from "../protocol/money";
+import { formatTimestamp, parseDottedDateTime } from "../protocol/time";
 import type { createEvidence } from "./evidence";
 
-type Result = z.output<typeof transactionStatusResultSchema>;
+export type Result = z.output<typeof transactionStatusResultSchema>;
 type Notice = Omit<CallbackEvent, "response" | "reference">;
+
+export function validResult({ Result: result }: Result) {
+	if (
+		!result.ConversationID ||
+		!result.OriginatorConversationID ||
+		!String(result.ResultCode)
+	)
+		return false;
+	const parameters = result.ResultParameters?.ResultParameter;
+	if (!Array.isArray(parameters)) return true;
+	return new Set(parameters.map(({ Key }) => Key)).size === parameters.length;
+}
+
+export function matchesTransfer(
+	fields: ParsedTransactionStatusResult["result_parameters"],
+	transfer: {
+		amount?: number;
+		transactionId?: string;
+		completedAt?: number;
+	},
+) {
+	const { amount, transactionId, completedAt } = transfer;
+	if ("Currency" in fields && fields.Currency !== "KES") return false;
+	if (amount !== undefined && !validTransaction({ amount, currency: "KES" }))
+		return false;
+	for (const key of ["Amount", "TransactionAmount"]) {
+		if (
+			key in fields &&
+			(amount === undefined || parseAmountMinorUnits(fields[key]) !== amount)
+		)
+			return false;
+	}
+	for (const key of ["ReceiptNo", "TransactionReceipt"]) {
+		if (key in fields && (!transactionId || fields[key] !== transactionId))
+			return false;
+	}
+	for (const key of ["FinalisedTime", "TransCompletedTime"]) {
+		if (
+			key in fields &&
+			(completedAt === undefined ||
+				fields[key] !== formatTimestamp(completedAt))
+		)
+			return false;
+	}
+	if (
+		"TransactionCompletedDateTime" in fields &&
+		(completedAt === undefined ||
+			parseDottedDateTime(fields.TransactionCompletedDateTime ?? "") !==
+				completedAt)
+	)
+		return false;
+	return true;
+}
 
 export function resultCallback(
 	enabled: boolean,
@@ -30,19 +90,11 @@ export function resultCallback(
 		});
 		if (signed.startsWith("t")) return ignored("timeout");
 		if (!signed.startsWith("r")) return null;
-		const callbackText = new TextDecoder("utf-8", { fatal: true }).decode(
+		const parsed = readDarajaBody(
 			request.body,
+			transactionStatusResultSchema.parse,
 		);
-		const parsed = transactionStatusResultSchema.parse(
-			JSON.parse(callbackText),
-		);
-		const resultParameters = parsed.Result.ResultParameters?.ResultParameter;
-		if (
-			Array.isArray(resultParameters) &&
-			new Set(resultParameters.map((parameter) => parameter.Key)).size !==
-				resultParameters.length
-		)
-			return null;
+		if (!validResult(parsed)) return null;
 		if (parsed.Result.ResultType !== 0) return ignored("interim");
 		const notification = parse(parsed, reference);
 		if (notification === "failed") return ignored("failed");

@@ -11,15 +11,15 @@ import type {
 } from "../../configuration/catalog";
 import { fieldCondition, invalidVariable } from "../../configuration/issues";
 import {
-	PROVIDER_ID,
-	SHORT_CODE,
-	TRANSACTION_TYPES,
 	isValidCallbackSourceIpList,
 	localSandboxUrl,
+	PROVIDER_ID,
 	parseCallbackSourceIps,
 	SANDBOX_PASS_KEY,
 	SANDBOX_SHORT_CODE,
+	SHORT_CODE,
 	TILL_NUMBER,
+	TRANSACTION_TYPES,
 } from "../protocol/settings";
 import { configFields, templateFields } from "./environment";
 

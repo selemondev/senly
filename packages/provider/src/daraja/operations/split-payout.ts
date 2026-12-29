@@ -2,18 +2,16 @@ import { ApiError } from "@senly/errors";
 import { money } from "@senly/shared";
 import * as z from "zod";
 
+import { defineProviderLog } from "../../index";
 import type {
 	ParsedSplitPayoutCallback,
 	SplitPayoutFactory,
 } from "../../payments/splits";
 import { createEvidence } from "../callbacks/evidence";
-import {
-	parseB2CResult,
-	parseTransactionStatusResultBody,
-	transactionStatusResultSchema,
-} from "../contracts";
+import { payoutResult } from "../callbacks/payout";
+import { transactionStatusResultSchema } from "../contracts";
 import { paymentErrors } from "../errors/payment-codes";
-import type { OperationContext } from "../http/connection";
+import type { Connection } from "../http/connection";
 import { CALL_TIMEOUT_MS } from "../http/endpoint";
 import {
 	CALLBACK_TOKEN_TTL_SECONDS,
@@ -21,12 +19,8 @@ import {
 	verifyCallbackToken,
 } from "../protocol/callback-token";
 import { isAllowedCallbackIp } from "../protocol/callbacks";
-import {
-	MAX_TRANSACTION_MINOR_UNITS,
-	isWholeShillingAmount,
-} from "../protocol/money";
-import { tryNormalizePhoneNumber } from "../protocol/phone";
-import { formatTimestamp, parseDateTime } from "../protocol/time";
+import { validTransaction } from "../protocol/money";
+import { lookup } from "./dispatch";
 
 const conversationIdsSchema = z.object({
 	OriginatorConversationID: z.string().trim().min(1).optional(),
@@ -46,79 +40,28 @@ const retryableCodes = new Set<string>([
 ]);
 
 function parseResultCallback(body: unknown): ParsedSplitPayoutCallback {
-	const parsed = transactionStatusResultSchema.parse(body);
-	const resultParameters = parsed.Result.ResultParameters?.ResultParameter;
-	const hasDuplicateParameters =
-		Array.isArray(resultParameters) &&
-		resultParameters.length !==
-			new Set(resultParameters.map((parameter) => parameter.Key)).size;
-	const status = parseTransactionStatusResultBody(parsed);
-	const result = parseB2CResult(parsed);
-	const transactionStatus = status.transaction_status?.toLowerCase();
-	const isStatusQuery = transactionStatus !== undefined;
-	const code = String(result.result_code);
-	const success =
-		code === "0" && (!isStatusQuery || transactionStatus === "completed");
-	const reason = paymentErrors.codes.payout.get(code);
-	const failed = isStatusQuery
-		? code === "0" &&
-			(transactionStatus === "declined" ||
-				transactionStatus === "cancelled" ||
-				transactionStatus === "expired")
-		: !!reason && reason !== paymentErrors.duplicateTransaction().code;
-	const transactionId = isStatusQuery
-		? status.receipt_no
-		: result.transaction_receipt;
-	const amount = result.amount ?? status.amount;
-	const { CreditPartyName, FinalisedTime, TransactionCompletedDateTime } =
-		status.result_parameters;
-	const recipientPhone = (
-		isStatusQuery ? CreditPartyName : result.receiver_party_public_name
-	)?.split(/\s+-\s+/, 1)[0];
-	const completionTimestamp = isStatusQuery
-		? FinalisedTime
-		: TransactionCompletedDateTime?.replace(
-				/^(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2}):(\d{2})$/,
-				"$3$2$1$4$5$6",
-			);
-	const completedAt =
-		isStatusQuery && FinalisedTime
-			? (parseDateTime(FinalisedTime) ?? undefined)
-			: result.completed_at;
-	const recipient = recipientPhone && tryNormalizePhoneNumber(recipientPhone);
-	const currency = status.result_parameters.Currency;
-	const hasInvalidResult =
-		hasDuplicateParameters ||
-		status.result_type !== 0 ||
-		(completionTimestamp !== undefined &&
-			(completedAt === undefined ||
-				formatTimestamp(completedAt) !== completionTimestamp)) ||
-		(currency !== undefined && currency !== "KES") ||
-		(result.amount !== undefined &&
-			status.amount !== undefined &&
-			result.amount !== status.amount) ||
-		(!isStatusQuery &&
-			result.transaction_id &&
-			result.transaction_id !== transactionId) ||
-		(isStatusQuery &&
-			result.result_parameters.TransactionReceipt &&
-			result.result_parameters.TransactionReceipt !== transactionId);
+	const record = payoutResult(transactionStatusResultSchema.parse(body));
+	const {
+		payment,
+		isQuery,
+		transactionStatus,
+		amount,
+		recipient,
+		transactionId,
+		completedAt,
+		decision,
+		code,
+	} = record;
+	const verified = record.valid && decision.status === "verify";
+	const success = verified && decision.outcome === "succeeded";
 	const callback = {
-		originatorConversationId: result.originator_conversation_id,
-		conversationId: result.conversation_id,
-		isStatusQueryResult: isStatusQuery,
-		providerCode: success ? "0" : (status.transaction_status ?? code),
-		providerMessage: result.result_desc,
-		fundingBalance:
-			result.utility_account_funds !== undefined && completedAt !== undefined
-				? {
-						available: money(result.utility_account_funds, "KES"),
-						recordedAt: completedAt,
-					}
-				: undefined,
+		originatorConversationId: payment.originator_conversation_id,
+		conversationId: payment.conversation_id,
+		isStatusQueryResult: isQuery,
+		providerCode: success ? "0" : (transactionStatus ?? code),
+		providerMessage: payment.result_desc,
 	};
 	if (
-		!hasInvalidResult &&
 		success &&
 		amount &&
 		recipient &&
@@ -131,31 +74,37 @@ function parseResultCallback(body: unknown): ParsedSplitPayoutCallback {
 			transactionId,
 			completedAt,
 			payment: { amount, recipient: "+" + recipient, currency: "KES" },
+			fundingBalance:
+				payment.utility_account_funds === undefined
+					? undefined
+					: {
+							available: money(payment.utility_account_funds, "KES"),
+							recordedAt: completedAt,
+						},
 			retryable: false,
 		};
 	}
-	const interim =
-		!!hasInvalidResult ||
-		success ||
-		!failed ||
-		amount !== undefined ||
-		completedAt !== undefined;
+	const failed =
+		verified &&
+		decision.outcome === "failed" &&
+		!record.conflictingReceipt &&
+		amount === undefined &&
+		completedAt === undefined;
+	const reason = paymentErrors.codes.payout.get(code);
 	return {
 		...callback,
 		success: false,
 		transactionId: transactionId ?? null,
-		interim,
+		interim: !failed,
 		retryable:
-			!interim &&
-			(isStatusQuery
-				? transactionStatus !== "declined"
+			failed &&
+			(isQuery
+				? transactionStatus?.toLowerCase() !== "declined"
 				: !!reason && retryableCodes.has(reason)),
 	};
 }
 
-export function createSplitPayout(
-	input: OperationContext<"b2cPayment" | "transactionStatusQuery">,
-): SplitPayoutFactory {
+export function createSplitPayout(input: Connection): SplitPayoutFactory {
 	const { client, sourceIps, sendFailure } = input;
 	const callbackEvidence = createEvidence(input, "daraja-payout-v1", z.never());
 	const callbackTokenKey = (type: string) =>
@@ -175,17 +124,10 @@ export function createSplitPayout(
 		isAllowedCallbackIp: (ip) => !!ip && isAllowedCallbackIp(ip, sourceIps),
 		async sendPayout(request) {
 			const { amount, currency, originatorConversationId } = request;
-			if (
-				currency !== "KES" ||
-				amount <= 0 ||
-				amount > MAX_TRANSACTION_MINOR_UNITS ||
-				!isWholeShillingAmount(amount)
-			)
-				throw new ApiError(
-					"Invalid payout amount.",
-					"payout_amount_rejected",
-					400,
-				);
+			if (!validTransaction({ amount, currency })) {
+				const { message, code } = paymentErrors.payoutAmountRejected();
+				throw new ApiError(message, code, 400);
+			}
 			const acknowledgement = await client.b2cPayment(
 				{
 					originator_conversation_id: originatorConversationId,
@@ -225,41 +167,59 @@ export function createSplitPayout(
 						cause instanceof z.ZodError || cause instanceof ApiError
 					),
 				};
+			const unknown = {
+				outcome: "unknown",
+				failureCode,
+				retryable: false,
+			} as const;
+			if (!error) return unknown;
 			const reason = paymentErrors.codes.payout.get(failureCode);
 			if (
-				reason === paymentErrors.duplicateTransaction().code ||
-				error?.errorCode === paymentErrors.duplicateTransaction().code
+				reason === "duplicate_transaction" ||
+				error.errorCode === "duplicate_transaction"
 			)
-				return { outcome: "unknown", failureCode, retryable: false };
-			if (reason)
+				return unknown;
+			if (reason && error.errorCode === reason)
 				return {
 					outcome: "rejected",
 					failureCode,
 					retryable: retryableCodes.has(reason),
 				};
-			if (error && (error.statusCode === 429 || error.statusCode === 400))
-				return {
-					outcome: "rejected",
-					failureCode,
-					retryable: error.statusCode === 429,
-				};
-			return { outcome: "unknown", failureCode, retryable: false };
+			if (
+				error.statusCode === 400 &&
+				[
+					paymentErrors.payoutAmountRejected().code,
+					"invalid_phone_number",
+					"invalid_amount",
+					"invalid_request_payload",
+					"missing_parameter",
+				].includes(error.errorCode)
+			)
+				return { outcome: "rejected", failureCode, retryable: false };
+			if (error.statusCode === 429 && error.errorCode === "rate_limit_exceeded")
+				return { outcome: "rejected", failureCode, retryable: true };
+			return unknown;
 		},
 		async queryPayoutStatus(request) {
 			if (!cache)
 				throw new Error(
 					"Payout status verification requires a correlation store.",
 				);
-			const acknowledgement = await client.transactionStatusQuery(
-				{
-					original_conversation_id: request.originatorConversationId,
-					result_url: request.resultUrl,
-					timeout_url: request.timeoutUrl,
-				},
-				{
-					app: "b2c",
-					signal: request.signal ?? AbortSignal.timeout(CALL_TIMEOUT_MS),
-				},
+			const log = defineProviderLog({
+				action: "daraja.payout.status",
+				provider: { provider: input.key },
+				details: { mode: input.mode },
+			});
+			const signal = request.signal ?? AbortSignal.timeout(CALL_TIMEOUT_MS);
+			const acknowledgement = await lookup(log, signal, () =>
+				client.transactionStatusQuery(
+					{
+						original_conversation_id: request.originatorConversationId,
+						result_url: request.resultUrl,
+						timeout_url: request.timeoutUrl,
+					},
+					{ app: "b2c", signal },
+				),
 			);
 			if (acknowledgement.ResponseCode !== "0")
 				throw new Error("Status query was refused.");

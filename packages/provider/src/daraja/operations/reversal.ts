@@ -3,6 +3,7 @@ import * as z from "zod";
 import type { RefundPort } from "../../index";
 import {
 	conflictingEvidence,
+	definePaymentLifecycle,
 	incompleteEvidence,
 } from "../../payments/lifecycle";
 import {
@@ -11,16 +12,21 @@ import {
 	kesMoneySchema,
 	outboundIdentitySchema,
 } from "../callbacks/evidence";
-import { resultCallback } from "../callbacks/result";
+import { matchesTransfer, resultCallback } from "../callbacks/result";
 import { parseTransactionStatusResultBody } from "../contracts";
-import { paymentErrors } from "../errors/payment-codes";
-import type { OperationContext } from "../http/connection";
+import type { Connection } from "../http/connection";
 import {
-	MAX_TRANSACTION_MINOR_UNITS,
-	isWholeShillingAmount,
 	KES_MINOR_UNITS_PER_SHILLING,
+	validTransaction,
 } from "../protocol/money";
-import { formatTimestamp, parseDateTime } from "../protocol/time";
+import { parseDateTime } from "../protocol/time";
+import { query, send } from "./dispatch";
+
+const reversalLifecycle = definePaymentLifecycle({
+	succeeded: "0",
+	failed: ["1", "2", "11", "21", "2001", "2006", "2028", "8006", "R000002"],
+	unknown: "incomplete_evidence",
+});
 
 const reversalIdentitySchema = outboundIdentitySchema.extend({
 	conversation: z.string().min(1),
@@ -43,13 +49,9 @@ const reversalEvidenceSchema = z.discriminatedUnion("type", [
 	notificationSchema,
 ]);
 
-export function createReversal(
-	input: OperationContext<"reversalRequest"> & {
-		url: string;
-		enabled: boolean;
-	},
-) {
-	const { client, account, enabled } = input;
+export function createReversal(input: Connection, url: string) {
+	const { client, account } = input;
+	const enabled = !!input.settings.refund;
 	const callbackEvidence = createEvidence(
 		input,
 		"daraja-reversal-v1",
@@ -61,20 +63,23 @@ export function createReversal(
 		callbackEvidence,
 		(parsed, reference) => {
 			const result = parseTransactionStatusResultBody(parsed);
-			const { OriginalTransactionID, TransCompletedTime, Amount, Currency } =
-				result.result_parameters;
-			if (
-				(Amount !== undefined && !result.amount) ||
-				(Currency !== undefined && Currency !== "KES")
-			)
-				return null;
+			const {
+				OriginalTransactionID,
+				TransCompletedTime,
+				ReceiptNo,
+				TransactionReceipt,
+			} = result.result_parameters;
+			const code = String(parsed.Result.ResultCode);
+			if (code !== "0" && (ReceiptNo || TransactionReceipt)) return null;
 			const occurredAt = TransCompletedTime
-				? parseDateTime(TransCompletedTime)
-				: null;
+				? (parseDateTime(TransCompletedTime) ?? undefined)
+				: undefined;
 			if (
-				TransCompletedTime &&
-				(occurredAt === null ||
-					formatTimestamp(occurredAt) !== TransCompletedTime)
+				!matchesTransfer(result.result_parameters, {
+					amount: result.amount,
+					transactionId: result.transaction_id,
+					completedAt: occurredAt,
+				})
 			)
 				return null;
 			const providerReference = result.originator_conversation_id;
@@ -83,10 +88,10 @@ export function createReversal(
 				reference,
 				providerReference,
 				conversation: result.conversation_id,
-				code: String(parsed.Result.ResultCode),
+				code,
 				originalTransactionId: OriginalTransactionID,
 				transactionId: result.transaction_id,
-				occurredAt: occurredAt ?? undefined,
+				occurredAt,
 				money: result.amount
 					? { amount: result.amount, currency: "KES" }
 					: undefined,
@@ -99,7 +104,7 @@ export function createReversal(
 		},
 	);
 
-	const query = defineResultQuery<
+	const verify = defineResultQuery<
 		z.output<typeof acknowledgementSchema>,
 		z.output<typeof notificationSchema>
 	>(callbackEvidence.open, (accepted, result) => {
@@ -123,14 +128,11 @@ export function createReversal(
 			originalTransactionId,
 			money,
 		};
-		if (result.code !== "0") {
+		const decision = reversalLifecycle(result.code);
+		if (decision.status !== "verify") return decision;
+		if (decision.outcome === "failed") {
 			if (result.occurredAt !== undefined || result.money)
 				return conflictingEvidence();
-			if (
-				result.code === "R000001" ||
-				!paymentErrors.codes.refund.has(result.code)
-			)
-				return incompleteEvidence();
 			return {
 				...reversalDetails,
 				status: "failed",
@@ -156,27 +158,26 @@ export function createReversal(
 
 	const refund: RefundPort = {
 		amountStep: { KES: KES_MINOR_UNITS_PER_SHILLING },
-		async send(
-			{ reference, originalTransactionId, money, destination },
-			signal,
-		) {
-			if (
-				money.currency !== "KES" ||
-				!isWholeShillingAmount(money.amount) ||
-				money.amount > MAX_TRANSACTION_MINOR_UNITS
-			)
-				return { type: "refused", providerCode: "2" };
-			if (
-				destination !== undefined ||
-				originalTransactionId !== originalTransactionId.trim()
-			)
-				return { type: "refused", providerCode: "R000002" };
-			try {
+		send: send(
+			input,
+			"refund",
+			async (
+				{ reference, originalTransactionId, money, destination },
+				signal,
+			) => {
+				if (!validTransaction(money))
+					return { type: "refused", providerCode: "2" };
+				if (
+					destination !== undefined ||
+					!originalTransactionId ||
+					originalTransactionId !== originalTransactionId.trim()
+				)
+					return { type: "refused", providerCode: "R000002" };
 				const acknowledgement = await client.reversalRequest(
 					{
 						transaction_id: originalTransactionId,
 						amount: money.amount,
-						...reversal.urls(input.url, reference),
+						...reversal.urls(url, reference),
 					},
 					{ signal },
 				);
@@ -195,14 +196,9 @@ export function createReversal(
 						money: { amount: money.amount, currency: money.currency },
 					}),
 				};
-			} catch (error) {
-				return input.sendFailure(error);
-			}
-		},
-		query,
+			},
+		),
+		query: query(input, "refund", verify),
 	};
-	return {
-		refund: enabled ? refund : undefined,
-		callback: reversal.callback,
-	};
+	return { refund: enabled ? refund : undefined, callback: reversal.callback };
 }

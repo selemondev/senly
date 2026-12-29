@@ -58,19 +58,23 @@ import { normalizePhoneNumber, normalizeShortCode } from "../protocol/phone";
 import {
 	type Application,
 	type ConnectionSettings,
-	type StkTarget,
-	getAppShortCode,
 	generatePassword,
+	getAppShortCode,
+	type StkTarget,
 } from "../protocol/settings";
 import { formatTimestamp } from "../protocol/time";
 import {
 	bindEndpoints,
 	type CallOptions,
 	type ClientOptions,
-	throwCollectionError,
 	refuseWith,
+	throwCollectionError,
 } from "./endpoint";
-import { PAYOUT_PATH, REVERSAL_PATH } from "./request.machine";
+import {
+	PAYOUT_PATH,
+	REVERSAL_PATH,
+	refreshablePaths,
+} from "./request.machine";
 
 const B2C_APP: Application = "b2c";
 
@@ -122,7 +126,7 @@ export const createClient = (config: ClientOptions) => {
 	};
 
 	const stkPush = defineEndpoint<STKPushRequest, STKPushResponse>({
-		path: "/mpesa/stkpush/v1/processrequest",
+		path: refreshablePaths.stkPush,
 		request: stkPushRequestSchema,
 		response: stkPushResponseSchema,
 		markUnsent: true,
@@ -156,7 +160,7 @@ export const createClient = (config: ClientOptions) => {
 	});
 
 	const stkQuery = defineEndpoint<STKQueryRequest, STKQueryResponse>({
-		path: "/mpesa/stkpushquery/v1/query",
+		path: refreshablePaths.stkQuery,
 		request: stkQueryRequestSchema,
 		response: stkQueryResponseSchema,
 		payload(input) {
@@ -173,7 +177,7 @@ export const createClient = (config: ClientOptions) => {
 		C2BRegisterUrlsRequest,
 		C2BRegisterUrlsResponse
 	>({
-		path: "/mpesa/c2b/v2/registerurl",
+		path: refreshablePaths.registerC2BUrls,
 		request: c2bRegisterUrlsRequestSchema,
 		response: c2bAckResponseSchema,
 		payload(input) {
@@ -190,7 +194,7 @@ export const createClient = (config: ClientOptions) => {
 	});
 
 	const simulateC2B = defineEndpoint<C2BSimulateRequest, C2BSimulateResponse>({
-		path: "/mpesa/c2b/v2/simulate",
+		path: refreshablePaths.simulateC2B,
 		request: c2bSimulateRequestSchema,
 		response: c2bAckResponseSchema,
 		payload(input) {
@@ -212,7 +216,7 @@ export const createClient = (config: ClientOptions) => {
 		PullRegisterUrlsRequest,
 		PullRegisterUrlsResponse
 	>({
-		path: "/pulltransactions/v1/register",
+		path: refreshablePaths.registerPull,
 		request: pullRegisterUrlsRequestSchema,
 		response: pullRegisterUrlsResponseSchema,
 		payload(input) {
@@ -231,7 +235,7 @@ export const createClient = (config: ClientOptions) => {
 		PullTransactionsRequest,
 		PullTransactionsResponse
 	>({
-		path: "/pulltransactions/v1/query",
+		path: refreshablePaths.pullTransactions,
 		request: pullTransactionsRequestSchema,
 		response: pullTransactionsResponseSchema,
 		payload(input) {
@@ -251,7 +255,7 @@ export const createClient = (config: ClientOptions) => {
 		TransactionStatusQueryResponse,
 		CallOptions & { app?: Application }
 	>({
-		path: "/mpesa/transactionstatus/v1/query",
+		path: refreshablePaths.transactionStatusQuery,
 		request: transactionStatusQueryRequestSchema,
 		response: conversationAckResponseSchema,
 		app: (_, options) => options.app ?? "primary",
@@ -364,7 +368,7 @@ export const createClient = (config: ClientOptions) => {
 		AccountBalanceRequest,
 		AccountBalanceResponse
 	>({
-		path: "/mpesa/accountbalance/v1/query",
+		path: refreshablePaths.accountBalance,
 		request: accountBalanceRequestSchema,
 		response: conversationAckResponseSchema,
 		markUnsent: true,

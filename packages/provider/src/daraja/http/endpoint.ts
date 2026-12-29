@@ -10,9 +10,9 @@ import * as z from "zod";
 import { MPESA_ERROR_SOURCE } from "../errors";
 import { apiErrorFactories } from "../errors/api";
 import {
-	PROVIDER_ID,
 	type Application,
 	type ConnectionSettings,
+	PROVIDER_ID,
 } from "../protocol/settings";
 import { runWithSignal } from "./signal";
 
@@ -189,14 +189,16 @@ export function bindEndpoints(config: ClientOptions) {
 					errorCode === undefined && response.error.status === 403
 						? RATE_LIMITED_CODE
 						: registryCodeFor(errorCode, errorMessage);
-				const lockedSubscriber =
-					errorCode === SUBSCRIBER_OR_MERCHANT_CODE &&
-					LOCKED_SUBSCRIBER_MESSAGE.test(errorMessage ?? "");
+				const documentedFailure =
+					response.error.status === 500 &&
+					((errorCode === DUPLICATE_REQUEST_CODE &&
+						registryCode === SERVICE_UNAVAILABLE_CODE) ||
+						(errorCode === SUBSCRIBER_OR_MERCHANT_CODE &&
+							(LOCKED_SUBSCRIBER_MESSAGE.test(errorMessage ?? "") ||
+								registryCode === INVALID_CREDENTIALS_CODE)));
 				throwCollectionError(
-					registryCode ?? response.error.status ?? "500.003.1001",
-					registryCode === errorCode && !lockedSubscriber
-						? response.error.status
-						: undefined,
+					registryCode ?? response.error.status,
+					documentedFailure ? undefined : response.error.status,
 					errorMessage,
 				);
 			}

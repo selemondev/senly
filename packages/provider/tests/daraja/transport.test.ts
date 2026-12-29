@@ -294,7 +294,8 @@ test("lost, cancelled or unreadable POST replies leave an unknown outcome and do
 test("a failed token refresh after dispatch leaves an unknown outcome", async () => {
 	let issued = 0;
 	const { request, unsent } = connect((req) => {
-		if (req.method === "POST") return Response.json({}, { status: 401 });
+		if (req.method === "POST")
+			return Response.json({ errorCode: "401.002.01" }, { status: 401 });
 		if (++issued === 1) return token("expired");
 		return new Response(null, { status: 403 });
 	});
@@ -302,6 +303,7 @@ test("a failed token refresh after dispatch leaves an unknown outcome", async ()
 		"Daraja request outcome is unknown.",
 	);
 	expect(unsent.size).toBe(0);
+	expect(issued).toBe(2);
 });
 
 test("an explicit B2C credential pair identical to collection shares the same live grant", async () => {

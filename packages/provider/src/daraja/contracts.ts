@@ -49,9 +49,10 @@ import {
 	parseDottedDateTime,
 	parseTimestampSeconds,
 } from "./protocol/time";
-export { RECEIPT_NUMBER_PATTERN as DARAJA_RECEIPT_NUMBER_PATTERN };
-export type * from "./protocol/messages";
+
 export type { PaymentClient as DarajaClient } from "./http/client";
+export type * from "./protocol/messages";
+export { RECEIPT_NUMBER_PATTERN as DARAJA_RECEIPT_NUMBER_PATTERN };
 
 const jsonValueSchema = z.json();
 
@@ -93,7 +94,7 @@ const signedMinorUnits = (
 
 const AMOUNT_PATTERN = /^\d+(\.\d{1,2})?$/;
 
-const parseAmountMinorUnits = (
+export const parseAmountMinorUnits = (
 	value: string | number | undefined,
 ): number | undefined => {
 	if (value === undefined) return undefined;
@@ -181,6 +182,8 @@ export const c2bSimulateRequestSchema = z.object({
 }) satisfies z.ZodType<C2BSimulateRequest>;
 
 export const c2bCallbackSchema = z.object({
+	Currency: z.literal("KES").optional(),
+	currency: z.literal("KES").optional(),
 	TransactionType: trimmedString(),
 	TransID: trimmedString(),
 	TransTime: trimmedString(),
@@ -451,7 +454,9 @@ export const parseTransactionStatusResultBody = (
 		conversation_id: result.ConversationID,
 		originator_conversation_id: result.OriginatorConversationID,
 		result_code:
-			parsedResultCode.success && /^-?\d+$/.test(parsedResultCode.data)
+			parsedResultCode.success &&
+			/^(?:0|-?[1-9]\d*)$/.test(parsedResultCode.data) &&
+			Number.isSafeInteger(Number(parsedResultCode.data))
 				? Number(parsedResultCode.data)
 				: result.ResultCode,
 		result_desc: result.ResultDesc,
@@ -466,11 +471,15 @@ export const parseTransactionStatusResultBody = (
 };
 
 const isSuccessfulResultCode = (resultCode: number | string): boolean =>
-	Number(resultCode) === 0 && String(resultCode).trim() !== "";
+	resultCode === 0 || resultCode === "0";
 
 // STRUCTURAL: parses an unvalidated Daraja B2C callback body via parseTransactionStatusResultBody.
-export const parseB2CResult = (body: unknown): ParsedB2CResult => {
-	const status = parseTransactionStatusResultBody(body);
+export const parseB2CResult = (body: unknown): ParsedB2CResult =>
+	b2cFromStatus(parseTransactionStatusResultBody(body));
+
+export function b2cFromStatus(
+	status: ParsedTransactionStatusResult,
+): ParsedB2CResult {
 	const parameters = status.result_parameters;
 	const registered =
 		parameters.B2CRecipientIsRegisteredCustomer?.trim().toUpperCase();
@@ -503,7 +512,7 @@ export const parseB2CResult = (body: unknown): ParsedB2CResult => {
 		),
 		result_parameters: parameters,
 	};
-};
+}
 
 const ACCOUNT_BALANCE_FIELD_COUNT = 6;
 
@@ -700,7 +709,7 @@ export const parsePullTransactionsResponse = (
 	if (Array.isArray(response)) {
 		for (const inner of response) {
 			if (Array.isArray(inner)) {
-				rawRows.push(...inner);
+				for (const row of inner) rawRows.push(row);
 			} else if (inner instanceof Object) {
 				rawRows.push(inner);
 			}

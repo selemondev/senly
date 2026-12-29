@@ -90,9 +90,7 @@ describe("ambiguous responses after dispatch", () => {
 			);
 			expect(await send()).toEqual({ type: "outcome_unknown" });
 			const challenge =
-				status === 401 ||
-				errorCode === "404.001.03" ||
-				errorCode === "400.003.01";
+				errorCode === "404.001.03" || errorCode === "400.003.01";
 			expect(posts).toHaveLength(challenge ? 2 : 1);
 		},
 	);
