@@ -11,7 +11,7 @@ import {
 	parseB2CResult,
 	parseC2BCallbackBody,
 	parseStkCallbackBody,
-} from "../../src/daraja/contracts";
+} from "../../src/daraja/api/contracts";
 import { createProviderRegistry } from "../../src/registry";
 
 const baseURL = "https://shop.example.co.ke";

@@ -83,39 +83,39 @@
     },
     "./daraja/protocol": {
       "dev-source": {
-        "types": "./src/daraja/protocol/index.ts",
-        "default": "./dist/daraja/protocol/index.js"
+        "types": "./src/daraja/api/protocol.ts",
+        "default": "./dist/daraja/api/protocol.js"
       },
-      "types": "./dist/daraja/protocol/index.d.ts",
-      "import": "./dist/daraja/protocol/index.js",
-      "default": "./dist/daraja/protocol/index.js"
+      "types": "./dist/daraja/api/protocol.d.ts",
+      "import": "./dist/daraja/api/protocol.js",
+      "default": "./dist/daraja/api/protocol.js"
     },
     "./daraja/contracts": {
       "dev-source": {
-        "types": "./src/daraja/contracts.ts",
-        "default": "./dist/daraja/contracts.js"
+        "types": "./src/daraja/api/contracts.ts",
+        "default": "./dist/daraja/api/contracts.js"
       },
-      "types": "./dist/daraja/contracts.d.ts",
-      "import": "./dist/daraja/contracts.js",
-      "default": "./dist/daraja/contracts.js"
+      "types": "./dist/daraja/api/contracts.d.ts",
+      "import": "./dist/daraja/api/contracts.js",
+      "default": "./dist/daraja/api/contracts.js"
     },
     "./daraja/credentials": {
       "dev-source": {
-        "types": "./src/daraja/credentials.ts",
-        "default": "./dist/daraja/credentials.js"
+        "types": "./src/daraja/api/credentials.ts",
+        "default": "./dist/daraja/api/credentials.js"
       },
-      "types": "./dist/daraja/credentials.d.ts",
-      "import": "./dist/daraja/credentials.js",
-      "default": "./dist/daraja/credentials.js"
+      "types": "./dist/daraja/api/credentials.d.ts",
+      "import": "./dist/daraja/api/credentials.js",
+      "default": "./dist/daraja/api/credentials.js"
     },
     "./daraja/client": {
       "dev-source": {
-        "types": "./src/daraja/client.ts",
-        "default": "./dist/daraja/client.js"
+        "types": "./src/daraja/api/client.ts",
+        "default": "./dist/daraja/api/client.js"
       },
-      "types": "./dist/daraja/client.d.ts",
-      "import": "./dist/daraja/client.js",
-      "default": "./dist/daraja/client.js"
+      "types": "./dist/daraja/api/client.d.ts",
+      "import": "./dist/daraja/api/client.js",
+      "default": "./dist/daraja/api/client.js"
     },
     "./paystack": {
       "dev-source": {
@@ -215,7 +215,7 @@
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
-    "build:js": "bun build ./src/index.ts ./src/testing.ts ./src/daraja/index.ts ./src/daraja/errors.ts ./src/daraja/protocol/index.ts ./src/daraja/contracts.ts ./src/daraja/credentials.ts ./src/daraja/client.ts ./src/paystack/index.ts ./src/stripe/index.ts ./src/evm/index.ts ./src/solana/index.ts ./src/tron/index.ts ./src/stablecoins/index.ts ./src/stablecoins/catalog.ts ./src/transfer-contract.ts ./src/stablecoins/solana/local.ts ./src/catalog.ts --root ./src --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external && bun build ./src/client.ts --outdir ./dist --target browser --format esm --sourcemap=linked --packages external",
+    "build:js": "bun build ./src/index.ts ./src/testing.ts ./src/daraja/index.ts ./src/daraja/errors.ts ./src/daraja/api/protocol.ts ./src/daraja/api/contracts.ts ./src/daraja/api/credentials.ts ./src/daraja/api/client.ts ./src/paystack/index.ts ./src/stripe/index.ts ./src/evm/index.ts ./src/solana/index.ts ./src/tron/index.ts ./src/stablecoins/index.ts ./src/stablecoins/catalog.ts ./src/transfer-contract.ts ./src/stablecoins/solana/local.ts ./src/catalog.ts --root ./src --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external && bun build ./src/client.ts --outdir ./dist --target browser --format esm --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "lint": "oxlint .",
     "check:fast": "bun check --no-script --incremental --project tsconfig.json",

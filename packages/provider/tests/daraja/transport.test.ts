@@ -3,8 +3,8 @@ import { expect, test, vi } from "vitest";
 import {
 	createDarajaTransport,
 	type DarajaRequest,
-} from "../../src/daraja/client";
-import type { DarajaSettings } from "../../src/daraja/protocol";
+} from "../../src/daraja/api/client";
+import type { DarajaSettings } from "../../src/daraja/api/protocol";
 
 const settings: DarajaSettings = {
 	environment: "sandbox",
