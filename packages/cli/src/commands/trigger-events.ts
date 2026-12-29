@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { inspectProviders } from "@senly/core";
+import { providersByKey } from "@senly/provider";
 import { PROVIDER_CATALOG } from "@senly/provider/catalog";
 
 import type { providerSettings } from "../core/config";
@@ -241,9 +242,10 @@ const configuredOptions = async (
 	settings: TriggerSettings,
 ): Promise<TriggerPaymentOption[]> => {
 	const report = await inspectProviders(settings);
+	const definitions = providersByKey(settings.providers ?? []);
 	const options: TriggerPaymentOption[] = [];
 	for (const provider of report.providers) {
-		const definition = settings.providers?.[provider.key];
+		const definition = definitions[provider.key];
 		if (!definition) continue;
 		for (const network of provider.networks) {
 			if (network.state !== "active" && !provider.testClockOnly) continue;

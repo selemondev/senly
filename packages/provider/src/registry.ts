@@ -12,11 +12,45 @@ import { createObservations } from "./payments/observations";
 import { payoutSettings } from "./payments/operations";
 import { createPayments } from "./payments/plans";
 import type { ConnectedProvider, PaymentProvider } from "./provider";
+import type { TransferProvider } from "./stablecoins/transfer";
 import { isText } from "./validation";
 
+type Definition = PaymentProvider | TransferProvider;
+
+/** Array entries use the provider ID. Named registrations keep their explicit keys. */
+export type ProviderRegistrations<P extends Definition = Definition> =
+	| readonly P[]
+	| Readonly<Record<string, P>>;
+
+function isProviderList<P extends Definition>(
+	providers: ProviderRegistrations<P>,
+): providers is readonly P[] {
+	return Array.isArray(providers);
+}
+
+/** Index configured providers without connecting them or reading credentials. */
+export function providersByKey<P extends Definition>(
+	providers: ProviderRegistrations<P>,
+): Readonly<Record<string, P>> {
+	if (!isProviderList(providers)) return providers;
+	const keyed: Record<string, P> = Object.create(null);
+	for (const provider of providers) {
+		const key = provider?.id;
+		validateProviderKey(key);
+		if (Object.hasOwn(keyed, key))
+			throw new TypeError(
+				"Duplicate provider registration: " +
+					key +
+					". Use distinct registration names for multiple accounts.",
+			);
+		keyed[key] = provider;
+	}
+	return Object.freeze(keyed);
+}
+
 export interface ProviderRegistryOptions {
-	readonly providers: Readonly<Record<string, PaymentProvider>>;
-	readonly retired?: Readonly<Record<string, PaymentProvider>>;
+	readonly providers: ProviderRegistrations<PaymentProvider>;
+	readonly retired?: ProviderRegistrations<PaymentProvider>;
 	readonly mode: ProviderMode;
 	readonly baseURL: string;
 	readonly merchant?: string;
@@ -47,9 +81,11 @@ export function callbackBase({
 }
 
 function registrationsFor(
-	providers: ProviderRegistryOptions["providers"],
-	retired: ProviderRegistryOptions["retired"] = {},
+	active: ProviderRegistryOptions["providers"],
+	inactive: ProviderRegistryOptions["retired"] = {},
 ) {
+	const providers = providersByKey(active);
+	const retired = providersByKey(inactive);
 	const registrations = [
 		...Object.entries(providers),
 		...Object.entries(retired),
@@ -66,7 +102,7 @@ function registrationsFor(
 			provider: { key, methods, checkout },
 		})),
 	);
-	return { registrations, indexed };
+	return { registrations, indexed, active: providers };
 }
 
 /** Lists callback addresses without connecting providers or reading credentials. */
@@ -132,7 +168,10 @@ export async function createProviderRegistry({
 		});
 		return closing;
 	}
-	const { registrations, indexed } = registrationsFor(providers, retired);
+	const { registrations, indexed, active } = registrationsFor(
+		providers,
+		retired,
+	);
 	let changedChannels = false;
 	for (const [, definition] of registrations) {
 		const { missing, invalid } = definition.inspect(undefined, mode);
@@ -216,7 +255,7 @@ export async function createProviderRegistry({
 				provider,
 				name: definition.name,
 				errorFor: definition.errorFor,
-				active: Object.hasOwn(providers, key),
+				active: Object.hasOwn(active, key),
 			});
 		}
 		const registered = [...entries.values()];

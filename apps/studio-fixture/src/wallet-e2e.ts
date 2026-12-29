@@ -212,9 +212,7 @@ try {
 	const { migrateDatabase, pool } = await import("./database");
 	migrateDatabase();
 	const { createFixtureSenly } = await import("./create-senly");
-	const senly = createFixtureSenly(
-		tronPayer === null ? { evm: evm() } : { tron: tron() },
-	);
+	const senly = createFixtureSenly(tronPayer === null ? [evm()] : [tron()]);
 	await senly.$context;
 
 	const seed = async () => {

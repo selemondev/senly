@@ -1,4 +1,8 @@
-import type { PaymentMethod, ProviderRegistry } from "@senly/provider";
+import {
+	type PaymentMethod,
+	type ProviderRegistry,
+	providersByKey,
+} from "@senly/provider";
 import { isCurrency } from "@senly/shared";
 
 import {
@@ -20,6 +24,13 @@ export type ConnectedCapabilities = Pick<
 
 type ProviderContext = Pick<DomainContext, "paymentRegistry" | "options">;
 
+function definitions(ctx: ProviderContext) {
+	return (
+		ctx.paymentRegistry?.definitions ??
+		providersByKey(ctx.options?.providers ?? [])
+	);
+}
+
 export const payoutBalanceApps = (
 	registry: DomainPaymentRegistry | undefined,
 ) => {
@@ -35,7 +46,7 @@ export const payoutBalanceApps = (
 };
 
 export const registeredChannels = (ctx: ProviderContext, key: string) => {
-	const definition = ctx.options?.providers?.[key];
+	const definition = definitions(ctx)[key];
 	const methods =
 		ctx.paymentRegistry?.configured?.methods?.[key] ??
 		(definition && "methods" in definition ? definition.methods : {});
@@ -70,21 +81,20 @@ const availablePayouts = (
 			);
 	}
 	if (testClock && options?.providers) {
-		return Object.entries(options.providers).flatMap(
-			([provider, definition]) =>
-				"methods" in definition
-					? Object.values(definition.methods).flatMap((method) =>
-							method.simulation?.payoutFailures
-								? method.currencies.map((currency) => ({
-										provider,
-										currency,
-										step: method.amountStep?.[currency] ?? 1,
-										min: method.minimumAmount?.[currency] ?? 1,
-										max: method.maximumAmount?.[currency] ?? null,
-									}))
-								: [],
-						)
-					: [],
+		return Object.entries(definitions(ctx)).flatMap(([provider, definition]) =>
+			"methods" in definition
+				? Object.values(definition.methods).flatMap((method) =>
+						method.simulation?.payoutFailures
+							? method.currencies.map((currency) => ({
+									provider,
+									currency,
+									step: method.amountStep?.[currency] ?? 1,
+									min: method.minimumAmount?.[currency] ?? 1,
+									max: method.maximumAmount?.[currency] ?? null,
+								}))
+							: [],
+					)
+				: [],
 		);
 	}
 	const rules = registry?.customerPayout?.({
@@ -150,7 +160,7 @@ export const registeredRefund = (
 	flow?: string,
 ) => {
 	const connected = ctx.paymentRegistry.configured;
-	const definition = ctx.options?.providers?.[provider];
+	const definition = definitions(ctx)[provider];
 	if (
 		testClock
 			? !definition || !("methods" in definition)

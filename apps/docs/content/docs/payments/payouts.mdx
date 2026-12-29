@@ -35,7 +35,7 @@ export const billing = createSenly({
 	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
-	providers: { daraja: daraja() },
+	providers: [daraja()],
 	payouts: {
 		fee: (amount) => (amount.amount <= 150_000 ? 1_500 : 2_200),
 		maxAmount: [{ amount: 5_000_000, currency: "KES" }],

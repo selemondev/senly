@@ -23,7 +23,7 @@ export const billing = createSenly({
 	redis: ioRedisAdapter({ client: redis }),
 	mode: "test",
 	testClocks: true,
-	providers: { daraja: simulator(daraja()) },
+	providers: [simulator(daraja())],
 });
 ```
 

@@ -255,6 +255,7 @@ export class ProviderRegistry {
 		private readonly callOptions: ProviderCallOptions = {},
 		readonly configured?: ConfiguredRegistry,
 		readonly catalog = currentCatalog(),
+		readonly definitions: Readonly<Record<string, PaymentProvider>> = {},
 	) {}
 
 	register(adapter: PaymentProviderAdapter): this {
@@ -834,7 +835,13 @@ export function createPaymentRegistry(
 	providers: Readonly<Record<string, PaymentProvider>>,
 	catalog = currentCatalog(),
 ) {
-	const payments = new ProviderRegistry(report, {}, registry, catalog);
+	const payments = new ProviderRegistry(
+		report,
+		{},
+		registry,
+		catalog,
+		providers,
+	);
 	for (const [id, provider] of Object.entries(providers)) {
 		if (!provider.paymentErrors) continue;
 		const networks = Object.entries(provider.methods).map(

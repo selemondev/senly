@@ -20,6 +20,7 @@ import {
 	type PaymentErrorSource,
 	paymentErrorSource,
 } from "@senly/core/errors";
+import type { PaymentProvider } from "@senly/provider";
 import type {
 	NetworkReport,
 	Reason as ActivationReason,
@@ -1299,6 +1300,7 @@ export type InvoiceTotalRow = {
 };
 
 export type DomainPaymentRegistry = PaymentErrorRegistry & {
+	readonly definitions?: Readonly<Record<string, PaymentProvider>>;
 	readonly configured?: ConnectedCapabilities;
 	readonly activation?: {
 		readonly mode: "live" | "test" | "none";

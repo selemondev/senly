@@ -2,8 +2,13 @@ import { ApiError } from "@senly/errors";
 import { trimTrailing } from "@senly/shared";
 import { getEnvVar } from "@senly/std-env";
 
-import type { PaymentProvider, ProviderMode, TransferProvider } from "../index";
-import { callbackBase, type ProviderRegistry } from "../registry";
+import type { ProviderMode } from "../contract";
+import {
+	callbackBase,
+	type ProviderRegistrations,
+	type ProviderRegistry,
+	providersByKey,
+} from "../registry";
 import { darajaEnv, requiresHttps, openConnection } from "./account";
 import { CALL_TIMEOUT_MS } from "./api/endpoint";
 import { localSandboxUrl, PROVIDER_ID } from "./api/settings";
@@ -100,13 +105,13 @@ export async function registerPaybillUrls({
 	>[];
 	options: PaybillAddressOptions & {
 		mode?: ProviderMode;
-		providers?: Readonly<Record<string, PaymentProvider | TransferProvider>>;
+		providers?: ProviderRegistrations;
 	};
 	responseType: PaybillResponseType;
 }): Promise<PaybillRegistration> {
-	const registrations = Object.entries(options.providers ?? {}).filter(
-		([, provider]) => provider.id === PROVIDER_ID,
-	);
+	const registrations = Object.entries(
+		providersByKey(options.providers ?? []),
+	).filter(([, provider]) => provider.id === PROVIDER_ID);
 	const registrationEntry = registrations[0];
 	if (
 		!registrationEntry ||

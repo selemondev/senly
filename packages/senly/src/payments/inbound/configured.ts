@@ -461,10 +461,9 @@ async function recordIncomingTransfer(
 	const conflicting = mode === "conflict";
 	const { network, account, receipt, asset, reference, occurredAt } = transfer;
 	const { currency, decimals, baseUnits } = transfer.value;
-	const definition = ctx.options.providers?.[provider];
+	const definition = ctx.paymentRegistry.definitions[provider];
 	if (
 		!definition ||
-		!("methods" in definition) ||
 		!Object.entries(definition.methods).some(
 			([channel, method]) =>
 				(method.network ?? channel) === network &&
