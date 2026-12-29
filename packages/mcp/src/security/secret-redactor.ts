@@ -3,7 +3,7 @@ export const REDACTED_PLACEHOLDER = "[REDACTED]";
 const MINIMUM_LITERAL_SECRET_LENGTH = 6;
 
 const SENSITIVE_FIELD_NAME_PATTERN =
-	/^(?:.*(?:secret|password|passwd|passkey|passphrase|private[_-]?key|api[_-]?key|access[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|id[_-]?token|bearer|client[_-]?secret|signing[_-]?key|webhook[_-]?secret|encryption[_-]?key|master[_-]?key|session[_-]?token|credential)|(?:.*[_-])?token|authorization|proxy-authorization|x-api-key|cookie|set-cookie)$/i;
+	/^(?:.*(?:secret|password|passwd|passkey|passphrase|private[_-]?key|api[_-]?key|access[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|id[_-]?token|bearer|client[_-]?secret|signing[_-]?key|webhook[_-]?secret|encryption[_-]?key|master[_-]?key|session[_-]?token|credential)|(?:.*[_-])?token|authorization|proxy-authorization|x-api-key|verif-hash|cookie|set-cookie)$/i;
 
 interface TokenRedactionRule {
 	readonly identifier: string;
@@ -30,9 +30,15 @@ const TOKEN_REDACTION_RULES: readonly TokenRedactionRule[] = [
 		replacement: "$1 [REDACTED:TOKEN]",
 	},
 	{
+		identifier: "webhook_secret_header",
+		pattern:
+			/\b(verif-hash["']?\s*[=:]\s*)(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\r\n]+)/gi,
+		replacement: "$1[REDACTED:SECRET]",
+	},
+	{
 		identifier: "prefixed_api_or_webhook_secret",
 		pattern:
-			/\b(?:whsec|sk_live|sk_test|rk_live|rk_test|pk_live|senly_sk)_[A-Za-z0-9_-]{12,}\b/g,
+			/\b(?:whsec|sk_live|sk_test|sk_sandbox|rk_live|rk_test|pk_live|senly_sk)_[A-Za-z0-9_-]{12,}|FLWSECK(?:_TEST)?(?:-[\w-]+|[a-zA-Z0-9]{12,})/g,
 		replacement: "[REDACTED:SECRET]",
 	},
 	{
