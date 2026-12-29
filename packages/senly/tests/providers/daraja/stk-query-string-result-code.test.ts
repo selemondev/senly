@@ -24,7 +24,7 @@ async function acceptedPrompt() {
 		});
 	});
 	const sent = await prompt("pi_1");
-	if (sent.kind !== "started" || !sent.evidence)
+	if (sent.type !== "started" || !sent.evidence)
 		throw new Error("Expected a signed STK acceptance");
 	const { evidence, providerReference } = sent;
 	const query = (...callbacks: string[]) =>
@@ -87,7 +87,7 @@ test("a verified STK success conflicting with SFC_IC0003 requires review", async
 		},
 		callOptions.signal,
 	);
-	if (event.kind !== "event" || !event.evidence)
+	if (event.type !== "event" || !event.evidence)
 		throw new Error("Expected verified STK evidence");
 	expect(await query(event.evidence)).toEqual({
 		status: "review",

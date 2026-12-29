@@ -817,13 +817,13 @@ describe.skipIf(skip !== null)(
 				collect: {
 					normalizePayer: (_network, value) => value,
 					prepare: () => ({
-						kind: "prepared",
+						type: "prepared",
 						amount: 150_000n,
 						account: "174379",
 						matchKeys: ["ref"],
 						nextAction: { type: "approve_on_phone" },
 					}),
-					send: async () => ({ kind: "started", providerReference: "ws_1" }),
+					send: async () => ({ type: "started", providerReference: "ws_1" }),
 					query: async () => ({ status: "pending", raw: {} }),
 					lookup: async () => ({ status: "not_found" }),
 				},

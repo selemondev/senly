@@ -177,7 +177,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			for (const network of configured) {
 				expect(network).toMatchObject({
 					state: "mode_blocked",
-					reasons: [{ kind: "instance_mode_changed", stored: "test" }],
+					reasons: [{ type: "instance_mode_changed", stored: "test" }],
 				});
 			}
 			expect(await db.internal.stampPaymentInstanceMode("live")).toMatchObject({

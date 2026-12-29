@@ -84,7 +84,7 @@ export class ClockPrompt implements PaymentProviderAdapter {
 				if (!method) return null;
 				return normalizeChannelPhone(phone, method.normalizePhone);
 			},
-			prepare: () => ({ kind: "refused", code: "unsupported" }),
+			prepare: () => ({ type: "refused", code: "unsupported" }),
 			lookup: async () => ({ status: "not_found" }),
 			send: async (input, signal) => {
 				const clock = currentClock().testClockId;
@@ -95,7 +95,7 @@ export class ClockPrompt implements PaymentProviderAdapter {
 					!clock ||
 					!this.accepts(input.network, input.assetId, input.amount)
 				)
-					return { kind: "not_sent", reason: "request_not_sent" };
+					return { type: "not_sent", reason: "request_not_sent" };
 				const providerReference = referenceFor(
 					clock,
 					id,
@@ -137,7 +137,7 @@ export class ClockPrompt implements PaymentProviderAdapter {
 							);
 						}
 						signal.throwIfAborted();
-						return { kind: "started" as const, providerReference };
+						return { type: "started" as const, providerReference };
 					},
 					{ requireTransaction: true },
 				);
@@ -245,7 +245,7 @@ export class ClockPrompt implements PaymentProviderAdapter {
 			},
 			signal ?? new AbortController().signal,
 		);
-		if (result.kind !== "started")
+		if (result.type !== "started")
 			throw new Error("Could not issue a simulated payment.");
 		return result.providerReference;
 	}

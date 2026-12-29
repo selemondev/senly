@@ -20,15 +20,15 @@ test("empty 503 responses during authentication pause both operations before a s
 	const waiting = Promise.all([prompt("one"), reverse()]);
 	await vi.advanceTimersByTimeAsync(7000);
 	expect(await waiting).toEqual(
-		Array(2).fill({ kind: "not_sent", reason: "request_not_sent" }),
+		Array(2).fill({ type: "not_sent", reason: "request_not_sent" }),
 	);
 	await vi.advanceTimersByTimeAsync(29999);
-	expect(await prompt("two")).toMatchObject({ kind: "not_sent" });
+	expect(await prompt("two")).toMatchObject({ type: "not_sent" });
 	expect({ grants, posts }).toEqual({ grants: 4, posts: 0 });
 	await vi.advanceTimersByTimeAsync(1);
 	expect(await Promise.all([prompt("three"), prompt("four")])).toMatchObject([
-		{ kind: "started" },
-		{ kind: "started" },
+		{ type: "started" },
+		{ type: "started" },
 	]);
 	expect({ grants, posts }).toEqual({ grants: 5, posts: 2 });
 });
@@ -40,8 +40,8 @@ test("an empty 503 after dispatch is ambiguous and never replayed", async () => 
 		return new Response(null, { status: 503 });
 	});
 	expect(await Promise.all([prompt("one"), reverse()])).toEqual([
-		{ kind: "outcome_unknown" },
-		{ kind: "outcome_unknown" },
+		{ type: "outcome_unknown" },
+		{ type: "outcome_unknown" },
 	]);
 	expect(posts).toBe(2);
 });

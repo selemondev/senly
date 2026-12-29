@@ -126,7 +126,7 @@ describe.skipIf(paybillUnavailable !== null)(
 					optionId: option.id,
 				});
 				if (
-					plan.kind !== "waiting_for_transfer" ||
+					plan.type !== "waiting_for_transfer" ||
 					plan.action.type !== "pay_with_reference"
 				)
 					throw new Error("Missing payment instructions");

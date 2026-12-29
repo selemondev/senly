@@ -101,14 +101,14 @@ test("a correlated balance needs evidence and a valid originator if supplied", a
 		balanceCallback: "report",
 		// @ts-expect-error A confirmed balance request on a correlated route requires evidence.
 		async balance() {
-			return { kind: "started", providerReference: "issued" };
+			return { type: "started", providerReference: "issued" };
 		},
 	});
 	const malformed = setup({
 		balanceCallback: "report",
 		async balance() {
 			return {
-				kind: "started",
+				type: "started",
 				providerReference: "issued",
 				evidence: "confirmation",
 				reference: " ",
@@ -117,7 +117,7 @@ test("a correlated balance needs evidence and a valid originator if supplied", a
 	});
 	for (const { operations } of [missing, malformed])
 		expect(await operations.balance(balanceRequest, signal)).toEqual({
-			kind: "outcome_unknown",
+			type: "outcome_unknown",
 		});
 });
 
@@ -128,7 +128,7 @@ test("unsupported or inconclusive checks cannot approve settlement or destinatio
 		holdSettlement: true,
 	});
 	expect(await operations.balance(balanceRequest, signal)).toMatchObject({
-		kind: "refused",
+		type: "refused",
 		error: { code: "BALANCE_UNAVAILABLE" },
 	});
 	expect(
@@ -136,13 +136,13 @@ test("unsupported or inconclusive checks cannot approve settlement or destinatio
 			{ payment, destination: "buyer" },
 			signal,
 		),
-	).toMatchObject({ kind: "refused" });
+	).toMatchObject({ type: "refused" });
 	const malformed = setup({
 		health: async () =>
 			JSON.parse('{"status":"unknown","holdSettlement":false}'),
 		checkDestination: async () =>
 			JSON.parse(
-				'{"kind":"accepted","address":"buyer","matchesPayer":"false"}',
+				'{"type":"accepted","address":"buyer","matchesPayer":"false"}',
 			),
 	});
 	expect(await malformed.operations.health(source, signal)).toEqual({
@@ -154,7 +154,7 @@ test("unsupported or inconclusive checks cannot approve settlement or destinatio
 			{ payment, destination: "buyer" },
 			signal,
 		),
-	).toMatchObject({ kind: "refused" });
+	).toMatchObject({ type: "refused" });
 });
 
 test.each([
@@ -186,12 +186,12 @@ test("maintenance exposes only the checked response fields", async () => {
 			secret: "hidden",
 		}),
 		balance: async ({ reference }) => ({
-			kind: "started",
+			type: "started",
 			providerReference: reference,
 			secret: "hidden",
 		}),
 		checkDestination: async ({ destination, payer }) => ({
-			kind: "accepted",
+			type: "accepted",
 			address: destination,
 			matchesPayer: destination === payer.address,
 			secret: "hidden",
@@ -201,7 +201,7 @@ test("maintenance exposes only the checked response fields", async () => {
 		await operations.health({ ...source, network: "wire" }, signal),
 	).toEqual({ status: "passed", holdSettlement: false });
 	expect(await operations.balance(balanceRequest, signal)).toEqual({
-		kind: "started",
+		type: "started",
 		providerReference: "balance-1",
 	});
 	expect(
@@ -209,18 +209,18 @@ test("maintenance exposes only the checked response fields", async () => {
 			{ payment, destination: "buyer" },
 			signal,
 		),
-	).toEqual({ kind: "accepted", address: "buyer", matchesPayer: true });
+	).toEqual({ type: "accepted", address: "buyer", matchesPayer: true });
 });
 
 test("balance and destination refusals use separate provider error mappings", async () => {
 	const refusal = async () =>
-		({ kind: "refused", providerCode: "46" }) as const;
+		({ type: "refused", providerCode: "46" }) as const;
 	const { operations, payment } = setup({
 		balance: refusal,
 		checkDestination: refusal,
 	});
 	expect(await operations.balance(balanceRequest, signal)).toEqual({
-		kind: "refused",
+		type: "refused",
 		error: errors.balance(),
 	});
 	expect(
@@ -228,7 +228,7 @@ test("balance and destination refusals use separate provider error mappings", as
 			{ payment, destination: "other" },
 			signal,
 		),
-	).toEqual({ kind: "refused", error: errors.destination() });
+	).toEqual({ type: "refused", error: errors.destination() });
 });
 
 test("a retired registration cannot issue a new balance request", async () => {
@@ -237,13 +237,13 @@ test("a retired registration cannot issue a new balance request", async () => {
 		{
 			balance: async () => {
 				sent++;
-				return { kind: "started", providerReference: "test" };
+				return { type: "started", providerReference: "test" };
 			},
 		},
 		false,
 	);
 	expect(await operations.balance(balanceRequest, signal)).toMatchObject({
-		kind: "refused",
+		type: "refused",
 	});
 	expect(sent).toBe(0);
 });
@@ -255,9 +255,9 @@ test("a lost balance response is distinct from cancellation before dispatch", as
 		},
 	});
 	expect(await operations.balance(balanceRequest, AbortSignal.abort())).toEqual(
-		{ kind: "not_sent", reason: "request_not_sent" },
+		{ type: "not_sent", reason: "request_not_sent" },
 	);
 	expect(await operations.balance(balanceRequest, signal)).toEqual({
-		kind: "outcome_unknown",
+		type: "outcome_unknown",
 	});
 });

@@ -152,7 +152,7 @@ export function readTransfer(fact: TransferFact): TransferFact {
 	if (trust !== "seen" && trust !== "final")
 		throw new TypeError("Missing transfer finality.");
 	return {
-		kind: "transfer",
+		type: "transfer",
 		...identity(fact),
 		...transferEvidence(fact),
 		receipt,
@@ -165,7 +165,7 @@ export function readTransfer(fact: TransferFact): TransferFact {
 }
 
 export function readFact(fact: ProviderFact): ProviderFact {
-	switch (fact.kind) {
+	switch (fact.type) {
 		case "balance": {
 			requireText(fact.account);
 			if (fact.name !== undefined) requireText(fact.name);
@@ -177,7 +177,7 @@ export function readFact(fact: ProviderFact): ProviderFact {
 			)
 				throw new TypeError("Invalid account balance.");
 			return {
-				kind: "balance",
+				type: "balance",
 				account: fact.account,
 				name: fact.name,
 				asOf: validDate(fact.asOf),
@@ -188,11 +188,11 @@ export function readFact(fact: ProviderFact): ProviderFact {
 		case "refund_hint":
 		case "payout_hint":
 			requireText(fact.providerReference);
-			return { kind: fact.kind, providerReference: fact.providerReference };
+			return { type: fact.type, providerReference: fact.providerReference };
 		case "external_reversal":
 			requireText(fact.originalTransactionId);
 			return {
-				kind: fact.kind,
+				type: fact.type,
 				originalTransactionId: fact.originalTransactionId,
 				...readReceipt(fact),
 			};
@@ -271,7 +271,7 @@ function collectionRequest(
 
 function readAction(
 	method: PaymentMethod,
-	action: Extract<SendResult, { kind: "started" }>["nextAction"],
+	action: Extract<SendResult, { type: "started" }>["nextAction"],
 ) {
 	const { type } = action;
 	switch (type) {
@@ -310,27 +310,27 @@ function readEvidence(result: { evidence?: string }) {
 }
 
 export function readStart(
-	result: Exclude<StartResult, { kind: "started" }>,
-): Exclude<StartResult, { kind: "started" }>;
+	result: Exclude<StartResult, { type: "started" }>,
+): Exclude<StartResult, { type: "started" }>;
 export function readStart(result: StartResult): StartResult;
 export function readStart(result: StartResult): StartResult {
-	const { kind } = result;
-	switch (kind) {
+	const { type } = result;
+	switch (type) {
 		case "started":
 			requireText(result.providerReference);
 			return {
-				kind,
+				type,
 				providerReference: result.providerReference,
 				...readEvidence(result),
 			};
 		case "refused":
 			requireText(result.providerCode);
-			return { kind, providerCode: result.providerCode };
+			return { type, providerCode: result.providerCode };
 		case "outcome_unknown":
-			return { kind };
+			return { type };
 		case "not_sent":
 			if (result.reason === "request_not_sent")
-				return { kind, reason: result.reason };
+				return { type, reason: result.reason };
 	}
 	throw new TypeError("Invalid provider send result.");
 }
@@ -340,8 +340,8 @@ export async function sendOnce<T extends StartResult>(
 	send: () => Promise<T>,
 ) {
 	if (signal.aborted)
-		return { kind: "not_sent", reason: "request_not_sent" } as const;
-	const unknown = { kind: "outcome_unknown" } as const;
+		return { type: "not_sent", reason: "request_not_sent" } as const;
+	const unknown = { type: "outcome_unknown" } as const;
 	const aborted = Promise.withResolvers<typeof unknown>();
 	const cancel = () => aborted.resolve(unknown);
 	signal.addEventListener("abort", cancel, { once: true });
@@ -471,7 +471,7 @@ function bindRefund(port: RefundPort): RefundPort {
 		amountStep,
 		async send(input, signal) {
 			if (!acceptsRefund(refund, input.money))
-				return { kind: "refused", providerCode: "REFUND_AMOUNT_OFF_STEP" };
+				return { type: "refused", providerCode: "REFUND_AMOUNT_OFF_STEP" };
 			return bound.send(input, signal);
 		},
 		query: bound.query,
@@ -501,10 +501,10 @@ export function bindOperations(
 				);
 				return sendOnce(signal, async () => {
 					const result = await collect.send(request, signal);
-					if (result.kind !== "started") return readStart(result);
+					if (result.type !== "started") return readStart(result);
 					requireText(result.providerReference);
 					return {
-						kind: result.kind,
+						type: result.type,
 						providerReference: result.providerReference,
 						nextAction: readAction(method, result.nextAction),
 						...readEvidence(result),
@@ -577,7 +577,7 @@ export function bindOperations(
 					throw new TypeError("Expected a list of transfers.");
 				const transfers: TransferFact[] = [];
 				for (const fact of page.transfers) {
-					if (fact.kind !== "transfer")
+					if (fact.type !== "transfer")
 						throw new TypeError("Expected a transfer.");
 					const transfer = readTransfer(fact);
 					if (!method.currencies.includes(transfer.value.currency))

@@ -110,9 +110,9 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 			bank: { type: "bank", name: "Bank", flow: "HOSTED", currencies: ["KES"] },
 		},
 		callbacks: {
-			back: { kind: "return", path: "/return", method: "GET" },
-			event: { kind: "event", path: "/event", method: "POST" },
-			validate: { kind: "validation", path: "/check", method: "POST" },
+			back: { type: "return", path: "/return", method: "GET" },
+			event: { type: "event", path: "/event", method: "POST" },
+			validate: { type: "validation", path: "/check", method: "POST" },
 		},
 		create({ config, key, mode }) {
 			opened.push(key);
@@ -138,7 +138,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 							eventId: "event-1",
 							response: new Response("received", { status: 202 }),
 							facts: [
-								{ kind: "attempt_hint" as const, providerReference: "txn-1" },
+								{ type: "attempt_hint" as const, providerReference: "txn-1" },
 							],
 							evidence: new TextDecoder().decode(body),
 						}),
@@ -377,7 +377,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 			methods: {
 				card: { type: "card", name: "Card", flow, currencies: ["KES", "JPY"] },
 			},
-			callbacks: { event: { kind: "event", path: "/event", method: "POST" } },
+			callbacks: { event: { type: "event", path: "/event", method: "POST" } },
 			create() {
 				return {
 					account: "merchant-1",
@@ -394,7 +394,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 											facts: headers.has("refund-hint")
 												? [
 														{
-															kind: "refund_hint" as const,
+															type: "refund_hint" as const,
 															providerReference: "return-1",
 														},
 													]
@@ -409,7 +409,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 												? []
 												: [
 														{
-															kind: "attempt_hint" as const,
+															type: "attempt_hint" as const,
 															providerReference: "ref1",
 														},
 													],
@@ -424,9 +424,9 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 							sends++;
 							if (result === "unknown") throw new Error("socket closed");
 							if (result === "refused")
-								return { kind: "refused", providerCode: "declined" };
+								return { type: "refused", providerCode: "declined" };
 							return {
-								kind: "started",
+								type: "started",
 								providerReference: "ref1",
 								evidence: "send-proof",
 								nextAction:
@@ -821,7 +821,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 		const order = await paidOrder({
 			async send(input) {
 				sent.push(input);
-				return { kind: "started", providerReference: "return-1" };
+				return { type: "started", providerReference: "return-1" };
 			},
 			async query({ reference }) {
 				return {
@@ -945,9 +945,9 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 			async send(input) {
 				sent.push(input);
 				if (sent.length === 1)
-					return { kind: "not_sent", reason: "request_not_sent" };
+					return { type: "not_sent", reason: "request_not_sent" };
 				return {
-					kind: "started",
+					type: "started",
 					providerReference: "return-" + sent.length,
 					evidence: "private-ack",
 				};
@@ -995,7 +995,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 		});
 	});
 	it("holds a refund when checks run out and never sends a second request", async () => {
-		const send = vi.fn(async () => ({ kind: "outcome_unknown" as const }));
+		const send = vi.fn(async () => ({ type: "outcome_unknown" as const }));
 		const order = await paidOrder({
 			send,
 			async query() {
@@ -1017,7 +1017,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 		let sends = 0;
 		const order = await paidOrder({
 			async send() {
-				return { kind: "started", providerReference: "return-" + ++sends };
+				return { type: "started", providerReference: "return-" + ++sends };
 			},
 			async query({ reference, providerReference }) {
 				return {
@@ -1054,7 +1054,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 	});
 	it("does not resend an acknowledged refund when the send columns are reset", async () => {
 		const send = vi.fn(async () => ({
-			kind: "started" as const,
+			type: "started" as const,
 			providerReference: "return-ack",
 		}));
 		const order = await paidOrder({
@@ -1074,7 +1074,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 		expect(send).toHaveBeenCalledTimes(1);
 	});
 	it("refuses a contradictory not-sent row before dispatching a refund", async () => {
-		const send = vi.fn(async () => ({ kind: "outcome_unknown" as const }));
+		const send = vi.fn(async () => ({ type: "outcome_unknown" as const }));
 		const order = await paidOrder({
 			send,
 			async query() {
@@ -1088,7 +1088,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 		expect(send).not.toHaveBeenCalled();
 	});
 	it("refuses an altered refund before asking the provider to send", async () => {
-		const send = vi.fn(async () => ({ kind: "outcome_unknown" as const }));
+		const send = vi.fn(async () => ({ type: "outcome_unknown" as const }));
 		const order = await paidOrder({
 			send,
 			async query() {
@@ -1107,7 +1107,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 		let active = "";
 		const send = vi.fn(async (input: RefundInput) => {
 			active = input.reference;
-			return { kind: "started" as const, providerReference: "return-1" };
+			return { type: "started" as const, providerReference: "return-1" };
 		});
 		const order = await paidOrder({
 			send,
@@ -1333,7 +1333,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 		const p = await purchase("HOSTED", "JPY", "merchant", {
 			async send(input) {
 				sends.push(input);
-				return { kind: "started", providerReference: "late-return" };
+				return { type: "started", providerReference: "late-return" };
 			},
 			async query() {
 				return { status: "pending" };
@@ -1978,7 +1978,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 					match: { payout: ["46"] },
 				},
 			}),
-			callbacks: { result: { kind: "event", path: "/result", method: "POST" } },
+			callbacks: { result: { type: "event", path: "/result", method: "POST" } },
 			create() {
 				return {
 					account: input.account ?? "operating",
@@ -2004,7 +2004,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 								evidence: "private-proof",
 								response: new Response("ok"),
 								facts: [
-									{ kind: "payout_hint" as const, providerReference: "remote" },
+									{ type: "payout_hint" as const, providerReference: "remote" },
 								],
 							}),
 						},
@@ -2068,7 +2068,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 		const provider = payoutBank({
 			send: async (request) => {
 				sends.push(request);
-				return { kind: "started", providerReference: "remote" };
+				return { type: "started", providerReference: "remote" };
 			},
 			query: async (evidence) =>
 				evidence?.includes("private-proof") ? answer : { status: "pending" },
@@ -2194,7 +2194,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 	});
 	it("recovers an accepted payout after restart and a checkout change without sending it again", async () => {
 		const send = vi.fn(async () => ({
-			kind: "started" as const,
+			type: "started" as const,
 			providerReference: "remote",
 			evidence: "start-proof",
 		}));
@@ -2265,7 +2265,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 		const billing = start({
 			treasury: payoutBank({
 				send: async ({ reference }) => ({
-					kind: "started",
+					type: "started",
 					providerReference: reference,
 				}),
 				query: async () => proof,
@@ -2311,7 +2311,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 	});
 	it("returns a reservation once when a provider refuses the send", async () => {
 		const send = vi.fn(async () => ({
-			kind: "refused" as const,
+			type: "refused" as const,
 			providerCode: "46",
 		}));
 		const billing = start({
@@ -2346,8 +2346,8 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 				send: async (request) => {
 					sends.push(request);
 					return sends.length === 1
-						? { kind: "not_sent", reason: "request_not_sent" }
-						: { kind: "outcome_unknown" };
+						? { type: "not_sent", reason: "request_not_sent" }
+						: { type: "outcome_unknown" };
 				},
 				query: async () => ({ status: "not_found" }),
 			}),
@@ -2424,7 +2424,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 	});
 	it("does not send an approved payout after a recipient change in storage", async () => {
 		const send = vi.fn(async () => ({
-			kind: "started" as const,
+			type: "started" as const,
 			providerReference: "remote",
 		}));
 		const billing = start({
@@ -2467,7 +2467,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 					currencies: ["JPY"],
 				},
 			},
-			callbacks: { report: { kind: "event", path: "/report", method: "POST" } },
+			callbacks: { report: { type: "event", path: "/report", method: "POST" } },
 			create() {
 				return {
 					account: "Operating",
@@ -2475,7 +2475,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 						async balance({ reference }) {
 							sends.push(reference);
 							if (sends.length === 1)
-								return { kind: "refused", providerCode: "46" };
+								return { type: "refused", providerCode: "46" };
 							throw new Error("private credentials");
 						},
 					},
@@ -2535,7 +2535,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 					},
 				},
 				callbacks: {
-					reports: { kind: "event", path: "/reports", method: "POST" },
+					reports: { type: "event", path: "/reports", method: "POST" },
 				},
 				create() {
 					return {
@@ -2543,7 +2543,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 						maintenance: {
 							async balance({ reference }) {
 								sends.push(reference);
-								return { kind: "started", providerReference: "remote-1" };
+								return { type: "started", providerReference: "remote-1" };
 							},
 						},
 						collect: {
@@ -2569,7 +2569,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 											...(eventId === "other" || eventId === "refund"
 												? [
 														{
-															kind:
+															type:
 																eventId === "refund"
 																	? ("refund_hint" as const)
 																	: ("attempt_hint" as const),
@@ -2578,7 +2578,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 													]
 												: []),
 											{
-												kind: "balance" as const,
+												type: "balance" as const,
 												account,
 												money: {
 													amount: Number(amount),
@@ -3227,7 +3227,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 					},
 				},
 				callbacks: {
-					incoming: { kind: "event", method: "POST", path: "/incoming" },
+					incoming: { type: "event", method: "POST", path: "/incoming" },
 				},
 				create() {
 					return {
@@ -3267,7 +3267,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 									response: new Response(null, { status: 202 }),
 									facts: [
 										{
-											kind: "transfer",
+											type: "transfer",
 											transactionId: "transfer-1",
 											account: "merchant",
 											network: "bank",

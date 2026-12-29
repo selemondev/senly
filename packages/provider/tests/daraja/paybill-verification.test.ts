@@ -46,7 +46,7 @@ function connect(overrides: Record<string, string> = {}) {
 }
 function confirmation(): TransferFact {
 	return {
-		kind: "transfer",
+		type: "transfer",
 		trust: "seen",
 		receipt,
 		transactionId: receipt,
@@ -129,7 +129,7 @@ test("independent Pull verifies the exact seen receipt and checks every page bef
 		},
 		signal,
 	);
-	if (event.kind !== "event" || event.facts?.[0]?.kind !== "transfer")
+	if (event.type !== "event" || event.facts?.[0]?.type !== "transfer")
 		throw new Error("Expected seen receipt");
 	const observed = event.facts[0];
 	expect(observed).toEqual(confirmation());

@@ -118,7 +118,7 @@ describe.skipIf(skip !== null)(
 						async send(input) {
 							reversalRequests.push(input);
 							return {
-								kind: "started",
+								type: "started",
 								providerReference: "return-" + input.reference,
 							};
 						},

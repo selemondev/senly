@@ -4,17 +4,17 @@ import { createCallbackRoutes, defineCallback } from "../src/callbacks";
 import type { CallbackRequest, CallbackRoutes } from "../src/callbacks";
 
 const event = defineCallback({
-	kind: "event",
+	type: "event",
 	method: "POST",
 	path: "/charge",
 });
 const validation = defineCallback({
-	kind: "validation",
+	type: "validation",
 	method: "POST",
 	path: "/c2b/validation",
 });
 const browser = defineCallback({
-	kind: "return",
+	type: "return",
 	method: "GET",
 	path: "/return",
 });
@@ -47,7 +47,7 @@ test("only verified event bytes reach the handler and produce payment facts", as
 					throw new Error("Unverified event reached the handler");
 				return {
 					response: new Response("OK"),
-					facts: [{ kind: "attempt_hint", providerReference: "request-21" }],
+					facts: [{ type: "attempt_hint", providerReference: "request-21" }],
 					eventId: "event-12",
 				};
 			},
@@ -55,12 +55,12 @@ test("only verified event bytes reach the handler and produce payment facts", as
 	});
 	expect(
 		await charge!.dispatch({ ...request, body: new Uint8Array() }, signal),
-	).toEqual({ kind: "untrusted" });
+	).toEqual({ type: "untrusted" });
 	const result = await charge!.dispatch(request, signal);
 	expect(result).toMatchObject({
-		kind: "event",
+		type: "event",
 		eventId: "event-12",
-		facts: [{ kind: "attempt_hint", providerReference: "request-21" }],
+		facts: [{ type: "attempt_hint", providerReference: "request-21" }],
 	});
 });
 
@@ -78,12 +78,12 @@ test("validation requires a trusted source and can respond synchronously", async
 			handle: () => response,
 		},
 	});
-	expect(await entry!.dispatch(request, signal)).toEqual({ kind: "untrusted" });
+	expect(await entry!.dispatch(request, signal)).toEqual({ type: "untrusted" });
 	const result = await entry!.dispatch(
 		{ ...request, sourceIp: "192.0.2.1" },
 		signal,
 	);
-	expect(result).toEqual({ kind: "validation", response });
+	expect(result).toEqual({ type: "validation", response });
 });
 
 test("a browser return cannot emit payment facts through a mismatched handler", async () => {
@@ -201,7 +201,7 @@ test("an asynchronous verifier and its handler see the same original bytes, quer
 				eventId: headers.get("x-ref"),
 				facts: [
 					{
-						kind: "attempt_hint",
+						type: "attempt_hint",
 						providerReference: [
 							body[0],
 							query.get("ref"),
@@ -219,9 +219,9 @@ test("an asynchronous verifier and its handler see the same original bytes, quer
 	packet.receivedAt.setTime(43);
 	verified.resolve(true);
 	expect(await pending).toMatchObject({
-		kind: "event",
+		type: "event",
 		eventId: "one",
-		facts: [{ kind: "attempt_hint", providerReference: "7/one/42" }],
+		facts: [{ type: "attempt_hint", providerReference: "7/one/42" }],
 	});
 });
 
@@ -284,7 +284,7 @@ test("concurrent event deliveries keep the event ID and reference scoped to each
 				handle: async ({ body }) => {
 					await Promise.resolve();
 					const hint = {
-						kind: "attempt_hint",
+						type: "attempt_hint",
 						providerReference: key + "-" + body[0],
 						extra: "private",
 					} as const;
@@ -304,12 +304,12 @@ test("concurrent event deliveries keep the event ID and reference scoped to each
 		two.dispatch(packet, signal),
 		one.dispatch(packet, signal),
 	]);
-	expect(results[1]).toEqual({ kind: "untrusted" });
+	expect(results[1]).toEqual({ type: "untrusted" });
 	for (const result of [results[0], results[2]]) {
-		if (result.kind !== "event") throw new Error("Missing event");
+		if (result.type !== "event") throw new Error("Missing event");
 		expect(result.eventId).toBe("repeated");
 		expect(result.facts).toEqual([
-			{ kind: "attempt_hint", providerReference: "one-255" },
+			{ type: "attempt_hint", providerReference: "one-255" },
 		]);
 	}
 });
@@ -322,13 +322,13 @@ test("verified reversal and transfer events retain their own receipt IDs and fai
 	};
 	const reversal = {
 		...receipt,
-		kind: "external_reversal",
+		type: "external_reversal",
 		originalTransactionId: "txn-6",
 		money: { currency: "KES", amount: 1200 },
 	} as const;
 	const transfer = {
 		...receipt,
-		kind: "transfer",
+		type: "transfer",
 		receipt: "txn-7:0",
 		reference: null,
 		trust: "final",
@@ -355,11 +355,11 @@ test("verified reversal and transfer events retain their own receipt IDs and fai
 	});
 	const dispatch = () => entry!.dispatch(request, signal);
 	expect(await dispatch()).toMatchObject({
-		kind: "event",
+		type: "event",
 		facts: [reversal, transfer],
 	});
 	for (const raw of [
-		'{"kind":"unknown"}',
+		'{"type":"unknown"}',
 		'{"trust":"unconfirmed"}',
 		'{"reference":""}',
 	]) {

@@ -161,14 +161,14 @@ const makeMockAdapter = (
 		collect: {
 			normalizePayer: (_network, value) => value,
 			prepare: ({ expectedAmount }) => ({
-				kind: "prepared",
+				type: "prepared",
 				amount: expectedAmount,
 				account: "600000",
 				matchKeys: [],
 				nextAction: { type: "approve_on_phone" },
 			}),
 			send: async () => ({
-				kind: "started",
+				type: "started",
 				providerReference: `ref_${randomUUID().slice(0, 8)}`,
 			}),
 			query: async () => {
@@ -193,7 +193,7 @@ const makeMockAdapter = (
 			...adapter,
 			refund: {
 				start: async () => ({
-					kind: "started" as const,
+					type: "started" as const,
 					providerRefundReference: `rev_${randomUUID().slice(0, 8)}`,
 				}),
 				query: async () => ({ status: "pending" as const, raw: {} }),

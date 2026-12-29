@@ -112,7 +112,7 @@ describe("Daraja catalog environment selection and startup perimeter", () => {
 			const [mpesa] = (await inspectDaraja()).providers;
 			expect(mpesa?.networks[0]?.reasons).toEqual([
 				expect.objectContaining({
-					kind: "invalid_variable",
+					type: "invalid_variable",
 					variable: "baseURL",
 					code: "CALLBACK_URL_NOT_HTTPS",
 				}),
@@ -164,7 +164,7 @@ describe("Daraja catalog environment selection and startup perimeter", () => {
 			const [mpesa] = (await inspectDaraja()).providers;
 			expect(mpesa?.status).toBe("inactive");
 			expect(mpesa?.networks[0]?.reasons).toEqual([
-				expect.objectContaining({ kind: "invalid_variable", variable }),
+				expect.objectContaining({ type: "invalid_variable", variable }),
 			]);
 		},
 	);
@@ -181,7 +181,7 @@ describe("Daraja catalog environment selection and startup perimeter", () => {
 		const [mpesa] = (await inspectDaraja()).providers;
 		expect(mpesa?.networks[0]?.reasons).toEqual([
 			expect.objectContaining({
-				kind: "invalid_variable",
+				type: "invalid_variable",
 				variable: "DARAJA_BUSINESS_SHORT_CODE",
 				code: "DARAJA_SANDBOX_SHORT_CODE_IN_PRODUCTION",
 			}),
@@ -198,7 +198,7 @@ describe("Daraja catalog environment selection and startup perimeter", () => {
 			const [mpesa] = (await inspectDaraja()).providers;
 			expect(mpesa?.networks[0]?.reasons).toEqual([
 				expect.objectContaining({
-					kind: "invalid_variable",
+					type: "invalid_variable",
 					variable: "DARAJA_ENVIRONMENT",
 					code: "DARAJA_PRODUCTION_HOST_OUTSIDE_PRODUCTION",
 					fix: expect.stringContaining("NODE_ENV to production"),
@@ -228,7 +228,7 @@ describe("Daraja catalog environment selection and startup perimeter", () => {
 		const [mpesa] = (await inspectDaraja()).providers;
 		expect(mpesa?.networks[0]?.reasons).toEqual([
 			expect.objectContaining({
-				kind: "invalid_variable",
+				type: "invalid_variable",
 				variable: "DARAJA_ENVIRONMENT",
 				code: "DARAJA_ENVIRONMENT_UNKNOWN",
 				fix: expect.stringContaining("sandbox or production"),

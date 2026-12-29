@@ -85,9 +85,9 @@ function notification() {
 async function start() {
 	const registry = await connect();
 	const plan = await registry.payments.prepare(choice(registry));
-	if (plan.kind !== "ready") throw new Error("Expected a prepared attempt");
+	if (plan.type !== "ready") throw new Error("Expected a prepared attempt");
 	const started = await registry.payments.collect(plan.attempt, signal);
-	if (started.kind !== "started" || !started.evidence)
+	if (started.type !== "started" || !started.evidence)
 		throw new Error("Expected an accepted prompt");
 	const check = {
 		...plan.attempt,
@@ -99,7 +99,7 @@ async function start() {
 			{ ...received, body: payload },
 			signal,
 		);
-		if (result.kind !== "event" || !result.event.evidence)
+		if (result.type !== "event" || !result.event.evidence)
 			throw new Error("Expected a verified event");
 		return { ...result.event, evidence: result.event.evidence };
 	}
@@ -145,12 +145,12 @@ test("prompts require a Kenyan phone and whole KES within the transaction limit"
 		payments.options({ ...payment, money: { amount: 15000, currency: "USD" } }),
 	).toEqual([]);
 	expect(await payments.prepare({ ...choice(registry), payer: {} })).toEqual({
-		kind: "needs_input",
+		type: "needs_input",
 		field: "phone",
 	});
 	expect(
 		await payments.prepare({ ...choice(registry), payer: { phone: "000" } }),
-	).toMatchObject({ kind: "refused", error: { code: "invalid_phone_number" } });
+	).toMatchObject({ type: "refused", error: { code: "invalid_phone_number" } });
 	expect(
 		payments.options({ ...payment, money: { amount: 151, currency: "KES" } }),
 	).toEqual([]);
@@ -161,7 +161,7 @@ test("prompts require a Kenyan phone and whole KES within the transaction limit"
 	expect(
 		await payments.prepare({ ...choice(registry), money: overLimit }),
 	).toMatchObject({
-		kind: "refused",
+		type: "refused",
 		error: { code: "PAYMENT_OPTION_UNAVAILABLE" },
 	});
 	expect(requests).toHaveLength(0);
@@ -246,7 +246,7 @@ test("a signed callback only hints at the attempt, and a matching query settles 
 	const event = await callback(received.body);
 	expect(event).toMatchObject({
 		reference,
-		facts: [{ kind: "attempt_hint", providerReference: ids.CheckoutRequestID }],
+		facts: [{ type: "attempt_hint", providerReference: ids.CheckoutRequestID }],
 	});
 	expect(accepted + event.evidence + received.query.toString()).not.toContain(
 		phone,
@@ -286,10 +286,10 @@ test("rejects an untrusted sender, malformed callbacks, stale, changed or repeat
 		{ body: body([{ Name: "TransactionDate", Value: 20261330112233 }]) },
 	])
 		expect(
-			(await registry.dispatch({ ...received, ...patch }, signal)).kind,
+			(await registry.dispatch({ ...received, ...patch }, signal)).type,
 		).toBe("untrusted");
 	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "123456");
-	expect((await (await connect()).dispatch(received, signal)).kind).toBe(
+	expect((await (await connect()).dispatch(received, signal)).type).toBe(
 		"untrusted",
 	);
 });
@@ -372,7 +372,7 @@ test("a verified cancellation maps to Daraja's error while a non-final code rema
 });
 
 test("distinguishes explicit rejection from a lost or unreadable acknowledgement without resending", async () => {
-	for (const [response, kind] of [
+	for (const [response, type] of [
 		[
 			() => Response.json({ errorCode: "400.002.02" }, { status: 400 }),
 			"refused",
@@ -389,9 +389,9 @@ test("distinguishes explicit rejection from a lost or unreadable acknowledgement
 		reply = response;
 		const registry = await connect();
 		const plan = await registry.payments.prepare(choice(registry));
-		if (plan.kind !== "ready") throw new Error("Expected a prepared attempt");
-		expect((await registry.payments.collect(plan.attempt, signal)).kind).toBe(
-			kind,
+		if (plan.type !== "ready") throw new Error("Expected a prepared attempt");
+		expect((await registry.payments.collect(plan.attempt, signal)).type).toBe(
+			type,
 		);
 		expect(requests).toHaveLength(1);
 	}
@@ -403,31 +403,31 @@ test("only configured extra callback addresses are allowed and the signed token 
 	vi.stubEnv("DARAJA_CALLBACK_SOURCE_IPS", "192.0.2.1, 192.0.2.2");
 	const { registry, received } = await start();
 	const request = { ...received, sourceIp: "192.0.2.2" };
-	expect((await registry.dispatch(request, signal)).kind).toBe("event");
+	expect((await registry.dispatch(request, signal)).type).toBe("event");
 	expect(
 		(
 			await registry.dispatch(
 				{ ...request, query: new URLSearchParams() },
 				signal,
 			)
-		).kind,
+		).type,
 	).toBe("untrusted");
 });
 
 test("a callback that arrives before the prompt response stays unconfirmed until the acknowledgement is available", async () => {
 	const registry = await connect();
 	const plan = await registry.payments.prepare(choice(registry));
-	if (plan.kind !== "ready") throw new Error("Expected a prepared attempt");
+	if (plan.type !== "ready") throw new Error("Expected a prepared attempt");
 	let early: string | undefined;
 	reply = async () => {
 		const result = await registry.dispatch(notification(), signal);
-		if (result.kind !== "event" || !result.event.evidence)
+		if (result.type !== "event" || !result.event.evidence)
 			throw new Error("Expected an early callback");
 		early = result.event.evidence;
 		return Response.json(ack);
 	};
 	const started = await registry.payments.collect(plan.attempt, signal);
-	if (!early || started.kind !== "started" || !started.evidence)
+	if (!early || started.type !== "started" || !started.evidence)
 		throw new Error("Expected an early event and a prompt acknowledgement");
 	const restarted = await connect();
 	const attempt = { ...plan.attempt, providerReference: null };
@@ -452,9 +452,9 @@ test("an OAuth failure is safe to retry before a payment was dispatched", async 
 	});
 	const registry = await connect();
 	const plan = await registry.payments.prepare(choice(registry));
-	if (plan.kind !== "ready") throw new Error("Expected a prepared attempt");
+	if (plan.type !== "ready") throw new Error("Expected a prepared attempt");
 	expect(await registry.payments.collect(plan.attempt, signal)).toEqual({
-		kind: "not_sent",
+		type: "not_sent",
 		reason: "request_not_sent",
 	});
 	expect(methods).toEqual(["GET"]);

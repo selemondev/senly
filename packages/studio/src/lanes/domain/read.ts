@@ -20,6 +20,10 @@ import {
 	type PaymentErrorSource,
 	paymentErrorSource,
 } from "@senly/core/errors";
+import type {
+	NetworkReport,
+	Reason as ActivationReason,
+} from "@senly/provider/transfer-contract";
 import {
 	currencyExponent,
 	isCurrency,
@@ -226,7 +230,6 @@ import type {
 	ProviderCallbackSummary,
 	ProviderRequestStatus,
 	ProvidersReportView,
-	NetworkReport,
 	ReceiptCandidateAttempt,
 	ReceiptDetail,
 	ReceiptList,
@@ -1313,24 +1316,7 @@ export type DomainPaymentRegistry = PaymentErrorRegistry & {
 				readonly range: string;
 				readonly loaded: boolean;
 			}[];
-			readonly networks: readonly {
-				readonly id: string;
-				readonly slug: string;
-				readonly name: string;
-				readonly mode: "live" | "test";
-				readonly assets: readonly string[];
-				readonly state:
-					| "unset"
-					| "mode_blocked"
-					| "incomplete"
-					| "invalid"
-					| "peer_missing"
-					| "account_pending"
-					| "active";
-				readonly ports: Readonly<NetworkReport["ports"]>;
-				readonly reasons: readonly unknown[];
-				readonly warnings: readonly unknown[];
-			}[];
+			readonly networks: readonly Readonly<NetworkReport>[];
 		}[];
 		readonly x402?: {
 			readonly state: "unset" | "invalid" | "configured";
@@ -3377,6 +3363,9 @@ export const readCustomerPayoutTerms = async (
 	);
 };
 
+const providerReason = ({ type, ...details }: ActivationReason) =>
+	providerReasonSchema.parse({ ...details, kind: type });
+
 export const readProviderReport = (
 	ctx: Pick<DomainContext, "paymentRegistry" | "options">,
 ): ProvidersReportView => {
@@ -3455,12 +3444,8 @@ export const readProviderReport = (
 						assets: [...network.assets],
 						state: network.state,
 						ports: [...network.ports],
-						reasons: network.reasons.map((reason) =>
-							providerReasonSchema.parse(reason),
-						),
-						warnings: network.warnings.map((reason) =>
-							providerReasonSchema.parse(reason),
-						),
+						reasons: network.reasons.map(providerReason),
+						warnings: network.warnings.map(providerReason),
 					};
 				}),
 			};

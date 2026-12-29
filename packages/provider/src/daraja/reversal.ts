@@ -23,14 +23,14 @@ const kes = z.object({
 	currency: z.literal("KES"),
 	amount: z.int().positive(),
 });
-const record = z.discriminatedUnion("kind", [
+const record = z.discriminatedUnion("type", [
 	identity.extend({
-		kind: z.literal("accepted"),
+		type: z.literal("accepted"),
 		originalTransactionId: z.string().min(1),
 		money: kes,
 	}),
 	identity.extend({
-		kind: z.literal("result"),
+		type: z.literal("result"),
 		code: z.string(),
 		originalTransactionId: z.string().optional(),
 		money: kes.optional(),
@@ -82,7 +82,7 @@ export function createReversal(input: {
 			return null;
 		const providerReference = result.originator_conversation_id;
 		const evidence = proof.seal({
-			kind: "result",
+			type: "result",
 			reference,
 			providerReference,
 			conversation: result.conversation_id,
@@ -97,13 +97,13 @@ export function createReversal(input: {
 		return {
 			evidence,
 			eventId: proof.digest("event", evidence),
-			facts: [{ kind: "refund_hint", providerReference }],
+			facts: [{ type: "refund_hint", providerReference }],
 		};
 	});
 
 	async function query(check: QueryInput): Promise<QueryResult> {
-		let accepted: Extract<Evidence, { kind: "accepted" }> | undefined;
-		let result: Extract<Evidence, { kind: "result" }> | undefined;
+		let accepted: Extract<Evidence, { type: "accepted" }> | undefined;
+		let result: Extract<Evidence, { type: "result" }> | undefined;
 		for (const value of new Set(check.evidence)) {
 			const data = proof.open(value);
 			if (
@@ -113,7 +113,7 @@ export function createReversal(input: {
 					data.providerReference !== check.providerReference)
 			)
 				return conflict;
-			if (data.kind === "accepted") {
+			if (data.type === "accepted") {
 				if (accepted) return conflict;
 				accepted = data;
 			} else {
@@ -180,12 +180,12 @@ export function createReversal(input: {
 				!isWholeShillingAmount(money.amount) ||
 				money.amount > DARAJA_MAX_TRANSACTION_MINOR_UNITS
 			)
-				return { kind: "refused", providerCode: "2" };
+				return { type: "refused", providerCode: "2" };
 			if (
 				destination !== undefined ||
 				originalTransactionId !== originalTransactionId.trim()
 			)
-				return { kind: "refused", providerCode: "R000002" };
+				return { type: "refused", providerCode: "R000002" };
 			try {
 				const ack = await client.reversalRequest(
 					{
@@ -195,13 +195,13 @@ export function createReversal(input: {
 					},
 					{ signal },
 				);
-				if (ack.ResponseCode !== "0") return { kind: "outcome_unknown" };
+				if (ack.ResponseCode !== "0") return { type: "outcome_unknown" };
 				const providerReference = ack.OriginatorConversationID;
 				return {
-					kind: "started",
+					type: "started",
 					providerReference,
 					evidence: proof.seal({
-						kind: "accepted",
+						type: "accepted",
 						reference,
 						providerReference,
 						conversation: ack.ConversationID,
@@ -211,8 +211,8 @@ export function createReversal(input: {
 				};
 			} catch (error) {
 				return error instanceof Object && input.unsent.has(error)
-					? { kind: "not_sent", reason: "request_not_sent" }
-					: { kind: "outcome_unknown" };
+					? { type: "not_sent", reason: "request_not_sent" }
+					: { type: "outcome_unknown" };
 			}
 		},
 		query,

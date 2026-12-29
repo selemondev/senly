@@ -330,7 +330,7 @@ describe.skipIf(skip !== null)(
 								port: "collect",
 								warnWhenUnset: false,
 								requirements: [
-									{ kind: "all", variables: ["SENLY_BASE_ADDRESS"] },
+									{ type: "all", variables: ["SENLY_BASE_ADDRESS"] },
 								],
 							},
 							optional: [],
@@ -369,7 +369,7 @@ describe.skipIf(skip !== null)(
 			expect(report.providers[0]?.networks[0]).toMatchObject({
 				id: "base",
 				state: "account_pending",
-				reasons: [{ kind: "receiving_account_changed" }],
+				reasons: [{ type: "receiving_account_changed" }],
 			});
 		});
 

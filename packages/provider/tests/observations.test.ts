@@ -5,7 +5,7 @@ import type { LookupResult, ObservePort, TransferFact } from "../src";
 
 const signal = new AbortController().signal;
 const transfer: TransferFact = {
-	kind: "transfer",
+	type: "transfer",
 	account: "wallet",
 	transactionId: "tx",
 	receipt: "tx:0",
@@ -296,7 +296,7 @@ test("asset precision, receipt identity and finality survive preparation and loo
 	const optionId = payments.options(payment)[0]!.id;
 	const plan = await payments.prepare({ ...payment, optionId });
 	expect(plan).toMatchObject({
-		kind: "waiting_for_transfer",
+		type: "waiting_for_transfer",
 		expected: transfer.value,
 		matchKeys: evidence.matchKeys,
 	});

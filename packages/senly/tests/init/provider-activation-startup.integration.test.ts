@@ -140,7 +140,7 @@ describeRedis("provider activation at startup", () => {
 		const inspected = report();
 		expect(inspected.status).toBe("inactive");
 		expect(inspected.networks[0]?.reasons).toEqual(
-			variables.map((variable) => ({ kind: "missing_variable", variable })),
+			variables.map((variable) => ({ type: "missing_variable", variable })),
 		);
 		await expect(start()).rejects.toThrow(variables.join(", "));
 	});
@@ -150,7 +150,7 @@ describeRedis("provider activation at startup", () => {
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600123");
 		vi.stubEnv("DARAJA_CALLBACK_TOKEN_SECRET", "secret-for-tests");
 		expect(report().networks[0]?.reasons).toEqual([
-			{ kind: "missing_variable", variable: "DARAJA_PASS_KEY" },
+			{ type: "missing_variable", variable: "DARAJA_PASS_KEY" },
 		]);
 		expect(JSON.stringify(report())).not.toContain("never-print-this-secret");
 		await expect(start()).rejects.toThrow(
@@ -207,13 +207,13 @@ describeRedis("provider activation at startup", () => {
 			idempotencyKey: "once",
 			payer: { phone: "+254712345678" },
 		});
-		if (plan.kind !== "ready") throw new Error("Expected a valid payer");
+		if (plan.type !== "ready") throw new Error("Expected a valid payer");
 		expect(
 			await registry.payments.collect(
 				plan.attempt,
 				new AbortController().signal,
 			),
-		).toMatchObject({ kind: "started" });
+		).toMatchObject({ type: "started" });
 		expect(auth).toEqual([
 			"Basic " + Buffer.from("ck_acme_7f3a:cs_acme_91bd").toString("base64"),
 		]);
@@ -260,7 +260,7 @@ describeRedis("provider activation at startup", () => {
 				},
 				new AbortController().signal,
 			);
-			expect(result.kind).toBe("event");
+			expect(result.type).toBe("event");
 		} finally {
 			await verifier.shutdown();
 		}

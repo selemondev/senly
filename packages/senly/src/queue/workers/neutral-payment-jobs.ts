@@ -1418,11 +1418,11 @@ export const handleAttemptSend = async (
 		if (prompt && (testClockId || owner.network.id !== existing.network))
 			throw new Error("This prompt does not match the payment attempt.");
 		const plan = await prompt?.prepare(existing, deps.signal);
-		if (plan && plan.kind !== "ready") {
+		if (plan && plan.type !== "ready") {
 			const error = chargeFailure(
 				context,
 				existing,
-				plan.kind === "refused" ? plan.error : undefined,
+				plan.type === "refused" ? plan.error : undefined,
 			);
 			await failAttemptAndIntent(
 				deps,
@@ -1556,7 +1556,7 @@ export const handleAttemptSend = async (
 			deps.signal,
 		);
 
-		if (!outcome.ok || outcome.value.kind === "outcome_unknown") {
+		if (!outcome.ok || outcome.value.type === "outcome_unknown") {
 			const nextCheckAt =
 				timing.unknownOutcomeFailAfterMs !== null
 					? new Date(sendTime.getTime() + timing.unknownOutcomeFailAfterMs)
@@ -1581,7 +1581,7 @@ export const handleAttemptSend = async (
 			};
 		}
 
-		if (outcome.value.kind === "not_sent") {
+		if (outcome.value.type === "not_sent") {
 			await internalAdapter.updatePaymentAttemptStatusIfCurrent(
 				claimed.id,
 				["STARTED"],
@@ -1590,7 +1590,7 @@ export const handleAttemptSend = async (
 			throw new Error(`Provider did not send attempt ${claimed.id}`);
 		}
 
-		if (outcome.value.kind === "refused") {
+		if (outcome.value.type === "refused") {
 			const paymentError = providerResultError(
 				context,
 				{ provider: claimed.provider, network: claimed.network },

@@ -32,14 +32,14 @@ const kes = z.object({
 	amount: z.int().positive(),
 	currency: z.literal("KES"),
 });
-const record = z.discriminatedUnion("kind", [
+const record = z.discriminatedUnion("type", [
 	identity.extend({
-		kind: z.literal("accepted"),
+		type: z.literal("accepted"),
 		destination: z.string().min(1),
 		money: kes,
 	}),
 	identity.extend({
-		kind: z.literal("result"),
+		type: z.literal("result"),
 		code: z.string(),
 		recipient: z.string().nullable(),
 		transactionId: z.string().optional(),
@@ -103,7 +103,7 @@ export function createPayout(input: {
 		if (shown && !recipient) return null;
 		const providerReference = payment.conversation_id;
 		const evidence = proof.seal({
-			kind: "result",
+			type: "result",
 			reference,
 			providerReference,
 			code: String(parsed.Result.ResultCode),
@@ -118,7 +118,7 @@ export function createPayout(input: {
 			evidence,
 			eventId: proof.digest("event", evidence),
 			facts: [
-				{ kind: "payout_hint", providerReference },
+				{ type: "payout_hint", providerReference },
 				...payoutBalanceFacts(account, payment),
 			],
 		};
@@ -126,16 +126,16 @@ export function createPayout(input: {
 	const payout: OutboundPort<PayoutInput> = {
 		async send({ reference, destination, money }, signal) {
 			const phone = tryNormalizePhoneNumber(destination);
-			if (!phone) return { kind: "refused", providerCode: "2040" };
+			if (!phone) return { type: "refused", providerCode: "2040" };
 			if (
 				money.currency !== "KES" ||
 				money.amount <= 0 ||
 				!isWholeShillingAmount(money.amount) ||
 				money.amount > DARAJA_MAX_TRANSACTION_MINOR_UNITS
 			)
-				return { kind: "refused", providerCode: "2" };
+				return { type: "refused", providerCode: "2" };
 			if (!url || reference !== reference.trim() || reference.length > 100)
-				return { kind: "not_sent", reason: "request_not_sent" };
+				return { type: "not_sent", reason: "request_not_sent" };
 			try {
 				const ack = await client.b2cPayment(
 					{
@@ -149,13 +149,13 @@ export function createPayout(input: {
 					{ signal },
 				);
 				if (ack.OriginatorConversationID !== reference)
-					return { kind: "outcome_unknown" };
+					return { type: "outcome_unknown" };
 				const providerReference = ack.ConversationID;
 				return {
-					kind: "started",
+					type: "started",
 					providerReference,
 					evidence: proof.seal({
-						kind: "accepted",
+						type: "accepted",
 						reference,
 						providerReference,
 						destination,
@@ -164,13 +164,13 @@ export function createPayout(input: {
 				};
 			} catch (error) {
 				return error instanceof Object && input.unsent.has(error)
-					? { kind: "not_sent", reason: "request_not_sent" }
-					: { kind: "outcome_unknown" };
+					? { type: "not_sent", reason: "request_not_sent" }
+					: { type: "outcome_unknown" };
 			}
 		},
 		async query(check): Promise<QueryResult> {
-			let accepted: Extract<Evidence, { kind: "accepted" }> | undefined;
-			let notification: Extract<Evidence, { kind: "result" }> | undefined;
+			let accepted: Extract<Evidence, { type: "accepted" }> | undefined;
+			let notification: Extract<Evidence, { type: "result" }> | undefined;
 			for (const value of new Set(check.evidence)) {
 				const data = proof.open(value);
 				if (
@@ -180,7 +180,7 @@ export function createPayout(input: {
 						data.providerReference !== check.providerReference)
 				)
 					return conflict;
-				if (data.kind === "accepted") {
+				if (data.type === "accepted") {
 					if (accepted) return conflict;
 					accepted = data;
 				} else {

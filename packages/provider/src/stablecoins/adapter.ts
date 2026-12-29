@@ -249,7 +249,7 @@ const toTransferFact = (
 	},
 ): TransferFact => {
 	const fact: TransferFact = {
-		kind: "transfer",
+		type: "transfer",
 		transaction: transfer.txId,
 		origin: {
 			source: input.source,
@@ -606,7 +606,7 @@ export const createChainAdapter = (
 			const configured = byId.get(prepareInput.network);
 			if (configured === undefined) {
 				return {
-					kind: "refused",
+					type: "refused",
 					code: "PAYMENT_METHOD_NOT_SUPPORTED_FOR_INVOICE",
 				};
 			}
@@ -615,7 +615,7 @@ export const createChainAdapter = (
 			);
 			if (asset === undefined) {
 				return {
-					kind: "refused",
+					type: "refused",
 					code: "PAYMENT_METHOD_NOT_SUPPORTED_FOR_INVOICE",
 				};
 			}
@@ -625,7 +625,7 @@ export const createChainAdapter = (
 				{ step: asset.step, min: asset.min, max: asset.max_amount },
 			);
 			if (amountError !== null) {
-				return { kind: "refused", code: amountError };
+				return { type: "refused", code: amountError };
 			}
 			const amount = prepareInput.expectedAmount + prepareInput.offset;
 			const reference = family.reference
@@ -647,7 +647,7 @@ export const createChainAdapter = (
 							amount,
 						});
 			return {
-				kind: "prepared",
+				type: "prepared",
 				amount,
 				account: configured.receivingAccount,
 				matchKeys: matchKeysForAttempt({
@@ -663,11 +663,11 @@ export const createChainAdapter = (
 		refundDestination: ({ network, destination, payer }) => {
 			const configured = byId.get(network);
 			if (configured === undefined)
-				return { kind: "refused", reason: "invalid" };
+				return { type: "refused", reason: "invalid" };
 			const problem = family.destinationProblem(network, destination);
-			if (problem !== null) return { kind: "refused", reason: problem };
+			if (problem !== null) return { type: "refused", reason: problem };
 			const address = family.canonicalAddress(network, destination);
-			if (address === null) return { kind: "refused", reason: "invalid" };
+			if (address === null) return { type: "refused", reason: "invalid" };
 			const canonical = (value: string) =>
 				family.canonicalAddress(network, value);
 			if (
@@ -675,10 +675,10 @@ export const createChainAdapter = (
 					(asset) => canonical(asset.canonicalAddress) === address,
 				)
 			) {
-				return { kind: "refused", reason: "token_contract" };
+				return { type: "refused", reason: "token_contract" };
 			}
 			if (canonical(configured.receivingAccount) === address) {
-				return { kind: "refused", reason: "receiving_account" };
+				return { type: "refused", reason: "receiving_account" };
 			}
 			const payerAddress = payer === null ? null : canonical(payer);
 			if (
@@ -688,10 +688,10 @@ export const createChainAdapter = (
 					family.addressBody(network, payerAddress),
 				)
 			) {
-				return { kind: "refused", reason: "look_alike" };
+				return { type: "refused", reason: "look_alike" };
 			}
 			return {
-				kind: "accepted",
+				type: "accepted",
 				address,
 				matchesPayer: payerAddress === address,
 			};

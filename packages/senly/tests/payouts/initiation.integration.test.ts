@@ -87,7 +87,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		test("a saved provider acknowledgement survives reset send columns without another transfer", async () => {
 			const p = await start();
 			h.send.mockResolvedValueOnce({
-				kind: "started",
+				type: "started",
 				providerReference: "already-accepted",
 				evidence: "signed-acceptance",
 			});
@@ -116,7 +116,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				providerMetadata: { review_reference: "review-1" },
 			});
 			h.send.mockResolvedValueOnce({
-				kind: "not_sent",
+				type: "not_sent",
 				reason: "request_not_sent",
 			});
 			await send(p.id);

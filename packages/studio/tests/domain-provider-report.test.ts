@@ -276,7 +276,7 @@ it("only returns documented setup details for activation reasons and warnings", 
 	const local = activation.providers[1]!;
 	const network = local.networks[0]!;
 	const detail = {
-		kind: "missing_variable",
+		type: "missing_variable" as const,
 		variable: "PROVIDER_KEY",
 		value: "private-test-value",
 	};
@@ -388,7 +388,7 @@ it("shows only enabled channels and the public callback delivery mode", () => {
 					{
 						...route,
 						registration: "shop",
-						kind: "event",
+						type: "event",
 						relay: {
 							delivery: "queue",
 							allowedIps: ["127.0.0.1"],

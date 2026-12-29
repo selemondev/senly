@@ -25,9 +25,9 @@ const request = {
 const signal = new AbortController().signal;
 const routes = createCallbackRoutes(
 	{
-		charge: { method: "POST", kind: "event", path: "/charge" },
-		resume: { method: "GET", kind: "return", path: "/charge" },
-		validation: { method: "POST", kind: "validation", path: "/validate" },
+		charge: { method: "POST", type: "event", path: "/charge" },
+		resume: { method: "GET", type: "return", path: "/charge" },
+		validation: { method: "POST", type: "validation", path: "/validate" },
 	},
 	"https://example.com/api/billing",
 	"payments",
@@ -40,7 +40,7 @@ function bind(result: Partial<CallbackEvent> = {}) {
 			verify: ({ headers }) => headers.get("x-origin") === "mobile",
 			handle: () => ({
 				eventId: null,
-				facts: [{ kind: "attempt_hint", providerReference: "sent-1" }],
+				facts: [{ type: "attempt_hint", providerReference: "sent-1" }],
 				response: new Response("accepted"),
 				...result,
 			}),
@@ -67,14 +67,14 @@ test("verified early deliveries preserve correlation within the original connect
 		dispatch(request, signal),
 		dispatch(request, signal),
 	])) {
-		if (result.kind !== "event") throw new Error("Missing event");
+		if (result.type !== "event") throw new Error("Missing event");
 		expect(result.event).toEqual({
 			source,
 			route: "charge",
 			eventId: "delivery-1",
 			evidence: "query-1",
 			reference: "attempt-1",
-			facts: [{ kind: "attempt_hint", providerReference: "sent-1" }],
+			facts: [{ type: "attempt_hint", providerReference: "sent-1" }],
 		});
 		expect(await result.response.text()).toBe("accepted");
 	}
@@ -88,11 +88,11 @@ test("only an exact method and full path select an event, browser return or vali
 		{ method: "post" },
 	]) {
 		const miss = await dispatch({ ...request, ...patch }, signal);
-		expect(miss.kind).toBe("unmatched");
+		expect(miss.type).toBe("unmatched");
 		expect(miss.response.status).toBe(404);
 	}
 	const returned = await dispatch({ ...request, method: "GET" }, signal);
-	expect(returned).toEqual({ kind: "return", response: returned.response });
+	expect(returned).toEqual({ type: "return", response: returned.response });
 	expect(returned.response.headers.get("location")).toBe(
 		"https://example.com/orders",
 	);
@@ -101,7 +101,7 @@ test("only an exact method and full path select an event, browser return or vali
 		signal,
 	);
 	expect(validation).toEqual({
-		kind: "validation",
+		type: "validation",
 		response: validation.response,
 	});
 	expect(await validation.response.text()).toBe("valid");
@@ -113,9 +113,9 @@ test("rejects invalid signatures and entire deliveries with a foreign account", 
 			source,
 			callbacks: bind({
 				facts: [
-					{ kind: "attempt_hint", providerReference: "sent-1" },
+					{ type: "attempt_hint", providerReference: "sent-1" },
 					{
-						kind: "external_reversal",
+						type: "external_reversal",
 						transactionId: "refund-1",
 						originalTransactionId: "payment-1",
 						account: "other",
@@ -131,7 +131,7 @@ test("rejects invalid signatures and entire deliveries with a foreign account", 
 		await dispatch(request, signal),
 		await ordinary({ ...request, headers: new Headers() }, signal),
 	]) {
-		expect(result).toEqual({ kind: "untrusted", response: result.response });
+		expect(result).toEqual({ type: "untrusted", response: result.response });
 		expect(result.response.status).toBe(403);
 		expect(await result.response.text()).toBe("");
 	}

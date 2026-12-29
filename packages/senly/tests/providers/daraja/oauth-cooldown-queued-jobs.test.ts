@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { timed } from "./client-fixture";
 import { connectDaraja, token } from "./token-provider-fixture";
 
-const notSent = { kind: "not_sent", reason: "request_not_sent" };
+const notSent = { type: "not_sent", reason: "request_not_sent" };
 
 async function queuedPrompts() {
 	timed();
@@ -59,7 +59,7 @@ test("the first two retries after 30 seconds share one fresh token and get disti
 	expect(requests()).toBe(2);
 	expect(posts).toEqual(["pi1", "pi2"]);
 	expect(retried).toMatchObject([
-		{ kind: "started", providerReference: "ws_CO_1" },
-		{ kind: "started", providerReference: "ws_CO_2" },
+		{ type: "started", providerReference: "ws_CO_1" },
+		{ type: "started", providerReference: "ws_CO_2" },
 	]);
 });

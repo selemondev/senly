@@ -32,7 +32,7 @@ const stateLabels = {
 } satisfies Record<Network["state"] | "simulated", string>;
 
 const reasonLabel = (reason: Network["reasons"][number]): string => {
-	switch (reason.kind) {
+	switch (reason.type) {
 		case "missing_variable":
 			return [reason.variable, ...(reason.alternatives ?? [])].join(" or ");
 		case "invalid_variable":

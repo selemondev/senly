@@ -41,8 +41,8 @@ function capture(
 ): PaymentProvider | TransferProvider {
 	if (
 		!definition ||
-		("kind" in definition
-			? definition.kind !== "transfer" ||
+		("type" in definition
+			? definition.type !== "transfer" ||
 				!(definition.catalog instanceof Function)
 			: definition.version !== 1) ||
 		!(definition.inspect instanceof Function) ||
@@ -60,7 +60,7 @@ function capture(
 	}
 	registerSecretValues(secrets);
 	const readEnv = (name: string) => values.get(name);
-	if ("kind" in definition)
+	if ("type" in definition)
 		return Object.freeze({
 			...definition,
 			inspect: (
@@ -116,7 +116,7 @@ export function captureProviders({
 	const ids = new Set<string>();
 	for (const [key, provider] of Object.entries(providers)) {
 		const definition = capture(provider);
-		if ("kind" in definition) {
+		if ("type" in definition) {
 			if (key !== definition.id || definition.catalog().key !== key)
 				throw new SenlyError(
 					"Register the transfer provider with its own key: " + definition.id,
@@ -136,7 +136,7 @@ export function captureProviders({
 			}
 			payments[key] = definition;
 		}
-		const id = "kind" in definition ? definition.catalog().adapterId : key;
+		const id = "type" in definition ? definition.catalog().adapterId : key;
 		if (ids.has(id)) throw new SenlyError("Duplicate payment provider ID.");
 		ids.add(id);
 	}
@@ -290,19 +290,19 @@ function reportFor(
 		const reasons: Reason[] = [];
 		if (!registry) {
 			for (const variable of definition.inspect().missing)
-				reasons.push({ kind: "missing_variable", variable });
+				reasons.push({ type: "missing_variable", variable });
 			if (inspection?.httpsRequired.has(registration))
 				reasons.push(invalidVariable("baseURL", "CALLBACK_URL_NOT_HTTPS"));
 			if (!baseURL)
-				reasons.push({ kind: "missing_variable", variable: "SENLY_URL" });
+				reasons.push({ type: "missing_variable", variable: "SENLY_URL" });
 			if (storedMode && storedMode !== mode)
-				reasons.push({ kind: "instance_mode_changed", stored: storedMode });
+				reasons.push({ type: "instance_mode_changed", stored: storedMode });
 		}
 		const state = definition.testClockOnly
 			? "unset"
-			: reasons.some((r) => r.kind === "instance_mode_changed")
+			: reasons.some((r) => r.type === "instance_mode_changed")
 				? "mode_blocked"
-				: reasons.some((r) => r.kind === "invalid_variable")
+				: reasons.some((r) => r.type === "invalid_variable")
 					? "invalid"
 					: reasons.length
 						? "incomplete"
@@ -353,7 +353,7 @@ function reportFor(
 				.filter((c) => c.registration === registration)
 				.map(({ name, method, url }) => {
 					const route = definition.callbacks[name];
-					return route?.kind === "event" && route.automatic
+					return route?.type === "event" && route.automatic
 						? { name, method, url, automatic: true as const }
 						: { name, method, url };
 				}),

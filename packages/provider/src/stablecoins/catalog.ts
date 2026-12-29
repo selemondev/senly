@@ -131,7 +131,7 @@ export const EVM_CATALOG_NETWORKS: readonly CatalogNetwork[] = Object.freeze(
 				port: "collect",
 				warnWhenUnset: false,
 				requirements: [
-					{ kind: "all", variables: [vars.address, vars.rpcUrls] },
+					{ type: "all", variables: [vars.address, vars.rpcUrls] },
 				],
 			},
 			optional: [],
@@ -191,7 +191,7 @@ export const SOLANA_CATALOG_NETWORKS: readonly CatalogNetwork[] = Object.freeze(
 				port: "collect",
 				warnWhenUnset: false,
 				requirements: [
-					{ kind: "all", variables: [vars.address, vars.rpcUrls] },
+					{ type: "all", variables: [vars.address, vars.rpcUrls] },
 				],
 			},
 			optional: [],
@@ -261,7 +261,7 @@ export const TRON_CATALOG_NETWORKS: readonly CatalogNetwork[] = Object.freeze(
 				name: "collect",
 				port: "collect",
 				warnWhenUnset: false,
-				requirements: [{ kind: "all", variables: [vars.address, vars.apiKey] }],
+				requirements: [{ type: "all", variables: [vars.address, vars.apiKey] }],
 			},
 			optional: [],
 			validate: (env) => validateTronNetwork(network, env),

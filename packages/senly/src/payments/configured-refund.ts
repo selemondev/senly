@@ -311,11 +311,11 @@ export async function configuredRefundSource(
 				idempotencyKey: reference,
 			});
 			if (
-				plan.kind === "refused" &&
+				plan.type === "refused" &&
 				plan.error.code === "REFUND_AMOUNT_OFF_STEP"
 			)
 				throw new ApiError(plan.error.message, plan.error.code, 400);
-			if (plan.kind !== "ready") throw unsupported();
+			if (plan.type !== "ready") throw unsupported();
 			await assertProviderFunding(ctx, plan.attempt);
 			const state = saved.parse({
 				binding: plan.attempt.binding,
@@ -371,7 +371,7 @@ export async function resolveConfiguredRefund(
 		reference: send.reference,
 		idempotencyKey: send.reference,
 	});
-	if (plan.kind !== "ready") throw unsupported();
+	if (plan.type !== "ready") throw unsupported();
 	return { port, attempt: plan.attempt, state };
 }
 export async function processConfiguredRefund(

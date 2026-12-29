@@ -148,7 +148,7 @@ describeRedis("payment provider registry per Senly instance", () => {
 			idempotencyKey: "payment",
 			payer: { phone: "+254712345678" },
 		});
-		if (plan.kind !== "ready") throw new Error("Could not prepare a payment");
+		if (plan.type !== "ready") throw new Error("Could not prepare a payment");
 		const prepared = await payments.refund.prepare({
 			payment: plan.attempt,
 			receipt: {
@@ -165,11 +165,11 @@ describeRedis("payment provider registry per Senly instance", () => {
 			idempotencyKey: "refund-" + transactionId,
 			money: quote.money,
 		});
-		if (prepared.kind !== "ready")
+		if (prepared.type !== "ready")
 			throw new Error("Could not prepare a reversal");
 		expect(
 			await payments.refund.send(prepared.attempt, NO_CANCEL.signal),
-		).toMatchObject({ kind: "started" });
+		).toMatchObject({ type: "started" });
 	};
 	it("keeps each instance’s reversal callbacks isolated when one replaces the other", async () => {
 		const first = await boot("https://first.test");

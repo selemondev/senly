@@ -90,7 +90,7 @@ const simulatedWallet = definePaymentProvider({
 			},
 		},
 	},
-	callbacks: { event: { kind: "event", path: "/event", method: "POST" } },
+	callbacks: { event: { type: "event", path: "/event", method: "POST" } },
 	create() {
 		return {
 			account: "real-wallet",

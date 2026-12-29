@@ -225,15 +225,15 @@ test.each([
 				idempotencyKey: "once",
 				payer: { phone: "0712345678" },
 			});
-			if (plan.kind !== "ready") throw new Error("Expected a prepared payment");
+			if (plan.type !== "ready") throw new Error("Expected a prepared payment");
 			const result = await registry.payments.collect(
 				plan.attempt,
 				callOptions.signal,
 			);
 			expect(result).toMatchObject(
 				code
-					? { kind: "refused", error: { code } }
-					: { kind: "outcome_unknown" },
+					? { type: "refused", error: { code } }
+					: { type: "outcome_unknown" },
 			);
 			expect(posts).toBe(1);
 		} finally {

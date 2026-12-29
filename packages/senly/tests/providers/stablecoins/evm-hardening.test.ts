@@ -162,7 +162,7 @@ describe("dust protection, unfinalized scanning, and deduplication", () => {
 
 		const apply = vi.fn(async () => "recovered" as const);
 		const dustFact: TransferFact = {
-			kind: "transfer",
+			type: "transfer",
 			transaction: TX_HASH_A,
 			origin: null,
 			network: "base",
@@ -319,7 +319,7 @@ describe("dust protection, unfinalized scanning, and deduplication", () => {
 
 		const first = await scan([]);
 		const [keptKey, reorgedKey] = first.facts.flatMap((fact) =>
-			fact.kind === "transfer" ? [transferReceiptKey(fact)] : [],
+			fact.type === "transfer" ? [transferReceiptKey(fact)] : [],
 		);
 		expect(first.dropped).toEqual([]);
 
@@ -358,7 +358,7 @@ describe("dust protection, unfinalized scanning, and deduplication", () => {
 			eventIndex: number,
 			trust: "seen" | "final",
 		): TransferFact => ({
-			kind: "transfer",
+			type: "transfer",
 			transaction: TX_HASH_A,
 			origin: null,
 			network: "base",
@@ -929,7 +929,7 @@ describe("multi-source verification, check degradation, rate-limit caps, and EVM
 			state: "invalid",
 			reasons: [
 				expect.objectContaining({
-					kind: "invalid_variable",
+					type: "invalid_variable",
 					code: "STABLECOIN_RPC_URL_PUBLIC",
 				}),
 			],

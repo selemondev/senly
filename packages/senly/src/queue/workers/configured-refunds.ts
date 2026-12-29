@@ -571,25 +571,25 @@ export async function sendConfiguredRefund(
 		(s) => plan.port.send(plan.attempt, s),
 		signal,
 	);
-	const result = call.ok ? call.value : { kind: "outcome_unknown" as const };
-	if (result.kind === "not_sent") {
+	const result = call.ok ? call.value : { type: "outcome_unknown" as const };
+	if (result.type === "not_sent") {
 		await update(work, sent, {
 			send_status: transitionProviderRequest(sent, { type: "RELEASE" }),
 			sent_at: null,
 			provider_metadata: { configured_refund: send.configured },
 		});
-		return { status: result.kind };
+		return { status: result.type };
 	}
-	if (result.kind === "refused") {
+	if (result.type === "refused") {
 		await settle(
 			work,
 			{ kind: "failed", error: result.error, providerReference: null },
 			sent,
 			null,
 		);
-		return { status: result.kind };
+		return { status: result.type };
 	}
-	if (result.kind === "started" && result.providerReference.length > 255) {
+	if (result.type === "started" && result.providerReference.length > 255) {
 		await settle(
 			work,
 			{ kind: "review", reason: "invalid_provider_response" },
@@ -601,10 +601,10 @@ export async function sendConfiguredRefund(
 	try {
 		const changes: Parameters<InternalAdapter["updateRefund"]>[1] = {
 			send_status: transitionProviderRequest(sent, {
-				type: result.kind === "started" ? "ANSWER" : "OUTCOME_UNKNOWN",
+				type: result.type === "started" ? "ANSWER" : "OUTCOME_UNKNOWN",
 			}),
 		};
-		if (result.kind === "started") {
+		if (result.type === "started") {
 			changes.provider_reference = result.providerReference;
 			if (result.evidence)
 				changes.provider_metadata = {
@@ -623,7 +623,7 @@ export async function sendConfiguredRefund(
 				{ refund_id: refund.id, attempt: 0 },
 				UNAVAILABLE_CHECK_RETRY_MS,
 			);
-		return { status: result.kind, refundId: refund.id };
+		return { status: result.type, refundId: refund.id };
 	} catch (error) {
 		if (!conflict(error)) throw error;
 		await settle(

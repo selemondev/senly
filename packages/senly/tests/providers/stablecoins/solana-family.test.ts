@@ -68,7 +68,7 @@ describe("Solana chain family", () => {
 		const reference = solanaReference(entropy);
 		expect(canonicalSolanaAddress(reference)).toBe(reference);
 		expect(first).toMatchObject({
-			kind: "prepared",
+			type: "prepared",
 			amount: PRO_PLAN_USD_ASSET_AMOUNT,
 			account: MERCHANT,
 			matchKeys: [
@@ -208,7 +208,7 @@ describe("Solana peers", () => {
 					warnWhenUnset: false,
 					requirements: [
 						{
-							kind: "all",
+							type: "all",
 							variables: [
 								"SENLY_SOLANA_TEST_ADDRESS",
 								"SENLY_SOLANA_TEST_RPC_URLS",
@@ -264,7 +264,7 @@ describe("Solana peers", () => {
 			state: "peer_missing",
 			reasons: [
 				{
-					kind: "missing_package",
+					type: "missing_package",
 					package: "@solana/kit",
 					install: {
 						npm: "npm install @solana/kit",

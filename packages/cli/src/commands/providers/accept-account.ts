@@ -7,6 +7,7 @@ import {
 	isValidOperatorActor,
 } from "@senly/core";
 import { PROVIDER_CATALOG } from "@senly/provider/catalog";
+import type { CatalogNetwork } from "@senly/provider/transfer-contract";
 import type { QueryFn } from "@senly/schema/engine";
 import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
@@ -33,15 +34,7 @@ export interface ResolvedCatalogNetwork {
 	readonly networkName: string;
 	readonly receivingAccountVariable: string;
 	readonly canonicalAccount?: (value: string) => string | null;
-	readonly validate: (
-		env: Readonly<Record<string, string>>,
-		context: { baseURL: string | null },
-	) => readonly {
-		kind: string;
-		variable?: string;
-		code?: string;
-		fix?: string;
-	}[];
+	readonly validate: CatalogNetwork["validate"];
 }
 
 export const resolveCatalogNetworkBySlug = (
@@ -379,21 +372,21 @@ export const runAcceptAccount = async (
 				data: { variable: resolved.receivingAccountVariable },
 			});
 		}
-		const accountIssue = resolved
-			.validate(envSnapshot, { baseURL: opened.baseURL })
-			.find(
-				(issue) =>
-					issue.kind === "invalid_variable" &&
-					issue.variable === resolved.receivingAccountVariable,
-			);
-		if (accountIssue !== undefined) {
+		for (const issue of resolved.validate(envSnapshot, {
+			baseURL: opened.baseURL,
+		})) {
+			if (
+				issue.type !== "invalid_variable" ||
+				issue.variable !== resolved.receivingAccountVariable
+			)
+				continue;
 			throw new CliError({
 				reason: "invalid_arguments",
-				message: `${resolved.receivingAccountVariable} is invalid (${accountIssue.code ?? "INVALID"}).`,
-				why: accountIssue.fix,
+				message: `${resolved.receivingAccountVariable} is invalid (${issue.code}).`,
+				why: issue.fix,
 				data: {
 					variable: resolved.receivingAccountVariable,
-					code: accountIssue.code ?? null,
+					code: issue.code,
 				},
 			});
 		}

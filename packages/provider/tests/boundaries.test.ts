@@ -68,7 +68,7 @@ test("provider checkout validates the flow before connecting and checks the retu
 	const demo = example({
 		async send({ channel }) {
 			return {
-				kind: "started",
+				type: "started",
 				providerReference: "tx",
 				nextAction: { type: "popup", accessCode: channel.join(",") },
 			};
@@ -87,22 +87,22 @@ test("provider checkout validates the flow before connecting and checks the retu
 		payer: charge.payer,
 	};
 	expect(await popup.collect!.send(payment, signal)).toMatchObject({
-		kind: "started",
+		type: "started",
 		nextAction: { type: "popup", accessCode: "popup" },
 	});
 	expect(await hosted.collect!.send(payment, signal)).toEqual({
-		kind: "outcome_unknown",
+		type: "outcome_unknown",
 	});
 });
 
 test("malformed provider replies never authorize redirects or a retry", async () => {
 	const replies = [
 		"{}",
-		'{"kind":"sent"}',
-		'{"kind":"refused","providerCode":""}',
-		'{"kind":"not_sent","reason":"timeout"}',
-		'{"kind":"started","providerReference":"r1"}',
-		'{"kind":"started","providerReference":"r1","nextAction":{"type":"popup","accessCode":"abc"}}',
+		'{"type":"sent"}',
+		'{"type":"refused","providerCode":""}',
+		'{"type":"not_sent","reason":"timeout"}',
+		'{"type":"started","providerReference":"r1"}',
+		'{"type":"started","providerReference":"r1","nextAction":{"type":"popup","accessCode":"abc"}}',
 		...[
 			"http://bank.example",
 			"https:bank.example",
@@ -113,7 +113,7 @@ test("malformed provider replies never authorize redirects or a retry", async ()
 			"https://",
 		].map((url) =>
 			JSON.stringify({
-				kind: "started",
+				type: "started",
 				providerReference: "r1",
 				nextAction: { type: "redirect", url },
 			}),
@@ -129,7 +129,7 @@ test("malformed provider replies never authorize redirects or a retry", async ()
 			},
 		})().connect(connection);
 		expect(await collect!.send(charge, signal)).toEqual({
-			kind: "outcome_unknown",
+			type: "outcome_unknown",
 		});
 	}
 });
@@ -144,7 +144,7 @@ test("only checkout fields reach the popup and only receipt fields reach the cal
 		async send() {
 			return {
 				...extra,
-				kind: "started",
+				type: "started",
 				providerReference: "a1",
 				nextAction: { type: "popup", accessCode: "abc", ...extra },
 			};
@@ -163,10 +163,10 @@ test("only checkout fields reach the popup and only receipt fields reach the cal
 		},
 	})().connect(connection);
 	const result = await collect!.send({ ...charge, method: "popup" }, signal);
-	if (result.kind !== "started" || result.nextAction.type !== "popup")
+	if (result.type !== "started" || result.nextAction.type !== "popup")
 		throw new Error("No popup");
 	expect(result).toEqual({
-		kind: "started",
+		type: "started",
 		providerReference: "a1",
 		nextAction: { type: "popup", accessCode: "abc" },
 	});
@@ -206,7 +206,7 @@ test("query rejects invalid success receipts and preserves pending, failed and m
 	let result: QueryResult = valid;
 	const { collect } = await example({
 		async send() {
-			return { kind: "outcome_unknown" };
+			return { type: "outcome_unknown" };
 		},
 		async query() {
 			return result;
@@ -240,7 +240,7 @@ test("query rejects invalid success receipts and preserves pending, failed and m
 
 test("a transfer scan preserves sub-cent amounts, finality and distinct receipts in a shared transaction", async () => {
 	const base: TransferFact = {
-		kind: "transfer",
+		type: "transfer",
 		transactionId: "tx",
 		receipt: "tx:0",
 		occurredAt: new Date(0),
@@ -308,7 +308,7 @@ test("a transfer scan preserves sub-cent amounts, finality and distinct receipts
 	}
 	for (const invalid of [
 		JSON.parse("null"),
-		[base, JSON.parse('{"kind":"attempt_hint","providerReference":"tx"}')],
+		[base, JSON.parse('{"type":"attempt_hint","providerReference":"tx"}')],
 		[
 			base,
 			{ ...other, asset: "KES", value: { ...other.value, currency: "KES" } },
@@ -333,7 +333,7 @@ test("a mixed provider keeps card charges and transfer instructions separate", a
 			collect: {
 				async send() {
 					calls.push("send");
-					return { kind: "outcome_unknown" };
+					return { type: "outcome_unknown" };
 				},
 				async query() {
 					return { status: "pending" };
@@ -390,7 +390,7 @@ test("a lost refund or payout response leaves the operation uncertain until quer
 	).rejects.toThrow(TypeError);
 	expect(
 		await refund!.send({ ...charge, originalTransactionId: "tx" }, signal),
-	).toEqual({ kind: "outcome_unknown" });
+	).toEqual({ type: "outcome_unknown" });
 	expect(
 		await payout!.send(
 			{
@@ -401,7 +401,7 @@ test("a lost refund or payout response leaves the operation uncertain until quer
 			},
 			signal,
 		),
-	).toEqual({ kind: "outcome_unknown" });
+	).toEqual({ type: "outcome_unknown" });
 	expect(attempts).toEqual(["key1", "key2"]);
 });
 
@@ -409,7 +409,7 @@ test("incomplete collection, refund and observation implementations cannot conne
 	const transfer = { ...card, flow: "PAYER_TRANSFER" } as const;
 	const collect = {
 		async send() {
-			return { kind: "not_sent", reason: "request_not_sent" } as const;
+			return { type: "not_sent", reason: "request_not_sent" } as const;
 		},
 		async query() {
 			return { status: "pending" } as const;
@@ -447,9 +447,9 @@ test("a provider can legitimately report processing, an unsent charge, or a pend
 			collect: {
 				async send({ reference }) {
 					if (reference === "unsent")
-						return { kind: "not_sent", reason: "request_not_sent" };
+						return { type: "not_sent", reason: "request_not_sent" };
 					return {
-						kind: "started",
+						type: "started",
 						providerReference: key,
 						nextAction: { type: "processing" },
 					};
@@ -460,7 +460,7 @@ test("a provider can legitimately report processing, an unsent charge, or a pend
 			},
 			payout: {
 				async send() {
-					return { kind: "started", providerReference: "out-1" };
+					return { type: "started", providerReference: "out-1" };
 				},
 				async query() {
 					return { status: "pending" };
@@ -470,7 +470,7 @@ test("a provider can legitimately report processing, an unsent charge, or a pend
 	})();
 	const { collect, payout } = await provider.connect(connection);
 	expect(await collect!.send(charge, signal)).toEqual({
-		kind: "started",
+		type: "started",
 		providerReference: "billing",
 		nextAction: { type: "processing" },
 	});
@@ -479,7 +479,7 @@ test("a provider can legitimately report processing, an unsent charge, or a pend
 			{ ...charge, reference: "unsent", idempotencyKey: "k2" },
 			signal,
 		),
-	).toEqual({ kind: "not_sent", reason: "request_not_sent" });
+	).toEqual({ type: "not_sent", reason: "request_not_sent" });
 	await expect(
 		collect!.query(
 			{ reference: charge.reference, providerReference: null },
@@ -488,7 +488,7 @@ test("a provider can legitimately report processing, an unsent charge, or a pend
 	).rejects.toThrow(TypeError);
 	expect(
 		await payout!.send({ ...charge, destination: "merchant" }, signal),
-	).toEqual({ kind: "started", providerReference: "out-1" });
+	).toEqual({ type: "started", providerReference: "out-1" });
 });
 
 test("invalid provider and environment declarations are rejected before credentials are read", async () => {
@@ -500,7 +500,7 @@ test("invalid provider and environment declarations are rejected before credenti
 		create: () => ({
 			collect: {
 				async send() {
-					return { kind: "outcome_unknown" } as const;
+					return { type: "outcome_unknown" } as const;
 				},
 				async query() {
 					return { status: "pending" } as const;

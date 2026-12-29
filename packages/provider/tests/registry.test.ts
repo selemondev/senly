@@ -76,7 +76,7 @@ function setup(account = "shop") {
 		version: 1,
 		methods: { card, bank },
 		errors,
-		callbacks: { charge: { kind: "event", method: "POST", path: "/charge" } },
+		callbacks: { charge: { type: "event", method: "POST", path: "/charge" } },
 		create() {
 			return {
 				account,
@@ -85,8 +85,8 @@ function setup(account = "shop") {
 				},
 				preparePayer({ payer }) {
 					return payer.email
-						? { kind: "ready", payer: { email: payer.email } }
-						: { kind: "needs_input", field: "email" };
+						? { type: "ready", payer: { email: payer.email } }
+						: { type: "needs_input", field: "email" };
 				},
 				collect: {
 					async send(input, signal) {
@@ -109,7 +109,7 @@ function setup(account = "shop") {
 							evidence: "verified",
 							facts: [
 								{
-									kind: "attempt_hint" as const,
+									type: "attempt_hint" as const,
 									providerReference: proof.providerReference,
 								},
 							],
@@ -139,7 +139,7 @@ async function prepared(
 ) {
 	const optionId = payments.options(choice)[0]!.id;
 	const plan = await payments.prepare({ ...choice, optionId, ...patch });
-	if (plan.kind !== "ready") throw new Error("Expected a prepared request.");
+	if (plan.type !== "ready") throw new Error("Expected a prepared request.");
 	return plan.attempt;
 }
 
@@ -158,10 +158,10 @@ test("a stale or cross-session choice cannot start a charge, and only selected p
 	]) {
 		expect(
 			await payments.prepare({ ...choice, optionId, ...patch }),
-		).toMatchObject({ kind: "refused" });
+		).toMatchObject({ type: "refused" });
 	}
 	expect(await payments.prepare({ ...choice, optionId, payer: {} })).toEqual({
-		kind: "needs_input",
+		type: "needs_input",
 		field: "email",
 	});
 	const attempt = await prepared(payments, {
@@ -169,7 +169,7 @@ test("a stale or cross-session choice cannot start a charge, and only selected p
 	});
 	expect(sent).toHaveLength(0);
 	expect(await payments.collect(attempt, signal)).toMatchObject({
-		kind: "started",
+		type: "started",
 		nextAction: { type: "redirect" },
 	});
 	expect(sent).toEqual([
@@ -194,7 +194,7 @@ test("one hosted send survives a lost response and restart, with the original ac
 	const attempt = JSON.parse(JSON.stringify(await prepared(registry.payments)));
 	sandbox.loseNextResponse();
 	expect(await registry.payments.collect(attempt, signal)).toEqual({
-		kind: "outcome_unknown",
+		type: "outcome_unknown",
 	});
 	expect(sent[0]!.method).toBeUndefined();
 	expect(sent[0]!.channel).toEqual(["card", "bank"]);
@@ -345,7 +345,7 @@ test("live, test and test clock callbacks have separate routes and trusted sourc
 		body: new Uint8Array(),
 	};
 	expect(await registries[0]!.dispatch(request, signal)).toMatchObject({
-		kind: "event",
+		type: "event",
 		event: {
 			reference: choice.reference,
 			evidence: "verified",
@@ -353,7 +353,7 @@ test("live, test and test clock callbacks have separate routes and trusted sourc
 		},
 	});
 	for (const registry of registries.slice(1))
-		expect((await registry.dispatch(request, signal)).kind).toBe("unmatched");
+		expect((await registry.dispatch(request, signal)).type).toBe("unmatched");
 });
 
 test("registry closes every connection once after startup failure or shutdown", async () => {
@@ -383,7 +383,7 @@ test("a phone prompt requires a phone and verified confirmation cannot invent a 
 		id: "phone",
 		version: 1,
 		name: "Phone",
-		callbacks: { payment: { kind: "event", method: "POST", path: "/payment" } },
+		callbacks: { payment: { type: "event", method: "POST", path: "/payment" } },
 		methods: {
 			mobile: {
 				name: "Mobile",
@@ -408,7 +408,7 @@ test("a phone prompt requires a phone and verified confirmation cannot invent a 
 				collect: {
 					async send() {
 						return {
-							kind: "started",
+							type: "started",
 							providerReference: proof.providerReference,
 							nextAction: {
 								type: "approve_on_phone",
@@ -432,14 +432,14 @@ test("a phone prompt requires a phone and verified confirmation cannot invent a 
 	const { payments } = await register(demo());
 	const optionId = payments.options(choice)[0]!.id;
 	expect(await payments.prepare({ ...choice, optionId })).toEqual({
-		kind: "needs_input",
+		type: "needs_input",
 		field: "phone",
 	});
 	const attempt = await prepared(payments, {
 		payer: { phone: "+254700000000" },
 	});
 	expect(await payments.collect(attempt, signal)).toMatchObject({
-		kind: "started",
+		type: "started",
 		evidence: "request-id",
 	});
 	const answer = await payments.query(
@@ -498,7 +498,7 @@ test("a transfer cannot settle through the collection port of a combined provide
 	const { payments } = await register(factory());
 	const optionId = payments.options(choice)[1]!.id;
 	const plan = await payments.prepare({ ...choice, optionId });
-	if (plan.kind !== "waiting_for_transfer")
+	if (plan.type !== "waiting_for_transfer")
 		throw new Error("Missing instructions");
 	await expect(payments.collect(plan.attempt, signal)).rejects.toThrow();
 	const changed = await register(factory({ channel: "card" }));
@@ -523,12 +523,12 @@ test("a balance request needs an event callback to receive its answer", async ()
 				account: "shop",
 				maintenance: {
 					async balance() {
-						return { kind: "started" as const, providerReference: "reply" };
+						return { type: "started" as const, providerReference: "reply" };
 					},
 				},
 				collect: {
 					async send() {
-						return { kind: "outcome_unknown" as const };
+						return { type: "outcome_unknown" as const };
 					},
 					async query() {
 						return { status: "pending" as const };
@@ -546,7 +546,7 @@ test("a balance callback must name an enabled event route", async () => {
 		name: "Bank",
 		version: 1,
 		methods: { card },
-		callbacks: { report: { kind: "event", method: "POST", path: "/report" } },
+		callbacks: { report: { type: "event", method: "POST", path: "/report" } },
 		// @ts-expect-error Only the report route can receive a balance response.
 		create() {
 			return {
@@ -566,7 +566,7 @@ test("a balance callback must name an enabled event route", async () => {
 					balanceCallback: "typo" as const,
 					async balance() {
 						return {
-							kind: "started" as const,
+							type: "started" as const,
 							providerReference: "reply",
 							evidence: "proof",
 						};
@@ -591,7 +591,7 @@ test("refunds use their own currency step, including a saved request after a pro
 					account: "shop",
 					collect: {
 						async send() {
-							return { kind: "outcome_unknown" };
+							return { type: "outcome_unknown" };
 						},
 						async query() {
 							return receipt;
@@ -601,7 +601,7 @@ test("refunds use their own currency step, including a saved request after a pro
 						...(step !== undefined && { amountStep: { KES: step } }),
 						async send(input) {
 							sends.push(input);
-							return { kind: "started", providerReference: "refund-1" };
+							return { type: "started", providerReference: "refund-1" };
 						},
 						async query() {
 							return { status: "pending" };
@@ -629,11 +629,11 @@ test("refunds use their own currency step, including a saved request after a pro
 			money: { currency: "KES" as const, amount: 334 },
 		};
 		const ready = await original.payments.refund.prepare(request);
-		if (ready.kind !== "ready")
+		if (ready.type !== "ready")
 			throw new Error("Expected exact minor-unit refunds by default.");
 		const { refund } = current.payments;
 		const offStep = {
-			kind: "refused",
+			type: "refused",
 			error: { code: "REFUND_AMOUNT_OFF_STEP" },
 		};
 		expect(await refund.prepare(request)).toMatchObject(offStep);
@@ -643,7 +643,7 @@ test("refunds use their own currency step, including a saved request after a pro
 			...request,
 			money: { currency: "KES", amount: 335 },
 		});
-		if (valid.kind !== "ready")
+		if (valid.type !== "ready")
 			throw new Error("Expected the provider to accept a multiple of five.");
 		await refund.send(valid.attempt, signal);
 		expect(sends).toMatchObject([
@@ -663,7 +663,7 @@ test("refunds retain the original movement and account, payouts retain the recip
 	const outbound = {
 		async send(input: RefundInput | PayoutInput) {
 			sends.push(input);
-			return { kind: "started", providerReference: "out" } as const;
+			return { type: "started", providerReference: "out" } as const;
 		},
 		async query() {
 			return outcome;
@@ -681,7 +681,7 @@ test("refunds retain the original movement and account, payouts retain the recip
 				maintenance: {
 					async checkDestination({ destination }) {
 						return {
-							kind: "accepted",
+							type: "accepted",
 							matchesPayer: destination === "Original",
 							address: destination.toLowerCase(),
 						};
@@ -691,7 +691,7 @@ test("refunds retain the original movement and account, payouts retain the recip
 				payout: outbound,
 				collect: {
 					async send() {
-						return { kind: "outcome_unknown" };
+						return { type: "outcome_unknown" };
 					},
 					async query() {
 						return receipt;
@@ -719,7 +719,7 @@ test("refunds retain the original movement and account, payouts retain the recip
 	]) {
 		expect(
 			(await refund.prepare({ ...operation, money: invalid, payment, receipt }))
-				.kind,
+				.type,
 		).toBe("refused");
 	}
 	const wrong = await refund.prepare({
@@ -728,7 +728,7 @@ test("refunds retain the original movement and account, payouts retain the recip
 		receipt,
 		destination: "other",
 	});
-	expect(wrong.kind).toBe("review");
+	expect(wrong.type).toBe("review");
 	const canonical = await refund.prepare({
 		...operation,
 		payment,
@@ -736,16 +736,16 @@ test("refunds retain the original movement and account, payouts retain the recip
 		destination: "Original",
 	});
 	expect(canonical).toMatchObject({
-		kind: "ready",
+		type: "ready",
 		attempt: { destination: "original" },
 	});
 	const original = await refund.prepare({ ...operation, payment, receipt });
-	if (original.kind !== "ready") throw new Error("Missing refund");
+	if (original.type !== "ready") throw new Error("Missing refund");
 	await expect(
 		refund.send({ ...original.attempt, originalTransactionId: "bad" }, signal),
 	).rejects.toThrow();
 	expect(await refund.send(original.attempt, signal)).toMatchObject({
-		kind: "started",
+		type: "started",
 	});
 	const check = { ...original.attempt, providerReference: "out" };
 	const success = {
@@ -768,12 +768,12 @@ test("refunds retain the original movement and account, payouts retain the recip
 		optionId,
 		destination: "wallet",
 	});
-	if (plan.kind !== "ready") throw new Error("Missing payout");
+	if (plan.type !== "ready") throw new Error("Missing payout");
 	await expect(
 		payments.payout.send({ ...plan.attempt, destination: "other" }, signal),
 	).rejects.toThrow();
 	expect(await payments.payout.send(plan.attempt, signal)).toMatchObject({
-		kind: "started",
+		type: "started",
 	});
 	outcome = { ...success, destination: "wrong" };
 	const outgoing = { ...plan.attempt, providerReference: "out" };
@@ -822,7 +822,7 @@ test("a payment by reference uses the provider's bill reference as the match key
 	const { payments } = await register(provider());
 	const optionId = payments.options(choice)[0]!.id;
 	expect(await payments.prepare({ ...choice, optionId })).toMatchObject({
-		kind: "waiting_for_transfer",
+		type: "waiting_for_transfer",
 		matchKeys: ["order-23"],
 		expected: { currency: "KES", baseUnits: 150000n, decimals: 2 },
 	});
@@ -844,7 +844,7 @@ test("checkout requires a provider for the invoice currency and keeps its exact 
 				async send(input) {
 					requests.push(input);
 					return {
-						kind: "started",
+						type: "started",
 						providerReference: "ref",
 						nextAction: { type: "redirect", url: "https://shop.example/pay" },
 					};
@@ -872,7 +872,7 @@ test("checkout requires a provider for the invoice currency and keeps its exact 
 		};
 		const [option] = payments.options(quote);
 		const result = await payments.prepare({ ...quote, optionId: option!.id });
-		if (result.kind !== "ready")
+		if (result.type !== "ready")
 			throw new Error("Expected an available checkout");
 		await payments.collect(result.attempt, signal);
 		expect(requests.at(-1)).toMatchObject({
@@ -900,7 +900,7 @@ test("a hosted checkout sends only channels accepting the exact charge", async (
 				async send(input) {
 					requests.push(input);
 					return {
-						kind: "started",
+						type: "started",
 						providerReference: "ref",
 						nextAction: { type: "redirect", url: "https://pay.example/" },
 					};
@@ -929,7 +929,7 @@ test("a hosted checkout sends only channels accepting the exact charge", async (
 		};
 		const [option] = payments.options(request);
 		const plan = await payments.prepare({ ...request, optionId: option!.id });
-		if (plan.kind !== "ready") throw new Error("Expected a ready checkout");
+		if (plan.type !== "ready") throw new Error("Expected a ready checkout");
 		await payments.collect(plan.attempt, signal);
 	}
 	expect(requests.map((r) => r.channel)).toEqual([

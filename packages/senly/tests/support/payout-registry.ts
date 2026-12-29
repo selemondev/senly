@@ -33,7 +33,7 @@ export function payoutBank(currency: "KES" | "USD", ports: BankPorts = {}) {
 		name: "Test bank",
 		version: 1,
 		errors: bankErrors,
-		callbacks: { report: { kind: "event", path: "/report", method: "POST" } },
+		callbacks: { report: { type: "event", path: "/report", method: "POST" } },
 		methods: {
 			bank: {
 				type: "bank",
@@ -59,7 +59,7 @@ export function payoutBank(currency: "KES" | "USD", ports: BankPorts = {}) {
 				payout: {
 					send:
 						ports.send ??
-						(async () => ({ kind: "refused", providerCode: "46" })),
+						(async () => ({ type: "refused", providerCode: "46" })),
 					query: ports.query ?? (async () => ({ status: "pending" })),
 				},
 				funding: ports.balance

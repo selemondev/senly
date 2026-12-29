@@ -341,7 +341,7 @@ const resolveOffers = async (
 			assetId: option.asset,
 			amount: BigInt(amount.unit_amount),
 		});
-		if (required.kind === "refused") {
+		if (required.type === "refused") {
 			refused = priceNotSupported(priceId, required.code);
 			continue;
 		}
@@ -1193,7 +1193,7 @@ const serve = async (
 			throw alreadyUsed(known.status === "DELIVERED" ? "delivered" : "closed");
 		}
 		if (
-			inspected.kind === "refused" &&
+			inspected.type === "refused" &&
 			!Object.hasOwn(WINDOW_REFUSALS, inspected.code)
 		) {
 			throw alreadyUsed("different_terms");
@@ -1214,7 +1214,7 @@ const serve = async (
 			resourceUrl,
 		});
 	}
-	if (inspected.kind === "refused") throw invalid(inspected.code);
+	if (inspected.type === "refused") throw invalid(inspected.code);
 	const nowMs = realClock.now().getTime();
 	const validBeforeMs = inspected.validBefore.getTime();
 	if (

@@ -152,14 +152,14 @@ describe.skipIf(skipRedis !== null)(
 				collect: {
 					normalizePayer: (_network, value) => value,
 					prepare: () => ({
-						kind: "prepared",
+						type: "prepared",
 						amount: 10_000n,
 						account: "174379",
 						matchKeys: ["ref"],
 						nextAction: { type: "approve_on_phone" },
 					}),
 					send: async () => ({
-						kind: "started",
+						type: "started",
 						providerReference: "ws_CO_resched",
 					}),
 					query: async () => {
@@ -180,7 +180,7 @@ describe.skipIf(skipRedis !== null)(
 								status: "pending",
 								transfers: [
 									{
-										kind: "transfer",
+										type: "transfer",
 										transaction: "TX_VERIFY_FINAL",
 										origin: null,
 										network: "mpesa",
@@ -201,7 +201,7 @@ describe.skipIf(skipRedis !== null)(
 							status: "final",
 							transfers: [
 								{
-									kind: "transfer",
+									type: "transfer",
 									transaction: "TX_VERIFY_FINAL",
 									origin: null,
 									network: "mpesa",

@@ -65,7 +65,7 @@ afterEach(() => vi.unstubAllGlobals());
 async function start() {
 	const provider = await connect();
 	const started = await provider.refund!.send(refund, signal);
-	if (started.kind !== "started" || !started.evidence)
+	if (started.type !== "started" || !started.evidence)
 		throw new Error("Expected accepted refund");
 	const accepted = started.evidence;
 	const restarted = await connect();
@@ -88,7 +88,7 @@ async function start() {
 		);
 	async function event(result: TransactionStatusResultBody["Result"]) {
 		const response = await receive(result);
-		if (response.kind !== "event" || !response.evidence)
+		if (response.type !== "event" || !response.evidence)
 			throw new Error("Expected final callback");
 		return { ...response, evidence: response.evidence };
 	}
@@ -136,7 +136,7 @@ test("settles once from matching acknowledgement and signed final callback evide
 	const result = await event(success);
 	expect(result).toMatchObject({
 		reference: refund.reference,
-		facts: [{ kind: "refund_hint", providerReference: "request-1" }],
+		facts: [{ type: "refund_hint", providerReference: "request-1" }],
 	});
 	expect((await event(success)).eventId).toBe(result.eventId);
 	expect(await query(accepted)).toEqual({ status: "pending" });
@@ -162,9 +162,9 @@ test("a timeout or interim result cannot become proof, and an untrusted callback
 			{ ...request, query: timeout.searchParams },
 			signal,
 		),
-	).toMatchObject({ kind: "event", facts: [] });
+	).toMatchObject({ type: "event", facts: [] });
 	expect(await receive({ ...success, ResultType: 1 })).toMatchObject({
-		kind: "event",
+		type: "event",
 		facts: [],
 	});
 	for (const patch of [
@@ -173,7 +173,7 @@ test("a timeout or interim result cannot become proof, and an untrusted callback
 		{ receivedAt: new Date(Date.now() + 86401000) },
 	]) {
 		expect(await callback.dispatch({ ...request, ...patch }, signal)).toEqual({
-			kind: "untrusted",
+			type: "untrusted",
 		});
 	}
 	const other = await connect({ DARAJA_BUSINESS_SHORT_CODE: "123456" });
@@ -181,7 +181,7 @@ test("a timeout or interim result cannot become proof, and an untrusted callback
 		await other.callbacks
 			.find((c) => c.name === "reversal")!
 			.dispatch(request, signal),
-	).toEqual({ kind: "untrusted" });
+	).toEqual({ type: "untrusted" });
 	expect(
 		await receive({
 			...success,
@@ -189,7 +189,7 @@ test("a timeout or interim result cannot become proof, and an untrusted callback
 				ResultParameter: [...params, { Key: "Amount", Value: 2 }],
 			},
 		}),
-	).toEqual({ kind: "untrusted" });
+	).toEqual({ type: "untrusted" });
 });
 
 test("a conflicting conversation, payment, amount or second final result requires review", async () => {
@@ -256,7 +256,7 @@ test("a fractional shilling is refused before dispatch", async () => {
 			{ ...refund, money: { amount: 151, currency: "KES" } },
 			signal,
 		),
-	).toMatchObject({ kind: "refused" });
+	).toMatchObject({ type: "refused" });
 	expect(requests).toHaveLength(0);
 });
 
@@ -266,7 +266,7 @@ test("a transport failure or rejected token cannot cause a second reversal", asy
 		throw new Error("Lost response");
 	};
 	expect(await provider.refund!.send(refund, signal)).toEqual({
-		kind: "outcome_unknown",
+		type: "outcome_unknown",
 	});
 	reply = () => Response.json({ errorCode: "401.002.01" }, { status: 401 });
 	expect(
@@ -274,6 +274,6 @@ test("a transport failure or rejected token cannot cause a second reversal", asy
 			{ ...refund, reference: "refund-2", idempotencyKey: "refund-2" },
 			signal,
 		),
-	).toEqual({ kind: "outcome_unknown" });
+	).toEqual({ type: "outcome_unknown" });
 	expect(requests).toHaveLength(2);
 });

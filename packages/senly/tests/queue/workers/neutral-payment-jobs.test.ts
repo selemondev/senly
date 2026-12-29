@@ -153,13 +153,13 @@ const createTestAdapter = (
 	collect: {
 		normalizePayer: (_network, value) => value,
 		prepare: () => ({
-			kind: "prepared",
+			type: "prepared",
 			amount: 10_000n,
 			account: "174379",
 			matchKeys: ["ref"],
 			nextAction: { type: "approve_on_phone" },
 		}),
-		send: async () => ({ kind: "started", providerReference: "ws_CO_1" }),
+		send: async () => ({ type: "started", providerReference: "ws_CO_1" }),
 		query: async () => ({ status: "pending", raw: {} }),
 		lookup: async () => ({ status: "not_found" }),
 	},
@@ -195,7 +195,7 @@ const heldNetworkAdapter = (): PaymentProviderAdapter => {
 				status: "final",
 				transfers: [
 					{
-						kind: "transfer",
+						type: "transfer",
 						transaction: "TX_HELD_1",
 						origin: null,
 						network: TEST_NETWORK,
@@ -622,7 +622,7 @@ describe("neutral payment job handlers", () => {
 					status: "pending",
 					transfers: [
 						{
-							kind: "transfer",
+							type: "transfer",
 							transaction: "TX_SEEN_1",
 							origin: null,
 							network: TEST_NETWORK,
@@ -1158,7 +1158,7 @@ describe("neutral payment job handlers", () => {
 				...createTestAdapter().collect!,
 				send: async () => {
 					observedNextCheckAt = harness.attempts.get("pa_claim")?.next_check_at;
-					return { kind: "started", providerReference: "ws_CO_claim" };
+					return { type: "started", providerReference: "ws_CO_claim" };
 				},
 			},
 		});
@@ -1324,7 +1324,7 @@ describe("neutral payment job handlers", () => {
 			collect: {
 				normalizePayer: (_network, value) => value,
 				prepare: () => ({
-					kind: "prepared",
+					type: "prepared",
 					amount: 50_000_000n,
 					account: "0xmerchant",
 					matchKeys: ["ref_chain"],
@@ -1368,7 +1368,7 @@ describe("neutral payment job handlers", () => {
 				scan: async (input) => ({
 					facts: [
 						{
-							kind: "transfer",
+							type: "transfer",
 							transaction: "0xobservetx",
 							origin: null,
 							network: "base",
@@ -1609,7 +1609,7 @@ describe("neutral payment job handlers", () => {
 				collect: {
 					...createTestAdapter().collect!,
 					send: async () => ({
-						kind: "started",
+						type: "started",
 						providerReference: "ws_CO_lost",
 					}),
 					query,

@@ -38,7 +38,7 @@ const report = (...networks: NetworkReport[]): ProvidersReport => ({
 	})),
 });
 
-const MISSING: Reason = { kind: "missing_variable", variable: "SENLY_URL" };
+const MISSING: Reason = { type: "missing_variable", variable: "SENLY_URL" };
 
 describe("providers startup line level", () => {
 	it.each([
@@ -91,13 +91,13 @@ describe("providers startup line level", () => {
 			report(
 				network("invalid", [
 					{
-						kind: "invalid_variable",
+						type: "invalid_variable",
 						variable: "DARAJA_ENVIRONMENT",
 						code: "DARAJA_ENVIRONMENT_UNKNOWN",
 						fix: "Set DARAJA_ENVIRONMENT to sandbox or production, or remove it to follow NODE_ENV.",
 					},
 					{
-						kind: "missing_variable",
+						type: "missing_variable",
 						variable: "DARAJA_SECURITY_CREDENTIAL",
 						alternatives: ["DARAJA_INITIATOR_PASSWORD"],
 					},

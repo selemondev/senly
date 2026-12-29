@@ -45,11 +45,11 @@ test("an unverified callback never replaces the submitted prompt or its server c
 			idempotencyKey: "first",
 			payer: { phone },
 		});
-		if (request.kind !== "ready") throw new Error("Missing payment plan");
+		if (request.type !== "ready") throw new Error("Missing payment plan");
 		const signal = new AbortController().signal;
 
 		const accepted = await registry.payments.collect(request.attempt, signal);
-		if (accepted.kind !== "started" || !accepted.evidence)
+		if (accepted.type !== "started" || !accepted.evidence)
 			throw new Error("Missing acceptance");
 		const query = (...evidence: string[]) =>
 			registry.payments.query(
@@ -75,7 +75,7 @@ test("an unverified callback never replaces the submitted prompt or its server c
 			},
 			signal,
 		);
-		if (notification.kind !== "event" || !notification.event.evidence)
+		if (notification.type !== "event" || !notification.event.evidence)
 			throw new Error("Missing event");
 		const evidence = notification.event.evidence;
 		expect(await query(evidence)).toMatchObject({ status: "review" });

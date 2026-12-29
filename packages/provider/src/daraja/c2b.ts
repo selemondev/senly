@@ -57,7 +57,7 @@ export function createC2B({
 		)
 			return null;
 		return {
-			kind: "transfer",
+			type: "transfer",
 			trust: "seen",
 			transactionId: data.transaction_id,
 			receipt: data.transaction_id,
@@ -251,7 +251,7 @@ export function createPaybillPull(
 				)
 					return null;
 				proofs.push({
-					kind: "transfer",
+					type: "transfer",
 					trust: "final",
 					receipt: transactionId,
 					transactionId,
@@ -278,7 +278,7 @@ export function createPaybillPull(
 		const amount = input.value.baseUnits;
 		const now = Date.now();
 		if (
-			input.kind !== "transfer" ||
+			input.type !== "transfer" ||
 			input.trust !== "seen" ||
 			input.origin != null ||
 			input.account !== account ||

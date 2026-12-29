@@ -161,7 +161,7 @@ test("payout resolves only from matching signed acceptance and final recipient, 
 		max: 25000000,
 	});
 	const sent = await provider.payout!.send(payout, signal);
-	if (sent.kind !== "started" || !sent.evidence)
+	if (sent.type !== "started" || !sent.evidence)
 		throw new Error("Expected payout acknowledgement");
 	expect(requests[0]).toMatchObject({
 		url: "https://sandbox.safaricom.co.ke/mpesa/b2c/v3/paymentrequest",
@@ -183,10 +183,10 @@ test("payout resolves only from matching signed acceptance and final recipient, 
 		);
 	async function event(result: TransactionStatusResultBody["Result"]) {
 		const res = await receive("payout", result);
-		if (res.kind !== "event" || !res.evidence)
+		if (res.type !== "event" || !res.evidence)
 			throw new Error("Expected a payout hint");
 		expect(res.facts).toEqual([
-			{ kind: "payout_hint", providerReference: ids.ConversationID },
+			{ type: "payout_hint", providerReference: ids.ConversationID },
 		]);
 		return res.evidence;
 	}
@@ -225,13 +225,13 @@ test("payout resolves only from matching signed acceptance and final recipient, 
 			...paid(),
 			OriginatorConversationID: "different",
 		}),
-	).toEqual({ kind: "untrusted" });
+	).toEqual({ type: "untrusted" });
 	expect(
 		await receive("payout", paid(), "ResultURL", {
 			DARAJA_BUSINESS_SHORT_CODE: "123456",
 		}),
-	).toEqual({ kind: "untrusted" });
-	expect(await receive("balance", paid())).toEqual({ kind: "untrusted" });
+	).toEqual({ type: "untrusted" });
+	expect(await receive("balance", paid())).toEqual({ type: "untrusted" });
 	expect(await receive("payout", paid(), "QueueTimeOutURL")).toMatchObject({
 		eventId: expect.any(String),
 		facts: [],
@@ -247,14 +247,14 @@ test("invalid payouts stay local and an uncertain transfer is never repeated", a
 				{ ...payout, money: { ...payout.money, amount } },
 				signal,
 			),
-		).toMatchObject({ kind: "refused" });
+		).toMatchObject({ type: "refused" });
 	expect(
 		await provider.payout!.send({ ...payout, destination: "1234" }, signal),
-	).toMatchObject({ kind: "refused" });
+	).toMatchObject({ type: "refused" });
 	expect(requests).toHaveLength(0);
 	reply = () => Response.json({ errorCode: "401.002.01" }, { status: 401 });
 	expect(await provider.payout!.send(payout, signal)).toEqual({
-		kind: "outcome_unknown",
+		type: "outcome_unknown",
 	});
 	expect(requests).toHaveLength(1);
 });
@@ -266,12 +266,12 @@ test("balance keeps distinct same-currency accounts and rejects partial or dupli
 		signal,
 	);
 	expect(started).toMatchObject({
-		kind: "started",
+		type: "started",
 		reference: ids.OriginatorConversationID,
 		providerReference: ids.ConversationID,
 		evidence: expect.any(String),
 	});
-	if (started.kind !== "started") throw new Error("Missing acknowledgement");
+	if (started.type !== "started") throw new Error("Missing acknowledgement");
 	expect(requests[0]).toMatchObject({
 		url: "https://sandbox.safaricom.co.ke/mpesa/accountbalance/v1/query",
 		PartyA: "174379",
@@ -292,19 +292,19 @@ test("balance keeps distinct same-currency accounts and rejects partial or dupli
 		});
 	const asOf = new Date("2022-02-21T09:15:44Z");
 	expect(await report(account + "&" + charges)).toMatchObject({
-		kind: "event",
+		type: "event",
 		reference: "report-1",
 		evidence: started.evidence,
 		facts: [
 			{
-				kind: "balance",
+				type: "balance",
 				account: "174379",
 				name: "Working Account",
 				money: { currency: "KES", amount: 69000001 },
 				asOf,
 			},
 			{
-				kind: "balance",
+				type: "balance",
 				account: "174379",
 				name: "Charges Paid Account",
 				money: { currency: "KES", amount: -154000 },
@@ -314,7 +314,7 @@ test("balance keeps distinct same-currency accounts and rejects partial or dupli
 	});
 	for (const invalid of [account, "malformed"])
 		expect(await report(account + "&" + invalid)).toEqual({
-			kind: "untrusted",
+			type: "untrusted",
 		});
 });
 
@@ -328,18 +328,18 @@ test("a completed payout reports only the balances present in that result", asyn
 	);
 	const asOf = new Date("2019-12-19T08:45:50Z");
 	expect(await receive("payout", result)).toMatchObject({
-		kind: "event",
+		type: "event",
 		facts: [
-			{ kind: "payout_hint", providerReference: ids.ConversationID },
+			{ type: "payout_hint", providerReference: ids.ConversationID },
 			{
-				kind: "balance",
+				type: "balance",
 				account: "174379",
 				name: "Working Account",
 				asOf,
 				money: { currency: "KES", amount: 141025 },
 			},
 			{
-				kind: "balance",
+				type: "balance",
 				account: "174379",
 				name: "Charges Paid Account",
 				asOf,

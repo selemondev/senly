@@ -122,7 +122,7 @@ test("a confirmation is a repeatable seen transfer without payer details or proo
 		request({ TransAmount: "5.00" }),
 		signal,
 	);
-	if (validated.kind !== "validation") throw new Error("Validation refused");
+	if (validated.type !== "validation") throw new Error("Validation refused");
 	expect(await validated.response.json()).toEqual({
 		ResultCode: "0",
 		ResultDesc: "Accepted",
@@ -138,18 +138,18 @@ test("a confirmation is a repeatable seen transfer without payer details or proo
 			request({ TransactionType: "Buy Goods" }),
 		]) {
 			expect(await route.dispatch(malformed, signal)).toEqual({
-				kind: "untrusted",
+				type: "untrusted",
 			});
 		}
 	}
 	for (const sourceIp of ["196.201.214.200", "196.201.214.206"]) {
 		const event = await confirmation.dispatch(request({}, sourceIp), signal);
-		if (event.kind !== "event") throw new Error("Confirmation refused");
+		if (event.type !== "event") throw new Error("Confirmation refused");
 		expect(event.eventId).toBe(body.TransID);
 		expect(event.reference).toBeUndefined();
 		expect(event.facts).toEqual([
 			{
-				kind: "transfer",
+				type: "transfer",
 				network: "mpesa",
 				asset: "KES",
 				trust: "seen",
@@ -279,7 +279,7 @@ test("registration rejects ambiguous providers, private endpoints and inactive r
 					return {
 						...bound,
 						callbacks: bound.callbacks.filter(
-							(route) => route.kind !== "validation",
+							(route) => route.type !== "validation",
 						),
 					};
 				},

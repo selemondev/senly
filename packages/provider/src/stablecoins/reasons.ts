@@ -49,7 +49,7 @@ export const invalidVariable = (
 	variable: string,
 	code: InvalidVariableCode,
 ): VariableIssue => ({
-	kind: "invalid_variable",
+	type: "invalid_variable",
 	variable,
 	code,
 	fix: FIXES[code](variable),

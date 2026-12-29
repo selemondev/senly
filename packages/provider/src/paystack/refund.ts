@@ -59,7 +59,7 @@ export function paystackRefunds(
 				!Number.isSafeInteger(amount) ||
 				!refund.shape.currency.safeParse(money.currency).success
 			)
-				return { kind: "refused", providerCode: "invalid_request" };
+				return { type: "refused", providerCode: "invalid_request" };
 			const response = await fetch(endpoint, {
 				method: "POST",
 				headers,
@@ -73,12 +73,12 @@ export function paystackRefunds(
 				}),
 			});
 			if (response.status === 401 || response.status === 403)
-				return { kind: "refused", providerCode: String(response.status) };
+				return { type: "refused", providerCode: String(response.status) };
 			if (response.status === 400 && rejectedRequest(await response.text()))
-				return { kind: "refused", providerCode: "invalid_request" };
-			if (!response.ok) return { kind: "outcome_unknown" };
+				return { type: "refused", providerCode: "invalid_request" };
+			if (!response.ok) return { type: "outcome_unknown" };
 			const parsed = created.safeParse(parsePayload(await response.text()));
-			if (!parsed.success) return { kind: "outcome_unknown" };
+			if (!parsed.success) return { type: "outcome_unknown" };
 			const row = parsed.data.data;
 			if (
 				row.domain !== mode ||
@@ -88,9 +88,9 @@ export function paystackRefunds(
 				row.amount !== amount ||
 				row.currency !== money.currency
 			)
-				return { kind: "outcome_unknown" };
+				return { type: "outcome_unknown" };
 			return {
-				kind: "started",
+				type: "started",
 				providerReference: reference,
 				evidence: row.id,
 			};

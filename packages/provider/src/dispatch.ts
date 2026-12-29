@@ -22,9 +22,9 @@ export interface Inbound {
 }
 
 export type Callback =
-	| { kind: "event"; event: Inbound; response: Response }
+	| { type: "event"; event: Inbound; response: Response }
 	| {
-			kind: "return" | "validation" | "untrusted" | "unmatched";
+			type: "return" | "validation" | "untrusted" | "unmatched";
 			response: Response;
 	  };
 
@@ -84,27 +84,27 @@ export function createDispatcher(
 		const route = routes.get(`${request.method} ${request.path}`);
 		if (!route)
 			return {
-				kind: "unmatched",
+				type: "unmatched",
 				response: new Response(null, { status: 404 }),
 			};
 		const { callback, source } = route;
 		const result = await callback.dispatch(request, signal);
 		if (
-			result.kind === "untrusted" ||
-			result.kind !== callback.kind ||
-			(result.kind === "event" &&
+			result.type === "untrusted" ||
+			result.type !== callback.type ||
+			(result.type === "event" &&
 				result.facts.some(
 					(fact) => "account" in fact && fact.account !== source.account,
 				))
 		)
 			return {
-				kind: "untrusted",
+				type: "untrusted",
 				response: new Response(null, { status: 403 }),
 			};
-		if (result.kind !== "event")
-			return { kind: result.kind, response: result.response };
+		if (result.type !== "event")
+			return { type: result.type, response: result.response };
 		return {
-			kind: "event",
+			type: "event",
 			event: {
 				source,
 				route: callback.name,

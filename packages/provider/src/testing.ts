@@ -11,7 +11,7 @@ import type {
 } from "./contract";
 import type { ConnectedProvider, PaymentProvider } from "./provider";
 
-type Started = Extract<SendResult, { kind: "started" }>;
+type Started = Extract<SendResult, { type: "started" }>;
 type SandboxInput = SendInput | CollectInput;
 
 function sameSelection(a: SandboxInput, b: SandboxInput) {
@@ -52,12 +52,12 @@ export function createProviderSandbox({ nextAction, account }: SandboxOptions) {
 					prior.input.payer.email !== input.payer.email ||
 					prior.input.payer.address !== input.payer.address
 				) {
-					return { kind: "refused", providerCode: "idempotency_conflict" };
+					return { type: "refused", providerCode: "idempotency_conflict" };
 				}
 				return structuredClone(prior.result);
 			}
 			const result: Started = {
-				kind: "started",
+				type: "started",
 				providerReference: `sandbox-${input.reference}`,
 				nextAction,
 			};
@@ -65,7 +65,7 @@ export function createProviderSandbox({ nextAction, account }: SandboxOptions) {
 			keys.set(input.idempotencyKey, input.reference);
 			if (loseResponse) {
 				loseResponse = false;
-				return { kind: "outcome_unknown" };
+				return { type: "outcome_unknown" };
 			}
 			return structuredClone(result);
 		},
@@ -135,12 +135,12 @@ export async function testPaymentProvider(
 	if (provider.mode !== "test" || !provider.collect)
 		throw new Error("Connect a test provider with collection enabled.");
 	const start = await provider.collect.send(input, signal);
-	if (start.kind !== expected)
-		throw new Error(`Expected ${expected}, received ${start.kind}.`);
+	if (start.type !== expected)
+		throw new Error(`Expected ${expected}, received ${start.type}.`);
 	const query = {
 		reference: input.reference,
 		providerReference:
-			start.kind === "started" ? start.providerReference : null,
+			start.type === "started" ? start.providerReference : null,
 	};
 	await confirm();
 	for (const phase of ["confirmation", "repeat lookup"]) {

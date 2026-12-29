@@ -75,7 +75,7 @@ export const checkRefundDestination = async (
 		destination: input.destination,
 		payer,
 	});
-	if (verdict.kind === "refused") {
+	if (verdict.type === "refused") {
 		throw new ApiError(
 			`Refund destination ${maskRefundAddress(input.destination)} ${REFUSAL_MESSAGES[verdict.reason]}`,
 			"REFUND_DESTINATION_REFUSED",

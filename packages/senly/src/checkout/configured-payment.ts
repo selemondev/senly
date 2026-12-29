@@ -237,21 +237,21 @@ export async function collectCheckoutPayment(
 				reference: crypto.randomUUID(),
 				idempotencyKey,
 			});
-			if (plan.kind === "needs_input")
+			if (plan.type === "needs_input")
 				return {
 					view: {
-						status: plan.kind,
+						status: plan.type,
 						field: plan.field,
 					} satisfies CheckoutPayment,
 				};
-			if (plan.kind === "refused")
+			if (plan.type === "refused")
 				throw new ApiError(
 					plan.error.customerMessage ??
 						"Check the payment option and payer details.",
 					plan.error.code,
 					400,
 				);
-			if (plan.kind !== "ready") throw unavailable();
+			if (plan.type !== "ready") throw unavailable();
 			const charge = plan.attempt;
 			const { registration: provider, account, channel, flow } = charge.binding;
 			const method = channel[0]!;

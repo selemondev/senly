@@ -128,10 +128,10 @@ export interface QueryInput {
 }
 
 export type StartResult<Action extends object = object> =
-	| ({ kind: "started"; providerReference: string; evidence?: string } & Action)
-	| { kind: "refused"; providerCode: string }
-	| { kind: "not_sent"; reason: "request_not_sent" }
-	| { kind: "outcome_unknown" };
+	| ({ type: "started"; providerReference: string; evidence?: string } & Action)
+	| { type: "refused"; providerCode: string }
+	| { type: "not_sent"; reason: "request_not_sent" }
+	| { type: "outcome_unknown" };
 
 export type SendResult = StartResult<{
 	nextAction: Exclude<PaymentAction, TransferAction>;
@@ -162,9 +162,9 @@ export type QueryResult =
 	| ({ status: "confirmed_without_receipt"; observedAt: Date } & PaymentProof);
 
 export type PayerResult =
-	| { kind: "ready"; payer: SendInput["payer"] }
-	| { kind: "needs_input"; field: keyof SendInput["payer"] }
-	| { kind: "refused"; providerCode: string };
+	| { type: "ready"; payer: SendInput["payer"] }
+	| { type: "needs_input"; field: keyof SendInput["payer"] }
+	| { type: "refused"; providerCode: string };
 
 export type TransferFact = Omit<Receipt, "money"> & {
 	/** Unique across transfers within a single transaction. */
@@ -174,7 +174,7 @@ export type TransferFact = Omit<Receipt, "money"> & {
 		readonly decimals: number;
 		readonly currency: Currency;
 	};
-	kind: "transfer";
+	type: "transfer";
 	trust: "seen" | "final";
 	payer?: string | null;
 	matchKeys?: readonly string[];
@@ -195,18 +195,18 @@ export type FinalTransfer = TransferFact & { trust: "final" };
 
 export type ProviderFact =
 	| {
-			kind: "balance";
+			type: "balance";
 			account: string;
 			name?: string;
 			asOf: Date;
 			money: PaymentMoney;
 	  }
 	| {
-			kind: "attempt_hint" | "refund_hint" | "payout_hint";
+			type: "attempt_hint" | "refund_hint" | "payout_hint";
 			providerReference: string;
 	  }
 	| TransferFact
-	| (Receipt & { kind: "external_reversal"; originalTransactionId: string });
+	| (Receipt & { type: "external_reversal"; originalTransactionId: string });
 
 export interface Collection<Input> {
 	send(input: Input, signal: AbortSignal): Promise<SendResult>;

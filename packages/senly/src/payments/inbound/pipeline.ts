@@ -44,7 +44,7 @@ export interface AcceptedInbound {
 	provider: string;
 	request: InboundRequest;
 	log: CallbackLog;
-	result: Extract<InboundResult, { kind: "accepted" }>;
+	result: Extract<InboundResult, { type: "accepted" }>;
 }
 
 export interface InboundApplied {
@@ -119,7 +119,7 @@ const adapterUnavailable = (
 	);
 
 const unparseable = (
-	result: Extract<InboundResult, { kind: "unreadable" }>,
+	result: Extract<InboundResult, { type: "unreadable" }>,
 ): ApiError =>
 	new ApiError(
 		result.detail,
@@ -209,7 +209,7 @@ export const receiveInbound = async (
 		const handled = await calls.handle(inbound);
 		if (!handled.ok) throw adapterUnavailable("handle", handled.failure);
 		const result = handled.value;
-		if (result.kind === "unreadable") {
+		if (result.type === "unreadable") {
 			const response = result.response;
 			const outcome: CallbackLogOutcome = {
 				outcome: ProviderCallbackOutcome.FAILED,
@@ -227,7 +227,7 @@ export const receiveInbound = async (
 			close = closeWith(outcome, response);
 			return httpResponse(response);
 		}
-		if (result.kind === "ignored") {
+		if (result.type === "ignored") {
 			const response = result.response ?? EMPTY_RESPONSE;
 			close = closeWith(
 				{

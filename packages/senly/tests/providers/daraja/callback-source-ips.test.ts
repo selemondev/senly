@@ -57,7 +57,7 @@ describe("DARAJA_CALLBACK_SOURCE_IPS", () => {
 	])("refuses %s at startup and names the variable", (_name, address) => {
 		expect(callbackSourceIssues(address)).toMatchObject([
 			{
-				kind: "invalid_variable",
+				type: "invalid_variable",
 				variable: "DARAJA_CALLBACK_SOURCE_IPS",
 				code: "DARAJA_CALLBACK_SOURCE_IPS_INVALID",
 			},

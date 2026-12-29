@@ -57,7 +57,7 @@ function readTransfers(
 	const transfers: TransferFact[] = [];
 	const seen = new Set<string>();
 	for (const fact of facts) {
-		if (fact.kind !== "transfer") throw new TypeError("Expected a transfer.");
+		if (fact.type !== "transfer") throw new TypeError("Expected a transfer.");
 		const transfer = readTransfer(fact);
 		if (
 			transfer.account !== stream.account ||
@@ -150,14 +150,14 @@ export function createObservations(
 			if (
 				!verify ||
 				fact.account !== source.account ||
-				fact.kind !== "transfer"
+				fact.type !== "transfer"
 			)
 				return null;
 			const expected = readTransfer(structuredClone(fact));
 			const result = await verify(structuredClone(expected), signal);
 			signal.throwIfAborted();
 			ensureOpen();
-			if (!result || result.kind !== "transfer") return null;
+			if (!result || result.type !== "transfer") return null;
 			const proof = readTransfer(result);
 			if (
 				proof.trust !== "final" ||

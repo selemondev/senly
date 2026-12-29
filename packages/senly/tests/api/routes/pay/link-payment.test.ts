@@ -23,7 +23,7 @@ describe("requirePaymentPhoneNumber", () => {
 					currencies: ["UGX"],
 				},
 			},
-			callbacks: { result: { method: "POST", kind: "event", path: "/result" } },
+			callbacks: { result: { method: "POST", type: "event", path: "/result" } },
 			create() {
 				throw new Error("validating a number must not connect");
 			},

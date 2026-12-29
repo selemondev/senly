@@ -20,7 +20,7 @@ export type HeaderPairs = [string, string][];
 
 export type RelayCallback = {
 	readonly path: string;
-	readonly kind: CallbackRoute["kind"];
+	readonly kind: CallbackRoute["type"];
 	readonly relay: CallbackRelayPolicy;
 };
 

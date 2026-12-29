@@ -37,12 +37,12 @@ describe("Daraja STK account references", () => {
 				idempotencyKey: reference,
 				payer: { phone: "0712345678" },
 			});
-			if (plan.kind !== "ready") throw new Error("Expected STK attempt");
+			if (plan.type !== "ready") throw new Error("Expected STK attempt");
 			const started = await payments.collect(
 				plan.attempt,
 				new AbortController().signal,
 			);
-			expect(started.kind).toBe("started");
+			expect(started.type).toBe("started");
 			return requests.at(-1)!.AccountReference;
 		} finally {
 			registry.shutdown();

@@ -74,7 +74,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await kit?.teardown();
 		});
 		const balance = vi.fn(async ({ reference }: { reference: string }) => ({
-			kind: "started" as const,
+			type: "started" as const,
 			providerReference: "bank-" + reference,
 		}));
 		beforeEach(async () => {
@@ -157,7 +157,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		test("a missing acknowledgement is not a successful request", async () => {
 			context.paymentRegistry = await payoutRegistry({
 				async balance() {
-					return { kind: "outcome_unknown" };
+					return { type: "outcome_unknown" };
 				},
 			});
 			expect(

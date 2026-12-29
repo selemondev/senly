@@ -20,7 +20,7 @@ export interface TransferOrigin {
 }
 
 export interface TransferFact {
-	kind: "transfer";
+	type: "transfer";
 	transaction: string;
 	origin: TransferOrigin | null;
 	network: string;
@@ -65,13 +65,13 @@ export const transferReceiptKey = (
 
 export type ProviderFact =
 	| {
-			kind: "attempt_hint";
+			type: "attempt_hint";
 			providerReference: string;
 			reference?: string;
 			facts: Facts;
 	  }
 	| {
-			kind: "external_reversal";
+			type: "external_reversal";
 			network: string;
 			receipt: string;
 			reversalReceipt: string;
@@ -79,10 +79,10 @@ export type ProviderFact =
 			occurredAt: Date;
 			facts: Facts;
 	  }
-	| { kind: "refund_hint"; providerRefundReference: string; facts: Facts }
-	| { kind: "payout_hint"; providerPayoutReference: string; facts: Facts }
+	| { type: "refund_hint"; providerRefundReference: string; facts: Facts }
+	| { type: "payout_hint"; providerPayoutReference: string; facts: Facts }
 	| {
-			kind: "account_balance";
+			type: "account_balance";
 			network: string;
 			account: string;
 			assetId: string;
@@ -105,6 +105,6 @@ export type ProviderResult =
 
 export type StartResult<Started> =
 	| Started
-	| { kind: "refused"; providerCode: string }
-	| { kind: "not_sent"; reason: "request_not_sent" }
-	| { kind: "outcome_unknown" };
+	| { type: "refused"; providerCode: string }
+	| { type: "not_sent"; reason: "request_not_sent" }
+	| { type: "outcome_unknown" };

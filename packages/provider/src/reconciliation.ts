@@ -56,7 +56,7 @@ function readProofs(
 	const transactions = new Set<string>();
 	const proofs: FinalTransfer[] = [];
 	for (const fact of facts) {
-		if (fact.kind !== "transfer") throw new TypeError("Expected a transfer.");
+		if (fact.type !== "transfer") throw new TypeError("Expected a transfer.");
 		const transfer = readTransfer(fact);
 		const { transactionId, receipt, reference, occurredAt } = transfer;
 		if (
@@ -126,7 +126,7 @@ export function createReconciliation(
 			const entry = registrationFor(source);
 			if (
 				!entry ||
-				proof.kind !== "transfer" ||
+				proof.type !== "transfer" ||
 				proof.trust !== "final" ||
 				proof.origin != null ||
 				proof.account !== entry.source.account ||

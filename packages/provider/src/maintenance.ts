@@ -11,7 +11,7 @@ export interface ProviderHealth {
 	readonly holdSettlement: boolean;
 }
 
-type Destination = { kind: "accepted"; address: string; matchesPayer: boolean };
+type Destination = { type: "accepted"; address: string; matchesPayer: boolean };
 
 type BalanceStart = StartResult<{ reference?: string }>;
 
@@ -28,7 +28,7 @@ export type MaintenancePorts<BalanceRoute extends string = string> = {
 	checkDestination?(
 		input: { destination: string; payer: SendInput["payer"] },
 		signal: AbortSignal,
-	): Promise<Destination | { kind: "refused"; providerCode: string }>;
+	): Promise<Destination | { type: "refused"; providerCode: string }>;
 } & (
 	| { readonly balanceCallback?: never; balance?: RequestBalance<BalanceStart> }
 	| {
@@ -48,7 +48,7 @@ export interface Maintenance {
 	balance(
 		input: CallbackSource & { reference: string },
 		signal: AbortSignal,
-	): Promise<Exclude<BalanceStart, { kind: "refused" }> | PaymentRefusal>;
+	): Promise<Exclude<BalanceStart, { type: "refused" }> | PaymentRefusal>;
 	checkDestination(
 		input: { payment: PreparedCharge; destination: string },
 		signal: AbortSignal,
@@ -130,15 +130,15 @@ export function createMaintenance(
 		const result = await sendOnce<BalanceStart>(signal, async () => {
 			const reply = await send.call(port, { reference }, signal);
 			const checked = readStart(reply);
-			if (checked.kind !== "started" || reply.kind !== "started")
+			if (checked.type !== "started" || reply.type !== "started")
 				return checked;
 			if (port.balanceCallback && !checked.evidence)
-				return { kind: "outcome_unknown" };
+				return { type: "outcome_unknown" };
 			if (reply.reference === undefined) return checked;
-			if (!isText(reply.reference)) return { kind: "outcome_unknown" };
+			if (!isText(reply.reference)) return { type: "outcome_unknown" };
 			return { ...checked, reference: reply.reference };
 		});
-		return result.kind === "refused"
+		return result.type === "refused"
 			? refused(entry, "balance", result.providerCode)
 			: result;
 	}
@@ -163,15 +163,15 @@ export function createMaintenance(
 				signal,
 			);
 			signal.throwIfAborted();
-			if (result.kind === "refused" && isText(result.providerCode))
+			if (result.type === "refused" && isText(result.providerCode))
 				return refused(entry, "refund", result.providerCode);
-			if (result.kind === "accepted") {
+			if (result.type === "accepted") {
 				const { address, matchesPayer } = result;
 				if (
 					isText(address) &&
 					(matchesPayer === true || matchesPayer === false)
 				)
-					return { kind: "accepted", address, matchesPayer };
+					return { type: "accepted", address, matchesPayer };
 			}
 		} catch {
 			signal.throwIfAborted();

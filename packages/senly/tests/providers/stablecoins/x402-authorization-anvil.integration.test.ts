@@ -112,7 +112,7 @@ describe.skipIf(unavailable !== null)(
 				assetId: usdc.id,
 				amount: 5n,
 			});
-			if (required.kind !== "required") throw new Error(required.code);
+			if (required.type !== "required") throw new Error(required.code);
 			const expected: X402Requirements = required.requirements;
 			const nonce: Hex = `0x${randomBytes(32).toString("hex")}`;
 			const message = {
@@ -166,7 +166,7 @@ describe.skipIf(unavailable !== null)(
 				expected,
 				new Date(),
 			);
-			if (inspected.kind !== "accepted") throw new Error(inspected.code);
+			if (inspected.type !== "accepted") throw new Error(inspected.code);
 			const stateInput = {
 				network: base.id,
 				assetId: usdc.id,
@@ -210,12 +210,12 @@ describe.skipIf(unavailable !== null)(
 			);
 			const facts = scanned.facts.filter(
 				(fact): fact is TransferFact =>
-					fact.kind === "transfer" && fact.transaction === transaction,
+					fact.type === "transfer" && fact.transaction === transaction,
 			);
 			expect(facts).toHaveLength(1);
 			const [fact] = facts;
 			expect(fact).toMatchObject({
-				kind: "transfer",
+				type: "transfer",
 				transaction,
 				origin: { source: 0, sources: 1, eventIndex: 1 },
 				from: inspected.payer,

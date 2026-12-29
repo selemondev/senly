@@ -39,8 +39,8 @@ const provider = definePaymentProvider({
 		card: { type: "card", name: "Card", flow: "HOSTED", currencies: ["USD"] },
 	},
 	callbacks: {
-		hook: { method: "POST", kind: "event", path: "/event" },
-		check: { method: "POST", kind: "validation", path: "/check" },
+		hook: { method: "POST", type: "event", path: "/event" },
+		check: { method: "POST", type: "validation", path: "/check" },
 	},
 	create() {
 		return {
@@ -60,7 +60,7 @@ const provider = definePaymentProvider({
 						eventId: "evt_1",
 						evidence: new TextDecoder().decode(body),
 						facts: [
-							{ kind: "attempt_hint" as const, providerReference: "ref_1" },
+							{ type: "attempt_hint" as const, providerReference: "ref_1" },
 						],
 						response: new Response("received", { status: 202 }),
 					}),

@@ -39,13 +39,13 @@ export type PreparedCharge = OperationInput & {
 export type PreparedRefund = RefundInput & { readonly binding: PaymentBinding };
 export type PreparedPayout = PayoutInput & { readonly binding: PaymentBinding };
 export type BoundOperation = PreparedCharge | PreparedRefund | PreparedPayout;
-export type PaymentRefusal = { kind: "refused"; error: ResolvedProviderError };
+export type PaymentRefusal = { type: "refused"; error: ResolvedProviderError };
 
 export function refuse(
 	code: keyof typeof PAYMENT_REFUSAL_MESSAGES,
 ): PaymentRefusal {
 	return {
-		kind: "refused",
+		type: "refused",
 		error: {
 			code,
 			message: PAYMENT_REFUSAL_MESSAGES[code],
@@ -60,7 +60,7 @@ export function refused(
 	code: string,
 ): PaymentRefusal {
 	const error = entry.errorFor(operation, code);
-	return error ? { kind: "refused", error } : refuse("PROVIDER_REFUSED");
+	return error ? { type: "refused", error } : refuse("PROVIDER_REFUSED");
 }
 
 export function digest(...values: unknown[]) {

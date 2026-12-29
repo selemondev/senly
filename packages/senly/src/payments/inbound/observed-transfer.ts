@@ -149,7 +149,7 @@ export const ingestObservedTransfers = async (
 	};
 
 	for (const fact of input.facts) {
-		if (fact.kind !== "transfer") continue;
+		if (fact.type !== "transfer") continue;
 		summary.transactions += 1;
 		try {
 			const factAsset = input.assetFor?.(fact.assetId) ?? input.asset;

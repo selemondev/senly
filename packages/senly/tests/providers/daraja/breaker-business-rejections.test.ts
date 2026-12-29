@@ -33,9 +33,9 @@ test.each([
 				prompt(`pi_${i + 1}`, `25472200000${i + 1}`),
 			),
 		);
-		expect(rejected).toEqual(Array(5).fill({ kind: "refused", providerCode }));
+		expect(rejected).toEqual(Array(5).fill({ type: "refused", providerCode }));
 		await expect(prompt("pi_6", "254722000006")).resolves.toMatchObject({
-			kind: "started",
+			type: "started",
 			providerReference: "ws_CO_1",
 		});
 		expect(phones).toHaveLength(6);

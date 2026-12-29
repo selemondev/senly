@@ -135,7 +135,7 @@ async function prompt() {
 		{ ...payment, method: "mpesa", payer: { phone: "254706506361" } },
 		signal,
 	);
-	if (accepted.kind !== "started" || !accepted.evidence)
+	if (accepted.type !== "started" || !accepted.evidence)
 		throw new Error("Missing acceptance");
 	const { evidence, providerReference } = accepted;
 	return {
@@ -157,7 +157,7 @@ describe("Safaricom callback samples", () => {
 	test("an authenticated STK callback with a valueless Balance item agrees with the independent query", async () => {
 		const { receive, query } = await prompt();
 		const event = await receive(stkSuccessWithBalanceItem);
-		if (event.kind !== "event" || !event.evidence)
+		if (event.type !== "event" || !event.evidence)
 			throw new Error("Missing callback evidence");
 		expect(event.reference).toBe("attempt-sample");
 		expect(await query(event.evidence)).toMatchObject({
@@ -173,10 +173,10 @@ describe("Safaricom callback samples", () => {
 			{ ...payment, originalTransactionId: "SKC82PACB8" },
 			signal,
 		);
-		if (accepted.kind !== "started" || !accepted.evidence)
+		if (accepted.type !== "started" || !accepted.evidence)
 			throw new Error("Missing reversal acceptance");
 		const event = await receive("reversal", documentedReversalSuccess);
-		if (event.kind !== "event" || !event.evidence)
+		if (event.type !== "event" || !event.evidence)
 			throw new Error("Missing callback evidence");
 		expect(event.reference).toBe("attempt-sample");
 		expect(
@@ -205,7 +205,7 @@ describe("Safaricom callback samples", () => {
 						item.Name === name ? { Name: name, Value } : item,
 					),
 				);
-				expect(await receive(body)).toEqual({ kind: "untrusted" });
+				expect(await receive(body)).toEqual({ type: "untrusted" });
 			}
 		},
 	);
@@ -223,7 +223,7 @@ describe("Safaricom callback samples", () => {
 			});
 			expect(JSON.stringify(parsed)).not.toContain("undefined");
 			const event = await receive(body);
-			if (event.kind !== "event" || !event.evidence)
+			if (event.type !== "event" || !event.evidence)
 				throw new Error("Missing evidence");
 			expect(await query(event.evidence)).toMatchObject({
 				status: "review",

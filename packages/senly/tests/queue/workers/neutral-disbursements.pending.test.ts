@@ -76,7 +76,7 @@ describe.skipIf(refundUnavailable !== null)("configured refund sends", () => {
 						async send(request, signal) {
 							requests.push(request);
 							if (requests.length === 1)
-								return { kind: "not_sent", reason: "request_not_sent" };
+								return { type: "not_sent", reason: "request_not_sent" };
 							return refund.send(request, signal);
 						},
 					},
@@ -146,7 +146,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 						},
 					);
 				h.send.mockResolvedValueOnce({
-					kind: "not_sent",
+					type: "not_sent",
 					reason: "request_not_sent",
 				});
 				expect((await send()).status).toBe("not_sent");

@@ -350,7 +350,7 @@ describe.skipIf(skip !== null)(
 					"update payouts set status='PROCESSING' where id=$1",
 					[stripPrefix(body.id)],
 				);
-				h.send.mockResolvedValueOnce({ kind: "refused", providerCode: "46" });
+				h.send.mockResolvedValueOnce({ type: "refused", providerCode: "46" });
 				const outcome = await handlePayoutSend(
 					{ payout_id: body.id },
 					{

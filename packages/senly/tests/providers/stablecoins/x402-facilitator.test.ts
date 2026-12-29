@@ -187,7 +187,7 @@ describe("x402 facilitator settings (#1608)", () => {
 			origin: null,
 			reasons: [
 				{
-					kind: "invalid_variable",
+					type: "invalid_variable",
 					variable: "SENLY_X402_FACILITATOR_URL",
 					code: "X402_FACILITATOR_URL_NOT_HTTPS",
 					fix: expect.stringContaining("https://"),
@@ -283,7 +283,7 @@ describe("x402 facilitator settings (#1608)", () => {
 				origin: null,
 				reasons: [
 					{
-						kind: "invalid_variable",
+						type: "invalid_variable",
 						variable: "SENLY_X402_FACILITATOR_TOKEN",
 						code: "X402_FACILITATOR_TOKEN_INVALID",
 						fix: expect.any(String),

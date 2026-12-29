@@ -247,7 +247,7 @@ const configuredOptions = async (
 		if (!definition) continue;
 		for (const network of provider.networks) {
 			if (network.state !== "active" && !provider.testClockOnly) continue;
-			if ("kind" in definition) {
+			if ("type" in definition) {
 				const registered = definition
 					.catalog()
 					.networks.find((entry) => entry.id === network.id);

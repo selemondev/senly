@@ -710,7 +710,7 @@ export const openPromptRound = (
 						offset: nextOffset,
 						entropy: randomBytes(16),
 					});
-					if (outcome.kind === "refused") {
+					if (outcome.type === "refused") {
 						throw new ApiError(
 							`Payment could not be prepared on ${owner.network.name}`,
 							outcome.code,

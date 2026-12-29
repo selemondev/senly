@@ -108,7 +108,7 @@ export async function registerPaybillUrls({
 		([, provider]) => provider.id === DARAJA_PROVIDER_ID,
 	);
 	const entry = registrations[0];
-	if (!entry || registrations.length !== 1 || "kind" in entry[1])
+	if (!entry || registrations.length !== 1 || "type" in entry[1])
 		throw new PaybillUrlError(
 			"Configure one Daraja provider before registering a paybill.",
 		);
@@ -152,7 +152,7 @@ export async function registerPaybillUrls({
 		const { client, account } = openDarajaClient(config, mode, new URL(scoped));
 		const callback = (
 			name: "c2bValidation" | "c2bConfirmation",
-			kind: "validation" | "event",
+			type: "validation" | "event",
 			path: string,
 		) => {
 			const route = bound.callbacks.find((item) => item.name === name);
@@ -162,7 +162,7 @@ export async function registerPaybillUrls({
 				bound.key !== key ||
 				!route ||
 				route.method !== "POST" ||
-				route.kind !== kind ||
+				route.type !== type ||
 				route.url !== scoped + "/providers/" + key + path ||
 				(active &&
 					!active.some((item) => item.name === name && item.url === route.url))

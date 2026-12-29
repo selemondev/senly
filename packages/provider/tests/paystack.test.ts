@@ -69,7 +69,7 @@ function choice({ payments }: ProviderRegistry) {
 }
 async function prepare(registry: ProviderRegistry) {
 	const plan = await registry.payments.prepare(choice(registry));
-	if (plan.kind !== "ready") throw new Error("Missing payment attempt.");
+	if (plan.type !== "ready") throw new Error("Missing payment attempt.");
 	return plan.attempt;
 }
 
@@ -81,13 +81,13 @@ test("default checkout sends only the selected channel and requires an email", a
 		"Mobile money",
 	]);
 	expect(await payments.prepare({ ...choice(registry), payer: {} })).toEqual({
-		kind: "needs_input",
+		type: "needs_input",
 		field: "email",
 	});
 	expect(calls).toHaveLength(0);
 	const attempt = await prepare(registry);
 	expect(await payments.collect(attempt, signal)).toEqual({
-		kind: "started",
+		type: "started",
 		providerReference: reference,
 		nextAction: { type: "redirect", url },
 	});
@@ -125,7 +125,7 @@ test("provider checkout forwards only channels supported for this currency", asy
 		...usd,
 		optionId: registry.payments.options(usd)[0]!.id,
 	});
-	if (plan.kind !== "ready") throw new Error("Missing USD attempt.");
+	if (plan.type !== "ready") throw new Error("Missing USD attempt.");
 	expect(plan.attempt.binding.channel).toEqual(["card"]);
 });
 
@@ -155,7 +155,7 @@ test("Paystack validation refusals remain distinct from uncertain requests", asy
 		{ status: 400 },
 	);
 	expect(await registry.payments.collect(attempt, signal)).toMatchObject({
-		kind: "refused",
+		type: "refused",
 		error: { code: "paystack_invalid_request" },
 	});
 	for (const response of [
@@ -175,7 +175,7 @@ test("Paystack validation refusals remain distinct from uncertain requests", asy
 	]) {
 		reply = response;
 		expect(await registry.payments.collect(attempt, signal)).toEqual({
-			kind: "outcome_unknown",
+			type: "outcome_unknown",
 		});
 	}
 });
@@ -283,11 +283,11 @@ test("webhooks verify raw bytes, the signing window and key rotation before issu
 		);
 	}
 	expect(await dispatch(registry, signature)).toMatchObject({
-		kind: "event",
+		type: "event",
 		event: {
 			eventId: "charge.success:order-123",
 			reference,
-			facts: [{ kind: "attempt_hint", providerReference: reference }],
+			facts: [{ type: "attempt_hint", providerReference: reference }],
 		},
 	});
 	for (const result of [
@@ -297,11 +297,11 @@ test("webhooks verify raw bytes, the signing window and key rotation before issu
 		await dispatch(registry, signature, raw, -301),
 		await dispatch(registry, signature + ",t=" + time),
 	])
-		expect(result.kind).toBe("untrusted");
+		expect(result.type).toBe("untrusted");
 	vi.stubEnv("PAYSTACK_WEBHOOK_SECRET", "");
 	const old = await store();
-	expect((await dispatch(old, "")).kind).toBe("event");
-	expect((await dispatch(old, "", raw + " ")).kind).toBe("untrusted");
+	expect((await dispatch(old, "")).type).toBe("event");
+	expect((await dispatch(old, "", raw + " ")).type).toBe("untrusted");
 	expect(calls).toHaveLength(0);
 });
 
@@ -313,7 +313,7 @@ test("XOF uses Paystack wire units and keeps the receipt in whole francs", async
 		...pricing,
 		optionId: registry.payments.options(pricing)[0]!.id,
 	});
-	if (plan.kind !== "ready") throw new Error("Missing XOF attempt.");
+	if (plan.type !== "ready") throw new Error("Missing XOF attempt.");
 	await registry.payments.collect(plan.attempt, signal);
 	expect(JSON.parse(String(calls[0]?.init.body)).amount).toBe("1200");
 	for (const amount of [1200, 1201]) {
@@ -376,7 +376,7 @@ async function refundPlan(
 		...choiceForCurrency,
 		optionId: payments.options(choiceForCurrency)[0]!.id,
 	});
-	if (plan.kind !== "ready") throw new Error("Missing payment attempt.");
+	if (plan.type !== "ready") throw new Error("Missing payment attempt.");
 	reply = withLargeTransaction({
 		...charge,
 		id: "large-id",
@@ -395,7 +395,7 @@ async function refundPlan(
 		idempotencyKey: reference,
 		money: { currency, amount: currency === "XOF" ? 4 : 350 },
 	});
-	if (prepared.kind !== "ready") throw new Error("Missing refund attempt.");
+	if (prepared.type !== "ready") throw new Error("Missing refund attempt.");
 	return {
 		send: () => payments.refund.send(prepared.attempt, signal),
 		check: (evidence?: string) =>
@@ -419,7 +419,7 @@ test("Paystack refunds preserve a partial XOF amount and bind the queued refund 
 		status: "pending",
 	});
 	const sent = await refund.send();
-	if (sent.kind !== "started" || !sent.evidence)
+	if (sent.type !== "started" || !sent.evidence)
 		throw new Error("Missing acknowledgement.");
 	expect(sent.providerReference).toBe("return-123");
 	expect(calls.at(-1)).toMatchObject({
@@ -489,17 +489,17 @@ test("Paystack distinguishes a rejected refund from an uncertain or duplicate se
 		Response.json({ status: true, data: { ...returned, transaction: 43 } }),
 	]) {
 		reply = response;
-		expect(await refund.send()).toEqual({ kind: "outcome_unknown" });
+		expect(await refund.send()).toEqual({ type: "outcome_unknown" });
 	}
 	reply = new Response(null, { status: 401 });
 	expect(await refund.send()).toMatchObject({
-		kind: "refused",
+		type: "refused",
 		error: { code: "paystack_invalid_credentials", providerCode: "401" },
 	});
 	const invalid = await refundPlan("KES", "too.short");
 	const prior = calls.length;
 	expect(await invalid.send()).toMatchObject({
-		kind: "refused",
+		type: "refused",
 		error: { code: "paystack_invalid_refund" },
 	});
 	expect(calls).toHaveLength(prior);
@@ -541,13 +541,13 @@ test("only a signed refund reference can wake the refund worker", async () => {
 		transaction_reference: "order-123",
 	};
 	expect(await notify(hint)).toMatchObject({
-		kind: "event",
+		type: "event",
 		event: {
 			reference: "return-123",
-			facts: [{ kind: "refund_hint", providerReference: "return-123" }],
+			facts: [{ type: "refund_hint", providerReference: "return-123" }],
 		},
 	});
-	expect((await notify(hint, "wrong")).kind).toBe("untrusted");
+	expect((await notify(hint, "wrong")).type).toBe("untrusted");
 	for (const change of [
 		{ domain: "live" },
 		{ integration: 456 },
@@ -555,7 +555,7 @@ test("only a signed refund reference can wake the refund worker", async () => {
 		{ reference: "order-123" },
 	])
 		expect(await notify({ ...hint, ...change })).toMatchObject({
-			kind: "event",
+			type: "event",
 			event: { facts: [], reference: null },
 		});
 });

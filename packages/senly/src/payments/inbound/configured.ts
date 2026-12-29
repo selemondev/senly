@@ -160,10 +160,12 @@ const MAX_SEALED_BYTES = 65_535;
 
 function encodeEvent(event: Inbound) {
 	const facts = event.facts.map((fact) => {
-		if (fact.kind !== "transfer") return fact;
+		const { type, ...fields } = fact;
+		if (fact.type !== "transfer") return { kind: type, ...fields };
 		const { value, finality } = fact;
 		return {
-			...fact,
+			kind: type,
+			...fields,
 			value: { ...value, baseUnits: value.baseUnits.toString() },
 			finality: finality && {
 				reached: finality.reached.toString(),
@@ -191,7 +193,7 @@ const eventScopes = (ctx: PaymentContext, source: CallbackSource) =>
 	ctx.paymentRegistry.configured?.callbacks
 		.filter(
 			(route) =>
-				route.registration === source.registration && route.kind === "event",
+				route.registration === source.registration && route.type === "event",
 		)
 		.map((route) => eventScope(source, route.name)) ?? [];
 
@@ -649,6 +651,7 @@ export async function readIncomingTransfer(
 			source.account
 	)
 		return;
+	const { kind: type, ...fields } = fact;
 	const baseUnits = BigInt(fact.value.baseUnits);
 	const { value, remainder } = fromBaseUnits(baseUnits, {
 		unit: fact.value.currency,
@@ -691,7 +694,12 @@ export async function readIncomingTransfer(
 		source,
 		reconciled,
 		matches,
-		transfer: { ...fact, occurredAt, value: { ...fact.value, baseUnits } },
+		transfer: {
+			type,
+			...fields,
+			occurredAt,
+			value: { ...fact.value, baseUnits },
+		},
 	};
 }
 
@@ -1043,7 +1051,7 @@ export async function replayConfiguredEvent(
 			(callback) =>
 				callback.registration === source.registration &&
 				callback.name === route &&
-				callback.kind === "event",
+				callback.type === "event",
 		)
 	)
 		throw new Error("The payment provider account or callback has changed.");
@@ -1064,7 +1072,7 @@ export function configuredCallbacks(registry: ProviderRegistry) {
 	): Promise<Response | null> => {
 		const url = new URL(request.url);
 		const route = routes.get(request.method + " " + url.pathname);
-		if (!route || (ctx.serving?.status === "intake" && route.kind !== "event"))
+		if (!route || (ctx.serving?.status === "intake" && route.type !== "event"))
 			return null;
 		const sourceIp = getCallbackSourceIp(request, ctx.options);
 		const source = inboundSource(route.registration, sourceIp);
@@ -1083,11 +1091,11 @@ export function configuredCallbacks(registry: ProviderRegistry) {
 				},
 				AbortSignal.any([request.signal, AbortSignal.timeout(30000)]),
 			);
-			if (result.kind === "untrusted")
+			if (result.type === "untrusted")
 				await recordInboundFailure(ctx.options, source);
-			if (result.kind === "validation") await checkProviderState(ctx);
+			if (result.type === "validation") await checkProviderState(ctx);
 			if (
-				result.kind === "event" &&
+				result.type === "event" &&
 				!(await storeEvent(ctx, encodeEvent(result.event)))
 			)
 				return new Response(null, { status: 409 });

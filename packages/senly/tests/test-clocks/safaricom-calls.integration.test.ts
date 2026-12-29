@@ -40,12 +40,12 @@ describe.skipIf(skip !== null)(
 				idempotencyKey: randomUUID(),
 				payer: { phone: "254708000150" },
 			});
-			if (plan.kind !== "ready") throw Error("No prompt available");
+			if (plan.type !== "ready") throw Error("No prompt available");
 			const dispatched = await configured.payments.collect(
 				plan.attempt,
 				new AbortController().signal,
 			);
-			expect(dispatched.kind).toBe("outcome_unknown");
+			expect(dispatched.type).toBe("outcome_unknown");
 			expect(app.safaricomCalls().map(([input]) => String(input))).toEqual([
 				expect.stringContaining("/mpesa/stkpush/v1/processrequest"),
 			]);

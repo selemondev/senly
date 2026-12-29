@@ -47,9 +47,9 @@ export function resultCallback(
 	return {
 		urls(url: string, reference: string) {
 			const now = new Date();
-			const address = (kind: "r" | "t") => {
+			const address = (type: "r" | "t") => {
 				const target = new URL(url);
-				target.searchParams.set("t", proof.token(kind + reference, now));
+				target.searchParams.set("t", proof.token(type + reference, now));
 				return target.href;
 			};
 			return { result_url: address("r"), timeout_url: address("t") };
