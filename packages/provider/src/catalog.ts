@@ -9,6 +9,7 @@ import {
 	LEGACY_SECRETS as DARAJA_LEGACY_SECRETS,
 	catalogEntry as darajaCatalogEntry,
 } from "./daraja/catalog";
+import { providerSettings as flutterwaveSettings } from "./flutterwave/catalog";
 import { providerSettings as paystackSettings } from "./paystack/catalog";
 import {
 	facilitatorEnvironment,
@@ -57,7 +58,7 @@ export const PROVIDER_ENVIRONMENT = Object.freeze([
 			template,
 		}),
 	),
-	...[bachsSettings, paystackSettings, stripeSettings].map(
+	...[bachsSettings, flutterwaveSettings, paystackSettings, stripeSettings].map(
 		({ id, name, config }) =>
 			environment({ key: id, name, variables: variables(config) }),
 	),
