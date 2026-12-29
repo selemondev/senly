@@ -1,37 +1,34 @@
 import * as z from "zod";
 
 import type { CallbackRequest, PaymentMoney, QueryInput } from "../../index";
-import { createEvidence, kes } from "../callbacks/evidence";
+import { createEvidence, kesMoneySchema } from "../callbacks/evidence";
 import { parseStkCallbackBody, stkCallbackSchema } from "../contracts";
-import {
-	formatDarajaTimestamp,
-	parseDarajaDateTime,
-	tryNormalizePhoneNumber,
-} from "../protocol";
+import { tryNormalizePhoneNumber } from "../protocol/phone";
+import { formatTimestamp, parseDateTime } from "../protocol/time";
 
-const identity = z.object({
+const callbackIdentitySchema = z.object({
 	reference: z.string().min(1),
 	checkout: z.string().min(1),
 	merchant: z.string().min(1),
 });
-const record = z.discriminatedUnion("type", [
-	identity.extend({
+const evidenceSchema = z.discriminatedUnion("type", [
+	callbackIdentitySchema.extend({
 		type: z.literal("accepted"),
-		requested: kes,
+		requested: kesMoneySchema,
 		phone: z.string(),
 	}),
-	identity.extend({
+	callbackIdentitySchema.extend({
 		type: z.literal("callback"),
 		code: z.string(),
-		money: kes.optional(),
+		money: kesMoneySchema.optional(),
 		receipt: z.string().optional(),
 		occurredAt: z.int().optional(),
 		phone: z.string().optional(),
 	}),
 ]);
-type RecordData = z.output<typeof record>;
-type Accepted = Extract<RecordData, { type: "accepted" }>;
-type Notification = Extract<RecordData, { type: "callback" }>;
+type StkEvidence = z.output<typeof evidenceSchema>;
+type Accepted = Extract<StkEvidence, { type: "accepted" }>;
+type Notification = Extract<StkEvidence, { type: "callback" }>;
 
 function mergeNotification(
 	left: Notification,
@@ -63,12 +60,12 @@ export function createStkEvidence(
 	scope: string,
 	sourceIps: readonly string[],
 ) {
-	const proof = createEvidence(
+	const callbackEvidence = createEvidence(
 		{ secret, scope, sourceIps },
 		"daraja-stk-v1",
-		record,
+		evidenceSchema,
 	);
-	const { digest, open, seal } = proof;
+	const { digest, open, seal } = callbackEvidence;
 	const phoneKey = (reference: string, phone: string) =>
 		digest("payer", JSON.stringify([reference, phone]));
 
@@ -76,21 +73,23 @@ export function createStkEvidence(
 		let accepted: Accepted | undefined;
 		let callback: Notification | undefined;
 		for (const value of new Set(input.evidence)) {
-			const data = open(value);
+			const evidenceRecord = open(value);
 			if (
-				!data ||
-				data.reference !== input.reference ||
+				!evidenceRecord ||
+				evidenceRecord.reference !== input.reference ||
 				(input.providerReference !== null &&
-					input.providerReference !== data.checkout)
+					input.providerReference !== evidenceRecord.checkout)
 			)
 				return null;
-			if (data.type === "accepted") {
+			if (evidenceRecord.type === "accepted") {
 				if (accepted) return null;
-				accepted = data;
+				accepted = evidenceRecord;
 			} else {
-				const merged = callback ? mergeNotification(callback, data) : data;
-				if (!merged) return null;
-				callback = merged;
+				const mergedCallback = callback
+					? mergeNotification(callback, evidenceRecord)
+					: evidenceRecord;
+				if (!mergedCallback) return null;
+				callback = mergedCallback;
 			}
 		}
 		if (!accepted) return { accepted, callback };
@@ -105,12 +104,17 @@ export function createStkEvidence(
 	}
 
 	function receive(request: CallbackRequest) {
-		const reference = proof.reference(request);
+		const reference = callbackEvidence.reference(request);
 		if (!reference) return null;
-		const raw = new TextDecoder("utf-8", { fatal: true }).decode(request.body);
-		const body = stkCallbackSchema.parse(JSON.parse(raw));
-		const items = body.Body.stkCallback.CallbackMetadata?.Item ?? [];
-		if (new Set(items.map((item) => item.Name)).size !== items.length)
+		const callbackText = new TextDecoder("utf-8", { fatal: true }).decode(
+			request.body,
+		);
+		const body = stkCallbackSchema.parse(JSON.parse(callbackText));
+		const metadataItems = body.Body.stkCallback.CallbackMetadata?.Item ?? [];
+		if (
+			new Set(metadataItems.map((item) => item.Name)).size !==
+			metadataItems.length
+		)
 			return null;
 		const payment = parseStkCallbackBody(body);
 		if (!payment.checkout_request_id || !payment.merchant_request_id)
@@ -118,11 +122,13 @@ export function createStkEvidence(
 		const phone =
 			payment.phone_number && tryNormalizePhoneNumber(payment.phone_number);
 		if (payment.phone_number !== undefined && !phone) return null;
-		const date = payment.transaction_date;
-		const at = date === undefined ? null : parseDarajaDateTime(date);
+		const transactionDate = payment.transaction_date;
+		const transactionTimeMs =
+			transactionDate === undefined ? null : parseDateTime(transactionDate);
 		if (
-			date !== undefined &&
-			(at === null || formatDarajaTimestamp(at) !== date)
+			transactionDate !== undefined &&
+			(transactionTimeMs === null ||
+				formatTimestamp(transactionTimeMs) !== transactionDate)
 		)
 			return null;
 		const evidence = seal({
@@ -136,7 +142,7 @@ export function createStkEvidence(
 				: undefined,
 			phone: phone ? phoneKey(reference, phone) : undefined,
 			receipt: payment.provider_receipt_number,
-			occurredAt: at ?? undefined,
+			occurredAt: transactionTimeMs ?? undefined,
 		});
 		return {
 			reference,
@@ -147,7 +153,7 @@ export function createStkEvidence(
 	}
 
 	return {
-		token: proof.token,
+		token: callbackEvidence.token,
 		accepted(
 			reference: string,
 			checkout: string,

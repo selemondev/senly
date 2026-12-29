@@ -1,7 +1,9 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
-import type { DarajaRequest } from "../../src/daraja/client";
-import { createDarajaTransport } from "../../src/daraja/http/transport";
+import {
+	createDarajaTransport,
+	type DarajaRequest,
+} from "../../src/daraja/client";
 import type { DarajaSettings } from "../../src/daraja/protocol";
 
 const settings: DarajaSettings = {
@@ -300,4 +302,106 @@ test("a failed token refresh after dispatch leaves an unknown outcome", async ()
 		"Daraja request outcome is unknown.",
 	);
 	expect(unsent.size).toBe(0);
+});
+
+test("an explicit B2C credential pair identical to collection shares the same live grant", async () => {
+	let grants = 0;
+	const posted: (string | null)[] = [];
+	const { request } = connect(
+		(req) => {
+			if (req.method === "GET") return token("grant-" + ++grants);
+			posted.push(req.headers.get("Authorization"));
+			return accepted();
+		},
+		{
+			...settings,
+			payout: {
+				...settings.payout!,
+				consumerKey: settings.collect.consumerKey,
+				consumerSecret: settings.collect.consumerSecret,
+			},
+		},
+	);
+	await Promise.all([
+		request(input()),
+		request(input({ app: "b2c", path: "/mpesa/b2c/v3/paymentrequest" })),
+	]);
+	expect(grants).toBe(1);
+	expect(posted).toEqual(["Bearer grant-1", "Bearer grant-1"]);
+});
+
+test("the last of 500 cancelled callers releases OAuth and a late reply cannot replace the next grant", async () => {
+	const hung = Promise.withResolvers<Response>();
+	const grants: AbortSignal[] = [];
+	const posted: (string | null)[] = [];
+	const { request, unsent } = connect((req) => {
+		if (req.method === "POST") {
+			posted.push(req.headers.get("Authorization"));
+			return accepted();
+		}
+		grants.push(req.signal);
+		return grants.length === 1 ? hung.promise : token("fresh");
+	});
+	const callers = Array.from({ length: 500 }, () => new AbortController());
+	const stopped = Promise.allSettled(
+		callers.map(({ signal }) => request(input({ signal }))),
+	);
+	for (const caller of callers.slice(1)) caller.abort();
+	expect(grants[0]?.aborted).toBe(false);
+	callers[0]!.abort();
+	const replacement = request(input());
+	hung.resolve(token("abandoned"));
+	await replacement;
+	await request(input());
+	const results = await stopped;
+	expect(
+		results.every(
+			(result) => result.status === "rejected" && unsent.has(result.reason),
+		),
+	).toBe(true);
+	expect(grants.map((signal) => signal.aborted)).toEqual([true, false]);
+	expect(posted).toEqual(["Bearer fresh", "Bearer fresh"]);
+});
+
+test("cancellation during OAuth backoff prevents retries and leaves the next caller free to authenticate", async () => {
+	vi.useFakeTimers();
+	try {
+		let grants = 0;
+		const { request, unsent } = connect((req) => {
+			if (req.method === "POST") return accepted();
+			return ++grants === 1
+				? new Response(null, { status: 503 })
+				: token("new");
+		});
+		const controller = new AbortController();
+		const attempt = request(input({ signal: controller.signal })).catch(
+			(cause: unknown) => cause,
+		);
+		await vi.advanceTimersByTimeAsync(999);
+		controller.abort();
+		expect(unsent.has(await attempt)).toBe(true);
+		await vi.advanceTimersByTimeAsync(7001);
+		expect(grants).toBe(1);
+		expect(await request(input())).toMatchObject({
+			data: { ResponseCode: "0" },
+		});
+		expect(grants).toBe(2);
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+test("a malformed or expired OAuth lifetime never authorizes a payment", async () => {
+	for (const expires_in of [0, "0", -1, "1.25", "1e2", " ", "invalid"]) {
+		let posts = 0;
+		const { request, unsent } = connect((req) => {
+			if (req.method === "GET")
+				return Response.json({ access_token: "expired", expires_in });
+			posts++;
+			return accepted();
+		});
+		const outcome = await request(input()).catch((cause: unknown) => cause);
+		expect(unsent.has(outcome)).toBe(true);
+		expect(posts).toBe(0);
+	}
 });

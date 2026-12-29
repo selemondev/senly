@@ -9,55 +9,52 @@ import type {
 	VariableGroup,
 	VariableIssue,
 } from "../../configuration/catalog";
-import { invalidVariable } from "../../configuration/issues";
+import { fieldCondition, invalidVariable } from "../../configuration/issues";
 import {
-	DARAJA_PROVIDER_ID,
-	DARAJA_TRANSACTION_TYPES,
+	PROVIDER_ID,
+	SHORT_CODE,
+	TRANSACTION_TYPES,
 	isValidCallbackSourceIpList,
 	localSandboxUrl,
 	parseCallbackSourceIps,
 	SANDBOX_PASS_KEY,
 	SANDBOX_SHORT_CODE,
 	TILL_NUMBER,
-} from "../protocol";
-import { darajaConfig } from "./environment";
+} from "../protocol/settings";
+import { configFields, templateFields } from "./environment";
 
-const DARAJA_ENVIRONMENTS = ["sandbox", "production"] as const;
+const ENVIRONMENTS = ["sandbox", "production"] as const;
 
-type DarajaEnvironment = (typeof DARAJA_ENVIRONMENTS)[number];
+type Environment = (typeof ENVIRONMENTS)[number];
 
 export const envText = (env: EnvSnapshot, name: string): string | undefined =>
 	env[name]?.trim() || undefined;
 
-const text = envText;
-
-const all = (...variables: string[]): Requirement => ({
+const requireAll = (...variables: string[]): Requirement => ({
 	type: "all",
 	variables,
 });
 
-const oneOf = (...variables: string[]): Requirement => ({
+const requireOneOf = (...variables: string[]): Requirement => ({
 	type: "one_of",
 	variables,
 });
 
-const nodeEnvMode = (env: EnvSnapshot): InstanceMode => {
+const resolveNodeEnvMode = (env: EnvSnapshot): InstanceMode => {
 	const nodeEnv = env.NODE_ENV ?? "";
 	return nodeEnv === "development" || nodeEnv === "dev" || nodeEnv === "test"
 		? "test"
 		: "live";
 };
 
-const configuredEnvironment = (
-	env: EnvSnapshot,
-): DarajaEnvironment | undefined => {
-	const value = text(env, "DARAJA_ENVIRONMENT");
-	return DARAJA_ENVIRONMENTS.find((environment) => environment === value);
+const configuredEnvironment = (env: EnvSnapshot): Environment | undefined => {
+	const value = envText(env, "DARAJA_ENVIRONMENT");
+	return ENVIRONMENTS.find((environment) => environment === value);
 };
 
-export const darajaMode = (env: EnvSnapshot): InstanceMode => {
+export const resolveInstanceMode = (env: EnvSnapshot): InstanceMode => {
 	const environment = configuredEnvironment(env);
-	if (environment === undefined) return nodeEnvMode(env);
+	if (environment === undefined) return resolveNodeEnvMode(env);
 	return environment === "production" ? "live" : "test";
 };
 
@@ -67,14 +64,14 @@ const callbackBaseIssue = (
 	env: EnvSnapshot,
 	context: ValidationContext,
 ): VariableIssue | null => {
-	if (nodeEnvMode(env) !== "live") return null;
+	if (resolveNodeEnvMode(env) !== "live") return null;
 	const baseURL = context.baseURL?.trim();
 	if (baseURL) {
 		return HTTPS_URL.test(baseURL)
 			? null
 			: invalidVariable("baseURL", "CALLBACK_URL_NOT_HTTPS");
 	}
-	const senlyURL = text(env, "SENLY_URL");
+	const senlyURL = envText(env, "SENLY_URL");
 	if (senlyURL === undefined) {
 		return { type: "missing_variable", variable: "SENLY_URL" };
 	}
@@ -84,45 +81,43 @@ const callbackBaseIssue = (
 };
 
 const listedCallbackSourceIps = (env: EnvSnapshot) =>
-	parseCallbackSourceIps(text(env, "DARAJA_CALLBACK_SOURCE_IPS"));
+	parseCallbackSourceIps(envText(env, "DARAJA_CALLBACK_SOURCE_IPS"));
 
 const LOCAL_SANDBOX_SOURCE_IPS = ["127.0.0.1", "::1"] as const;
 
-export const darajaApiUrlOverride = (env: EnvSnapshot) =>
-	localSandboxUrl(text(env, "DARAJA_API_URL"));
+export const getApiUrlOverride = (env: EnvSnapshot) =>
+	localSandboxUrl(envText(env, "DARAJA_API_URL"));
 
-export const darajaUsesLocalSandbox = (env: EnvSnapshot): boolean =>
-	darajaApiUrlOverride(env) !== undefined &&
-	nodeEnvMode(env) === "test" &&
-	darajaMode(env) === "test";
+export const usesLocalSandbox = (env: EnvSnapshot): boolean =>
+	getApiUrlOverride(env) !== undefined &&
+	resolveNodeEnvMode(env) === "test" &&
+	resolveInstanceMode(env) === "test";
 
-export const darajaCallbackSourceIps = (
-	env: EnvSnapshot,
-): readonly string[] => {
+export const getCallbackSourceIps = (env: EnvSnapshot): readonly string[] => {
 	const listed = listedCallbackSourceIps(env);
 	const addresses = isValidCallbackSourceIpList(listed) ? listed : [];
-	return darajaUsesLocalSandbox(env)
+	return usesLocalSandbox(env)
 		? [...addresses, ...LOCAL_SANDBOX_SOURCE_IPS]
 		: addresses;
 };
 
 const apiUrlIssues = (env: EnvSnapshot): VariableIssue[] => {
-	if (text(env, "DARAJA_API_URL") === undefined) return [];
-	const apiUrl = darajaApiUrlOverride(env);
+	if (envText(env, "DARAJA_API_URL") === undefined) return [];
+	const apiUrl = getApiUrlOverride(env);
 	if (apiUrl === undefined) {
 		return [invalidVariable("DARAJA_API_URL", "DARAJA_API_URL_INVALID")];
 	}
-	return !darajaUsesLocalSandbox(env)
+	return !usesLocalSandbox(env)
 		? [invalidVariable("DARAJA_API_URL", "DARAJA_API_URL_LOCAL_IN_PRODUCTION")]
 		: [];
 };
 
 const stkSettingIssues = (env: EnvSnapshot): VariableIssue[] => {
 	const issues: VariableIssue[] = [];
-	const transactionType = text(env, "DARAJA_TRANSACTION_TYPE");
+	const transactionType = envText(env, "DARAJA_TRANSACTION_TYPE");
 	if (
 		transactionType !== undefined &&
-		!DARAJA_TRANSACTION_TYPES.some((type) => type === transactionType)
+		!TRANSACTION_TYPES.some((type) => type === transactionType)
 	) {
 		issues.push(
 			invalidVariable(
@@ -133,7 +128,7 @@ const stkSettingIssues = (env: EnvSnapshot): VariableIssue[] => {
 	}
 	if (
 		transactionType === "till" &&
-		!TILL_NUMBER.test(text(env, "DARAJA_TILL_NUMBER") ?? "")
+		!TILL_NUMBER.test(envText(env, "DARAJA_TILL_NUMBER") ?? "")
 	) {
 		issues.push(
 			invalidVariable("DARAJA_TILL_NUMBER", "DARAJA_TILL_NUMBER_INVALID"),
@@ -150,7 +145,7 @@ const stkSettingIssues = (env: EnvSnapshot): VariableIssue[] => {
 	return issues;
 };
 
-const validateDaraja = (
+const validateConfiguration = (
 	env: EnvSnapshot,
 	context: ValidationContext,
 ): VariableIssue[] => {
@@ -159,12 +154,12 @@ const validateDaraja = (
 		...apiUrlIssues(env),
 	];
 	const environment = configuredEnvironment(env);
-	if (text(env, "DARAJA_ENVIRONMENT") !== undefined && !environment) {
+	if (envText(env, "DARAJA_ENVIRONMENT") !== undefined && !environment) {
 		issues.push(
 			invalidVariable("DARAJA_ENVIRONMENT", "DARAJA_ENVIRONMENT_UNKNOWN"),
 		);
 	}
-	if (environment === "production" && nodeEnvMode(env) === "test") {
+	if (environment === "production" && resolveNodeEnvMode(env) === "test") {
 		issues.push(
 			invalidVariable(
 				"DARAJA_ENVIRONMENT",
@@ -172,8 +167,8 @@ const validateDaraja = (
 			),
 		);
 	}
-	if (darajaMode(env) === "live") {
-		if (text(env, "DARAJA_BUSINESS_SHORT_CODE") === SANDBOX_SHORT_CODE) {
+	if (resolveInstanceMode(env) === "live") {
+		if (envText(env, "DARAJA_BUSINESS_SHORT_CODE") === SANDBOX_SHORT_CODE) {
 			issues.push(
 				invalidVariable(
 					"DARAJA_BUSINESS_SHORT_CODE",
@@ -181,7 +176,7 @@ const validateDaraja = (
 				),
 			);
 		}
-		if (text(env, "DARAJA_PASS_KEY") === SANDBOX_PASS_KEY) {
+		if (envText(env, "DARAJA_PASS_KEY") === SANDBOX_PASS_KEY) {
 			issues.push(
 				invalidVariable(
 					"DARAJA_PASS_KEY",
@@ -195,12 +190,12 @@ const validateDaraja = (
 	return issues;
 };
 
-export const DARAJA_COLLECT_GROUP: VariableGroup = {
+export const COLLECT_GROUP: VariableGroup = {
 	name: "collect",
 	port: "collect",
 	warnWhenUnset: false,
 	requirements: [
-		all(
+		requireAll(
 			"DARAJA_CONSUMER_KEY",
 			"DARAJA_CONSUMER_SECRET",
 			"DARAJA_BUSINESS_SHORT_CODE",
@@ -209,49 +204,51 @@ export const DARAJA_COLLECT_GROUP: VariableGroup = {
 	],
 };
 
-export const DARAJA_REFUND_GROUP: VariableGroup = {
+export const REFUND_GROUP: VariableGroup = {
 	name: "refund",
 	port: "refund",
 	warnWhenUnset: true,
 	requirements: [
-		all("DARAJA_INITIATOR_NAME"),
-		oneOf("DARAJA_SECURITY_CREDENTIAL", "DARAJA_INITIATOR_PASSWORD"),
+		requireAll("DARAJA_INITIATOR_NAME"),
+		requireOneOf("DARAJA_SECURITY_CREDENTIAL", "DARAJA_INITIATOR_PASSWORD"),
 	],
 };
 
-export const DARAJA_PAYOUT_GROUP: VariableGroup = {
+export const PAYOUT_GROUP: VariableGroup = {
 	name: "payout",
 	port: "payout",
 	warnWhenUnset: false,
 	requirements: [
 		{
 			type: "fallback",
-			prefer: [all("DARAJA_B2C_CONSUMER_KEY", "DARAJA_B2C_CONSUMER_SECRET")],
-			otherwise: [all("DARAJA_CONSUMER_KEY", "DARAJA_CONSUMER_SECRET")],
+			prefer: [
+				requireAll("DARAJA_B2C_CONSUMER_KEY", "DARAJA_B2C_CONSUMER_SECRET"),
+			],
+			otherwise: [requireAll("DARAJA_CONSUMER_KEY", "DARAJA_CONSUMER_SECRET")],
 		},
 		{
 			type: "fallback",
-			prefer: [all("DARAJA_B2C_SHORT_CODE")],
-			otherwise: [all("DARAJA_BUSINESS_SHORT_CODE")],
+			prefer: [requireAll("DARAJA_B2C_SHORT_CODE")],
+			otherwise: [requireAll("DARAJA_BUSINESS_SHORT_CODE")],
 		},
 		{
 			type: "fallback",
 			prefer: [
-				all("DARAJA_B2C_INITIATOR_NAME"),
-				oneOf(
+				requireAll("DARAJA_B2C_INITIATOR_NAME"),
+				requireOneOf(
 					"DARAJA_B2C_SECURITY_CREDENTIAL",
 					"DARAJA_B2C_INITIATOR_PASSWORD",
 				),
 			],
 			otherwise: [
-				all("DARAJA_INITIATOR_NAME"),
-				oneOf("DARAJA_SECURITY_CREDENTIAL", "DARAJA_INITIATOR_PASSWORD"),
+				requireAll("DARAJA_INITIATOR_NAME"),
+				requireOneOf("DARAJA_SECURITY_CREDENTIAL", "DARAJA_INITIATOR_PASSWORD"),
 			],
 		},
 	],
 };
 
-export const DARAJA_CATALOG_NETWORK: CatalogNetwork = {
+export const CATALOG_NETWORK: CatalogNetwork = {
 	id: "mpesa",
 	slug: "mpesa",
 	name: "M-PESA",
@@ -259,12 +256,12 @@ export const DARAJA_CATALOG_NETWORK: CatalogNetwork = {
 	assets: [{ symbol: "KES", unit: "KES" }],
 	assetSelection: false,
 	receivingAccountVariable: "DARAJA_BUSINESS_SHORT_CODE",
-	mode: darajaMode,
-	required: DARAJA_COLLECT_GROUP,
-	optional: [DARAJA_REFUND_GROUP, DARAJA_PAYOUT_GROUP],
-	validate: validateDaraja,
+	mode: resolveInstanceMode,
+	required: COLLECT_GROUP,
+	optional: [REFUND_GROUP, PAYOUT_GROUP],
+	validate: validateConfiguration,
 };
-export const DARAJA_LEGACY_SECRETS = ["DARAJA_PULL_NOMINATED_NUMBER"] as const;
+export const LEGACY_SECRETS = ["DARAJA_PULL_NOMINATED_NUMBER"] as const;
 
 const variableDetails = new Map(
 	Object.entries({
@@ -274,7 +271,7 @@ const variableDetails = new Map(
 			publicPreview: true,
 			condition: {
 				accepts: (env) =>
-					darajaUsesLocalSandbox({
+					usesLocalSandbox({
 						DARAJA_API_URL: env.DARAJA_API_URL ?? "",
 						NODE_ENV: env.NODE_ENV ?? "",
 						DARAJA_ENVIRONMENT: env.DARAJA_ENVIRONMENT ?? "",
@@ -285,6 +282,11 @@ const variableDetails = new Map(
 		consumerKey: { summary: "Daraja application consumer key." },
 		consumerSecret: { summary: "Daraja application consumer secret." },
 		businessShortCode: {
+			condition: fieldCondition(
+				configFields.businessShortCode.name,
+				(value) => SHORT_CODE.test(value),
+				"Enter a 5 to 9 digit business short code.",
+			),
 			summary: "Daraja business paybill or store shortcode.",
 			publicPreview: true,
 		},
@@ -293,16 +295,26 @@ const variableDetails = new Map(
 			summary: "Signing secret for Daraja callback route tokens.",
 		},
 		callbackSourceIps: {
+			condition: fieldCondition(
+				configFields.callbackSourceIps.name,
+				(value) => isValidCallbackSourceIpList(parseCallbackSourceIps(value)),
+				"Enter up to 50 comma-separated IPv4 addresses.",
+			),
 			summary: "Comma-separated source IP allowlist for Daraja callbacks.",
 			publicPreview: true,
 		},
 		transactionType: {
 			summary: "Daraja STK Push transaction type.",
 			valueType: "enum",
-			allowedValues: DARAJA_TRANSACTION_TYPES,
+			allowedValues: TRANSACTION_TYPES,
 			publicPreview: true,
 		},
 		tillNumber: {
+			condition: fieldCondition(
+				configFields.tillNumber.name,
+				(value) => TILL_NUMBER.test(value),
+				"Enter a 5 to 10 digit till number.",
+			),
 			summary: "Daraja buy-goods till number.",
 			publicPreview: true,
 		},
@@ -318,6 +330,11 @@ const variableDetails = new Map(
 			summary: "Pre-encrypted Daraja security credential.",
 		},
 		b2cShortCode: {
+			condition: fieldCondition(
+				configFields.b2cShortCode.name,
+				(value) => SHORT_CODE.test(value),
+				"Enter a 5 to 9 digit B2C short code.",
+			),
 			summary: "Separate Daraja shortcode used for B2C payouts.",
 			publicPreview: true,
 		},
@@ -351,43 +368,42 @@ const variableDetails = new Map(
 			},
 		},
 	} satisfies Record<
-		keyof typeof darajaConfig,
+		keyof typeof templateFields,
 		Omit<CatalogVariable, "name" | "secret">
 	>),
 );
 
 const sandboxValues = new Map([
-	[darajaConfig.businessShortCode.name, SANDBOX_SHORT_CODE],
-	[darajaConfig.passKey.name, SANDBOX_PASS_KEY],
+	[configFields.businessShortCode.name, SANDBOX_SHORT_CODE],
+	[configFields.passKey.name, SANDBOX_PASS_KEY],
 ]);
 
-export const darajaCatalogEntry: CatalogEntry & {
-	key: typeof DARAJA_PROVIDER_ID;
+export const catalogEntry: CatalogEntry & {
+	key: typeof PROVIDER_ID;
 } = {
-	key: DARAJA_PROVIDER_ID,
+	key: PROVIDER_ID,
 	name: "M-PESA",
-	adapterId: DARAJA_PROVIDER_ID,
+	adapterId: PROVIDER_ID,
 	browserTransports: [],
 	variables: [
-		...Object.entries(darajaConfig).map(([key, field]) => ({
+		...Object.entries(templateFields).map(([key, field]) => ({
 			...field,
 			...variableDetails.get(key),
 		})),
 		{
-			name: "DARAJA_ENVIRONMENT",
-			secret: false,
+			...configFields.environment,
 			summary: "Daraja environment for M-PESA requests.",
 			valueType: "enum",
-			allowedValues: DARAJA_ENVIRONMENTS,
+			allowedValues: ENVIRONMENTS,
 			exampleValue: "sandbox",
 			publicPreview: true,
 		},
 		{ name: "SENLY_URL", secret: false, publicPreview: true },
 	],
-	template: Object.values(darajaConfig).map(({ name }) => ({
+	template: Object.values(templateFields).map(({ name }) => ({
 		key: name,
 		value: sandboxValues.get(name) ?? "",
 	})),
 	peers: [],
-	networks: [DARAJA_CATALOG_NETWORK],
+	networks: [CATALOG_NETWORK],
 };

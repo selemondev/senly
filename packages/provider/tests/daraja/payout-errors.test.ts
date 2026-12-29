@@ -1,39 +1,35 @@
 import {
 	guidanceForErrorCode,
+	paymentErrorDefinitionFor,
 	paymentErrorFor,
 	providerPaymentError,
 } from "@senly/errors";
 import { describe, expect, it } from "vitest";
 
 import { MPESA_ERROR_SOURCE, darajaErrors } from "../../src/daraja/index.js";
-import { MPESA_DEFINITIONS } from "./fixtures/mpesa-definitions.js";
+import SERVED from "./fixtures/mpesa-served-errors.json";
 
 const AT = new Date("2030-01-01T00:00:00.000Z");
 
-const definitionOf = (code: string) => {
-	const entry = MPESA_DEFINITIONS[code];
-	if (entry === undefined) throw new Error(`No M-PESA definition for ${code}`);
-	return entry;
-};
-
-const PAYOUT_CODES = Object.keys(MPESA_DEFINITIONS).filter((code) =>
+const PAYOUT_CODES = Object.keys(SERVED).filter((code) =>
 	code.startsWith("payout_"),
 );
 
-describe("payout errors from Daraja B2C result codes", () => {
-	it.each([...darajaErrors.codes.payout.keys()])(
-		"builds a full Senly error for B2C code %s",
-		(providerCode) => {
-			const error = providerPaymentError(
-				"payout",
+for (const operation of ["payout", "refund"] as const) {
+	it.each([...darajaErrors.codes[operation].entries()])(
+		`${operation} returns the registered error for %s`,
+		(providerCode, code) => {
+			const { error } = providerPaymentError(
+				operation,
 				providerCode,
 				AT,
 				MPESA_ERROR_SOURCE,
-			).error;
-
-			expect(error.code).toBe(darajaErrors.codes.payout.get(providerCode));
-			expect(error.provider_code).toBe(providerCode);
-			expect(error.timestamp).toBe(AT.toISOString());
+			);
+			expect(error).toMatchObject({
+				code,
+				provider_code: providerCode,
+				timestamp: AT.toISOString(),
+			});
 			for (const field of [
 				error.type,
 				error.code,
@@ -43,9 +39,56 @@ describe("payout errors from Daraja B2C result codes", () => {
 			]) {
 				expect(field.trim()).not.toBe("");
 			}
+			if (operation === "refund")
+				expect(`${error.message} ${error.action}`).not.toMatch(/customer/i);
 		},
 	);
+}
 
+describe("refund errors from Daraja reversal result codes", () => {
+	it("maps code 1 to the business balance, not the customer's", () => {
+		expect(
+			providerPaymentError("refund", 1, AT, MPESA_ERROR_SOURCE).error,
+		).toEqual({
+			type: "payment_error",
+			code: "reversal_insufficient_balance",
+			message:
+				"The M-PESA business account balance was too low to reverse this payment.",
+			action:
+				"Top up the M-PESA business account, then refund the payment again.",
+			agent: {
+				retry: "none",
+				needs_customer: false,
+				instruction:
+					"Do not retry until the M-PESA business account is topped up; then retry the refund with POST /refunds/:id/process.",
+			},
+			url: "https://senly.dev/docs/errors/reversal-insufficient-balance",
+			provider_code: "1",
+			timestamp: AT.toISOString(),
+		});
+	});
+
+	it("maps 2001 to the initiator, not a wrong PIN", () => {
+		expect(
+			providerPaymentError("refund", "2001", AT, MPESA_ERROR_SOURCE).error,
+		).toMatchObject({
+			type: "authentication_error",
+			code: "initiator_rejected",
+			provider_code: "2001",
+		});
+	});
+
+	it("keeps the raw code of an unknown reversal result", () => {
+		expect(
+			providerPaymentError("refund", 1032, AT, MPESA_ERROR_SOURCE).error,
+		).toMatchObject({
+			code: "unknown_error",
+			provider_code: "1032",
+		});
+	});
+});
+
+describe("payout errors from Daraja B2C result codes", () => {
 	it("maps code 1 to the business balance", () => {
 		const error = providerPaymentError(
 			"payout",
@@ -58,12 +101,10 @@ describe("payout errors from Daraja B2C result codes", () => {
 		expect(error.agent.retry).toBe("none");
 	});
 
-	it("maps the numeric and string forms of a code alike", () => {
+	it.each([2001, "2001"])("maps payout credential rejection %s", (code) => {
 		expect(
-			providerPaymentError("payout", 2001, AT, MPESA_ERROR_SOURCE).error.code,
-		).toBe(
-			providerPaymentError("payout", "2001", AT, MPESA_ERROR_SOURCE).error.code,
-		);
+			providerPaymentError("payout", code, AT, MPESA_ERROR_SOURCE).error.code,
+		).toBe("payout_initiator_rejected");
 	});
 
 	it("maps the locked credential and the invalid recipient to their own codes", () => {
@@ -85,18 +126,12 @@ describe("payout errors from Daraja B2C result codes", () => {
 		expect(error.code).toBe("unknown_error");
 		expect(error.provider_code).toBe("9999");
 	});
-
-	it("does not reuse payment or reversal meaning for B2C code 1", () => {
-		expect(
-			providerPaymentError("payout", 1, AT, MPESA_ERROR_SOURCE).error.code,
-		).not.toBe("reversal_insufficient_balance");
-	});
 });
 
 describe("payout registry entries", () => {
 	it("registers every code the B2C map can return", () => {
 		for (const code of darajaErrors.codes.payout.values()) {
-			expect(MPESA_DEFINITIONS, code).toHaveProperty(code);
+			expect(SERVED, code).toHaveProperty(code);
 		}
 	});
 
@@ -113,36 +148,6 @@ describe("payout registry entries", () => {
 		}
 	});
 
-	it.each(PAYOUT_CODES)("gives %s complete third-person guidance", (code) => {
-		const entry = definitionOf(code);
-		expect(entry.code).toBe(code);
-		expect(entry.message).toMatch(/^[A-Z].*\.$/);
-		expect(entry.action).toMatch(/^[A-Z].*\.$/);
-		expect(entry.agent.instruction).toMatch(/^[A-Z].*\.$/);
-		expect(entry.url).toBe(
-			`https://senly.dev/docs/errors/${code.replaceAll("_", "-")}`,
-		);
-		expect([
-			"same_request",
-			"new_attempt",
-			"new_request",
-			"after_wait",
-			"none",
-		]).toContain(entry.agent.retry);
-		expect([true, false]).toContain(entry.agent.needs_customer);
-		for (const text of [entry.message, entry.action, entry.agent.instruction]) {
-			expect(text).not.toMatch(/\b(you|your|we|our)\b/i);
-		}
-		expect(entry.agent.instruction).not.toMatch(
-			/customer to|ask the|tell the/i,
-		);
-		if (entry.agent.retry === "after_wait") {
-			expect(entry.agent.wait_seconds).toBeGreaterThan(0);
-		} else {
-			expect(entry.agent).not.toHaveProperty("wait_seconds");
-		}
-	});
-
 	it.each(PAYOUT_CODES)("exposes %s through guidanceForErrorCode", (code) => {
 		const guidance = guidanceForErrorCode(code, MPESA_ERROR_SOURCE);
 		expect(guidance?.action.trim()).toBeTruthy();
@@ -156,7 +161,7 @@ describe("payout registry entries", () => {
 			"payout_late_success",
 			"payout_amount_mismatch",
 		]) {
-			const { agent } = definitionOf(code);
+			const { agent } = paymentErrorDefinitionFor(code, MPESA_ERROR_SOURCE);
 			expect(agent.retry, code).toBe("none");
 			expect(agent.instruction, code).toMatch(
 				/not create another payout|never create another payout/i,

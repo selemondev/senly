@@ -7,28 +7,27 @@ import type {
 	ReconciliationPort,
 	TransferFact,
 } from "../../index";
-import { DARAJA_CALL_TIMEOUT_MS } from "../client";
 import {
 	buildC2BValidationResponse,
-	DARAJA_RECEIPT_NUMBER_PATTERN,
 	PULL_EMPTY_RESPONSE_CODE,
 	parseC2BCallbackBody,
 } from "../contracts";
+import type { PaymentClient } from "../http/client";
+import { CALL_TIMEOUT_MS } from "../http/endpoint";
 import {
-	DARAJA_MAX_TRANSACTION_MINOR_UNITS,
-	formatDarajaPullWindowDate,
-	formatDarajaTimestamp,
-	isAllowedDarajaCallbackIp,
+	isAllowedCallbackIp,
+	RECEIPT_NUMBER_PATTERN,
+} from "../protocol/callbacks";
+import type { PullTransactionsResponse } from "../protocol/messages";
+import {
+	MAX_TRANSACTION_MINOR_UNITS,
 	KES_MINOR_UNITS_PER_SHILLING,
-} from "../protocol";
-import type {
-	DarajaClient,
-	PullTransactionsResponse,
-} from "../protocol/messages";
+} from "../protocol/money";
+import { formatPullWindowDate, formatTimestamp } from "../protocol/time";
 
-const payable = (amount: bigint) =>
+const isValidPaymentAmount = (amount: bigint) =>
 	amount > 0n &&
-	amount <= BigInt(DARAJA_MAX_TRANSACTION_MINOR_UNITS) &&
+	amount <= BigInt(MAX_TRANSACTION_MINOR_UNITS) &&
 	amount % BigInt(KES_MINOR_UNITS_PER_SHILLING) === 0n;
 
 export function createC2B({
@@ -39,39 +38,36 @@ export function createC2B({
 	sourceIps: readonly string[];
 }) {
 	function transfer(request: CallbackRequest): TransferFact | null {
-		if (
-			!request.sourceIp ||
-			!isAllowedDarajaCallbackIp(request.sourceIp, sourceIps)
-		)
+		if (!request.sourceIp || !isAllowedCallbackIp(request.sourceIp, sourceIps))
 			return null;
-		const data = parseC2BCallbackBody(
+		const payment = parseC2BCallbackBody(
 			JSON.parse(
 				new TextDecoder("utf-8", { fatal: true }).decode(request.body),
 			),
 		);
-		const occurredAt = new Date(data.transaction_at * 1000);
+		const occurredAt = new Date(payment.transaction_at * 1000);
 		if (
-			data.business_short_code !== account ||
-			!/^pay\s*bill$/i.test(data.transaction_type) ||
-			!DARAJA_RECEIPT_NUMBER_PATTERN.test(data.transaction_id) ||
-			formatDarajaTimestamp(occurredAt.getTime()) !== data.transaction_time ||
-			!data.bill_ref_number ||
-			!data.msisdn
+			payment.business_short_code !== account ||
+			!/^pay\s*bill$/i.test(payment.transaction_type) ||
+			!RECEIPT_NUMBER_PATTERN.test(payment.transaction_id) ||
+			formatTimestamp(occurredAt.getTime()) !== payment.transaction_time ||
+			!payment.bill_ref_number ||
+			!payment.msisdn
 		)
 			return null;
 		return {
 			type: "transfer",
 			trust: "seen",
-			transactionId: data.transaction_id,
-			receipt: data.transaction_id,
+			transactionId: payment.transaction_id,
+			receipt: payment.transaction_id,
 			account,
-			reference: data.bill_ref_number,
+			reference: payment.bill_ref_number,
 			occurredAt,
 			network: "mpesa",
 			asset: "KES",
 			value: {
 				currency: "KES",
-				baseUnits: BigInt(data.transaction_amount),
+				baseUnits: BigInt(payment.transaction_amount),
 				decimals: 2,
 			},
 		};
@@ -90,7 +86,7 @@ export function createC2B({
 			handle(request: CallbackRequest) {
 				const fact = transfer(request);
 				if (!fact) throw new Error("Invalid paybill validation.");
-				return payable(fact.value.baseUnits)
+				return isValidPaymentAmount(fact.value.baseUnits)
 					? response()
 					: Response.json(
 							buildC2BValidationResponse({ result_code: "C2B00013" }),
@@ -158,13 +154,13 @@ function consistentPullFields(
 
 export function createPaybillPull(
 	account: string,
-	client: Pick<DarajaClient, "pullTransactions" | "parsePullTransactions">,
+	client: Pick<PaymentClient, "pullTransactions" | "parsePullTransactions">,
 ) {
 	async function readWindow(
-		from: number,
-		to: number,
+		windowStartMs: number,
+		windowEndMs: number,
 		signal: AbortSignal,
-		target?: {
+		expectedTransfer?: {
 			transactionId: string;
 			reference: string;
 			occurredAt: number;
@@ -173,17 +169,17 @@ export function createPaybillPull(
 	): Promise<FinalTransfer[] | null> {
 		const window = {
 			short_code: account,
-			start_date: formatDarajaPullWindowDate(from),
-			end_date: formatDarajaPullWindowDate(to),
+			start_date: formatPullWindowDate(windowStartMs),
+			end_date: formatPullWindowDate(windowEndMs),
 		};
 		const deadline = AbortSignal.any([
 			signal,
-			AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS),
+			AbortSignal.timeout(CALL_TIMEOUT_MS),
 		]);
 		let offset = 0;
-		const seen = new Set<string>();
-		const proofs: FinalTransfer[] = [];
-		for (let count = 0; count < PULL_MAX_PAGES; count++) {
+		const seenTransactionIds = new Set<string>();
+		const verifiedTransfers: FinalTransfer[] = [];
+		for (let pageIndex = 0; pageIndex < PULL_MAX_PAGES; pageIndex++) {
 			deadline.throwIfAborted();
 			const response = await client.pullTransactions(
 				{ ...window, offset },
@@ -203,7 +199,7 @@ export function createPaybillPull(
 					response.Response === "[[]]" ||
 					response.Response === "[]")
 			)
-				return proofs;
+				return verifiedTransfers;
 			const rows = pullRows.safeParse(response.Response);
 			if (
 				!rows.success ||
@@ -211,53 +207,57 @@ export function createPaybillPull(
 				page.transactions.length !== page.total_returned
 			)
 				return null;
-			if (rows.data.length === 0) return proofs;
+			if (rows.data.length === 0) return verifiedTransfers;
 			for (const [index, row] of rows.data.entries()) {
-				const item = page.transactions[index];
+				const transaction = page.transactions[index];
 				if (
-					!item ||
-					!item.transaction_id ||
-					seen.has(item.transaction_id) ||
+					!transaction ||
+					!transaction.transaction_id ||
+					seenTransactionIds.has(transaction.transaction_id) ||
 					!consistentPullFields(row, account, "1000")
 				)
 					return null;
-				seen.add(item.transaction_id);
-				const transactionId = item.transaction_id;
-				if (target && transactionId !== target.transactionId) continue;
-				if (!target) {
+				seenTransactionIds.add(transaction.transaction_id);
+				const transactionId = transaction.transaction_id;
+				if (
+					expectedTransfer &&
+					transactionId !== expectedTransfer.transactionId
+				)
+					continue;
+				if (!expectedTransfer) {
 					if (
-						!item.transaction_type ||
-						row.transactiontype !== item.transaction_type
+						!transaction.transaction_type ||
+						row.transactiontype !== transaction.transaction_type
 					)
 						return null;
-					if (item.transaction_type !== "c2b-pay-bill-debit") continue;
+					if (transaction.transaction_type !== "c2b-pay-bill-debit") continue;
 				}
-				const reference = item.bill_ref_number;
-				const baseUnits = BigInt(item.amount);
+				const reference = transaction.bill_ref_number;
+				const baseUnits = BigInt(transaction.amount);
 				if (
 					row.transactionId !== transactionId ||
-					!DARAJA_RECEIPT_NUMBER_PATTERN.test(transactionId) ||
+					!RECEIPT_NUMBER_PATTERN.test(transactionId) ||
 					!reference ||
 					row.billreference !== reference ||
-					item.transaction_type !== "c2b-pay-bill-debit" ||
-					!timestamp.safeParse(item.trx_date).success ||
-					item.transaction_at === null ||
-					item.transaction_at < from ||
-					item.transaction_at > to ||
-					(target &&
-						(reference !== target.reference ||
-							item.transaction_at !== target.occurredAt ||
-							baseUnits !== target.amount))
+					transaction.transaction_type !== "c2b-pay-bill-debit" ||
+					!timestamp.safeParse(transaction.trx_date).success ||
+					transaction.transaction_at === null ||
+					transaction.transaction_at < windowStartMs ||
+					transaction.transaction_at > windowEndMs ||
+					(expectedTransfer &&
+						(reference !== expectedTransfer.reference ||
+							transaction.transaction_at !== expectedTransfer.occurredAt ||
+							baseUnits !== expectedTransfer.amount))
 				)
 					return null;
-				proofs.push({
+				verifiedTransfers.push({
 					type: "transfer",
 					trust: "final",
 					receipt: transactionId,
 					transactionId,
 					account,
 					reference,
-					occurredAt: new Date(item.transaction_at),
+					occurredAt: new Date(transaction.transaction_at),
 					network: "mpesa",
 					asset: "KES",
 					value: { currency: "KES", decimals: 2, baseUnits },
@@ -276,58 +276,63 @@ export function createPaybillPull(
 		const { transactionId, reference } = input;
 		const occurredAt = input.occurredAt.getTime();
 		const amount = input.value.baseUnits;
-		const now = Date.now();
+		const nowMs = Date.now();
 		if (
 			input.type !== "transfer" ||
 			input.trust !== "seen" ||
 			input.origin != null ||
 			input.account !== account ||
 			input.receipt !== transactionId ||
-			!DARAJA_RECEIPT_NUMBER_PATTERN.test(transactionId) ||
+			!RECEIPT_NUMBER_PATTERN.test(transactionId) ||
 			!reference?.trim() ||
 			input.network !== "mpesa" ||
 			input.asset !== "KES" ||
 			input.value.currency !== "KES" ||
 			input.value.decimals !== 2 ||
-			!payable(amount) ||
+			!isValidPaymentAmount(amount) ||
 			!Number.isSafeInteger(occurredAt) ||
 			occurredAt % 1000 !== 0 ||
-			occurredAt > now ||
-			occurredAt < now - PULL_HISTORY_MS
+			occurredAt > nowMs ||
+			occurredAt < nowMs - PULL_HISTORY_MS
 		)
 			return null;
-		const proofs = await readWindow(
-			Math.max(now - PULL_HISTORY_MS, occurredAt - PULL_WINDOW_MS),
-			Math.min(now, occurredAt + PULL_WINDOW_MS),
+		const verifiedTransfers = await readWindow(
+			Math.max(nowMs - PULL_HISTORY_MS, occurredAt - PULL_WINDOW_MS),
+			Math.min(nowMs, occurredAt + PULL_WINDOW_MS),
 			signal,
 			{ transactionId, reference, occurredAt, amount },
 		);
-		if (!proofs) return null;
-		const [proof] = proofs;
-		if (!proof)
+		if (!verifiedTransfers) return null;
+		const [verifiedTransfer] = verifiedTransfers;
+		if (!verifiedTransfer)
 			throw new Error("The Paybill receipt is not yet available from Daraja.");
-		return proof;
+		return verifiedTransfer;
 	}
 
 	const reconciliation: ReconciliationPort = {
 		...schedule,
 		async scan(window, signal) {
 			signal.throwIfAborted();
-			const from = window.from.getTime();
-			const to = window.to.getTime();
-			const now = Date.now();
+			const windowStartMs = window.from.getTime();
+			const windowEndMs = window.to.getTime();
+			const nowMs = Date.now();
 			if (
-				from % 1000 !== 0 ||
-				to % 1000 !== 0 ||
-				from >= to ||
-				to - from > schedule.windowMs ||
-				from < now - PULL_HISTORY_MS ||
-				to > now
+				windowStartMs % 1000 !== 0 ||
+				windowEndMs % 1000 !== 0 ||
+				windowStartMs >= windowEndMs ||
+				windowEndMs - windowStartMs > schedule.windowMs ||
+				windowStartMs < nowMs - PULL_HISTORY_MS ||
+				windowEndMs > nowMs
 			)
 				throw new RangeError("Invalid Paybill recovery window.");
-			const proofs = await readWindow(from, to, signal);
-			if (!proofs) throw new Error("Daraja returned invalid Paybill records.");
-			return proofs;
+			const verifiedTransfers = await readWindow(
+				windowStartMs,
+				windowEndMs,
+				signal,
+			);
+			if (!verifiedTransfers)
+				throw new Error("Daraja returned invalid Paybill records.");
+			return verifiedTransfers;
 		},
 	};
 	return { verifyTransfer, reconciliation: Object.freeze(reconciliation) };

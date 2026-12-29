@@ -9,13 +9,10 @@ import type {
 	TransferProvider,
 } from "../../index";
 import { callbackBase, type ProviderRegistry } from "../../registry";
-import { DARAJA_CALL_TIMEOUT_MS } from "../client";
-import {
-	darajaConfig,
-	openDarajaClient,
-	requiresHttps,
-} from "../http/connection";
-import { DARAJA_PROVIDER_ID, localSandboxUrl } from "../protocol";
+import { configFields } from "../configuration/environment";
+import { openConnection, requiresHttps } from "../http/connection";
+import { CALL_TIMEOUT_MS } from "../http/endpoint";
+import { PROVIDER_ID, localSandboxUrl } from "../protocol/settings";
 
 export class PaybillUrlError extends Error {
 	constructor(message: string) {
@@ -113,67 +110,82 @@ export async function registerPaybillUrls({
 	responseType: PaybillResponseType;
 }): Promise<PaybillRegistration> {
 	const registrations = Object.entries(options.providers ?? {}).filter(
-		([, provider]) => provider.id === DARAJA_PROVIDER_ID,
+		([, provider]) => provider.id === PROVIDER_ID,
 	);
-	const entry = registrations[0];
-	if (!entry || registrations.length !== 1 || "type" in entry[1])
+	const registrationEntry = registrations[0];
+	if (
+		!registrationEntry ||
+		registrations.length !== 1 ||
+		"type" in registrationEntry[1]
+	)
 		throw new PaybillUrlError(
 			"Configure one Daraja provider before registering a paybill.",
 		);
-	const [key, provider] = entry;
+	const [key, provider] = registrationEntry;
 	const mode = options.mode ?? "test";
 	const base = paybillBaseURL(options);
 	if (!base)
 		throw new PaybillUrlError(
 			"Set a billing address before registering a paybill.",
 		);
-	const active = callbacks?.filter(
+	const activeCallbacks = callbacks?.filter(
 		(route) => route.registration === key && route.method === "POST",
 	);
-	const confirmation = active?.find(
+	const confirmationRoute = activeCallbacks?.find(
 		(route) => route.name === "c2bConfirmation",
 	);
 	const publicOrigin =
-		mode === "test" && confirmation
-			? URL.parse(confirmation.url)?.origin
+		mode === "test" && confirmationRoute
+			? URL.parse(confirmationRoute.url)?.origin
 			: undefined;
 	const billing = new URL(base);
 	const publicURL = publicBase(
 		(publicOrigin ?? billing.origin) + trimTrailing(billing.pathname, "/"),
 		mode,
 	);
-	const scoped = callbackBase({ baseURL: publicURL, mode });
-	const values = new Map(
-		Object.values(darajaConfig).map((field) => [
+	const callbackBaseUrl = callbackBase({ baseURL: publicURL, mode });
+	const environmentValues = new Map(
+		Object.values(configFields).map((field) => [
 			field.name,
 			getEnvVar(field.name),
 		]),
 	);
-	const readEnv = (name: string) => values.get(name);
-	if (readEnv(darajaConfig.c2bEnabled.name)?.trim() !== "true")
+	const readEnv = (name: string) => environmentValues.get(name);
+	if (readEnv(configFields.c2bEnabled.name)?.trim() !== "true")
 		throw new PaybillUrlError(
 			"Enable paybill callbacks with DARAJA_C2B_ENABLED=true before registration.",
 		);
-	const config = readConfig(darajaConfig, readEnv).resolve();
-	const bound = await provider.connect({ key, baseURL: scoped, mode, readEnv });
+	const config = readConfig(configFields, readEnv).resolve();
+	const connection = await provider.connect({
+		key,
+		baseURL: callbackBaseUrl,
+		mode,
+		readEnv,
+	});
 	try {
-		const { client, account } = openDarajaClient(config, mode, new URL(scoped));
+		const { client, account } = openConnection(
+			config,
+			mode,
+			new URL(callbackBaseUrl),
+		);
 		const callback = (
 			name: "c2bValidation" | "c2bConfirmation",
 			type: "validation" | "event",
 			path: string,
 		) => {
-			const route = bound.callbacks.find((item) => item.name === name);
+			const route = connection.callbacks.find((item) => item.name === name);
 			if (
-				bound.account !== account ||
-				bound.mode !== mode ||
-				bound.key !== key ||
+				connection.account !== account ||
+				connection.mode !== mode ||
+				connection.key !== key ||
 				!route ||
 				route.method !== "POST" ||
 				route.type !== type ||
-				route.url !== scoped + "/providers/" + key + path ||
-				(active &&
-					!active.some((item) => item.name === name && item.url === route.url))
+				route.url !== callbackBaseUrl + "/providers/" + key + path ||
+				(activeCallbacks &&
+					!activeCallbacks.some(
+						(item) => item.name === name && item.url === route.url,
+					))
 			)
 				throw new PaybillUrlError(
 					"Check the active Daraja registration and paybill callback URLs.",
@@ -202,7 +214,7 @@ export async function registerPaybillUrls({
 					validation_url: registration.validation_url,
 					confirmation_url: registration.confirmation_url,
 				},
-				{ signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS) },
+				{ signal: AbortSignal.timeout(CALL_TIMEOUT_MS) },
 			);
 			if (answer.ResponseCode !== "0")
 				throw new Error("Daraja did not accept the paybill callback URLs.");
@@ -226,6 +238,6 @@ export async function registerPaybillUrls({
 			throw error;
 		}
 	} finally {
-		await bound.shutdown?.();
+		await connection.shutdown?.();
 	}
 }

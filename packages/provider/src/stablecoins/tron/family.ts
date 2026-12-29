@@ -2,49 +2,49 @@ import { ProviderUnavailableError } from "@senly/errors";
 import { trimTrailing } from "@senly/shared";
 import * as z from "zod";
 
+import { discardResponse } from "../../http";
 import type { ChainFamily, DoctorResult, ObservedTransfer } from "../contract";
 import { PAYMENT_NETWORK_STALLED } from "../contract";
 import { parseRetryAfterMs } from "../errors";
-import { bytesToHex, keccak256 } from "../evm/keccak";
 import type { RequestBudget } from "../networks/registry";
 import { SourcePool, type SourcePoolOptions } from "../networks/source-pool";
 import {
 	DEFAULT_STALL_AFTER_SECONDS,
 	HISTORY_PROBE_DEPTH_BLOCKS,
 } from "../networks/thresholds";
+import { keccakText } from "../primitives/keccak";
 import {
-	canonicalTronAddress,
-	canonicalTronTransaction,
-	tronAddressBody,
-	tronAddressFromBody,
-	tronChainReference,
-	tronDestinationProblem,
-	tronSimulatedAccount,
+	identity,
+	canonicalTransaction,
+	addressBody,
+	addressFromBody,
+	chainReference,
 } from "./address";
+import { validApiKey } from "./settings";
 
-export interface TronFamilyAssetConfig {
+export interface FamilyAssetConfig {
 	readonly id: string;
 	readonly contract: string;
 	readonly decimals: number;
 }
 
-export interface TronFamilySource {
+export interface FamilySource {
 	readonly url: string;
 	readonly apiKey: string | null;
 }
 
-export interface TronFamilyNetworkConfig {
+export interface FamilyNetworkConfig {
 	readonly id: string;
 	readonly chainReference: string;
-	readonly sources: readonly TronFamilySource[];
-	readonly assets: readonly TronFamilyAssetConfig[];
+	readonly sources: readonly FamilySource[];
+	readonly assets: readonly FamilyAssetConfig[];
 	readonly receivingAccount?: string;
 	readonly stallAfterSeconds?: number;
 	readonly requestBudget: RequestBudget;
 }
 
-export interface TronFamilyInput {
-	readonly networks: readonly TronFamilyNetworkConfig[];
+export interface FamilyInput {
+	readonly networks: readonly FamilyNetworkConfig[];
 	readonly fetchFn?: (
 		input: string | URL | Request,
 		init?: RequestInit,
@@ -54,9 +54,9 @@ export interface TronFamilyInput {
 	readonly sourcePoolOptions?: SourcePoolOptions;
 }
 
-export const tronCheckRequestCount = (assets: number): number => 6 + 6 * assets;
-export const TRON_SCAN_FIXED_REQUESTS = 4;
-export const TRON_SCAN_REQUESTS_PER_TRANSACTION = 2;
+export const checkRequestCount = (assets: number): number => 6 + 6 * assets;
+export const SCAN_FIXED_REQUESTS = 4;
+export const SCAN_REQUESTS_PER_TRANSACTION = 2;
 
 type Body = string | number | boolean | { readonly [key: string]: Body };
 
@@ -75,9 +75,7 @@ interface BlockMeta {
 
 const DEFAULT_MAX_SCAN_TRANSACTIONS = 200;
 const HISTORY_PAGE_LIMIT = 200;
-const TRANSFER_TOPIC = bytesToHex(
-	keccak256(new TextEncoder().encode("Transfer(address,address,uint256)")),
-);
+const TRANSFER_TOPIC = keccakText("Transfer(address,address,uint256)");
 const RATE_LIMIT_STATUSES = new Set([403, 429]);
 const RATE_LIMIT_BODY = /lack of computing resources/i;
 const HEX_WORD = /^[0-9a-f]{64}$/;
@@ -144,9 +142,15 @@ const executionFailed = (info: TransactionInfo): boolean =>
 	(info.receipt?.result !== undefined && info.receipt.result !== "SUCCESS");
 
 const addressWord = (address: string): string =>
-	tronAddressBody(address).padStart(64, "0");
+	addressBody(address).padStart(64, "0");
 
-export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
+export const createFamily = (input: FamilyInput): ChainFamily => {
+	for (const { sources } of input.networks) {
+		if (sources.some(({ apiKey }) => apiKey !== null && !validApiKey(apiKey)))
+			throw new TypeError(
+				"Expected a single Tron API key without spaces or line breaks.",
+			);
+	}
 	const baseFetch = input.fetchFn ?? globalThis.fetch;
 	const clockNow = input.now ?? (() => new Date());
 	const pacer = new SourcePool(
@@ -159,6 +163,8 @@ export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 	);
 	const maxScanTransactions =
 		input.maxScanTransactions ?? DEFAULT_MAX_SCAN_TRANSACTIONS;
+	if (!Number.isSafeInteger(maxScanTransactions) || maxScanTransactions < 1)
+		throw new RangeError("maxScanTransactions must be a positive integer.");
 
 	const networkEntries = new Map(
 		input.networks.map((config) => [
@@ -167,10 +173,7 @@ export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 				config,
 				assetById: new Map(config.assets.map((asset) => [asset.id, asset])),
 				assetByBody: new Map(
-					config.assets.map((asset) => [
-						tronAddressBody(asset.contract),
-						asset,
-					]),
+					config.assets.map((asset) => [addressBody(asset.contract), asset]),
 				),
 			},
 		]),
@@ -201,12 +204,15 @@ export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 		const { source } = target;
 		if (signal.aborted) throw new ProviderUnavailableError({ source });
 		await pacer.acquire(target.network, source, signal);
-		const headers = new Headers({ accept: "application/json" });
-		if (target.apiKey !== null) headers.set("TRON-PRO-API-KEY", target.apiKey);
-		if (body !== null) headers.set("content-type", "application/json");
+		if (signal.aborted) throw new ProviderUnavailableError({ source });
 		let response: Response;
 		try {
+			const headers = new Headers({ accept: "application/json" });
+			if (target.apiKey !== null)
+				headers.set("TRON-PRO-API-KEY", target.apiKey);
+			if (body !== null) headers.set("content-type", "application/json");
 			response = await baseFetch(`${target.url}${path}`, {
+				redirect: "error",
 				method: body === null ? "GET" : "POST",
 				headers,
 				body: body === null ? undefined : JSON.stringify(body),
@@ -215,6 +221,7 @@ export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 		} catch {
 			throw new ProviderUnavailableError({ source });
 		}
+		if (!response.ok) await discardResponse(response);
 		if (RATE_LIMIT_STATUSES.has(response.status)) {
 			throw rateLimited(source, response.headers.get("retry-after"));
 		}
@@ -241,19 +248,19 @@ export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 		target: Target,
 		signal: AbortSignal,
 		path: "/walletsolidity/getblock" | "/wallet/getblock",
-		idOrNum: bigint | null,
+		blockNumber: bigint | null,
 	): Promise<BlockMeta | null> => {
-		const raw = await request(
+		const blockResponse = await request(
 			target,
 			signal,
 			z.json(),
 			path,
-			idOrNum === null
+			blockNumber === null
 				? { detail: false }
-				: { id_or_num: idOrNum.toString(), detail: false },
+				: { id_or_num: blockNumber.toString(), detail: false },
 		);
-		if (emptyObjectSchema.safeParse(raw).success) return null;
-		const block = blockSchema.safeParse(raw);
+		if (emptyObjectSchema.safeParse(blockResponse).success) return null;
+		const block = blockSchema.safeParse(blockResponse);
 		const header = block.success ? block.data.block_header.raw_data : null;
 		const number = BigInt(header?.number ?? 0);
 		const timestamp = header?.timestamp ?? (number === 0n ? 0 : undefined);
@@ -275,10 +282,13 @@ export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 		target: Target,
 		signal: AbortSignal,
 		path: "/walletsolidity/getblock" | "/wallet/getblock",
-		idOrNum: bigint | null,
+		blockNumber: bigint | null,
 	): Promise<BlockMeta> => {
-		const block = await optionalBlock(target, signal, path, idOrNum);
-		if (block === null || (idOrNum !== null && block.number !== idOrNum)) {
+		const block = await optionalBlock(target, signal, path, blockNumber);
+		if (
+			block === null ||
+			(blockNumber !== null && block.number !== blockNumber)
+		) {
 			throw new ProviderUnavailableError({ source: target.source });
 		}
 		return block;
@@ -292,9 +302,11 @@ export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 			| "/wallet/gettransactioninfobyid",
 		txId: string,
 	): Promise<(TransactionInfo & { readonly blockNumber: number }) | null> => {
-		const raw = await request(target, signal, z.json(), path, { value: txId });
-		if (emptyObjectSchema.safeParse(raw).success) return null;
-		const info = transactionInfoSchema.safeParse(raw);
+		const transactionResponse = await request(target, signal, z.json(), path, {
+			value: txId,
+		});
+		if (emptyObjectSchema.safeParse(transactionResponse).success) return null;
+		const info = transactionInfoSchema.safeParse(transactionResponse);
 		if (
 			!info.success ||
 			info.data.blockNumber === undefined ||
@@ -307,7 +319,7 @@ export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 
 	const transfersIn = (
 		networkId: string,
-		assetByBody: ReadonlyMap<string, TronFamilyAssetConfig>,
+		assetByBody: ReadonlyMap<string, FamilyAssetConfig>,
 		info: TransactionInfo,
 		txId: string,
 		block: BlockMeta,
@@ -328,8 +340,8 @@ export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 			) {
 				continue;
 			}
-			const from = tronAddressFromBody(fromWord!.slice(24));
-			const to = tronAddressFromBody(toWord!.slice(24));
+			const from = addressFromBody(fromWord!.slice(24));
+			const to = addressFromBody(toWord!.slice(24));
 			const amount = BigInt(`0x${data}`);
 			if (from === null || to === null || amount === 0n) continue;
 			transfers.push({
@@ -381,6 +393,7 @@ export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 	) => {
 		const seen = new Set<string>();
 		const candidates: { readonly txId: string; readonly time: number }[] = [];
+		const cursors = new Set<string>();
 		let fingerprint: string | null = null;
 		for (;;) {
 			const page: z.infer<typeof historySchema> = await request(
@@ -398,7 +411,7 @@ export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 				null,
 			);
 			for (const item of page.data) {
-				const txId = canonicalTronTransaction(item.transaction_id);
+				const txId = canonicalTransaction(item.transaction_id);
 				if (txId === null) {
 					throw new ProviderUnavailableError({ source: target.source });
 				}
@@ -417,6 +430,9 @@ export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 			) {
 				break;
 			}
+			if (!fingerprint || cursors.has(fingerprint))
+				throw new ProviderUnavailableError({ source: target.source });
+			cursors.add(fingerprint);
 		}
 		return candidates;
 	};
@@ -473,11 +489,7 @@ export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 				id: config.id,
 				sources: config.sources.length,
 			})),
-		canonicalAddress: (_network, value) => canonicalTronAddress(value),
-		addressBody: (_network, canonical) => canonical.slice(1),
-		destinationProblem: (_network, value) => tronDestinationProblem(value),
-		canonicalTransaction: (_network, value) => canonicalTronTransaction(value),
-		simulatedAccount: tronSimulatedAccount,
+		...identity,
 		describePayment: ({ network, asset, recipient, amount }) => ({
 			type: "send_transfer",
 			network,
@@ -575,7 +587,7 @@ export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 				return fetched;
 			};
 			const singleAsset = new Map([
-				[tronAddressBody(assetConfig.contract), assetConfig],
+				[addressBody(assetConfig.contract), assetConfig],
 			]);
 			const transfers: ObservedTransfer[] = [];
 			let lastBlock = upToBlock;
@@ -621,7 +633,7 @@ export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 		},
 		lookup: async ({ network, txId, source }, signal) => {
 			const { entry, target } = requireEntry(network, source);
-			const canonical = canonicalTronTransaction(txId);
+			const canonical = canonicalTransaction(txId);
 			if (canonical === null) return { status: "not_found" };
 			const solid = await transactionInfo(
 				target,
@@ -680,8 +692,7 @@ export const createTronFamily = (input: TronFamilyInput): ChainFamily => {
 			const prefix = `source_${source}`;
 
 			const genesis = await blockAt(target, signal, solid, 0n);
-			const sameChain =
-				tronChainReference(genesis.id) === config.chainReference;
+			const sameChain = chainReference(genesis.id) === config.chainReference;
 			results.push({
 				id: `${prefix}_chain_reference`,
 				status: sameChain ? "pass" : "fail",

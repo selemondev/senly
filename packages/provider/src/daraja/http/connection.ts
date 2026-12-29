@@ -1,39 +1,36 @@
-import { getEnvVar, isProductionEnv } from "@senly/std-env";
+import { isProductionEnv } from "@senly/std-env";
 
 import type { ProviderMode, ResolvedConfig } from "../../index";
-import { createDarajaClient } from "../client";
-import { b2cFields, darajaConfig } from "../configuration/environment";
-import type { DarajaClient } from "../contracts";
+import { b2cFields, configFields } from "../configuration/environment";
+import { normalizeShortCode } from "../protocol/phone";
 import {
-	type DarajaInitiator,
-	type DarajaSettings,
+	type InitiatorCredentials,
+	type ConnectionSettings,
 	isValidCallbackSourceIpList,
 	localSandboxUrl,
-	normalizeShortCode,
 	parseCallbackSourceIps,
 	SANDBOX_PASS_KEY,
 	SANDBOX_SHORT_CODE,
 	TILL_NUMBER,
-} from "../protocol";
-import { createDarajaTransport } from "./transport";
+} from "../protocol/settings";
+import { createClient, type PaymentClient } from "./client";
+import { openTransport } from "./transport";
 
-export { darajaConfig };
-
-export interface DarajaOperation<Method extends keyof DarajaClient> {
-	client: Pick<DarajaClient, Method>;
+export interface OperationContext<Method extends keyof PaymentClient> {
+	client: Pick<PaymentClient, Method>;
 	account: string;
 	secret: string;
 	scope: string;
 	sourceIps: readonly string[];
-	sendFailure: ReturnType<typeof openDarajaClient>["sendFailure"];
+	sendFailure: ReturnType<typeof openConnection>["sendFailure"];
 }
 
-function initiator(
+function readInitiatorCredentials(
 	prefix: "DARAJA_" | "DARAJA_B2C_",
 	name?: string,
 	password?: string,
 	securityCredential?: string,
-): DarajaInitiator | undefined {
+): InitiatorCredentials | undefined {
 	if (!name && !password && !securityCredential) return;
 	if (!name || !!password === !!securityCredential)
 		throw new TypeError(
@@ -47,41 +44,53 @@ function initiator(
 }
 
 function paybillMode(enabled?: string, verification?: string) {
-	const c2b = enabled?.trim();
-	const check = verification?.trim();
-	if (c2b && c2b !== "true" && c2b !== "false")
+	const c2bEnabled = enabled?.trim();
+	const verificationMode = verification?.trim();
+	if (c2bEnabled && c2bEnabled !== "true" && c2bEnabled !== "false")
 		throw new TypeError("Set DARAJA_C2B_ENABLED to true or false.");
-	if (check && (check !== "pull" || c2b !== "true"))
+	if (
+		verificationMode &&
+		(verificationMode !== "pull" || c2bEnabled !== "true")
+	)
 		throw new TypeError(
 			"Use DARAJA_C2B_VERIFICATION=pull with DARAJA_C2B_ENABLED=true.",
 		);
-	if (c2b === "true") return check === "pull" ? "pull" : "seen";
+	if (c2bEnabled === "true")
+		return verificationMode === "pull" ? "pull" : "seen";
 }
 export function requiresHttps(read: (name: string) => string | undefined) {
 	return (
-		!localSandboxUrl(read(darajaConfig.apiUrl.name)) ||
+		!localSandboxUrl(read(configFields.apiUrl.name)) ||
 		isProductionEnv() ||
-		read("DARAJA_ENVIRONMENT") === "production"
+		read(configFields.environment.name)?.trim() === "production"
 	);
 }
 
-export function openDarajaClient(
-	config: ResolvedConfig<typeof darajaConfig>,
+export function openConnection(
+	config: ResolvedConfig<typeof configFields>,
 	mode: ProviderMode,
-	url: URL,
+	callbackUrl: URL,
 ) {
 	const apiUrl = localSandboxUrl(config.apiUrl);
+	const environment = config.environment?.trim();
 	if (
 		config.apiUrl &&
 		(!apiUrl ||
 			mode !== "test" ||
 			isProductionEnv() ||
-			getEnvVar("DARAJA_ENVIRONMENT") === "production")
+			environment === "production")
 	)
 		throw new TypeError(
 			"DARAJA_API_URL requires a local sandbox in test mode outside production.",
 		);
-	if (!apiUrl && url.protocol !== "https:")
+	if (
+		environment &&
+		environment !== (mode === "test" ? "sandbox" : "production")
+	)
+		throw new TypeError(
+			"Set DARAJA_ENVIRONMENT to sandbox in test mode or production in live mode.",
+		);
+	if (!apiUrl && callbackUrl.protocol !== "https:")
 		throw new TypeError("Daraja requires an HTTPS callback URL.");
 	const businessShortCode = normalizeShortCode(config.businessShortCode);
 	if (
@@ -92,35 +101,35 @@ export function openDarajaClient(
 		throw new TypeError(
 			"Daraja sandbox credentials cannot be used in live mode.",
 		);
-	const type = config.transactionType?.trim() ?? "paybill";
+	const transactionType = config.transactionType?.trim() ?? "paybill";
 	const tillNumber = config.tillNumber?.trim() ?? "";
-	if (type === "till" && !TILL_NUMBER.test(tillNumber))
+	if (transactionType === "till" && !TILL_NUMBER.test(tillNumber))
 		throw new TypeError("Expected a 5 to 10 digit DARAJA_TILL_NUMBER.");
 	const callbackSourceIps = [
 		...parseCallbackSourceIps(config.callbackSourceIps),
 	];
 	if (!isValidCallbackSourceIpList(callbackSourceIps))
 		throw new TypeError("Invalid DARAJA_CALLBACK_SOURCE_IPS.");
-	if (type !== "paybill" && type !== "till")
+	if (transactionType !== "paybill" && transactionType !== "till")
 		throw new TypeError("Expected a paybill or till.");
-	if (type === "paybill" && config.tillNumber)
+	if (transactionType === "paybill" && config.tillNumber)
 		throw new TypeError(
 			"Set DARAJA_TRANSACTION_TYPE to till to use a till number.",
 		);
 	const paybill = paybillMode(config.c2bEnabled, config.c2bVerification);
-	if (paybill && type !== "paybill")
+	if (paybill && transactionType !== "paybill")
 		throw new TypeError("DARAJA_C2B_ENABLED requires a paybill account.");
 	if (apiUrl) callbackSourceIps.push("127.0.0.1", "::1");
-	const settings: DarajaSettings = {
+	const settings: ConnectionSettings = {
 		apiUrl,
 		environment: mode === "test" ? "sandbox" : "production",
 		stkTarget:
-			type === "till"
+			transactionType === "till"
 				? {
-						transactionType: type,
+						transactionType,
 						tillNumber,
 					}
-				: { transactionType: type },
+				: { transactionType },
 		callbackSourceIps,
 		callbackTokenSecret: config.callbackTokenSecret,
 		collect: {
@@ -130,29 +139,34 @@ export function openDarajaClient(
 			passKey: config.passKey,
 		},
 	};
-	const primary = initiator(
+	const primaryInitiator = readInitiatorCredentials(
 		"DARAJA_",
 		config.initiatorName,
 		config.initiatorPassword,
 		config.securityCredential,
 	);
-	if (primary) {
-		settings.refund = { initiator: primary };
-		settings.balance = { initiator: primary };
+	if (primaryInitiator) {
+		settings.refund = { initiator: primaryInitiator };
+		settings.balance = { initiator: primaryInitiator };
 	}
-	const b2c = initiator(
+	const payoutCredentials = readInitiatorCredentials(
 		"DARAJA_B2C_",
 		config.b2cInitiatorName,
 		config.b2cInitiatorPassword,
 		config.b2cSecurityCredential,
 	);
 	const { b2cConsumerKey, b2cConsumerSecret, b2cShortCode } = config;
-	if (b2c || b2cConsumerKey || b2cConsumerSecret || b2cShortCode) {
+	if (
+		payoutCredentials ||
+		b2cConsumerKey ||
+		b2cConsumerSecret ||
+		b2cShortCode
+	) {
 		if (!!b2cConsumerKey !== !!b2cConsumerSecret)
 			throw new TypeError(
 				"Set DARAJA_B2C_CONSUMER_KEY and DARAJA_B2C_CONSUMER_SECRET together.",
 			);
-		const payoutInitiator = b2c ?? primary;
+		const payoutInitiator = payoutCredentials ?? primaryInitiator;
 		if (!payoutInitiator)
 			throw new TypeError(
 				"Set the Daraja initiator name and credentials for payouts.",
@@ -173,31 +187,43 @@ export function openDarajaClient(
 		settings.stkTarget.transactionType === "till"
 			? businessShortCode + ":till:" + settings.stkTarget.tillNumber
 			: businessShortCode;
-	const unsent = new WeakSet<object>();
+	const unsentRequestErrors = new WeakSet<object>();
 	function markRequestNotSent(cause: unknown) {
-		if (cause instanceof Object) unsent.add(cause);
+		if (cause instanceof Object) unsentRequestErrors.add(cause);
 	}
 	function sendFailure(cause: unknown) {
-		return cause instanceof Object && unsent.has(cause)
+		return cause instanceof Object && unsentRequestErrors.has(cause)
 			? ({ type: "not_sent", reason: "request_not_sent" } as const)
 			: ({ type: "outcome_unknown" } as const);
 	}
-	const client = createDarajaClient({
+	const { request, checkCredentials } = openTransport(
+		settings,
+		markRequestNotSent,
+	);
+	const client = createClient({
 		settings: () => settings,
-		callbackURL: () => url.href,
-		publicBaseURL: () => url.origin,
-		request: createDarajaTransport(settings, markRequestNotSent),
+		callbackURL: () => callbackUrl.href,
+		publicBaseURL: () => callbackUrl.origin,
+		request,
 		markRequestNotSent,
 		now: () => new Date(),
 	});
 
-	return { client, account, settings, sendFailure, callbackSourceIps, paybill };
+	return {
+		client,
+		account,
+		settings,
+		checkCredentials,
+		sendFailure,
+		callbackSourceIps,
+		paybill,
+	};
 }
 
 export function enabledCallbacks(read: (name: string) => string | undefined) {
-	const c2b = paybillMode(
-		read(darajaConfig.c2bEnabled.name),
-		read(darajaConfig.c2bVerification.name),
+	const c2bEnabled = paybillMode(
+		read(configFields.c2bEnabled.name),
+		read(configFields.c2bVerification.name),
 	);
 	const payout = Object.values(b2cFields).some((field) =>
 		read(field.name)?.trim(),
@@ -206,9 +232,9 @@ export function enabledCallbacks(read: (name: string) => string | undefined) {
 		"stk",
 		"reversal",
 		...(payout ? (["payout"] as const) : []),
-		...(payout || read(darajaConfig.initiatorName.name)?.trim()
+		...(payout || read(configFields.initiatorName.name)?.trim()
 			? (["balance"] as const)
 			: []),
-		...(c2b ? (["c2bValidation", "c2bConfirmation"] as const) : []),
+		...(c2bEnabled ? (["c2bValidation", "c2bConfirmation"] as const) : []),
 	] as const;
 }

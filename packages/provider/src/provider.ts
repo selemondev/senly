@@ -9,7 +9,7 @@ import type {
 	CallbackRoutes,
 } from "./callbacks/routes";
 import {
-	assertProviderKey,
+	validateProviderKey,
 	defineCallback,
 	providerCallbackRoutes,
 } from "./callbacks/routes";
@@ -360,7 +360,7 @@ function selectMethods(
 		);
 	const active: Record<string, PaymentMethod> = Object.create(null);
 	for (const id of selected) {
-		assertProviderKey(id);
+		validateProviderKey(id);
 		const method = Object.hasOwn(methods, id) && methods[id];
 		if (!method) throw new TypeError(`Unknown payment channel "${id}".`);
 		const simulation = validatePaymentMethod(method);
@@ -436,7 +436,7 @@ export function definePaymentProvider<
 	const { id, name, version, requiresHttps = false } = definition;
 	const needsHttps = (read: ProviderConnection["readEnv"] = getEnvVar) =>
 		requiresHttps instanceof Function ? requiresHttps(read) : requiresHttps;
-	assertProviderKey(id);
+	validateProviderKey(id);
 	if (version !== 1 || !isText(name))
 		throw new TypeError("Expected a provider name and contract version 1.");
 	const methods = selectMethods(

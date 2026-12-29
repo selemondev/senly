@@ -1,4 +1,4 @@
-export const DarajaCallbackType = {
+export const CallbackType = {
 	STK: "stk",
 	TRANSACTION_STATUS: "transaction_status",
 	TRANSACTION_STATUS_TIMEOUT: "transaction_status_timeout",
@@ -11,25 +11,22 @@ export const DarajaCallbackType = {
 	UNKNOWN: "unknown",
 } as const;
 
-export type DarajaCallbackType =
-	(typeof DarajaCallbackType)[keyof typeof DarajaCallbackType];
+export type CallbackType = (typeof CallbackType)[keyof typeof CallbackType];
 
-export { DarajaCallbackType as DarajaCallbackKind };
-
-export const DARAJA_SOURCE_IP_HELP_URL =
+export const SOURCE_IP_HELP_URL =
 	"https://senly.dev/docs/mpesa-callbacks#proxy-only-access";
 
 export const PAYMENT_INTENT_CALLBACK_PATH = "payment_intents/callback";
 export const C2B_CONFIRMATION_PATH = "providers/daraja/c2b/confirmation";
 export const C2B_VALIDATION_PATH = "providers/daraja/c2b/validation";
 
-export const DARAJA_CALLBACK_PATHS = [
+export const CALLBACK_PATHS = [
 	PAYMENT_INTENT_CALLBACK_PATH,
 	C2B_CONFIRMATION_PATH,
 	C2B_VALIDATION_PATH,
 ] as const;
 
-export const resolveDarajaPathUrl = (
+export const resolveCallbackUrl = (
 	path: string,
 	baseUrl?: string,
 	explicitUrl?: string,
@@ -58,12 +55,12 @@ export const resolveC2BUrls = (
 	},
 ) => {
 	return {
-		confirmation_url: resolveDarajaPathUrl(
+		confirmation_url: resolveCallbackUrl(
 			C2B_CONFIRMATION_PATH,
 			baseUrl,
 			input?.confirmation_url,
 		),
-		validation_url: resolveDarajaPathUrl(
+		validation_url: resolveCallbackUrl(
 			C2B_VALIDATION_PATH,
 			baseUrl,
 			input?.validation_url,
@@ -79,12 +76,12 @@ export const resolveTransactionStatusUrls = (
 	},
 ) => {
 	return {
-		result_url: resolveDarajaPathUrl(
+		result_url: resolveCallbackUrl(
 			PAYMENT_INTENT_CALLBACK_PATH,
 			baseUrl,
 			input?.result_url,
 		),
-		timeout_url: resolveDarajaPathUrl(
+		timeout_url: resolveCallbackUrl(
 			PAYMENT_INTENT_CALLBACK_PATH,
 			baseUrl,
 			input?.timeout_url,
@@ -94,7 +91,7 @@ export const resolveTransactionStatusUrls = (
 
 export const resolveReversalUrls = resolveTransactionStatusUrls;
 
-export const DARAJA_CALLBACK_IPS: ReadonlySet<string> = new Set([
+export const CALLBACK_IPS: ReadonlySet<string> = new Set([
 	"196.201.214.200",
 	"196.201.214.206",
 	"196.201.213.114",
@@ -122,19 +119,37 @@ const unmapIPv4 = (ip: string): string => {
 	return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
 };
 
-export const isAllowedDarajaCallbackIp = (
+export const isAllowedCallbackIp = (
 	ip: string,
 	extraIps: readonly string[] = [],
 ): boolean => {
 	const address = unmapIPv4(ip.trim());
-	return DARAJA_CALLBACK_IPS.has(address) || extraIps.includes(address);
+	return CALLBACK_IPS.has(address) || extraIps.includes(address);
 };
 
-export function darajaRelayPolicy(extra: readonly string[]) {
+export function createRelayPolicy(additionalSourceIps: readonly string[]) {
 	return {
 		delivery: "queue" as const,
-		allowedIps: [...new Set([...DARAJA_CALLBACK_IPS, ...extra])],
+		allowedIps: [...new Set([...CALLBACK_IPS, ...additionalSourceIps])],
 		responseBody: JSON.stringify({ ResultCode: 0, ResultDesc: "Accepted" }),
 		label: "Daraja",
 	};
 }
+
+export const RECEIPT_NUMBER_PATTERN = /^[A-Z0-9]{10}$/;
+export const STK_FINAL_FAILURE_CODES: ReadonlySet<string> = new Set([
+	"1",
+	"2",
+	"3",
+	"4",
+	"8",
+	"17",
+	"1019",
+	"1025",
+	"1032",
+	"1037",
+	"2001",
+	"2028",
+	"8006",
+	"SFC_IC0003",
+]);

@@ -1,4 +1,4 @@
-import { decodeBase58 } from "./address";
+import { decodeFixedBase58 } from "../primitives/base58";
 
 export const SOLANA_LOCAL_NETWORK_ID = "solana:localnet" as const;
 export const SOLANA_LOCAL_NETWORK_SLUG = "solana_local" as const;
@@ -30,9 +30,9 @@ export interface SolanaAccountFile {
 }
 
 const addressBytes = (address: string): Uint8Array => {
-	const bytes = decodeBase58(address);
-	if (bytes === null || bytes.length !== 32) {
-		throw new Error(`${address} is not a Solana address`);
+	const bytes = decodeFixedBase58(address, 32);
+	if (bytes === null) {
+		throw new Error("Expected a 32-byte Solana address.");
 	}
 	return bytes;
 };

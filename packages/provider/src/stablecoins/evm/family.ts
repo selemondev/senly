@@ -10,19 +10,13 @@ import type {
 	PaymentInstructions,
 } from "../contract";
 import { PAYMENT_NETWORK_STALLED } from "../contract";
-import { classifyTransportError } from "../errors";
+import { sourceUnavailable } from "../errors";
 import {
 	DEFAULT_STALL_AFTER_SECONDS,
 	HISTORY_PROBE_DEPTH_BLOCKS,
 } from "../networks/thresholds";
-import {
-	canonicalEvmAddress,
-	canonicalEvmTransaction,
-	evmAddressBody,
-	evmDestinationProblem,
-	evmSimulatedAccount,
-} from "./address";
-import { bytesToHex, keccak256 } from "./keccak";
+import { keccakText } from "../primitives/keccak";
+import { identity, canonicalAddress, canonicalTransaction } from "./address";
 import type {
 	HexString,
 	ViemBlock,
@@ -31,7 +25,7 @@ import type {
 	ViemRawLog,
 } from "./viem-types";
 
-export interface EvmFamilyAssetConfig {
+export interface FamilyAssetConfig {
 	readonly id: string;
 	readonly canonicalAddress: string;
 	readonly symbol?: "USDC" | "USDT";
@@ -44,19 +38,19 @@ export interface EvmFamilyAssetConfig {
 	};
 }
 
-export interface EvmFamilyNetworkConfig {
+export interface FamilyNetworkConfig {
 	readonly id: string;
 	readonly chainId: number;
 	readonly rpcUrls: readonly string[];
-	readonly assets: readonly EvmFamilyAssetConfig[];
+	readonly assets: readonly FamilyAssetConfig[];
 	readonly receivingAccount?: string;
 	readonly stallAfterSeconds?: number;
 	readonly local?: boolean;
 }
 
-export interface EvmFamilyInput {
+export interface FamilyInput {
 	readonly viem: ViemModule;
-	readonly networks: readonly EvmFamilyNetworkConfig[];
+	readonly networks: readonly FamilyNetworkConfig[];
 	readonly fetchFn?: (
 		input: string | URL | Request,
 		init?: RequestInit,
@@ -176,14 +170,11 @@ const encodeAddressCall = (selector: string, address: string): HexString => {
 	return toHex(`${selector}${cleaned}`);
 };
 
-const keccakText = (text: string): string =>
-	bytesToHex(keccak256(new TextEncoder().encode(text)));
-
 const AUTHORIZATION_USED_TOPIC = `0x${keccakText("AuthorizationUsed(address,bytes32)")}`;
 const SELECTOR_AUTHORIZATION_STATE = `0x${keccakText("authorizationState(address,bytes32)").slice(0, 8)}`;
 const NONCE_PATTERN = /^0x[0-9a-f]{64}$/;
 
-const isX402Amount = (asset: EvmFamilyAssetConfig, amount: bigint): boolean =>
+const isX402Amount = (asset: FamilyAssetConfig, amount: bigint): boolean =>
 	asset.x402 !== undefined &&
 	asset.decimals !== undefined &&
 	amount >= asset.x402.min &&
@@ -191,7 +182,7 @@ const isX402Amount = (asset: EvmFamilyAssetConfig, amount: bigint): boolean =>
 	amount % 10n ** BigInt(asset.decimals - 2) === 0n;
 
 const authorizationNonceFor = (
-	asset: EvmFamilyAssetConfig,
+	asset: FamilyAssetConfig,
 	transfer: { readonly from: string; readonly logIndex: number },
 	logs: readonly ViemRawLog[],
 ): string | undefined => {
@@ -249,20 +240,6 @@ const decodeAbiString = (data: HexString | undefined): string | null => {
 	}
 };
 
-const unavailableFor = (
-	cause: unknown,
-	source: number,
-): ProviderUnavailableError => {
-	const classified = classifyTransportError(cause, Date.now());
-	if (classified.rateLimited) {
-		return new ProviderUnavailableError({
-			source,
-			retryAfterMs: classified.retryAfterMs ?? 0,
-		});
-	}
-	return new ProviderUnavailableError({ source });
-};
-
 interface BlockMeta {
 	readonly number: bigint;
 	readonly hash: string;
@@ -288,9 +265,11 @@ const combineSignals = (
 	return active ?? existing ?? undefined;
 };
 
-export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
+export const createFamily = (input: FamilyInput): ChainFamily => {
 	const { viem } = input;
 	const maxBlockRange = input.maxBlockRange ?? DEFAULT_MAX_BLOCK_RANGE;
+	if (!z.bigint().positive().safeParse(maxBlockRange).success)
+		throw new RangeError("maxBlockRange must be a positive bigint.");
 	const clockNow = input.now ?? (() => new Date());
 	const observedUsdcImplementation = new Map<string, string>();
 	const transferEvent = viem.parseAbiItem(ERC20_TRANSFER_SIGNATURE);
@@ -310,16 +289,16 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 			throw new ProviderUnavailableError({ source: active.source });
 		}
 		const signal = combineSignals(active?.signal, init?.signal);
-		return baseFetch(resource, signal ? { ...init, signal } : init);
+		return baseFetch(resource, { ...init, redirect: "error", signal });
 	};
 
 	const networkEntries = new Map<
 		string,
 		{
-			readonly config: EvmFamilyNetworkConfig;
+			readonly config: FamilyNetworkConfig;
 			readonly clients: readonly ViemPublicClient[];
-			readonly assetById: ReadonlyMap<string, EvmFamilyAssetConfig>;
-			readonly assetByAddress: ReadonlyMap<string, EvmFamilyAssetConfig>;
+			readonly assetById: ReadonlyMap<string, FamilyAssetConfig>;
+			readonly assetByAddress: ReadonlyMap<string, FamilyAssetConfig>;
 		}
 	>();
 
@@ -381,13 +360,13 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 			return await signalStore.run({ signal, source }, run);
 		} catch (error) {
 			if (error instanceof ProviderUnavailableError) throw error;
-			throw unavailableFor(error, source);
+			throw sourceUnavailable(error, source);
 		}
 	};
 
 	const decodeReceiptLogs = (
 		networkId: string,
-		assetByAddress: ReadonlyMap<string, EvmFamilyAssetConfig>,
+		assetByAddress: ReadonlyMap<string, FamilyAssetConfig>,
 		logs: readonly ViemRawLog[],
 		blockRef: bigint,
 		blockId: string,
@@ -453,7 +432,7 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 		source: number,
 		signal: AbortSignal,
 		networkId: string,
-		asset: EvmFamilyAssetConfig,
+		asset: FamilyAssetConfig,
 		logs: readonly {
 			readonly blockNumber: bigint | null;
 			readonly blockHash: HexString | null;
@@ -547,11 +526,7 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 				id: config.id,
 				sources: config.rpcUrls.length,
 			})),
-		canonicalAddress: (_network, value) => canonicalEvmAddress(value),
-		addressBody: (_network, canonical) => evmAddressBody(canonical),
-		destinationProblem: (_network, value) => evmDestinationProblem(value),
-		canonicalTransaction: (_network, value) => canonicalEvmTransaction(value),
-		simulatedAccount: evmSimulatedAccount,
+		...identity,
 		describePayment: ({
 			network,
 			asset,
@@ -694,7 +669,7 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 		},
 		lookup: async ({ network, txId, source }, signal) => {
 			const { entry, client } = requireClient(network, source);
-			const canonical = canonicalEvmTransaction(txId);
+			const canonical = canonicalTransaction(txId);
 			if (canonical === null) {
 				return { status: "not_found" };
 			}
@@ -712,7 +687,7 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 					return { status: "not_found" };
 				}
 				if (error instanceof ProviderUnavailableError) throw error;
-				throw unavailableFor(error, source);
+				throw sourceUnavailable(error, source);
 			}
 			if (receipt.status === "reverted") {
 				return { status: "reverted" };
@@ -791,7 +766,7 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 				} else if (error instanceof ProviderUnavailableError) {
 					throw error;
 				} else {
-					throw unavailableFor(error, source);
+					throw sourceUnavailable(error, source);
 				}
 			}
 
@@ -847,7 +822,7 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 					} else if (error instanceof ProviderUnavailableError) {
 						throw error;
 					} else {
-						throw unavailableFor(error, source);
+						throw sourceUnavailable(error, source);
 					}
 				}
 			}
@@ -914,7 +889,7 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 						return { ok: false };
 					}
 					if (error instanceof ProviderUnavailableError) throw error;
-					throw unavailableFor(error, source);
+					throw sourceUnavailable(error, source);
 				}
 			};
 
@@ -1109,7 +1084,7 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 				} catch (error) {
 					if (isContractRevertError(error)) return undefined;
 					if (error instanceof ProviderUnavailableError) throw error;
-					throw unavailableFor(error, source);
+					throw sourceUnavailable(error, source);
 				}
 			};
 			const results: DoctorResult[] = [];
@@ -1137,7 +1112,7 @@ export const createEvmFamily = (input: EvmFamilyInput): ChainFamily => {
 			const { entry, client } = requireClient(network, source);
 			const assetConfig = entry.assetById.get(asset);
 			const call = client.call;
-			const authorizerAddress = canonicalEvmAddress(authorizer);
+			const authorizerAddress = canonicalAddress(authorizer);
 			const nonceHex = nonce.toLowerCase();
 			if (
 				assetConfig?.x402 === undefined ||

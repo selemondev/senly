@@ -4,12 +4,13 @@ import type { ProviderFact, ProviderFunding, StartResult } from "../../index";
 import { createEvidence } from "../callbacks/evidence";
 import { resultCallback } from "../callbacks/result";
 import { parseAccountBalanceResult } from "../contracts";
-import type { DarajaOperation } from "../http/connection";
-import { type DarajaApp, formatDarajaTimestamp } from "../protocol";
+import type { OperationContext } from "../http/connection";
 import type { ParsedB2CResult } from "../protocol/messages";
+import { type Application } from "../protocol/settings";
+import { formatTimestamp } from "../protocol/time";
 
-const UTILITY = "Utility Account";
-const WORKING = "Working Account";
+const UTILITY_ACCOUNT = "Utility Account";
+const WORKING_ACCOUNT = "Working Account";
 const maxAgeMs = 15 * 60_000;
 export function fundingFor(
 	refund: boolean,
@@ -18,8 +19,10 @@ export function fundingFor(
 ): ProviderFunding | undefined {
 	if (!refund && !payout) return;
 	return {
-		...(refund && { refund: { name: till ? WORKING : UTILITY, maxAgeMs } }),
-		...(payout && { payout: { name: UTILITY, maxAgeMs } }),
+		...(refund && {
+			refund: { name: till ? WORKING_ACCOUNT : UTILITY_ACCOUNT, maxAgeMs },
+		}),
+		...(payout && { payout: { name: UTILITY_ACCOUNT, maxAgeMs } }),
 	};
 }
 export function payoutBalanceFacts(
@@ -29,8 +32,8 @@ export function payoutBalanceFacts(
 	if (!payment.success || payment.completed_at === undefined) return [];
 	const asOf = new Date(payment.completed_at);
 	const balances = [
-		[UTILITY, payment.utility_account_funds],
-		[WORKING, payment.working_account_funds],
+		[UTILITY_ACCOUNT, payment.utility_account_funds],
+		[WORKING_ACCOUNT, payment.working_account_funds],
 		["Charges Paid Account", payment.charges_paid_account_funds],
 	] as const;
 	return balances.flatMap(([name, amount]) =>
@@ -48,69 +51,84 @@ export function payoutBalanceFacts(
 	);
 }
 export function createBalance(
-	input: DarajaOperation<"accountBalance"> & { url?: string; app?: DarajaApp },
+	input: OperationContext<"accountBalance"> & {
+		url?: string;
+		app?: Application;
+	},
 ) {
 	const { account, app, url, client } = input;
-	const proof = createEvidence(input, "daraja-balance-v1", z.never());
-	const correlation = (
+	const callbackEvidence = createEvidence(
+		input,
+		"daraja-balance-v1",
+		z.never(),
+	);
+	const balanceRequestDigest = (
 		reference: string,
 		originator: string,
 		conversation: string,
 	) =>
-		proof.digest(
+		callbackEvidence.digest(
 			"balance-request",
 			JSON.stringify([app, reference, originator, conversation]),
 		);
-	const result = resultCallback(!!url, proof, (parsed, reference) => {
-		if (String(parsed.Result.ResultCode) !== "0") return "failed";
-		const report = parseAccountBalanceResult(parsed);
-		const { AccountBalance, BOCompletedTime } = report.result_parameters;
-		if (
-			!AccountBalance ||
-			!BOCompletedTime ||
-			report.completed_at === undefined ||
-			formatDarajaTimestamp(report.completed_at) !== BOCompletedTime ||
-			report.accounts.length !== AccountBalance.split("&").length
-		)
-			return null;
-		const asOf = new Date(report.completed_at);
-		const keys = new Set<string>();
-		const facts = report.accounts.map(({ name, currency, available }) => {
-			keys.add(JSON.stringify([name, currency]));
+	const result = resultCallback(
+		!!url,
+		callbackEvidence,
+		(parsed, reference) => {
+			if (String(parsed.Result.ResultCode) !== "0") return "failed";
+			const report = parseAccountBalanceResult(parsed);
+			const { AccountBalance, BOCompletedTime } = report.result_parameters;
+			if (
+				!AccountBalance ||
+				!BOCompletedTime ||
+				report.completed_at === undefined ||
+				formatTimestamp(report.completed_at) !== BOCompletedTime ||
+				report.accounts.length !== AccountBalance.split("&").length
+			)
+				return null;
+			const asOf = new Date(report.completed_at);
+			const accountCurrencyPairs = new Set<string>();
+			const facts = report.accounts.map(({ name, currency, available }) => {
+				accountCurrencyPairs.add(JSON.stringify([name, currency]));
+				return {
+					type: "balance" as const,
+					account,
+					name,
+					asOf,
+					money: { amount: available, currency },
+				};
+			});
+			if (accountCurrencyPairs.size !== facts.length) return null;
+			const evidence = balanceRequestDigest(
+				reference,
+				report.originator_conversation_id,
+				report.conversation_id,
+			);
 			return {
-				type: "balance" as const,
-				account,
-				name,
-				asOf,
-				money: { amount: available, currency },
+				eventId: callbackEvidence.digest("event", evidence),
+				evidence,
+				facts,
 			};
-		});
-		if (keys.size !== facts.length) return null;
-		const evidence = correlation(
-			reference,
-			report.originator_conversation_id,
-			report.conversation_id,
-		);
-		return { eventId: proof.digest("event", evidence), evidence, facts };
-	});
+		},
+	);
 	async function balance(
 		{ reference }: { reference: string },
 		signal: AbortSignal,
 	): Promise<StartResult<{ reference: string; evidence: string }>> {
 		if (!url || !app) return { type: "not_sent", reason: "request_not_sent" };
 		try {
-			const ack = await client.accountBalance(
+			const acknowledgement = await client.accountBalance(
 				{ app, ...result.urls(url, reference) },
 				{ signal },
 			);
 			return {
 				type: "started",
-				reference: ack.OriginatorConversationID,
-				providerReference: ack.ConversationID,
-				evidence: correlation(
+				reference: acknowledgement.OriginatorConversationID,
+				providerReference: acknowledgement.ConversationID,
+				evidence: balanceRequestDigest(
 					reference,
-					ack.OriginatorConversationID,
-					ack.ConversationID,
+					acknowledgement.OriginatorConversationID,
+					acknowledgement.ConversationID,
 				),
 			};
 		} catch (error) {

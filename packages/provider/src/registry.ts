@@ -1,7 +1,10 @@
 import { isCurrency } from "@senly/shared";
 
 import { createDispatcher } from "./callbacks/dispatch";
-import { assertProviderKey, providerCallbackRoutes } from "./callbacks/routes";
+import {
+	validateProviderKey,
+	providerCallbackRoutes,
+} from "./callbacks/routes";
 import type { ProviderMode } from "./contract";
 import { indexOptions } from "./options";
 import type { Registration } from "./payments/binding";
@@ -53,10 +56,10 @@ function registrationsFor(
 		...Object.entries(retired),
 	];
 	for (const [key, definition] of registrations) {
-		assertProviderKey(key);
+		validateProviderKey(key);
 		if (Object.hasOwn(providers, key) && Object.hasOwn(retired, key))
 			throw new TypeError("Duplicate provider registration: " + key);
-		assertProviderKey(definition.id);
+		validateProviderKey(definition.id);
 	}
 	const indexed = indexOptions(
 		Object.entries(providers).map(([key, { name, methods, checkout }]) => ({
@@ -175,7 +178,7 @@ export async function createProviderRegistry({
 					!provider.payoutCurrencies?.includes(currency) ||
 					!rule ||
 					![rule.step, rule.min, rule.max].every(
-						(n) => Number.isSafeInteger(n) && n > 0,
+						(limit) => Number.isSafeInteger(limit) && limit > 0,
 					) ||
 					rule.max < rule.min
 				)

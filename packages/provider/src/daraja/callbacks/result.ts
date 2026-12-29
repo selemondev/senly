@@ -9,7 +9,7 @@ type Notice = Omit<CallbackEvent, "response" | "reference">;
 
 export function resultCallback(
 	enabled: boolean,
-	proof: Pick<
+	callbackEvidence: Pick<
 		ReturnType<typeof createEvidence>,
 		"token" | "reference" | "digest"
 	>,
@@ -17,7 +17,7 @@ export function resultCallback(
 ) {
 	function receive(request: CallbackRequest): CallbackEvent | null {
 		if (!enabled) return null;
-		const signed = proof.reference(request);
+		const signed = callbackEvidence.reference(request);
 		if (!signed) return null;
 		const reference = signed.slice(1);
 		const response = Response.json({ ResultCode: 0, ResultDesc: "Accepted" });
@@ -25,34 +25,45 @@ export function resultCallback(
 			reason: "timeout" | "interim" | "failed",
 		): CallbackEvent => ({
 			response,
-			eventId: reason + ":" + proof.digest("notice", reference),
+			eventId: reason + ":" + callbackEvidence.digest("notice", reference),
 			facts: [],
 		});
 		if (signed.startsWith("t")) return ignored("timeout");
 		if (!signed.startsWith("r")) return null;
-		const raw = new TextDecoder("utf-8", { fatal: true }).decode(request.body);
-		const parsed = transactionStatusResultSchema.parse(JSON.parse(raw));
-		const entries = parsed.Result.ResultParameters?.ResultParameter;
+		const callbackText = new TextDecoder("utf-8", { fatal: true }).decode(
+			request.body,
+		);
+		const parsed = transactionStatusResultSchema.parse(
+			JSON.parse(callbackText),
+		);
+		const resultParameters = parsed.Result.ResultParameters?.ResultParameter;
 		if (
-			Array.isArray(entries) &&
-			new Set(entries.map((p) => p.Key)).size !== entries.length
+			Array.isArray(resultParameters) &&
+			new Set(resultParameters.map((parameter) => parameter.Key)).size !==
+				resultParameters.length
 		)
 			return null;
 		if (parsed.Result.ResultType !== 0) return ignored("interim");
-		const notice = parse(parsed, reference);
-		if (notice === "failed") return ignored("failed");
-		return notice && { response, reference, ...notice };
+		const notification = parse(parsed, reference);
+		if (notification === "failed") return ignored("failed");
+		return notification && { response, reference, ...notification };
 	}
 
 	return {
 		urls(url: string, reference: string) {
 			const now = new Date();
-			const address = (type: "r" | "t") => {
+			const buildCallbackUrl = (type: "r" | "t") => {
 				const target = new URL(url);
-				target.searchParams.set("t", proof.token(type + reference, now));
+				target.searchParams.set(
+					"t",
+					callbackEvidence.token(type + reference, now),
+				);
 				return target.href;
 			};
-			return { result_url: address("r"), timeout_url: address("t") };
+			return {
+				result_url: buildCallbackUrl("r"),
+				timeout_url: buildCallbackUrl("t"),
+			};
 		},
 		callback: {
 			verify(request: CallbackRequest) {

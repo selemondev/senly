@@ -26,19 +26,26 @@ function reserve(
 	const type = method.type.toLowerCase();
 	const network = method.network?.toLowerCase();
 	const asset = method.asset?.toLowerCase();
-	for (const n of overlapping(network)) {
-		for (const a of overlapping(asset)) {
-			const prior = owners.get(JSON.stringify([currency, type, n, a]));
-			if (prior !== undefined) {
+	for (const networkQualifier of overlapping(network)) {
+		for (const assetQualifier of overlapping(asset)) {
+			const existingOwner = owners.get(
+				JSON.stringify([currency, type, networkQualifier, assetQualifier]),
+			);
+			if (existingOwner !== undefined) {
 				throw new AmbiguousPaymentChannelError(
-					`Ambiguous channel "${type}" for ${currency}. "${prior}" and "${owner}" both cover it. Enable only one.`,
+					`Ambiguous channel "${type}" for ${currency}. "${existingOwner}" and "${owner}" both cover it. Enable only one.`,
 				);
 			}
 		}
 	}
-	for (const n of [network, anyQualifier]) {
-		for (const a of [asset, anyQualifier]) {
-			const key = JSON.stringify([currency, type, n, a]);
+	for (const networkQualifier of [network, anyQualifier]) {
+		for (const assetQualifier of [asset, anyQualifier]) {
+			const key = JSON.stringify([
+				currency,
+				type,
+				networkQualifier,
+				assetQualifier,
+			]);
 			if (!owners.has(key)) owners.set(key, owner);
 		}
 	}

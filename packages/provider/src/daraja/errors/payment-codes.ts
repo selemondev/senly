@@ -1,8 +1,14 @@
-import type {
-	PaymentErrorDefinition,
-	ServedPaymentErrorCode,
+import {
+	type PaymentErrorCode,
+	renderPaymentErrorDefinition,
+	type PaymentErrorDefinition,
+	type ServedPaymentErrorCode,
 } from "@senly/errors";
 import { ERROR_TYPE } from "@senly/shared";
+
+import { defineProviderError } from "../../index";
+import { PROVIDER_ID } from "../protocol/settings";
+import { wording } from "./messages";
 
 const WAIT_FOR_FINAL_STATE_INSTRUCTION =
 	"Check GET /payment_intents/:id until it reaches a final state; never charge again while PROCESSING.";
@@ -114,3 +120,186 @@ export const MPESA_ERROR_DEFINITIONS = {
 };
 
 export type MpesaErrorCode = keyof typeof MPESA_ERROR_DEFINITIONS;
+
+export const MPESA_NETWORK = "M-PESA";
+
+function standardError<C extends PaymentErrorCode>(code: C) {
+	return renderPaymentErrorDefinition(code, MPESA_NETWORK, wording);
+}
+
+export const FALLBACK_ERROR = "unknownError";
+export const paymentErrors = defineProviderError(
+	PROVIDER_ID,
+	{
+		invalidAccessToken: {
+			...standardError("invalid_access_token"),
+			match: { collect: ["400.003.01", "404.001.03"] },
+		},
+		invalidCredentials: {
+			...standardError("invalid_credentials"),
+			match: {
+				collect: ["400.008.01", "400.008.02", "404.001.04", "18", "20"],
+			},
+		},
+		missingParameter: {
+			...MPESA_ERROR_DEFINITIONS.missing_parameter,
+			match: { collect: ["400.003.02", "24"] },
+		},
+		invalidRequestPayload: {
+			...MPESA_ERROR_DEFINITIONS.invalid_request_payload,
+			match: { collect: ["400.002.05", "25", "1025", "2028", "SFC_IC0003"] },
+		},
+		invalidPin: {
+			...standardError("invalid_pin"),
+			match: { collect: ["2001"] },
+		},
+		invalidPhoneNumber: {
+			...standardError("invalid_phone_number"),
+			match: { collect: ["400.002.02"] },
+		},
+		rateLimitExceeded: {
+			...standardError("rate_limit_exceeded"),
+			match: { collect: ["500.003.03", "100000011", "100000002", "429"] },
+		},
+		insufficientFunds: {
+			...standardError("insufficient_funds"),
+			match: { collect: ["1"] },
+		},
+		invalidAmount: {
+			...standardError("invalid_amount"),
+			match: { collect: ["2", "3"], refund: ["2"] },
+		},
+		dailyLimitExceeded: {
+			...standardError("daily_limit_exceeded"),
+			match: { collect: ["4"] },
+		},
+		transactionCancelled: {
+			...standardError("transaction_cancelled"),
+			match: { collect: ["1032"] },
+		},
+		customerUnreachable: {
+			...standardError("customer_unreachable"),
+			match: { collect: ["1037"] },
+		},
+		transactionInProgress: {
+			...standardError("transaction_in_progress"),
+			match: { collect: ["1001", "500.001.1001"] },
+		},
+		transactionExpired: {
+			...standardError("transaction_expired"),
+			match: { collect: ["1019"] },
+		},
+		internalServerError: {
+			...standardError("internal_server_error"),
+			match: { collect: ["500.003.1001", "17", "100000004", "405.001", "500"] },
+		},
+		urlsAlreadyRegistered: {
+			...MPESA_ERROR_DEFINITIONS.urls_already_registered,
+			match: { collect: ["urls_already_registered"] },
+		},
+		providerUnavailable: {
+			...standardError("provider_unavailable"),
+			match: {
+				collect: [
+					"500.003.02",
+					"9999",
+					"00.002.1001",
+					"26",
+					"100000001",
+					"502",
+					"503",
+				],
+			},
+		},
+		providerTimeout: {
+			...standardError("provider_timeout"),
+			match: { collect: ["1055", "504"] },
+		},
+		duplicateTransaction: {
+			...standardError("duplicate_transaction"),
+			match: { collect: ["15", "500.002.1001"], payout: ["500.002.1001"] },
+		},
+		merchantBalanceLimitExceeded: {
+			...standardError("merchant_balance_limit_exceeded"),
+			match: { collect: ["8"] },
+		},
+		customerPinLocked: {
+			...standardError("customer_pin_locked"),
+			match: { collect: ["8006"] },
+		},
+		resourceNotFound: {
+			...MPESA_ERROR_DEFINITIONS.resource_not_found,
+			match: { collect: ["404.001.01", "404.003.01"] },
+		},
+		reversalInsufficientBalance: {
+			...standardError("reversal_insufficient_balance"),
+			match: { refund: ["1"] },
+		},
+		initiatorRejected: {
+			...standardError("initiator_rejected"),
+			match: { refund: ["2001", "21", "2028"] },
+		},
+		securityCredentialLocked: {
+			...standardError("security_credential_locked"),
+			match: { refund: ["8006"] },
+		},
+		reversalNotAccepted: {
+			...standardError("reversal_not_accepted"),
+			match: { refund: ["11", "2006"] },
+		},
+		refundExceedsRefundable: {
+			...standardError("refund_exceeds_refundable"),
+			match: { refund: ["R000001"] },
+		},
+		reversalMissingTransaction: {
+			...standardError("reversal_missing_transaction"),
+			match: { refund: ["R000002"] },
+		},
+		payoutInsufficientBalance: {
+			...standardError("payout_insufficient_balance"),
+			match: { payout: ["1"] },
+		},
+		payoutAmountRejected: {
+			...standardError("payout_amount_rejected"),
+			match: { payout: ["2", "3"] },
+		},
+		payoutLimitExceeded: {
+			...standardError("payout_limit_exceeded"),
+			match: { payout: ["4", "8"] },
+		},
+		payoutNotAccepted: {
+			...standardError("payout_not_accepted"),
+			match: { payout: ["11", "2006", "2028"] },
+		},
+		payoutInitiatorRejected: {
+			...standardError("payout_initiator_rejected"),
+			match: { payout: ["21", "2001", "SFC_IC0003"] },
+		},
+		payoutRecipientRejected: {
+			...standardError("payout_recipient_rejected"),
+			match: { payout: ["2040"] },
+		},
+		payoutCredentialLocked: {
+			...standardError("payout_credential_locked"),
+			match: { payout: ["8006"] },
+		},
+		accountBalanceNotAccepted: {
+			...standardError("account_balance_not_accepted"),
+			match: { balance: ["11", "2006", "2028"] },
+		},
+		accountBalanceInitiatorRejected: {
+			...standardError("account_balance_initiator_rejected"),
+			match: { balance: ["21", "2001", "SFC_IC0003"] },
+		},
+		accountBalanceCredentialLocked: {
+			...standardError("account_balance_credential_locked"),
+			match: { balance: ["8006"] },
+		},
+		testClocksDisabled: standardError("test_clocks_disabled"),
+		providerOutcomeUnknown: MPESA_ERROR_DEFINITIONS.provider_outcome_unknown,
+		sendStateUnreadable: standardError("send_state_unreadable"),
+		paymentStatusUnknown: MPESA_ERROR_DEFINITIONS.payment_status_unknown,
+		unknownError: standardError("unknown_error"),
+	},
+	{ fallback: FALLBACK_ERROR },
+);

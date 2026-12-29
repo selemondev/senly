@@ -1,4 +1,4 @@
-import type { DarajaEnvironment } from "../protocol/settings";
+import type { Environment } from "../protocol/settings";
 
 export const SANDBOX_CERTIFICATE = `-----BEGIN CERTIFICATE-----
 MIIGgDCCBWigAwIBAgIKMvrulAAAAARG5DANBgkqhkiG9w0BAQsFADBbMRMwEQYK
@@ -77,9 +77,7 @@ gYoPHrJ92ToadnFCCpOlLKWc0xVxANofy6fqreOVboPO0qTAYpoXakmgeRNLUiar
 0ah6M/q/KA==
 -----END CERTIFICATE-----`;
 
-export const getDarajaCertificate = (
-	environment: DarajaEnvironment,
-): string => {
+export const getCertificate = (environment: Environment): string => {
 	if (environment === "sandbox") return SANDBOX_CERTIFICATE;
 	if (environment === "production") return PRODUCTION_CERTIFICATE;
 	throw new TypeError("Expected a sandbox or production Daraja environment.");

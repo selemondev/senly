@@ -1,6 +1,8 @@
 import { Buffer } from "node:buffer";
 
-export const DARAJA_PROVIDER_ID = "daraja";
+export const SHORT_CODE = /^\d{5,9}$/;
+
+export const PROVIDER_ID = "daraja";
 
 export const SANDBOX_SHORT_CODE = "174379";
 export const SANDBOX_PASS_KEY =
@@ -22,48 +24,48 @@ export function localSandboxUrl(value?: string) {
 	return url.origin;
 }
 
-export type DarajaEnvironment = "sandbox" | "production";
+export type Environment = "sandbox" | "production";
 
-export const DARAJA_HOSTS: Record<DarajaEnvironment, string> = {
+export const API_HOSTS: Record<Environment, string> = {
 	sandbox: "https://sandbox.safaricom.co.ke",
 	production: "https://api.safaricom.co.ke",
 };
 
-export type DarajaStkTarget =
+export type StkTarget =
 	| { transactionType: "paybill" }
 	| { transactionType: "till"; tillNumber: string };
 
-export interface DarajaInitiator {
+export interface InitiatorCredentials {
 	name: string;
 	securityCredential: string | undefined;
 	password: string | undefined;
 }
 
-export interface DarajaCollectSettings {
+export interface CollectionSettings {
 	consumerKey: string;
 	consumerSecret: string;
 	businessShortCode: string;
 	passKey: string;
 }
 
-export interface DarajaPayoutSettings {
-	tokenApp: DarajaApp;
+export interface PayoutSettings {
+	tokenApp: Application;
 	consumerKey: string;
 	consumerSecret: string;
 	shortCode: string;
-	initiator: DarajaInitiator;
+	initiator: InitiatorCredentials;
 }
 
-export interface DarajaSettings {
-	environment: DarajaEnvironment;
+export interface ConnectionSettings {
+	environment: Environment;
 	apiUrl?: string;
-	stkTarget: DarajaStkTarget;
+	stkTarget: StkTarget;
 	callbackSourceIps: readonly string[];
 	callbackTokenSecret: string | undefined;
-	collect: DarajaCollectSettings;
-	refund?: { initiator: DarajaInitiator };
-	payout?: DarajaPayoutSettings;
-	balance?: { initiator: DarajaInitiator };
+	collect: CollectionSettings;
+	refund?: { initiator: InitiatorCredentials };
+	payout?: PayoutSettings;
+	balance?: { initiator: InitiatorCredentials };
 	pull?: { nominatedNumber: string; lookbackHours: number };
 }
 
@@ -84,7 +86,7 @@ export const TILL_NUMBER = /^\d{5,10}$/;
 
 const MAX_CALLBACK_SOURCE_IPS = 50;
 
-export const DARAJA_TRANSACTION_TYPES = ["paybill", "till"] as const;
+export const TRANSACTION_TYPES = ["paybill", "till"] as const;
 
 export const parseCallbackSourceIps = (
 	value: string | undefined,
@@ -98,21 +100,21 @@ export const isValidCallbackSourceIpList = (addresses: readonly string[]) =>
 	addresses.length <= MAX_CALLBACK_SOURCE_IPS &&
 	addresses.every(isCanonicalIpv4);
 
-export const DARAJA_APPS = ["primary", "b2c"] as const;
+export const APPLICATIONS = ["primary", "b2c"] as const;
 
-export type DarajaApp = (typeof DARAJA_APPS)[number];
+export type Application = (typeof APPLICATIONS)[number];
 
-export const darajaTokenApp = (
-	settings: DarajaSettings,
-	app: DarajaApp,
-): DarajaApp =>
+export const getTokenApp = (
+	settings: ConnectionSettings,
+	app: Application,
+): Application =>
 	app === "b2c" && settings.payout?.tokenApp === "b2c" ? "b2c" : "primary";
 
-export const darajaConsumerCredentials = (
-	settings: DarajaSettings,
-	app: DarajaApp,
+export const getConsumerCredentials = (
+	settings: ConnectionSettings,
+	app: Application,
 ): { key: string; secret: string } =>
-	darajaTokenApp(settings, app) === "b2c" && settings.payout !== undefined
+	getTokenApp(settings, app) === "b2c" && settings.payout !== undefined
 		? {
 				key: settings.payout.consumerKey,
 				secret: settings.payout.consumerSecret,
@@ -122,22 +124,22 @@ export const darajaConsumerCredentials = (
 				secret: settings.collect.consumerSecret,
 			};
 
-export const darajaAppShortCode = (
-	settings: DarajaSettings,
-	app: DarajaApp,
+export const getAppShortCode = (
+	settings: ConnectionSettings,
+	app: Application,
 ): string =>
 	app === "b2c"
 		? (settings.payout?.shortCode ?? settings.collect.businessShortCode)
 		: settings.collect.businessShortCode;
 
-export const darajaInitiator = (
-	settings: DarajaSettings,
-	app: DarajaApp,
-): DarajaInitiator | undefined =>
+export const getInitiator = (
+	settings: ConnectionSettings,
+	app: Application,
+): InitiatorCredentials | undefined =>
 	app === "b2c" ? settings.payout?.initiator : settings.refund?.initiator;
 
 export const generatePassword = (
-	collect: Pick<DarajaCollectSettings, "businessShortCode" | "passKey">,
+	collect: Pick<CollectionSettings, "businessShortCode" | "passKey">,
 	timestamp: string,
 ): string =>
 	Buffer.from(

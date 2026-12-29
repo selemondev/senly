@@ -82,7 +82,7 @@ function authentic(
 	});
 }
 
-export function paystackCallbacks(
+export function createCallbacks(
 	mode: ProviderMode,
 	account: string,
 	secret: string,

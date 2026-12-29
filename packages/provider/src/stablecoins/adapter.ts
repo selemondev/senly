@@ -34,6 +34,7 @@ import {
 	type StablecoinRegistryAsset,
 	type StablecoinRegistryNetwork,
 } from "./networks/registry";
+import type { NetworkConfig } from "./networks/settings";
 import { SourcePool, type SourcePoolOptions } from "./networks/source-pool";
 import {
 	STABLECOIN_OBSERVE_ACTIVE_EVERY_MS,
@@ -56,6 +57,38 @@ export interface ChainAdapterInput {
 	readonly sourcePoolOptions?: SourcePoolOptions;
 	readonly watchOnly?: boolean;
 	readonly checkTimeoutMs?: number;
+}
+
+export function defineChainAdapter<
+	Input extends {
+		readonly networks: readonly NetworkConfig<StablecoinRegistryNetwork>[];
+		readonly sourcePoolOptions?: SourcePoolOptions;
+		readonly watchOnly?: boolean;
+	},
+>(definition: {
+	id: string;
+	createFamily(input: Input): ChainFamily;
+	sources(network: Input["networks"][number]): number;
+	refundSources?(
+		network: Input["networks"][number],
+	): readonly string[] | undefined;
+	checkTimeoutMs?(input: Input): number;
+}) {
+	return (input: Input): PaymentProviderAdapter =>
+		createChainAdapter({
+			id: definition.id,
+			family: definition.createFamily(input),
+			networks: input.networks.map((config) => ({
+				network: config.network,
+				receivingAccount: config.receivingAccount,
+				assets: config.assets,
+				sources: definition.sources(config),
+				refundSources: definition.refundSources?.(config),
+			})),
+			sourcePoolOptions: input.sourcePoolOptions,
+			watchOnly: input.watchOnly,
+			checkTimeoutMs: definition.checkTimeoutMs?.(input),
+		});
 }
 
 export type SourceCheckRun =
@@ -229,15 +262,15 @@ const transfersMatch = (
 	if (left.length !== right.length) return false;
 	const counts = new Map<string, number>();
 	for (const transfer of left) {
-		const sig = transferSignature(transfer);
-		counts.set(sig, (counts.get(sig) ?? 0) + 1);
+		const transferKey = transferSignature(transfer);
+		counts.set(transferKey, (counts.get(transferKey) ?? 0) + 1);
 	}
 	for (const transfer of right) {
-		const sig = transferSignature(transfer);
-		const remaining = counts.get(sig);
+		const transferKey = transferSignature(transfer);
+		const remaining = counts.get(transferKey);
 		if (remaining === undefined || remaining <= 0) return false;
-		if (remaining === 1) counts.delete(sig);
-		else counts.set(sig, remaining - 1);
+		if (remaining === 1) counts.delete(transferKey);
+		else counts.set(transferKey, remaining - 1);
 	}
 	return counts.size === 0;
 };
@@ -359,12 +392,6 @@ export const createChainAdapter = (
 	input: ChainAdapterInput,
 ): PaymentProviderAdapter => {
 	const { id, family, networks } = input;
-	for (const configured of networks) {
-		if (!Number.isSafeInteger(configured.sources) || configured.sources < 1)
-			throw new RangeError(
-				"A stablecoin network requires at least one RPC source.",
-			);
-	}
 	const byId = new Map(networks.map((item) => [item.network.id, item]));
 	const pool = new SourcePool(
 		networks.map((item) => ({
@@ -415,7 +442,8 @@ export const createChainAdapter = (
 		const networkId = configured.network.id;
 		const first = await pool.runAcrossSources(
 			networkId,
-			(source, s) => family.finalHead({ network: networkId, source }, s),
+			(source, requestSignal) =>
+				family.finalHead({ network: networkId, source }, requestSignal),
 			signal,
 		);
 		if (configured.sources < 2) {
@@ -427,7 +455,8 @@ export const createChainAdapter = (
 		}
 		const second = await pool.runAcrossSources(
 			networkId,
-			(source, s) => family.finalHead({ network: networkId, source }, s),
+			(source, requestSignal) =>
+				family.finalHead({ network: networkId, source }, requestSignal),
 			signal,
 			first.source,
 		);
@@ -456,7 +485,7 @@ export const createChainAdapter = (
 		const networkId = configured.network.id;
 		const first = await pool.runAcrossSources(
 			networkId,
-			(source, s) =>
+			(source, requestSignal) =>
 				family.scan(
 					{
 						network: networkId,
@@ -466,7 +495,7 @@ export const createChainAdapter = (
 						upTo,
 						source,
 					},
-					s,
+					requestSignal,
 				),
 			signal,
 		);
@@ -475,7 +504,7 @@ export const createChainAdapter = (
 		}
 		const second = await pool.runAcrossSources(
 			networkId,
-			(source, s) =>
+			(source, requestSignal) =>
 				family.scan(
 					{
 						network: networkId,
@@ -485,7 +514,7 @@ export const createChainAdapter = (
 						upTo: first.value.next,
 						source,
 					},
-					s,
+					requestSignal,
 				),
 			signal,
 			first.source,
@@ -512,14 +541,14 @@ export const createChainAdapter = (
 				: undefined;
 		const first = await pool.runAcrossSources(
 			configured.network.id,
-			(source, s) =>
+			(source, requestSignal) =>
 				family.lookup(
 					{
 						network: configured.network.id,
 						txId: lookupInput.transaction,
 						source,
 					},
-					s,
+					requestSignal,
 				),
 			signal,
 			excludeSource,
@@ -549,14 +578,14 @@ export const createChainAdapter = (
 		if (configured.sources >= 2) {
 			const corroboration = await pool.runAcrossSources(
 				configured.network.id,
-				(source, s) =>
+				(source, requestSignal) =>
 					family.lookup(
 						{
 							network: configured.network.id,
 							txId: lookupInput.transaction,
 							source,
 						},
-						s,
+						requestSignal,
 					),
 				signal,
 				first.source,
@@ -779,7 +808,7 @@ export const createChainAdapter = (
 					try {
 						const unfinal = await pool.runAcrossSources(
 							configured.network.id,
-							(source, s) =>
+							(source, requestSignal) =>
 								scanUnfinal(
 									{
 										network: configured.network.id,
@@ -788,7 +817,7 @@ export const createChainAdapter = (
 										after: finalToken,
 										source,
 									},
-									s,
+									requestSignal,
 								),
 							signal,
 						);

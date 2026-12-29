@@ -2,6 +2,7 @@ import { expect, test, vi } from "vitest";
 
 import type { ConnectedProvider, PaymentMoney, SendInput } from "../src";
 import {
+	definePaymentLifecycle,
 	definePaymentMethod,
 	definePaymentProvider,
 	defineProviderError,
@@ -845,4 +846,53 @@ test("the conformance check catches the wrong send outcome and a mismatched rece
 		"Expected outcome_unknown",
 	);
 	await expect(run("started")).rejects.toThrow("expected receipt");
+});
+
+test("a provider cannot mark the same status as both failed and successful", () => {
+	expect(() =>
+		definePaymentLifecycle({
+			failed: ["0"],
+			succeeded: ["0"],
+			unknown: "pending",
+		}),
+	).toThrow("Duplicate payment status code: 0");
+});
+
+test("a review decision belongs to a single payment query", () => {
+	const classify = definePaymentLifecycle({
+		failed: "12",
+		succeeded: "success",
+		unknown: "incomplete_evidence",
+	});
+	expect(classify("12")).toEqual({ status: "verify", outcome: "failed" });
+	expect(classify("1").status).toBe("review");
+	const first = classify("unrecognized");
+	if (first.status !== "review")
+		throw new Error("Expected an unresolved payment.");
+	first.reason = "conflicting_evidence";
+	expect(classify("unrecognized")).toEqual({
+		status: "review",
+		reason: "incomplete_evidence",
+	});
+});
+
+test("JavaScript lifecycle definitions reject missing or unsafe outcomes before any query", () => {
+	const definition = {
+		failed: "failed",
+		succeeded: "paid",
+		unknown: "pending",
+	};
+	for (const settings of [
+		{ unknown: undefined },
+		{ unknown: "succeeded" },
+		{ succeeded: " " },
+		{ failed: ["failed", 12] },
+		{ suceeded: "success" },
+	]) {
+		expect(() =>
+			definePaymentLifecycle(
+				JSON.parse(JSON.stringify({ ...definition, ...settings })),
+			),
+		).toThrow(TypeError);
+	}
 });

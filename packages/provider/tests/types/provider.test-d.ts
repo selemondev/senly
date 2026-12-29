@@ -1,13 +1,16 @@
+import type { Currency, Money } from "@senly/shared";
 import { expectTypeOf } from "vitest";
 
 import type {
 	CallbackHandlers,
 	CallbackRelayPolicies,
+	CheckoutExperience,
 	CheckoutInput,
 	CheckoutOptions,
 	CollectPort,
 	EnvironmentField,
 	ObservePort,
+	ParsedSplitPayoutCallback,
 	PaymentMethod,
 	PaymentProvider,
 	PromptSimulation,
@@ -16,6 +19,7 @@ import type {
 	RequiredOperations,
 	ResolvedConfig,
 	SendInput,
+	SplitPayoutTransport,
 } from "../../src";
 import {
 	definePaymentMethod,
@@ -24,6 +28,7 @@ import {
 	env,
 } from "../../src";
 import type { AccountBalanceAccount } from "../../src/daraja/contracts";
+import type { refuse } from "../../src/payments/binding";
 
 const fields = {
 	apiKey: env.secret("API_KEY"),
@@ -81,6 +86,40 @@ type Methods = RequiredOperations<Catalog>;
 expectTypeOf<Methods["collect"]>().toEqualTypeOf<CollectPort<"card">>();
 expectTypeOf<Methods["observe"]>().toEqualTypeOf<ObservePort<"bank">>();
 
+type Method<Flow extends PaymentMethod["flow"]> = PaymentMethod & {
+	flow: Flow;
+};
+type CheckoutCatalog = {
+	card: Method<"HOSTED">;
+	wallet: Method<"POPUP">;
+	phone: Method<"PUSH_PROMPT">;
+	wire: Method<"PAYER_TRANSFER">;
+};
+declare const checkoutProvider: ReturnType<
+	typeof definePaymentProvider<"demo", CheckoutCatalog>
+>;
+declare const direct: ReturnType<
+	typeof definePaymentProvider<
+		"direct",
+		Pick<CheckoutCatalog, "phone" | "wire">
+	>
+>;
+declare const channel: readonly ("card" | "wallet")[];
+declare const experience: CheckoutExperience;
+const checkout = { experience: "provider" } as const;
+
+checkoutProvider({ channel, checkout });
+checkoutProvider({ channel: "wallet", checkout: { experience } });
+direct({ channel: ["phone", "wire"] });
+// @ts-expect-error Provider checkout cannot start a phone prompt.
+checkoutProvider({ channel: "phone", checkout });
+// @ts-expect-error An explicit selection must consist entirely of checkout channels.
+checkoutProvider({ channel: ["card", "wire"], checkout });
+// @ts-expect-error No hosted or popup channel is available for automatic selection.
+direct({ checkout });
+// @ts-expect-error A dynamic experience can select provider checkout.
+checkoutProvider({ channel: "wire", checkout: { experience } });
+
 type Handlers = CallbackHandlers<{
 	event: { method: "POST"; path: "/event"; type: "event" };
 	back: { method: "GET"; path: "/back"; type: "return" };
@@ -111,6 +150,56 @@ expectTypeOf(
 expectTypeOf(errors).toExtend<ProviderErrors<"demo">>();
 expectTypeOf(errors).not.toExtend<ProviderErrors<"another">>();
 
+const declineDefinition = {
+	code: "declined",
+	message: "Declined.",
+	action: "Try again.",
+} as const;
+const busy = { code: "busy", message: "Busy.", action: "Wait." } as const;
+const collect = {
+	...declineDefinition,
+	match: { collect: [1, "002"] },
+} as const;
+
+defineProviderError("shop", {
+	collect,
+	refund: { ...busy, match: { refund: [1], collect: ["001", 2] } },
+});
+declare const catalog: Record<string, typeof busy>;
+defineProviderError("shop", catalog);
+
+declare const dynamic: readonly ("1" | "2")[];
+defineProviderError("shop", {
+	collect,
+	busy: { ...busy, match: { collect: dynamic } },
+});
+
+const collision = {
+	collect,
+	busy: { ...busy, match: { collect: [" 1 "] } },
+} as const;
+// @ts-expect-error One operation cannot map the same normalized result to two errors.
+defineProviderError("shop", collision);
+const duplicate = { busy: { ...busy, match: { payout: ["17", 17] } } } as const;
+// @ts-expect-error A repeated alias conflicts even inside a single error.
+defineProviderError("shop", duplicate);
+// @ts-expect-error Two named errors cannot own one code.
+defineProviderError("shop", { busy, other: busy });
+const misspelled = {
+	busy: { ...busy, match: { collect: [1], refnd: [2] } },
+} as const;
+// @ts-expect-error A known operation cannot cover up a typo in another operation.
+defineProviderError("shop", misspelled);
+// @ts-expect-error An operation needs a result code.
+defineProviderError("shop", { busy: { ...busy, match: { collect: [] } } });
+// @ts-expect-error Only a catalog registers matches.
+defineProviderError(collect);
+
+type RefusalCode = Parameters<typeof refuse>[0];
+"PAYMENT_OPTION_UNAVAILABLE" satisfies RefusalCode;
+// @ts-expect-error A built-in refusal must have a registered code.
+"PAYMENT_OPTION_UNAVAILBLE" satisfies RefusalCode;
+
 declare const registered: PaymentProvider;
 const withKey = { ...registered, apiKey: "inline" };
 // @ts-expect-error Credentials belong in env.secret descriptors.
@@ -125,6 +214,23 @@ type Verified = NonNullable<
 	Awaited<ReturnType<NonNullable<Connection["verifyTransfer"]>>>
 >;
 expectTypeOf<Verified["trust"]>().toEqualTypeOf<"final">();
+
+type Accepted = Extract<ParsedSplitPayoutCallback, { success: true }>;
+type Shortfall = NonNullable<
+	Awaited<ReturnType<SplitPayoutTransport["findBalanceShortfall"]>>
+>;
+type Balance = Parameters<SplitPayoutTransport["recordAccountFunds"]>[0];
+
+expectTypeOf<Accepted>().toMatchTypeOf<{
+	payment: Money<Currency> & { recipient: string };
+	completedAt: number;
+	transactionId: string;
+}>();
+expectTypeOf<Shortfall["available"]>().toEqualTypeOf<Money<Currency>>();
+expectTypeOf<Balance>().toEqualTypeOf<Shortfall>();
+expectTypeOf<ParsedSplitPayoutCallback>().not.toHaveProperty(
+	"utilityAccountFunds",
+);
 
 type Simulated<Flow extends PaymentMethod["flow"]> = {
 	flow: Flow;

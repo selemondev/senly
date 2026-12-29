@@ -487,3 +487,26 @@ test("simulated Daraja prompts use the documented test numbers and Paybill codes
 	});
 	expect(requests).toHaveLength(0);
 });
+
+test("the injected environment controls whether a local sandbox can receive credentials", async () => {
+	vi.stubEnv("NODE_ENV", "development");
+	const environment = new Map(
+		Object.entries({
+			...config,
+			DARAJA_API_URL: "http://127.0.0.1:8989",
+			DARAJA_ENVIRONMENT: " production ",
+		}),
+	);
+	const connectWithSettings = () =>
+		daraja().connect({
+			baseURL,
+			mode: "test",
+			readEnv: (name) => environment.get(name),
+		});
+	await expect(connectWithSettings()).rejects.toThrow("DARAJA_API_URL");
+	environment.set("DARAJA_ENVIRONMENT", "unknown");
+	await expect(connectWithSettings()).rejects.toThrow("DARAJA_ENVIRONMENT");
+	environment.set("DARAJA_ENVIRONMENT", "sandbox");
+	expect((await connectWithSettings()).mode).toBe("test");
+	expect(requests).toHaveLength(0);
+});

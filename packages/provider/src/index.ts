@@ -31,6 +31,7 @@ export type {
 	MaintenancePorts,
 	ProviderHealth,
 } from "./payments/maintenance";
+export { definePaymentLifecycle } from "./payments/lifecycle";
 export * from "./payments/match-keys";
 export type {
 	Lookup,

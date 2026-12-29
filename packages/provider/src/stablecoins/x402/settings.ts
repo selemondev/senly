@@ -36,16 +36,17 @@ export const readX402FacilitatorSettings = (
 	env: EnvSnapshot,
 	instance: { mode: InstanceMode | "none"; storedMode: InstanceMode | null },
 ): X402FacilitatorSettings => {
-	const raw = env[X402_FACILITATOR_URL_VARIABLE]?.trim() ?? "";
-	if (raw === "") return { state: "unset" };
+	const configuredUrl = env[X402_FACILITATOR_URL_VARIABLE]?.trim() ?? "";
+	if (configuredUrl === "") return { state: "unset" };
 	const invalid = (
 		code: "X402_FACILITATOR_URL_INVALID" | "X402_FACILITATOR_URL_NOT_HTTPS",
 	): X402FacilitatorSettings => ({
 		state: "invalid",
 		issue: invalidVariable(X402_FACILITATOR_URL_VARIABLE, code),
 	});
-	if (!URL.canParse(raw)) return invalid("X402_FACILITATOR_URL_INVALID");
-	const url = new URL(raw);
+	if (!URL.canParse(configuredUrl))
+		return invalid("X402_FACILITATOR_URL_INVALID");
+	const url = new URL(configuredUrl);
 	if (
 		(url.protocol !== "https:" && url.protocol !== "http:") ||
 		url.username !== "" ||

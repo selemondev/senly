@@ -1,6 +1,21 @@
 import * as z from "zod";
 
-import type { PaymentMoney } from "../contract";
+import type {
+	PaymentMoney,
+	ProviderMode,
+	QueryInput,
+	QueryResult,
+} from "../contract";
+import { discardResponse } from "../http";
+import { conflictingEvidence, incompleteEvidence } from "../payments/lifecycle";
+
+export interface Connection {
+	readonly mode: ProviderMode;
+	readonly account: string;
+	readonly headers: HeadersInit;
+}
+
+const API_URL = "https://api.paystack.co";
 
 export const currencies = ["NGN", "GHS", "KES", "ZAR", "USD", "XOF"] as const;
 export const identifier = z
@@ -54,15 +69,6 @@ function rejectedRequest(text: string) {
 	);
 }
 
-export const incomplete = {
-	status: "review",
-	reason: "incomplete_evidence",
-} as const;
-export const conflict = {
-	status: "review",
-	reason: "conflicting_evidence",
-} as const;
-
 interface PostRequests {
 	"/transaction/initialize": {
 		email: string;
@@ -80,7 +86,7 @@ interface PostRequests {
 	};
 }
 
-export function definePaystackPost<Path extends keyof PostRequests, Data>(
+export function definePost<Path extends keyof PostRequests, Data>(
 	path: Path,
 	data: z.ZodType<Data>,
 ) {
@@ -90,13 +96,15 @@ export function definePaystackPost<Path extends keyof PostRequests, Data>(
 		body: PostRequests[Path],
 		signal: AbortSignal,
 	) => {
-		const response = await fetch("https://api.paystack.co" + path, {
+		const response = await fetch(API_URL + path, {
 			method: "POST",
 			headers,
 			signal,
 			redirect: "error",
 			body: JSON.stringify(body),
 		});
+		if (!response.ok && response.status !== 400)
+			await discardResponse(response);
 		if (response.status === 401 || response.status === 403)
 			return {
 				type: "refused",
@@ -109,4 +117,36 @@ export function definePaystackPost<Path extends keyof PostRequests, Data>(
 		if (!parsed.success) return { type: "outcome_unknown" } as const;
 		return { type: "accepted", data: parsed.data.data } as const;
 	};
+}
+
+export function defineQuery<Data>(definition: {
+	reference: z.ZodType<string>;
+	path(encodedReference: string): string;
+	response: z.ZodType<Data>;
+	unavailable: string;
+	notFoundOn404?: boolean;
+	resolve(data: Data, input: QueryInput, connection: Connection): QueryResult;
+}) {
+	return (connection: Connection) =>
+		async (input: QueryInput, signal: AbortSignal): Promise<QueryResult> => {
+			const { reference, providerReference } = input;
+			if (
+				!definition.reference.safeParse(reference).success ||
+				(providerReference !== null && providerReference !== reference)
+			)
+				return conflictingEvidence();
+			const response = await fetch(
+				API_URL + definition.path(encodeURIComponent(reference)),
+				{ headers: connection.headers, signal, redirect: "error" },
+			);
+			if (!response.ok) await discardResponse(response);
+			if (definition.notFoundOn404 && response.status === 404)
+				return { status: "not_found" };
+			if (!response.ok) throw new Error(definition.unavailable);
+			const parsed = definition.response.safeParse(
+				parsePayload(await response.text()),
+			);
+			if (!parsed.success) return incompleteEvidence();
+			return definition.resolve(parsed.data, input, connection);
+		};
 }

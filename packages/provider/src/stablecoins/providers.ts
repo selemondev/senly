@@ -10,40 +10,21 @@ import {
 	tronCatalogEntry,
 } from "./catalog";
 import type { PaymentProviderAdapter } from "./contract";
-import {
-	createEvmAdapterFromEnv,
-	createEvmTwin,
-	createWatchOnlyEvmAdapterFromEnv,
-	isViemModule,
-} from "./evm";
+import { createEvmAdapter, createEvmTwin, isViemModule } from "./evm";
+import { settings as evmSettings } from "./evm/settings";
+import { networkAccess } from "./networks/settings";
 import {
 	createSolanaAdapter,
 	createSolanaTwin,
 	isSolanaTokenModule,
-	parseActiveSolanaNetworks,
-	parseWatchOnlySolanaNetworks,
 	type SolanaFamilyInput,
 } from "./solana";
+import { settings as solanaSettings } from "./solana/settings";
 import { defineTransferProvider } from "./transfer";
-import {
-	createTronAdapter,
-	createTronTwin,
-	parseActiveTronNetworks,
-	parseWatchOnlyTronNetworks,
-} from "./tron";
+import { createTronAdapter, createTronTwin } from "./tron";
+import { settings as tronSettings } from "./tron/settings";
 
 const SOLANA_TOKEN_PEER = "@solana-program/token";
-
-const hasChangedAccount = (
-	report: ProvidersReport["providers"][number] | undefined,
-): boolean =>
-	report?.networks.some(
-		(network) =>
-			network.state === "account_pending" &&
-			network.reasons.some(
-				(reason) => reason.type === "receiving_account_changed",
-			),
-	) ?? false;
 
 type LoadPeer = (
 	providerKey: string,
@@ -58,8 +39,17 @@ interface Environment {
 	readonly watchOnly?: boolean;
 }
 
-function defineChain<Peer extends LoadedPeerModule | null = null>(definition: {
+function defineChain<
+	Config,
+	Peer extends LoadedPeerModule | null = null,
+>(definition: {
 	catalog: CatalogEntry<undefined>;
+	select(
+		env: EnvSnapshot,
+		report: ProvidersReport,
+		access: "active" | "watch_only",
+		pins?: Environment["pins"],
+	): readonly Config[];
 	twin: () => PaymentProviderAdapter;
 	peer?: {
 		name: string;
@@ -67,18 +57,33 @@ function defineChain<Peer extends LoadedPeerModule | null = null>(definition: {
 		accepts: (module: LoadedPeerModule | null) => module is Peer;
 	};
 	create: (
-		input: Environment,
+		input: Pick<Environment, "watchOnly" | "now" | "fetchFn"> & {
+			networks: readonly Config[];
+		},
 		peer: Peer | null,
 	) => PaymentProviderAdapter | null;
 }) {
-	const { catalog, twin, peer, create } = definition;
+	const { catalog, twin, peer, select } = definition;
+	function create(
+		{ env, report, pins, watchOnly, now, fetchFn }: Environment,
+		loaded: Peer | null,
+	) {
+		const networks = select(
+			env,
+			report,
+			watchOnly ? "watch_only" : "active",
+			pins,
+		);
+		if (!networks.length) return null;
+		return definition.create({ networks, watchOnly, now, fetchFn }, loaded);
+	}
 	return {
 		id: catalog.adapterId,
 		twin,
 		provider: () =>
-			defineTransferProvider(catalog, ({ peer: read, ...input }) => {
+			defineTransferProvider(catalog, ({ peer: readPeer, ...input }) => {
 				if (!peer) return create(input, null);
-				const loaded = read(peer.name);
+				const loaded = readPeer(peer.name);
 				if (!peer.accepts(loaded))
 					throw new TypeError("Invalid " + peer.name + " package.");
 				return create(input, loaded);
@@ -94,52 +99,35 @@ function defineChain<Peer extends LoadedPeerModule | null = null>(definition: {
 
 const evmChain = defineChain({
 	catalog: evmCatalogEntry,
+	select: evmSettings.select,
 	twin: createEvmTwin,
 	peer: { name: "viem", load: (key, load) => load(key), accepts: isViemModule },
-	create({ env, report, pins, now, watchOnly }, viem) {
-		if (!viem) return null;
-		return watchOnly
-			? createWatchOnlyEvmAdapterFromEnv({ env, report, viem, now, pins })
-			: createEvmAdapterFromEnv({ env, report, viem, now });
+	create({ networks, now, watchOnly, fetchFn }, viem) {
+		return viem
+			? createEvmAdapter({ networks, viem, now, watchOnly, fetchFn })
+			: null;
 	},
 });
 
 const solanaChain = defineChain({
 	catalog: solanaCatalogEntry,
+	select: solanaSettings.select,
 	twin: createSolanaTwin,
 	peer: {
 		name: SOLANA_TOKEN_PEER,
 		load: (key, load) => load(key, SOLANA_TOKEN_PEER),
 		accepts: isSolanaTokenModule,
 	},
-	create({ env, report, pins, now, watchOnly, fetchFn }, token) {
-		if (!token) return null;
-		const networks = watchOnly
-			? parseWatchOnlySolanaNetworks(env, report, pins)
-			: parseActiveSolanaNetworks(env, report);
-		return networks.length
-			? createSolanaAdapter({
-					libs: { token },
-					networks,
-					now,
-					watchOnly,
-					fetchFn,
-				})
-			: null;
+	create(input, token) {
+		return token ? createSolanaAdapter({ ...input, libs: { token } }) : null;
 	},
 });
 
 const tronChain = defineChain({
 	catalog: tronCatalogEntry,
+	select: tronSettings.select,
 	twin: createTronTwin,
-	create({ env, report, pins, now, watchOnly, fetchFn }) {
-		const networks = watchOnly
-			? parseWatchOnlyTronNetworks(env, report, pins)
-			: parseActiveTronNetworks(env, report);
-		return networks.length
-			? createTronAdapter({ networks, now, watchOnly, fetchFn })
-			: null;
-	},
+	create: createTronAdapter,
 });
 
 export const evm = evmChain.provider;
@@ -171,7 +159,9 @@ export const createConfiguredStablecoinAdapters = async (input: {
 		);
 		const twin = chain.twin();
 		wording.push(twin);
-		const watch = hasChangedAccount(report);
+		const watch = report?.networks.some(
+			(network) => networkAccess(network) === "watch_only",
+		);
 		if (!report || (report.status !== "active" && !watch)) {
 			if (input.includeTwins) twins.push(twin);
 			continue;

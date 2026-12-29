@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { ApiError, paymentErrorDefinitionFor } from "@senly/errors";
 
 import { MPESA_ERROR_SOURCE } from "../errors";
+import { SHORT_CODE } from "./settings";
 
 const NOT_A_MOBILE_NUMBER_MESSAGE =
 	"The phone number is not a Kenyan M-PESA mobile number.";
@@ -24,8 +25,8 @@ export const tryNormalizePhoneNumber = (phoneNumber: string): string | null => {
 	return KENYAN_MOBILE_DIGITS.test(digits) ? digits : null;
 };
 
-const canonicalMaskedMsisdn = (shown: string) => {
-	const compact = shown.replace(/[^0-9*]/g, "");
+const canonicalMaskedMsisdn = (displayedNumber: string) => {
+	const compact = displayedNumber.replace(/[^0-9*]/g, "");
 	if (/^0[17][0-9*]{8}$/.test(compact)) return `254${compact.slice(1)}`;
 	if (/^[17][0-9*]{8}$/.test(compact)) return `254${compact}`;
 	return compact;
@@ -39,18 +40,25 @@ export const comparePhones = (
 	shownPhone: string | null | undefined,
 	otherPhone: string | null | undefined,
 ): "match" | "mismatch" | "unknown" => {
-	const shown = canonicalMaskedMsisdn(shownPhone?.trim() ?? "");
-	const other = canonicalMaskedMsisdn(otherPhone?.trim() ?? "");
-	if (shown.length !== MSISDN_DIGITS || other.length !== MSISDN_DIGITS) {
+	const displayedNumber = canonicalMaskedMsisdn(shownPhone?.trim() ?? "");
+	const comparisonNumber = canonicalMaskedMsisdn(otherPhone?.trim() ?? "");
+	if (
+		displayedNumber.length !== MSISDN_DIGITS ||
+		comparisonNumber.length !== MSISDN_DIGITS
+	) {
 		return "unknown";
 	}
 	let matchedSubscriberDigits = 0;
-	for (let i = 0; i < MSISDN_DIGITS; i += 1) {
-		if (shown[i] === "*" || other[i] === "*") continue;
-		if (shown[i] !== other[i]) {
+	for (let digitIndex = 0; digitIndex < MSISDN_DIGITS; digitIndex += 1) {
+		if (
+			displayedNumber[digitIndex] === "*" ||
+			comparisonNumber[digitIndex] === "*"
+		)
+			continue;
+		if (displayedNumber[digitIndex] !== comparisonNumber[digitIndex]) {
 			return "mismatch";
 		}
-		if (i >= MSISDN_COUNTRY_PREFIX_LENGTH) {
+		if (digitIndex >= MSISDN_COUNTRY_PREFIX_LENGTH) {
 			matchedSubscriberDigits += 1;
 		}
 	}
@@ -102,7 +110,7 @@ export const tryNormalizeShortCode = (
 	value: string | number,
 ): string | null => {
 	const shortCode = String(value).trim();
-	return /^\d{5,9}$/.test(shortCode) ? shortCode : null;
+	return SHORT_CODE.test(shortCode) ? shortCode : null;
 };
 
 export const normalizeShortCode = (value: string | number): string => {

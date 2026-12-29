@@ -86,7 +86,7 @@ export interface BoundCallback {
 
 const PATH = /^(?:\/[a-zA-Z0-9_-][a-zA-Z0-9._~-]*)+$/;
 
-export function assertProviderKey(key: string): void {
+export function validateProviderKey(key: string): void {
 	if (
 		!isText(key) ||
 		!/^[a-z][a-z0-9_-]*$/.test(key) ||
@@ -225,7 +225,7 @@ export function createCallbackRoutes<const R extends CallbackRoutes>(
 	key: string,
 	mode: "test" | "live",
 ) {
-	assertProviderKey(key);
+	validateProviderKey(key);
 	const base = callbackBase(baseURL, mode);
 	const prefix = `${base}/providers/${key}`;
 	const urls = new Map<string, string>();

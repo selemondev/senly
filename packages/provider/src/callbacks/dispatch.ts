@@ -1,7 +1,7 @@
 import type { ProviderFact, ProviderMode } from "../contract";
 import { isText } from "../validation";
 import type { BoundCallback, CallbackRequest } from "./routes";
-import { assertProviderKey } from "./routes";
+import { validateProviderKey } from "./routes";
 
 export interface CallbackSource {
 	readonly registration: string;
@@ -36,8 +36,8 @@ function bindSource({
 	merchant,
 	testClock,
 }: CallbackSource): CallbackSource {
-	assertProviderKey(registration);
-	assertProviderKey(providerId);
+	validateProviderKey(registration);
+	validateProviderKey(providerId);
 	if (!isText(account) || !isText(merchant))
 		throw new TypeError("A callback requires a merchant and provider account.");
 	if (mode !== "live" && mode !== "test")

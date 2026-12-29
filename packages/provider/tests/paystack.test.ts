@@ -1,6 +1,10 @@
 import { createHmac } from "node:crypto";
 
-import { createProviderRegistry, type ProviderRegistry } from "@senly/provider";
+import {
+	createProviderRegistry,
+	type PaymentQuote,
+	type ProviderRegistry,
+} from "@senly/provider";
 import { paystack } from "@senly/provider/paystack";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -58,17 +62,20 @@ const quote = {
 	sessionId: "session",
 	money: { amount: 15000, currency: "KES" },
 } as const;
-function choice({ payments }: ProviderRegistry) {
+function choice({ payments }: ProviderRegistry, pricing: PaymentQuote = quote) {
 	return {
-		...quote,
-		optionId: payments.options(quote)[0]!.id,
+		...pricing,
+		optionId: payments.options(pricing)[0]!.id,
 		reference,
 		idempotencyKey: "once",
 		payer: { email: "buyer@example.com" },
 	};
 }
-async function prepare(registry: ProviderRegistry) {
-	const plan = await registry.payments.prepare(choice(registry));
+async function prepare(
+	registry: ProviderRegistry,
+	pricing: PaymentQuote = quote,
+) {
+	const plan = await registry.payments.prepare(choice(registry, pricing));
 	if (plan.type !== "ready") throw new Error("Missing payment attempt.");
 	return plan.attempt;
 }
@@ -120,13 +127,8 @@ test("provider checkout forwards only channels supported for this currency", asy
 		"mobile_money",
 	]);
 	const usd = { ...quote, money: { amount: 200, currency: "USD" } } as const;
-	const plan = await registry.payments.prepare({
-		...choice(registry),
-		...usd,
-		optionId: registry.payments.options(usd)[0]!.id,
-	});
-	if (plan.type !== "ready") throw new Error("Missing USD attempt.");
-	expect(plan.attempt.binding.channel).toEqual(["card"]);
+	const attempt = await prepare(registry, usd);
+	expect(attempt.binding.channel).toEqual(["card"]);
 });
 
 test("Paystack minimums filter underpriced options before a request", async () => {
@@ -244,6 +246,26 @@ test("only matching verified receipts can settle a payment", async () => {
 	});
 });
 
+function webhook(
+	shop: ProviderRegistry,
+	body: string,
+	headers: Record<string, string>,
+	receivedAt: Date,
+) {
+	return shop.dispatch(
+		{
+			method: "POST",
+			path: new URL(shop.callbacks[0]!.url).pathname,
+			headers: new Headers(headers),
+			query: new URLSearchParams(),
+			sourceIp: null,
+			receivedAt,
+			body: new TextEncoder().encode(body),
+		},
+		signal,
+	);
+}
+
 test("webhooks verify raw bytes, the signing window and key rotation before issuing a hint", async () => {
 	const registry = await store();
 	expect(registry.callbacks[0]?.relay).toEqual({ delivery: "forward" });
@@ -266,20 +288,11 @@ test("webhooks verify raw bytes, the signing window and key rotation before issu
 		body = raw,
 		age = 0,
 	) {
-		return shop.dispatch(
-			{
-				method: "POST",
-				path: new URL(shop.callbacks[0]!.url).pathname,
-				headers: new Headers({
-					"paystack-signature": header,
-					"x-paystack-signature": legacy,
-				}),
-				query: new URLSearchParams(),
-				sourceIp: null,
-				receivedAt: new Date((time + age) * 1000),
-				body: new TextEncoder().encode(body),
-			},
-			signal,
+		return webhook(
+			shop,
+			body,
+			{ "paystack-signature": header, "x-paystack-signature": legacy },
+			new Date((time + age) * 1000),
 		);
 	}
 	expect(await dispatch(registry, signature)).toMatchObject({
@@ -308,13 +321,8 @@ test("webhooks verify raw bytes, the signing window and key rotation before issu
 test("XOF uses Paystack wire units and keeps the receipt in whole francs", async () => {
 	const registry = await store(paystack({ channel: "card" }));
 	const pricing = { ...quote, money: { currency: "XOF", amount: 12 } } as const;
-	const plan = await registry.payments.prepare({
-		...choice(registry),
-		...pricing,
-		optionId: registry.payments.options(pricing)[0]!.id,
-	});
-	if (plan.type !== "ready") throw new Error("Missing XOF attempt.");
-	await registry.payments.collect(plan.attempt, signal);
+	const attempt = await prepare(registry, pricing);
+	await registry.payments.collect(attempt, signal);
 	expect(JSON.parse(String(calls[0]?.init.body)).amount).toBe("1200");
 	for (const amount of [1200, 1201]) {
 		reply = Response.json({
@@ -322,7 +330,7 @@ test("XOF uses Paystack wire units and keeps the receipt in whole francs", async
 			data: { ...charge, currency: "XOF", amount },
 		});
 		const result = await registry.payments.query(
-			{ ...plan.attempt, providerReference: reference },
+			{ ...attempt, providerReference: reference },
 			signal,
 		);
 		expect(result).toMatchObject(
@@ -371,12 +379,7 @@ async function refundPlan(
 	const amount = currency === "XOF" ? 12 : 15000;
 	const choiceForCurrency = { ...quote, money: { currency, amount } };
 	const { payments } = registry;
-	const plan = await payments.prepare({
-		...choice(registry),
-		...choiceForCurrency,
-		optionId: payments.options(choiceForCurrency)[0]!.id,
-	});
-	if (plan.type !== "ready") throw new Error("Missing payment attempt.");
+	const attempt = await prepare(registry, choiceForCurrency);
 	reply = withLargeTransaction({
 		...charge,
 		id: "large-id",
@@ -384,12 +387,12 @@ async function refundPlan(
 		amount: currency === "XOF" ? 1200 : 15000,
 	});
 	const receipt = await payments.query(
-		{ ...plan.attempt, providerReference: charge.reference },
+		{ ...attempt, providerReference: charge.reference },
 		signal,
 	);
 	if (receipt.status !== "succeeded") throw new Error("Missing receipt.");
 	const prepared = await payments.refund.prepare({
-		payment: plan.attempt,
+		payment: attempt,
 		receipt,
 		reference,
 		idempotencyKey: reference,
@@ -519,21 +522,15 @@ test("only a signed refund reference can wake the refund worker", async () => {
 		secret = key,
 	) => {
 		const body = JSON.stringify({ event: "refund.processed", data });
-		return registry.dispatch(
+		return webhook(
+			registry,
+			body,
 			{
-				method: "POST",
-				path: new URL(registry.callbacks[0]!.url).pathname,
-				headers: new Headers({
-					"x-paystack-signature": createHmac("sha512", secret)
-						.update(body)
-						.digest("hex"),
-				}),
-				query: new URLSearchParams(),
-				sourceIp: null,
-				receivedAt: new Date(),
-				body: new TextEncoder().encode(body),
+				"x-paystack-signature": createHmac("sha512", secret)
+					.update(body)
+					.digest("hex"),
 			},
-			signal,
+			new Date(),
 		);
 	};
 	const hint = {
@@ -558,4 +555,40 @@ test("only a signed refund reference can wake the refund worker", async () => {
 			type: "event",
 			event: { facts: [], reference: null },
 		});
+});
+
+test("a malformed checkout URL names the setting without exposing the value", async () => {
+	vi.stubEnv("PAYSTACK_CALLBACK_URL", "invalid callback?token=confidential");
+	await expect(store()).rejects.toThrow(
+		"Use an HTTPS PAYSTACK_CALLBACK_URL without credentials.",
+	);
+	expect(calls).toHaveLength(0);
+});
+
+test("discarded Paystack responses release their streams and preserve the payment outcome", async () => {
+	const registry = await store();
+	const attempt = await prepare(registry);
+	const check = { ...attempt, providerReference: null };
+	const released: number[] = [];
+	function response(status: number) {
+		return new Response(
+			new ReadableStream({
+				cancel() {
+					released.push(status);
+				},
+			}),
+			{ status },
+		);
+	}
+	reply = response(403);
+	expect((await registry.payments.collect(attempt, signal)).type).toBe(
+		"refused",
+	);
+	reply = response(404);
+	expect(await registry.payments.query(check, signal)).toEqual({
+		status: "not_found",
+	});
+	reply = response(503);
+	await expect(registry.payments.query(check, signal)).rejects.toThrow();
+	expect(released).toEqual([403, 404, 503]);
 });
