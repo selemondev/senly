@@ -52,7 +52,7 @@ function payoutSource(ctx: PaymentContext, currency: Currency) {
 
 function clockSource(ctx: PaymentContext, clock: string, currency: Currency) {
 	const registry = ctx.paymentRegistry;
-	const matches = Object.keys(ctx.options.providers ?? {}).flatMap((id) => {
+	const matches = Object.keys(registry.definitions).flatMap((id) => {
 		if (!registry.has(id, clock)) return [];
 		const twin = registry.adapter(id, clock);
 		return twin instanceof ClockPrompt ? twin.payoutSimulations(currency) : [];
@@ -94,10 +94,9 @@ export async function resolveClockPayout(
 	const clock = row.test_clock_id;
 	if (!clock) throw unsupported();
 	const source = clockSource(ctx, clock, row.currency);
-	const definition = ctx.options.providers?.[source.provider];
+	const definition = ctx.paymentRegistry.definitions[source.provider];
 	if (
 		!definition ||
-		!("errorFor" in definition) ||
 		source.provider !== row.provider ||
 		!source.accepts(row.amount) ||
 		clockState(

@@ -69,7 +69,7 @@ If writing the registration entry to `audit_logs` fails, the command prints a wa
 
 ## JSON output
 
-With `--json`, `paybill register-urls` returns the registration payload under `registration`. This example uses `mode: "live"`, the default merchant and `providers: { daraja: daraja() }`. Test URLs include a `/scopes/` segment. Use the complete URLs from [provider status](/docs/cli/providers).
+With `--json`, `paybill register-urls` returns the registration payload under `registration`. This example uses `mode: "live"`, the default merchant and `providers: [daraja()]`. Test URLs include a `/scopes/` segment. Use the complete URLs from [provider status](/docs/cli/providers).
 
 ```json title="JSON output"
 {

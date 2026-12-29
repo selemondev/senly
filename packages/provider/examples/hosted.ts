@@ -49,12 +49,12 @@ const demo = definePaymentProvider({
 const registry = await createProviderRegistry({
 	mode: "test",
 	baseURL: "https://shop.example/api/billing",
-	providers: {
-		demo: demo({
+	providers: [
+		demo({
 			channel: ["card", "mobile_money"],
 			checkout: { experience: "provider" },
 		}),
-	},
+	],
 });
 
 try {

@@ -61,8 +61,13 @@ export type * from "./provider";
 export { definePaymentMethod, definePaymentProvider } from "./provider";
 export type {
 	Payments,
+	ProviderRegistrations,
 	ProviderRegistry,
 	ProviderRegistryOptions,
 } from "./registry";
-export { createProviderRegistry, inspectProviderCallbacks } from "./registry";
+export {
+	createProviderRegistry,
+	inspectProviderCallbacks,
+	providersByKey,
+} from "./registry";
 export type { TransferProvider } from "./stablecoins/transfer";

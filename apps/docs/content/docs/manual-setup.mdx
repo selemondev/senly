@@ -267,7 +267,7 @@ The second argument accepts a Bun server, the `{ incoming }` object from `@hono/
 
 ## Mobile money variables
 
-[Install the provider package](/docs/payments#install-the-package) and register `daraja: daraja()` for M-PESA or `paystack: paystack()` for Paystack. Set the [required variables](/docs/payments#register-providers) on the server. Credentials alone do not register a provider.
+[Install the provider package](/docs/payments#install-the-package) and register `providers: [daraja()]` for M-PESA or `providers: [paystack()]` for Paystack. Set the [required variables](/docs/payments#register-providers) on the server. Credentials alone do not register a provider.
 
 For Paybill, enable [C2B callbacks and verification](/docs/payments#daraja-and-paybill) before registering the URLs.
 

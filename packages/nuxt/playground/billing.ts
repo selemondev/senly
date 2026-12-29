@@ -8,6 +8,6 @@ export default defineSenlyConfig({
 	version: "2026-12-27",
 	database: "postgres",
 	mode: "test",
-	providers: { daraja: daraja(), evm: evm() },
+	providers: [daraja(), evm()],
 	trustSocketAddress: true,
 });

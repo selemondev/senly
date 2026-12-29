@@ -74,7 +74,7 @@ This example uses Daraja for M-PESA and Paystack for cards. For Paystack alone, 
 	../../../snippets/providers.ts
 </include>
 
-Replace `https://shop.example.com` with the public HTTPS origin of the billing server. The keys under `providers` identify each registration in callback URLs and payment records. Keep those keys stable after the first payment.
+Replace `https://shop.example.com` with the public HTTPS origin of the billing server. The provider IDs `daraja` and `paystack` identify each registration in callback URLs and payment records. Keep those IDs stable after the first payment.
 
 Set the following variables on the server before startup. Keep credentials out of `createSenly` and browser code.
 
@@ -87,7 +87,7 @@ Set the following variables on the server before startup. Keep credentials out o
 
 The default experience lists each eligible channel in Senly. With `channel: "card"`, customers choose **Card** in Senly and enter card details on Paystack. Senly never asks for a card number. Paystack receives the payment amount, currency and transaction reference. The product and price stay in Senly.
 
-To let customers choose a payment channel on Paystack, replace the `providers` object with this one. Pass `providers` to `createSenly`. Availability depends on the currency and the Paystack account.
+To let customers choose a payment channel on Paystack, replace the `providers` array with this one. Pass `providers` to `createSenly`. Availability depends on the currency and the Paystack account.
 
 <include meta='twoslash title="src/providers.ts"'>
 	../../../snippets/paystack-checkout.ts

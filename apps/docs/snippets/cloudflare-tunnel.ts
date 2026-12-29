@@ -11,6 +11,6 @@ export const billing = createSenly({
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	mode: "test",
-	providers: { daraja: daraja() },
+	providers: [daraja()],
 	plugins: [cloudflare()],
 });

@@ -193,12 +193,9 @@ export function chargeView(
 				status: "failed",
 				error: { code: "PAYMENT_FAILED", message: "This payment ended." },
 			};
-		const provider = ctx.options.providers?.[attempt.provider];
+		const provider = ctx.paymentRegistry.definitions[attempt.provider];
 		const declared =
-			data.provider_code &&
-			provider &&
-			"errorFor" in provider &&
-			!provider.paymentErrors
+			data.provider_code && provider && !provider.paymentErrors
 				? provider.errorFor("collect", data.provider_code)
 				: undefined;
 		return {

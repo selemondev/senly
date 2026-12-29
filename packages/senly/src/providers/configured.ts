@@ -6,13 +6,14 @@ import {
 import { registerSecretValues } from "@senly/logger";
 import {
 	createProviderRegistry,
+	type ProviderInspection as Inspection,
 	inspectProviderCallbacks,
 	type PaymentProvider,
 	type Provider,
 	type ProviderConnection,
-	type ProviderInspection as Inspection,
-	type TransferProvider,
 	type ProviderRegistry,
+	providersByKey,
+	type TransferProvider,
 } from "@senly/provider";
 import { getEnvVar, isDevelopment } from "@senly/std-env";
 
@@ -23,7 +24,7 @@ import type { SenlyOptions } from "@/core/types/init";
 import { getBaseURL } from "@/core/utils/url";
 
 import { accountsMatch, providerNetworkPinKey } from "./account-match";
-import { runNetworkChecks, type NetworkCheckRow } from "./check";
+import { type NetworkCheckRow, runNetworkChecks } from "./check";
 import { invalidVariable } from "./reasons";
 import { readStoredMode, readStoredPins } from "./stored";
 import type {
@@ -42,6 +43,7 @@ export type ConfiguredProviders = {
 function validateProvider(definition: PaymentProvider | TransferProvider) {
 	if (
 		!definition ||
+		Object(definition) !== definition ||
 		("type" in definition
 			? definition.type !== "transfer" ||
 				!(definition.catalog instanceof Function)
@@ -80,28 +82,29 @@ function capture<
 }
 
 export function captureProviders({
-	providers,
+	providers: registrations,
 	mode,
 	testClocks,
 }: Pick<
 	SenlyOptions,
 	"providers" | "mode" | "testClocks"
 >): ConfiguredProviders {
-	if (providers === undefined) {
+	if (registrations === undefined) {
 		if (mode !== undefined)
 			throw new SenlyError("Set providers when specifying a payment mode.");
-		providers = {};
+		registrations = [];
 	}
 	if (
-		!providers ||
-		Object(providers) !== providers ||
-		Array.isArray(providers) ||
-		![Object.prototype, null].includes(Object.getPrototypeOf(providers))
+		!registrations ||
+		Object(registrations) !== registrations ||
+		(!Array.isArray(registrations) &&
+			![Object.prototype, null].includes(Object.getPrototypeOf(registrations)))
 	) {
 		throw new SenlyError(
-			"Expected providers to be an object keyed by registration name.",
+			"Pass an array of providers or an object keyed by registration name.",
 		);
 	}
+	const providers = providersByKey(registrations);
 	if (mode !== undefined && mode !== "test" && mode !== "live") {
 		throw new SenlyError("Expected payment mode test or live.");
 	}

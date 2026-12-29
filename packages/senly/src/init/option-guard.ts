@@ -191,7 +191,9 @@ export const guardSenlyOptions = (options: SenlyOptions): void => {
 				options.providers,
 			)) {
 				if (!provider) continue;
-				const path = `providers.${registration}`;
+				const path = Array.isArray(options.providers)
+					? `providers[${registration}]`
+					: `providers.${registration}`;
 				const { config, ...definition } = provider;
 				inspectValue(
 					definition,

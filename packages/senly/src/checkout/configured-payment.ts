@@ -255,8 +255,8 @@ export async function collectCheckoutPayment(
 			const charge = plan.attempt;
 			const { registration: provider, account, channel, flow } = charge.binding;
 			const method = channel[0]!;
-			const definition = ctx.options.providers?.[provider];
-			if (!definition || !("methods" in definition)) throw unavailable();
+			const definition = ctx.paymentRegistry.definitions[provider];
+			if (!definition) throw unavailable();
 			const network = definition.methods[method]?.network ?? method;
 			if (
 				!flow ||

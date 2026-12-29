@@ -32,10 +32,7 @@ export const billing = createSenly({
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	mode: "test",
-	providers: {
-		daraja: daraja(),
-		paystack: paystack({ channel: "card" }),
-	},
+	providers: [daraja(), paystack({ channel: "card" })],
 });
 ```
 
@@ -59,12 +56,12 @@ money on Paystack, use this registration on its own.
 ```ts
 import { paystack } from "@senlys/provider/paystack";
 
-export const providers = {
-	paystack: paystack({
+export const providers = [
+	paystack({
 		channel: ["card", "mobile_money"],
 		checkout: { experience: "provider" },
 	}),
-};
+];
 ```
 
 The available channels depend on the currency and the Paystack account.

@@ -1,10 +1,6 @@
 import type { EmailAdapter } from "@senly/email";
 import type { LoggerOptions } from "@senly/logger";
-import type {
-	PaymentProvider,
-	ProviderMode,
-	TransferProvider,
-} from "@senly/provider";
+import type { ProviderMode, ProviderRegistrations } from "@senly/provider";
 import type { Currency, Money } from "@senly/shared";
 import type { ConnectionOptions } from "bullmq";
 
@@ -20,8 +16,8 @@ import type { RateLimitCategory, RateLimitConfig, RedisClient } from "./redis";
 import type { StorageAdapter } from "./storage";
 
 export type SenlyOptions = {
-	/** Register payment providers by key. Omit to run without payment providers. */
-	providers?: Readonly<Record<string, PaymentProvider | TransferProvider>>;
+	/** Register providers by ID with `[bachs()]` or give each account a stable name. */
+	providers?: ProviderRegistrations;
 	/** Use test or live credentials for registered providers. Defaults to test. */
 	mode?: ProviderMode;
 	appName?: string | undefined;
