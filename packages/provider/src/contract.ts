@@ -40,6 +40,7 @@ export type PaymentMethod = {
 	readonly network?: string;
 	readonly asset?: string;
 	readonly type: string;
+	readonly refundable?: boolean;
 	readonly currencies: readonly [Currency, ...Currency[]];
 	readonly minimumAmount?: Readonly<Partial<Record<Currency, number>>>;
 	readonly maximumAmount?: Readonly<Partial<Record<Currency, number>>>;
@@ -150,6 +151,7 @@ export interface Receipt {
 
 export interface PaymentProof {
 	readonly reference: string;
+	readonly refundable?: boolean;
 	readonly providerReference: string;
 	readonly account: string;
 	readonly money: PaymentMoney;
@@ -260,16 +262,25 @@ export interface ObservePort<Method extends string = string> {
 	}>;
 }
 
-export interface OutboundPort<T extends OperationInput> {
+export interface OutboundPort<
+	T extends OperationInput,
+	Q extends QueryInput = QueryInput,
+> {
 	send(input: T, signal: AbortSignal): Promise<StartResult>;
-	query(input: QueryInput, signal: AbortSignal): Promise<QueryResult>;
+	query(input: Q, signal: AbortSignal): Promise<QueryResult>;
 }
 
 export type RefundInput = OperationInput & {
 	originalTransactionId: string;
 	destination?: string;
 };
-export interface RefundPort extends OutboundPort<RefundInput> {
+export type RefundQueryInput = QueryInput & {
+	readonly originalTransactionId?: string;
+};
+export interface RefundPort extends OutboundPort<
+	RefundInput,
+	RefundQueryInput
+> {
 	/** Refund increments in minor units by currency. Each currency defaults to one minor unit. */
 	readonly amountStep?: Readonly<Partial<Record<Currency, number>>>;
 }

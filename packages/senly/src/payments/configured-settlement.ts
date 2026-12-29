@@ -19,6 +19,7 @@ import {
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { lateCheckoutCreditTotal } from "@/core/checkout/late-payment-credit";
 import { settleCheckoutForPaidIntent } from "@/core/checkout/settle-paid-checkout";
 import { realClock } from "@/core/context/clock";
 import {
@@ -183,12 +184,14 @@ async function capture(
 		intentId,
 		chargeSessionId,
 	);
-	const refundable = context.paymentRegistry.configured?.refundSources.some(
-		(source) =>
-			source.registration === provider &&
-			source.account === binding.account &&
-			source.providerId === binding.providerId,
-	);
+	const refundable =
+		proof.refundable !== false &&
+		context.paymentRegistry.configured?.refundSources.some(
+			(source) =>
+				source.registration === provider &&
+				source.account === binding.account &&
+				source.providerId === binding.providerId,
+		);
 	const change = await atomicStateChange(adapter, store, {
 		requireTransaction: true,
 		execute: async () => {
@@ -455,12 +458,19 @@ async function capture(
 			);
 			const completed = await store.findCheckoutSessionById(sessionId);
 			if (completed?.status !== CheckoutSessionStatus.COMPLETE) {
-				const refund =
-					refundable &&
-					completed?.status === CheckoutSessionStatus.EXPIRED &&
-					(await store.findRefundByIdempotencyKey(
-						automaticRefundIdempotencyKey(result.intent.id),
-					));
+				if (completed?.status !== CheckoutSessionStatus.EXPIRED)
+					throw new SettlementConflict();
+				if (!refundable) {
+					const credited = await lateCheckoutCreditTotal(
+						adapter,
+						result.intent,
+					);
+					if (credited !== result.intent.amount) throw new SettlementConflict();
+					return { effects, transactionEvent };
+				}
+				const refund = await store.findRefundByIdempotencyKey(
+					automaticRefundIdempotencyKey(result.intent.id),
+				);
 				if (
 					!refund ||
 					refund.amount !== result.intent.amount ||

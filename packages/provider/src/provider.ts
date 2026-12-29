@@ -294,6 +294,9 @@ function validatePaymentMethod(method: PaymentMethod) {
 	if (
 		!isText(method.name) ||
 		!isText(method.type) ||
+		(method.refundable !== undefined &&
+			method.refundable !== true &&
+			method.refundable !== false) ||
 		(method.normalizePhone !== undefined &&
 			(method.flow !== "PUSH_PROMPT" ||
 				!(method.normalizePhone instanceof Function))) ||
@@ -401,6 +404,7 @@ function selectMethods(
 				: flow === "PAYER_TRANSFER"
 					? { flow, decimals }
 					: { flow }),
+			...(method.refundable !== undefined && { refundable: method.refundable }),
 			...(method.minimumAmount && {
 				minimumAmount: Object.freeze({ ...method.minimumAmount }),
 			}),

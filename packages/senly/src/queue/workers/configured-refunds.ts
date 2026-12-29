@@ -680,6 +680,8 @@ export async function checkConfiguredRefund(
 	return (await checkRefundEvidence(deps, fresh, state, step)) ?? skipped;
 }
 
+const pendingRefundCheckMinutes = [1, 5, 15, 60, 360, 720];
+
 async function checkRefundEvidence(
 	deps: NeutralJobDependencies,
 	refund: RefundResponse,
@@ -790,11 +792,17 @@ async function checkRefundEvidence(
 	}
 	if (step + 1 >= MAX_CHECK_STEPS) return review("refund_checks_exhausted");
 	const data = { refund_id: refund.id, attempt: step + 1 };
+	const delayMs =
+		proof?.status === "pending" &&
+		send.send_status === ProviderRequestStatus.ANSWERED &&
+		refund.provider_reference
+			? (pendingRefundCheckMinutes[step] ?? 24 * 60) * 60_000
+			: UNAVAILABLE_CHECK_RETRY_MS;
 	await rescheduleActiveOrEnqueue(
 		deps,
 		deps.job?.id ?? refundCheckJobId(refund.id),
 		{ type: "refund_check", data },
-		UNAVAILABLE_CHECK_RETRY_MS,
+		delayMs,
 		async (queues, delay) => {
 			await scheduleRefundCheckJob(queues, data, delay);
 		},

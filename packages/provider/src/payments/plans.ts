@@ -341,7 +341,15 @@ export function createPayments(
 		let result: QueryResult;
 		try {
 			result = await port.query(
-				{ reference, providerReference, evidence },
+				{
+					reference,
+					providerReference,
+					evidence,
+					...(operation === "refund" &&
+						"originalTransactionId" in snapshot && {
+							originalTransactionId: snapshot.originalTransactionId,
+						}),
+				},
 				signal,
 			);
 		} catch (error) {
@@ -366,6 +374,13 @@ export function createPayments(
 			operation !== "collect"
 		)
 			return { status: "review", reason: "missing_receipt" };
+		if (
+			operation === "collect" &&
+			result.status === "succeeded" &&
+			result.channel &&
+			entry.provider.methods[result.channel]?.refundable === false
+		)
+			return { ...result, refundable: false };
 		if (result.status === "failed")
 			return {
 				status: "failed",
@@ -452,7 +467,13 @@ export function createPayments(
 			signal.throwIfAborted();
 			const operation = operationInput(input);
 			const entry = resolve(input.payment, "collect");
-			if (!entry.provider.refund) return refuse("REFUND_UNAVAILABLE");
+			if (
+				!entry.provider.refund ||
+				input.receipt.refundable === false ||
+				(input.receipt.channel &&
+					entry.provider.methods[input.receipt.channel]?.refundable === false)
+			)
+				return refuse("REFUND_UNAVAILABLE");
 			if (
 				input.receipt.status !== "succeeded" ||
 				!isText(input.receipt.transactionId) ||

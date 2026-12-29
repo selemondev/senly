@@ -332,6 +332,7 @@ function reportFor(
 						...(networks.get(id)?.ports ?? []),
 						method.flow === "PAYER_TRANSFER" ? "observe" : "collect",
 						...(method.flow !== "PAYER_TRANSFER" &&
+						method.refundable !== false &&
 						registry?.refundSteps[registration]
 							? ["refund" as const]
 							: []),

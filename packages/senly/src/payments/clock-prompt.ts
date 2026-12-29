@@ -278,7 +278,9 @@ export class ClockPrompt implements PaymentProviderAdapter {
 				referenceFor(clock, this.id, attempt.network, attempt.reference)
 		)
 			return;
-		const simulation = this.methods.get(attempt.network)?.simulation;
+		const method = this.methods.get(attempt.network);
+		if (method?.refundable === false) return;
+		const simulation = method?.simulation;
 		const step = simulation?.refundStep?.[currency];
 		if (step) return { step, failures: simulation?.refundFailures };
 	}
