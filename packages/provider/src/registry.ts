@@ -1,14 +1,14 @@
 import { isCurrency } from "@senly/shared";
 
-import { digest } from "./binding";
-import type { Registration } from "./binding";
-import { assertProviderKey, providerCallbackRoutes } from "./callbacks";
+import { createDispatcher } from "./callbacks/dispatch";
+import { assertProviderKey, providerCallbackRoutes } from "./callbacks/routes";
 import type { ProviderMode } from "./contract";
-import { createDispatcher } from "./dispatch";
-import { createMaintenance } from "./maintenance";
-import { createObservations } from "./observations";
 import { indexOptions } from "./options";
-import { createPayments } from "./payments";
+import type { Registration } from "./payments/binding";
+import { digest } from "./payments/binding";
+import { createMaintenance } from "./payments/maintenance";
+import { createObservations } from "./payments/observations";
+import { createPayments } from "./payments/plans";
 import type { ConnectedProvider, PaymentProvider } from "./provider";
 import { isText } from "./validation";
 

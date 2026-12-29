@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
 import { describe, expect, it } from "vitest";
 
-import { apiErrors } from "../../src/daraja/api-errors";
+import { apiErrors } from "../../src/daraja/errors/api";
 
 const packagesDir = join(
 	dirname(fileURLToPath(import.meta.url)),

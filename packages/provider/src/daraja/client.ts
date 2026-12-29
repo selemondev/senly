@@ -35,7 +35,7 @@ import {
 	transactionStatusQueryRequestSchema,
 } from "./contracts";
 import { resolveSecurityCredential } from "./credentials";
-export { createDarajaTransport } from "./transport";
+export { createDarajaTransport } from "./http/transport";
 import { MPESA_ERROR_SOURCE, darajaApiErrors } from "./errors";
 import {
 	type DarajaApp,
@@ -73,7 +73,7 @@ import type {
 	STKQueryResponse,
 	TransactionStatusQueryRequest,
 	TransactionStatusQueryResponse,
-} from "./types";
+} from "./protocol/messages";
 export const DARAJA_CALL_TIMEOUT_MS = 30_000;
 export const DARAJA_INVALID_RESPONSE_CODE =
 	darajaApiErrors.invalidResponse().code;

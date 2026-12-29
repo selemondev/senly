@@ -1,9 +1,12 @@
 import { ProviderUnavailableError } from "@senly/errors";
 
-import { matchKeysForAttempt, matchKeysForTransfer } from "../transfer-keys";
+import {
+	matchKeysForAttempt,
+	matchKeysForTransfer,
+} from "../payments/transfer-keys";
+import { isLookAlikeAddress } from "./accounts";
 import { validateStablecoinPrepareAmount } from "./amount";
 import {
-	transferReceiptKey,
 	type ChainFamily,
 	type CollectPort,
 	type DoctorResult,
@@ -22,21 +25,21 @@ import {
 	type ScanResult,
 	type StreamHead,
 	type TransferFact,
+	transferReceiptKey,
 	type X402NetworkCheck,
 } from "./contract";
 import { STABLECOIN_PROVIDER_ERRORS } from "./errors";
-import { isLookAlikeAddress } from "./look-alike-address";
 import {
 	BROWSER_TRANSPORTS,
 	type StablecoinRegistryAsset,
 	type StablecoinRegistryNetwork,
-} from "./registry";
-import { SourcePool, type SourcePoolOptions } from "./sources";
+} from "./networks/registry";
+import { SourcePool, type SourcePoolOptions } from "./networks/source-pool";
 import {
 	STABLECOIN_OBSERVE_ACTIVE_EVERY_MS,
 	STABLECOIN_OBSERVE_IDLE_EVERY_MS,
-} from "./thresholds";
-import { createX402Authorization, x402NetworkOf } from "./x402-authorization";
+} from "./networks/thresholds";
+import { createX402Authorization, x402NetworkOf } from "./x402/authorization";
 
 export interface ConfiguredStablecoinNetwork {
 	readonly network: StablecoinRegistryNetwork;

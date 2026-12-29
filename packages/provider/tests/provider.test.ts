@@ -1,12 +1,12 @@
 import { expect, test, vi } from "vitest";
 
+import type { ConnectedProvider, PaymentMoney, SendInput } from "../src";
 import {
-	definePaymentProvider,
 	definePaymentMethod,
+	definePaymentProvider,
 	defineProviderError,
 	env,
 } from "../src";
-import type { ConnectedProvider, PaymentMoney, SendInput } from "../src";
 import { defineCheckoutClient } from "../src/client";
 import { createProviderSandbox, testPaymentProvider } from "../src/testing";
 

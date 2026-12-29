@@ -1,21 +1,21 @@
 import { expect, test } from "vitest";
 
+import type {
+	CollectInput,
+	PaymentChoice,
+	PaymentProof,
+	PaymentProvider,
+	Payments,
+	PayoutInput,
+	QueryInput,
+	QueryResult,
+	RefundInput,
+} from "../src";
 import {
 	createProviderRegistry,
-	inspectProviderCallbacks,
 	definePaymentProvider,
 	defineProviderError,
-} from "../src";
-import type {
-	RefundInput,
-	PayoutInput,
-	PaymentProvider,
-	PaymentChoice,
-	QueryResult,
-	Payments,
-	PaymentProof,
-	CollectInput,
-	QueryInput,
+	inspectProviderCallbacks,
 } from "../src";
 import { createProviderSandbox } from "../src/testing";
 

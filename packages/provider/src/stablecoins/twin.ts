@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import {
-	createChainAdapter,
 	type ConfiguredStablecoinNetwork,
+	createChainAdapter,
 } from "./adapter";
 import type {
 	ChainFamily,
@@ -11,7 +11,7 @@ import type {
 	PaymentProviderAdapter,
 	TestTransferPort,
 } from "./contract";
-import type { StablecoinRegistryNetwork } from "./registry";
+import type { StablecoinRegistryNetwork } from "./networks/registry";
 
 export interface StablecoinTwinTransfer {
 	readonly network: string;

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import type { PaymentProviderAdapter } from "../contract";
-import { TRON_NETWORKS, type TronRegistryNetwork } from "../registry";
+import { TRON_NETWORKS, type TronRegistryNetwork } from "../networks/registry";
 import { createStablecoinTwin, type StablecoinTwinTransfer } from "../twin";
 import {
 	canonicalTronAddress,

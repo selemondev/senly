@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
-	daraja,
 	DARAJA_PROVIDER_ID,
-	paybillBaseURL,
+	daraja,
 	PaybillUrlError,
+	paybillBaseURL,
 	registerPaybillUrls,
 } from "../../src/daraja";
 import {
+	parseB2CResult,
 	parseC2BCallbackBody,
 	parseStkCallbackBody,
-	parseB2CResult,
 } from "../../src/daraja/contracts";
 import { createProviderRegistry } from "../../src/registry";
 

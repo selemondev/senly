@@ -1,24 +1,28 @@
+import type { CatalogEntry } from "../configuration/catalog";
 import type { PaymentProviderAdapter } from "./contract";
 import type { EvmTwinInput } from "./evm/twin";
 import type { SolanaTwinInput } from "./solana/twin";
 import type { TronTwinInput } from "./tron/twin";
-import type { CatalogEntry } from "./types";
-export { BUILT_IN_ASSETS } from "./registry";
+
+export { BUILT_IN_ASSETS } from "./networks/registry";
+
 const importPeer = (name: string): Promise<object> => import(name);
+
+import type {
+	CatalogNetwork,
+	CatalogPeer,
+	CatalogVariable,
+} from "../configuration/catalog";
 import { canonicalEvmAddress } from "./evm/address";
 import { evmNetworkVariables, validateEvmNetwork } from "./evm/settings";
 import {
-	X402_FACILITATOR_TOKEN_VARIABLE,
-	X402_FACILITATOR_URL_VARIABLE,
-} from "./facilitator-settings";
-import {
 	BROWSER_TRANSPORTS,
-	EVM_NETWORKS,
 	EVM_LOCAL_NETWORK_SLUG,
+	EVM_NETWORKS,
 	SOLANA_NETWORKS,
 	STABLECOIN_SYMBOLS,
 	TRON_NETWORKS,
-} from "./registry";
+} from "./networks/registry";
 import { canonicalSolanaAddress } from "./solana/address";
 import { SOLANA_LOCAL_NETWORK_SLUG } from "./solana/local";
 import {
@@ -27,7 +31,10 @@ import {
 } from "./solana/settings";
 import { canonicalTronAddress } from "./tron/address";
 import { tronNetworkVariables, validateTronNetwork } from "./tron/settings";
-import type { CatalogNetwork, CatalogPeer, CatalogVariable } from "./types";
+import {
+	X402_FACILITATOR_TOKEN_VARIABLE,
+	X402_FACILITATOR_URL_VARIABLE,
+} from "./x402/settings";
 
 export const ANVIL_DEFAULT_HOST = "127.0.0.1";
 export const ANVIL_DEFAULT_PORT = 8545;

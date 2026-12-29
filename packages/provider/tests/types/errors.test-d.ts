@@ -1,5 +1,5 @@
 import { defineProviderError } from "../../src";
-import type { refuse } from "../../src/binding";
+import type { refuse } from "../../src/payments/binding";
 
 const declined = {
 	code: "declined",

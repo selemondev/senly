@@ -1,11 +1,11 @@
+import type { LoadedPeerModule } from "../../configuration/catalog";
 import { createChainAdapter } from "../adapter";
 import type { PaymentProviderAdapter } from "../contract";
 import type {
 	SolanaRegistryNetwork,
 	StablecoinRegistryAsset,
-} from "../registry";
-import type { SourcePoolOptions } from "../sources";
-import type { LoadedPeerModule } from "../types";
+} from "../networks/registry";
+import type { SourcePoolOptions } from "../networks/source-pool";
 import {
 	createSolanaFamily,
 	type SolanaFamilyInput,
@@ -20,9 +20,9 @@ export {
 	decodeBase58,
 	encodeBase58,
 	isSolanaSignature,
+	solanaDestinationProblem,
 	solanaReference,
 	solanaSimulatedAccount,
-	solanaDestinationProblem,
 } from "./address";
 export {
 	createSolanaFamily,
@@ -42,8 +42,8 @@ export {
 	SOLANA_LOCAL_SOURCE,
 	SOLANA_LOCAL_USDC_MINT,
 	SOLANA_TOKEN_PROGRAM_ADDRESS,
-	solanaMintAccountFile,
 	type SolanaAccountFile,
+	solanaMintAccountFile,
 } from "./local";
 export {
 	parseActiveSolanaNetworks,

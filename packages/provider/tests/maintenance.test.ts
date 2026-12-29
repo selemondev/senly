@@ -1,10 +1,10 @@
 import { expect, test } from "vitest";
 
-import { bind } from "../src/binding";
-import type { Registration } from "../src/binding";
 import { defineProviderError } from "../src/errors";
-import { createMaintenance } from "../src/maintenance";
-import type { MaintenancePorts } from "../src/maintenance";
+import type { Registration } from "../src/payments/binding";
+import { bind } from "../src/payments/binding";
+import type { MaintenancePorts } from "../src/payments/maintenance";
+import { createMaintenance } from "../src/payments/maintenance";
 
 const source = {
 	registration: "primary",

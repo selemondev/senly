@@ -1,33 +1,8 @@
-import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 
 import { ApiError, paymentErrorDefinitionFor } from "@senly/errors";
 
 import { MPESA_ERROR_SOURCE } from "../errors";
-import type { DarajaCollectSettings } from "./settings";
-
-export const DARAJA_CALLBACK_IPS: ReadonlySet<string> = new Set([
-	"196.201.214.200",
-	"196.201.214.206",
-	"196.201.213.114",
-	"196.201.214.207",
-	"196.201.214.208",
-	"196.201.213.44",
-	"196.201.212.127",
-	"196.201.212.138",
-	"196.201.212.129",
-	"196.201.212.136",
-	"196.201.212.74",
-	"196.201.212.69",
-]);
-
-export const generatePassword = (
-	collect: Pick<DarajaCollectSettings, "businessShortCode" | "passKey">,
-	timestamp: string,
-): string =>
-	Buffer.from(
-		`${collect.businessShortCode}${collect.passKey}${timestamp}`,
-	).toString("base64");
 
 const NOT_A_MOBILE_NUMBER_MESSAGE =
 	"The phone number is not a Kenyan M-PESA mobile number.";
@@ -139,25 +114,4 @@ export const normalizeShortCode = (value: string | number): string => {
 	}
 
 	return shortCode;
-};
-
-const MAPPED_DOTTED = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i;
-const MAPPED_HEX = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i;
-
-const unmapIPv4 = (ip: string): string => {
-	const dotted = MAPPED_DOTTED.exec(ip);
-	if (dotted) return dotted[1]!;
-	const hex = MAPPED_HEX.exec(ip);
-	if (!hex) return ip;
-	const high = Number.parseInt(hex[1]!, 16);
-	const low = Number.parseInt(hex[2]!, 16);
-	return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
-};
-
-export const isAllowedDarajaCallbackIp = (
-	ip: string,
-	extraIps: readonly string[] = [],
-): boolean => {
-	const address = unmapIPv4(ip.trim());
-	return DARAJA_CALLBACK_IPS.has(address) || extraIps.includes(address);
 };

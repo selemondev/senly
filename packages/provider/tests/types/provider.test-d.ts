@@ -1,11 +1,5 @@
 import { expectTypeOf } from "vitest";
 
-import {
-	definePaymentMethod,
-	definePaymentProvider,
-	defineProviderError,
-	env,
-} from "../../src";
 import type {
 	CallbackHandlers,
 	CallbackRelayPolicies,
@@ -14,16 +8,22 @@ import type {
 	CollectPort,
 	EnvironmentField,
 	ObservePort,
-	PaymentProvider,
 	PaymentMethod,
+	PaymentProvider,
 	PromptSimulation,
-	ProviderErrors,
 	ProviderDefinition,
+	ProviderErrors,
 	RequiredOperations,
 	ResolvedConfig,
 	SendInput,
 } from "../../src";
-import type { AccountBalanceAccount } from "../../src/daraja/types";
+import {
+	definePaymentMethod,
+	definePaymentProvider,
+	defineProviderError,
+	env,
+} from "../../src";
+import type { AccountBalanceAccount } from "../../src/daraja/contracts";
 
 const fields = {
 	apiKey: env.secret("API_KEY"),

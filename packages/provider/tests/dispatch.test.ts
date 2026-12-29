@@ -1,9 +1,9 @@
 import { expect, test } from "vitest";
 
-import { createCallbackRoutes } from "../src/callbacks";
-import type { CallbackEvent } from "../src/callbacks";
-import { createDispatcher } from "../src/dispatch";
-import type { CallbackSource } from "../src/dispatch";
+import type { CallbackSource } from "../src/callbacks/dispatch";
+import { createDispatcher } from "../src/callbacks/dispatch";
+import type { CallbackEvent } from "../src/callbacks/routes";
+import { createCallbackRoutes } from "../src/callbacks/routes";
 
 const source: CallbackSource = {
 	registration: "payments",

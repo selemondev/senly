@@ -14,7 +14,7 @@ import { classifyTransportError } from "../errors";
 import {
 	DEFAULT_STALL_AFTER_SECONDS,
 	HISTORY_PROBE_DEPTH_BLOCKS,
-} from "../thresholds";
+} from "../networks/thresholds";
 import {
 	canonicalEvmAddress,
 	canonicalEvmTransaction,

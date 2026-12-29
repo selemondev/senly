@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
+import type { CollectPort, QueryResult, SendInput, TransferFact } from "../src";
 import { definePaymentProvider, env } from "../src";
-import type { CollectPort, SendInput, TransferFact, QueryResult } from "../src";
 import { defineCheckoutClient } from "../src/client";
 
 const connection = {

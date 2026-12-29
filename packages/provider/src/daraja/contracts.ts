@@ -6,13 +6,13 @@ import {
 	REDACTED,
 	SECRET_KEYS,
 } from "@senly/logger/redaction-keys";
-import { currencyExponent, isCurrency, type Currency } from "@senly/shared";
+import { type Currency, currencyExponent, isCurrency } from "@senly/shared";
 import * as z from "zod";
 
 import {
 	DARAJA_APPS,
-	normalizePhoneNumber,
 	isWholeShillingAmount,
+	normalizePhoneNumber,
 	parseDarajaDateTime,
 	parseDarajaDottedDateTime,
 	parseDarajaTimestamp,
@@ -47,8 +47,9 @@ import type {
 	TransactionStatusQueryResponse,
 	TransactionStatusResultBody,
 	TransactionStatusTimeoutBody,
-} from "./types";
-export type * from "./types";
+} from "./protocol/messages";
+
+export type * from "./protocol/messages";
 
 const jsonValueSchema = z.json();
 
