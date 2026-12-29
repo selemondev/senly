@@ -2,17 +2,22 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import * as z from "zod";
 
-import type { CallbackHandlers, CallbackRequest, ProviderMode } from "../index";
-import { parsePayload, refundReference } from "./payload";
+import {
+	type CallbackHandlers,
+	type CallbackRequest,
+	defineCallback,
+	type ProviderMode,
+} from "../index";
+import { parsePayload, refundReference } from "./client";
 
 export const routes = {
-	webhook: {
+	webhook: defineCallback({
 		type: "event",
 		method: "POST",
 		path: "/webhook",
 		relay: { delivery: "forward" },
-	},
-} as const;
+	}),
+};
 
 const charge = z.object({
 	event: z.literal("charge.success"),

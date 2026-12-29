@@ -2,16 +2,17 @@ import * as z from "zod";
 
 import type { OutboundPort, ProviderMode, RefundInput } from "../contract";
 import {
+	conflict,
 	currencies,
+	definePaystackPost,
 	identifier,
+	incomplete,
 	minorAmount,
 	parsePayload,
 	refundReference,
-	rejectedRequest,
 	wireAmount,
-} from "./payload";
+} from "./client";
 
-const endpoint = "https://api.paystack.co/refund";
 const timestamp = z.iso.datetime({ offset: true });
 const refund = z.object({
 	id: identifier,
@@ -26,7 +27,7 @@ const refund = z.object({
 	amount: z.int().positive(),
 	status: z.string().min(1),
 });
-const created = z.object({ status: z.literal(true), data: refund });
+const createRefund = definePaystackPost("/refund", refund);
 const listed = z.object({
 	status: z.literal(true),
 	data: z.array(
@@ -38,8 +39,6 @@ const listed = z.object({
 	),
 	meta: z.object({ total: z.int().nonnegative() }).optional(),
 });
-const incomplete = { status: "review", reason: "incomplete_evidence" } as const;
-const conflict = { status: "review", reason: "conflicting_evidence" } as const;
 
 export function paystackRefunds(
 	mode: ProviderMode,
@@ -60,26 +59,18 @@ export function paystackRefunds(
 				!refund.shape.currency.safeParse(money.currency).success
 			)
 				return { type: "refused", providerCode: "invalid_request" };
-			const response = await fetch(endpoint, {
-				method: "POST",
+			const result = await createRefund(
 				headers,
-				signal,
-				redirect: "error",
-				body: JSON.stringify({
+				{
 					transaction: originalTransactionId,
 					reference,
 					currency: money.currency,
 					amount,
-				}),
-			});
-			if (response.status === 401 || response.status === 403)
-				return { type: "refused", providerCode: String(response.status) };
-			if (response.status === 400 && rejectedRequest(await response.text()))
-				return { type: "refused", providerCode: "invalid_request" };
-			if (!response.ok) return { type: "outcome_unknown" };
-			const parsed = created.safeParse(parsePayload(await response.text()));
-			if (!parsed.success) return { type: "outcome_unknown" };
-			const row = parsed.data.data;
+				},
+				signal,
+			);
+			if (result.type !== "accepted") return result;
+			const row = result.data;
 			if (
 				row.domain !== mode ||
 				row.integration !== account ||
@@ -102,7 +93,8 @@ export function paystackRefunds(
 			)
 				return conflict;
 			const response = await fetch(
-				endpoint + "?reference=" + encodeURIComponent(reference),
+				"https://api.paystack.co/refund?reference=" +
+					encodeURIComponent(reference),
 				{
 					headers,
 					signal,
