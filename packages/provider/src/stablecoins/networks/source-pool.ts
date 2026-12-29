@@ -10,11 +10,32 @@ export interface SourcePoolOptions {
 	readonly retryDelayMs?: number;
 }
 
+type SourceAvailability =
+	| { type: "ready" }
+	| { type: "backoff"; retryAtMs: number; backoffMs: number }
+	| { type: "retry"; backoffMs: number };
+
+function availabilityAt(state: SourceState, nowMs: number): SourceAvailability {
+	const { availability } = state;
+	if (availability.type === "backoff" && nowMs >= availability.retryAtMs) {
+		return { type: "retry", backoffMs: availability.backoffMs };
+	}
+	return availability;
+}
+
+function checkAvailability(state: SourceState, source: number, nowMs: number) {
+	const availability = availabilityAt(state, nowMs);
+	if (availability.type === "backoff")
+		throw new ProviderUnavailableError({
+			source,
+			retryAfterMs: availability.retryAtMs - nowMs,
+		});
+}
+
 interface SourceState {
 	tokens: number;
 	lastRefillMs: number;
-	backoffUntilMs: number;
-	rateLimitStrikes: number;
+	availability: SourceAvailability;
 	readonly budget: RequestBudget;
 }
 
@@ -58,16 +79,40 @@ export class SourcePool {
 		this.baseBackoffMs = options.baseBackoffMs ?? DEFAULT_BASE_BACKOFF_MS;
 		this.maxBackoffMs = options.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS;
 		this.retryDelayMs = options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
+		for (const [name, delay] of Object.entries({
+			baseBackoffMs: this.baseBackoffMs,
+			maxBackoffMs: this.maxBackoffMs,
+			retryDelayMs: this.retryDelayMs,
+		})) {
+			if (!Number.isFinite(delay) || delay < 0)
+				throw new RangeError(name + " must be a finite, nonnegative delay.");
+		}
 		const nowMs = this.clock();
 		for (const network of networks) {
+			if (this.networks.has(network.id))
+				throw new RangeError("Duplicate network ID: " + network.id);
+			if (!Number.isSafeInteger(network.sources) || network.sources < 1)
+				throw new RangeError(
+					"A stablecoin network requires at least one RPC source.",
+				);
+			const { requestsPerSecond, burst } = network.budget;
+			if (
+				!Number.isFinite(requestsPerSecond) ||
+				requestsPerSecond <= 0 ||
+				!Number.isFinite(burst) ||
+				burst < 1
+			)
+				throw new RangeError(
+					"Set requestsPerSecond above zero and burst to at least one request.",
+				);
+			const budget = { requestsPerSecond, burst };
 			const states: SourceState[] = [];
 			for (let index = 0; index < network.sources; index += 1) {
 				states.push({
 					tokens: network.budget.burst,
 					lastRefillMs: nowMs,
-					backoffUntilMs: 0,
-					rateLimitStrikes: 0,
-					budget: network.budget,
+					availability: { type: "ready" },
+					budget,
 				});
 			}
 			this.networks.set(network.id, states);
@@ -79,13 +124,14 @@ export class SourcePool {
 	}
 
 	isBackedOff(network: string, source: number): boolean {
-		const state = this.stateOf(network, source);
-		return this.clock() < state.backoffUntilMs;
+		return this.backoffRemainingMs(network, source) > 0;
 	}
 
 	backoffRemainingMs(network: string, source: number): number {
 		const state = this.stateOf(network, source);
-		return Math.max(0, state.backoffUntilMs - this.clock());
+		const nowMs = this.clock();
+		const availability = availabilityAt(state, nowMs);
+		return availability.type === "backoff" ? availability.retryAtMs - nowMs : 0;
 	}
 
 	orderedSources(network: string, excludeSource?: number): readonly number[] {
@@ -93,18 +139,16 @@ export class SourcePool {
 		if (states === undefined) return [];
 		const nowMs = this.clock();
 		const ready: number[] = [];
-		const backedOff: number[] = [];
+		const backedOff: { source: number; retryAtMs: number }[] = [];
 		for (let index = 0; index < states.length; index += 1) {
 			if (index === excludeSource) continue;
-			const state = states[index]!;
-			if (nowMs >= state.backoffUntilMs) ready.push(index);
-			else backedOff.push(index);
+			const availability = availabilityAt(states[index]!, nowMs);
+			if (availability.type === "backoff")
+				backedOff.push({ source: index, retryAtMs: availability.retryAtMs });
+			else ready.push(index);
 		}
-		backedOff.sort(
-			(left, right) =>
-				states[left]!.backoffUntilMs - states[right]!.backoffUntilMs,
-		);
-		return [...ready, ...backedOff];
+		backedOff.sort((left, right) => left.retryAtMs - right.retryAtMs);
+		return [...ready, ...backedOff.map((entry) => entry.source)];
 	}
 
 	async acquire(
@@ -118,6 +162,7 @@ export class SourcePool {
 				throw new ProviderUnavailableError({ source });
 			}
 			const nowMs = this.clock();
+			checkAvailability(state, source, nowMs);
 			const elapsedMs = Math.max(0, nowMs - state.lastRefillMs);
 			if (elapsedMs > 0) {
 				const added = (elapsedMs / 1000) * state.budget.requestsPerSecond;
@@ -148,41 +193,48 @@ export class SourcePool {
 		signal: AbortSignal,
 	): Promise<T> {
 		const state = this.stateOf(network, source);
-		const nowMs = this.clock();
-		if (nowMs < state.backoffUntilMs) {
-			throw new ProviderUnavailableError({
-				source,
-				retryAfterMs: state.backoffUntilMs - nowMs,
-			});
-		}
 		await this.acquire(network, source, signal);
+		if (signal.aborted) throw new ProviderUnavailableError({ source });
+		const startedWith = state.availability;
+		if (startedWith.type === "backoff")
+			checkAvailability(state, source, this.clock());
 		try {
 			const value = await run(signal);
 			if (signal.aborted) throw new ProviderUnavailableError({ source });
-			state.rateLimitStrikes = 0;
-			state.backoffUntilMs = 0;
+			if (state.availability === startedWith && startedWith.type !== "ready")
+				state.availability = { type: "ready" };
 			return value;
 		} catch (error) {
 			const failedAtMs = this.clock();
 			const classified = classifyTransportError(error, failedAtMs);
 			if (classified.rateLimited) {
-				state.rateLimitStrikes += 1;
-				const explicitDelay =
-					classified.retryAfterMs !== null && classified.retryAfterMs > 0
-						? Math.min(classified.retryAfterMs, this.maxBackoffMs)
-						: null;
-				const computedDelay =
-					explicitDelay ??
-					Math.min(
-						this.baseBackoffMs * 2 ** (state.rateLimitStrikes - 1),
-						this.maxBackoffMs,
-					);
-				const delayMs = Math.max(1, computedDelay);
-				state.backoffUntilMs = Math.max(
-					state.backoffUntilMs,
-					failedAtMs + delayMs,
+				const current = availabilityAt(state, failedAtMs);
+				const backoffMs = Math.min(
+					this.maxBackoffMs,
+					current.type === "ready" ? this.baseBackoffMs : current.backoffMs * 2,
 				);
-				throw new ProviderUnavailableError({ source, retryAfterMs: delayMs });
+				const requestedDelay = classified.retryAfterMs;
+				const delayMs = Math.max(
+					1,
+					Math.min(
+						this.maxBackoffMs,
+						requestedDelay !== null && requestedDelay > 0
+							? requestedDelay
+							: backoffMs,
+					),
+				);
+				state.availability = {
+					type: "backoff",
+					backoffMs,
+					retryAtMs: Math.max(
+						current.type === "backoff" ? current.retryAtMs : 0,
+						failedAtMs + delayMs,
+					),
+				};
+				throw new ProviderUnavailableError({
+					source,
+					retryAfterMs: state.availability.retryAtMs - failedAtMs,
+				});
 			}
 			throw new ProviderUnavailableError({ source });
 		}
@@ -195,33 +247,30 @@ export class SourcePool {
 		excludeSource?: number,
 	): Promise<{ source: number; value: T }> {
 		const order = this.orderedSources(network, excludeSource);
-		const onlySource =
-			excludeSource === undefined &&
-			this.networks.get(network)?.length === 1 &&
-			order.length === 1;
-		const tries = onlySource ? [order[0]!, order[0]!] : order;
+		const canRetry =
+			excludeSource === undefined && this.sourceCount(network) === 1;
 		let lastError: ProviderUnavailableError | null = null;
-		for (const source of tries) {
-			if (onlySource && lastError !== null) {
-				if (lastError.retryAfterMs !== null) break;
-				await waitWithSignal(this.retryDelayMs, signal).catch(() => {
-					throw new ProviderUnavailableError({ source });
-				});
-			}
-			try {
-				const value = await this.request(
+		for (const source of order) {
+			const request = () =>
+				this.request(
 					network,
 					source,
-					(s) => run(source, s),
+					(requestSignal) => run(source, requestSignal),
 					signal,
 				);
-				return { source, value };
+			try {
+				return { source, value: await request() };
 			} catch (error) {
 				lastError =
 					error instanceof ProviderUnavailableError
 						? error
 						: new ProviderUnavailableError({ source });
 				if (signal.aborted) throw lastError;
+				if (!canRetry || lastError.retryAfterMs !== null) continue;
+				await waitWithSignal(this.retryDelayMs, signal).catch(() => {
+					throw new ProviderUnavailableError({ source });
+				});
+				return { source, value: await request() };
 			}
 		}
 		throw lastError ?? new ProviderUnavailableError();

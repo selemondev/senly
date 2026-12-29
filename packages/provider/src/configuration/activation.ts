@@ -1,4 +1,4 @@
-import { accountsMatch, providerNetworkPinKey } from "../stablecoins/accounts";
+import { accountsMatch, pinnedAccount } from "../stablecoins/accounts";
 import {
 	readX402FacilitatorSettings,
 	x402Report,
@@ -320,12 +320,7 @@ const networkReport = (
 	if (peer !== undefined && peer.type !== "loaded") {
 		return inactive("peer_missing", [peer]);
 	}
-	const pinKey = providerNetworkPinKey(adapterId, network.id);
-	const pin = Object.hasOwn(input.pins, pinKey)
-		? input.pins[pinKey]
-		: Object.hasOwn(input.pins, network.id)
-			? input.pins[network.id]
-			: undefined;
+	const pin = pinnedAccount(input.pins, adapterId, network.id);
 	if (
 		pin !== undefined &&
 		network.receivingAccountVariable !== null &&

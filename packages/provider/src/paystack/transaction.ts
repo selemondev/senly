@@ -1,14 +1,18 @@
 import * as z from "zod";
 
-import type { CollectInput, CollectPort, ProviderMode } from "../contract";
+import type { CollectInput, CollectPort } from "../contract";
 import {
-	conflict,
+	conflictingEvidence,
+	incompleteEvidence,
+	definePaymentLifecycle,
+} from "../payments/lifecycle";
+import {
+	type Connection,
 	currencies,
-	definePaystackPost,
+	definePost,
 	identifier,
-	incomplete,
+	defineQuery,
 	minorAmount,
-	parsePayload,
 	wireAmount,
 } from "./client";
 
@@ -17,8 +21,8 @@ const invalidEmail = {
 	type: "refused",
 	providerCode: "invalid_email",
 } as const;
-const referencePattern = /^(?!\.{1,2}$)[a-zA-Z0-9.=-]+$/;
-const initialize = definePaystackPost(
+const transactionReference = z.string().regex(/^(?!\.{1,2}$)[a-zA-Z0-9.=-]+$/);
+const initialize = definePost(
 	"/transaction/initialize",
 	z.object({
 		reference: z.string(),
@@ -54,10 +58,56 @@ export function preparePayer({ payer }: CollectInput) {
 	return { type: "ready", payer: { email: parsed.data } } as const;
 }
 
-export function paystackTransactions(
-	mode: ProviderMode,
-	account: string,
-	headers: HeadersInit,
+const paymentLifecycle = definePaymentLifecycle({
+	pending: ["abandoned", "pending", "queued", "processing", "ongoing"],
+	failed: "failed",
+	succeeded: "success",
+	unknown: "conflicting_evidence",
+});
+
+const queryTransaction = defineQuery({
+	reference: transactionReference,
+	path: (reference) => "/transaction/verify/" + reference,
+	response: transaction,
+	notFoundOn404: true,
+	unavailable: "Paystack verification is unavailable.",
+	resolve({ data }, { reference }, { mode, account }) {
+		const { domain, status, integration, reference: verifiedReference } = data;
+		if (
+			domain !== mode ||
+			verifiedReference !== reference ||
+			(integration !== undefined && integration !== account)
+		)
+			return conflictingEvidence();
+		const decision = paymentLifecycle(status);
+		if (decision.status !== "verify") return decision;
+		const result = payment.safeParse(data);
+		if (!result.success) return incompleteEvidence();
+		const { currency, channel, amount } = result.data;
+		const amountMinorUnits = minorAmount({ currency, amount });
+		if (!Number.isSafeInteger(amountMinorUnits)) return conflictingEvidence();
+		const paymentDetails = {
+			reference,
+			providerReference: verifiedReference,
+			account,
+			channel,
+			money: { amount: amountMinorUnits, currency },
+		};
+		if (decision.outcome === "failed")
+			return { ...paymentDetails, status: "failed", providerCode: "failed" };
+		const confirmed = receipt.safeParse(data);
+		if (!confirmed.success) return incompleteEvidence();
+		return {
+			...paymentDetails,
+			status: "succeeded",
+			transactionId: confirmed.data.id,
+			occurredAt: new Date(confirmed.data.paid_at),
+		};
+	},
+});
+
+export function createCollectionPort(
+	connection: Connection,
 	callbackURL?: string,
 ): CollectPort {
 	return {
@@ -66,10 +116,13 @@ export function paystackTransactions(
 			if (prepared.type !== "ready") return invalidEmail;
 			const { money, reference, channel } = input;
 			const amount = wireAmount(money);
-			if (!referencePattern.test(reference) || !Number.isSafeInteger(amount))
+			if (
+				!transactionReference.safeParse(reference).success ||
+				!Number.isSafeInteger(amount)
+			)
 				return { type: "refused", providerCode: "invalid_request" };
 			const result = await initialize(
-				headers,
+				connection.headers,
 				{
 					email: prepared.payer.email,
 					reference,
@@ -92,64 +145,6 @@ export function paystackTransactions(
 				nextAction: { type: "redirect", url: url.href },
 			};
 		},
-		async query({ reference, providerReference }, signal) {
-			if (
-				!referencePattern.test(reference) ||
-				(providerReference !== null && providerReference !== reference)
-			)
-				return conflict;
-			const response = await fetch(
-				"https://api.paystack.co/transaction/verify/" +
-					encodeURIComponent(reference),
-				{ headers, signal, redirect: "error" },
-			);
-			if (response.status === 404) return { status: "not_found" };
-			if (!response.ok)
-				throw new Error("Paystack verification is unavailable.");
-			const body = parsePayload(await response.text());
-			const parsed = transaction.safeParse(body);
-			if (!parsed.success) return incomplete;
-			const {
-				domain,
-				status,
-				integration,
-				reference: returned,
-			} = parsed.data.data;
-			if (
-				domain !== mode ||
-				returned !== reference ||
-				(integration !== undefined && integration !== account)
-			)
-				return conflict;
-			if (
-				["abandoned", "pending", "queued", "processing", "ongoing"].includes(
-					status,
-				)
-			)
-				return { status: "pending" };
-			if (status !== "failed" && status !== "success") return conflict;
-			const result = payment.safeParse(parsed.data.data);
-			if (!result.success) return incomplete;
-			const { currency, channel, amount } = result.data;
-			const minor = minorAmount({ currency, amount });
-			if (!Number.isSafeInteger(minor)) return conflict;
-			const proof = {
-				reference,
-				providerReference: returned,
-				account,
-				channel,
-				money: { amount: minor, currency },
-			};
-			if (status === "failed")
-				return { ...proof, status: "failed", providerCode: "failed" };
-			const confirmed = receipt.safeParse(parsed.data.data);
-			if (!confirmed.success) return incomplete;
-			return {
-				...proof,
-				status: "succeeded",
-				transactionId: confirmed.data.id,
-				occurredAt: new Date(confirmed.data.paid_at),
-			};
-		},
+		query: queryTransaction(connection),
 	};
 }

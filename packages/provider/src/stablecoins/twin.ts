@@ -245,3 +245,32 @@ export const createStablecoinTwin = (
 		testTransfers,
 	};
 };
+
+export interface TwinOptions<
+	Network extends StablecoinRegistryNetwork = StablecoinRegistryNetwork,
+> {
+	readonly networks?: readonly Network[];
+	readonly seed?: string;
+	readonly initialHeight?: bigint;
+	readonly transfers?: readonly StablecoinTwinTransfer[];
+}
+
+export function defineStablecoinTwin<Network extends StablecoinRegistryNetwork>(
+	definition: Omit<StablecoinTwinInput, keyof TwinOptions> & {
+		networks: readonly Network[];
+	},
+) {
+	return ({
+		networks,
+		seed,
+		initialHeight,
+		transfers,
+	}: TwinOptions<Network> = {}) =>
+		createStablecoinTwin({
+			...definition,
+			networks: networks ?? definition.networks,
+			seed,
+			initialHeight,
+			transfers,
+		});
+}

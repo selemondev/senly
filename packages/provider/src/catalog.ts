@@ -1,9 +1,9 @@
 import type { ProviderEnvironment } from "./configuration/catalog";
 import {
-	DARAJA_LEGACY_SECRETS,
-	darajaCatalogEntry,
+	LEGACY_SECRETS as DARAJA_LEGACY_SECRETS,
+	catalogEntry as darajaCatalogEntry,
 } from "./daraja/configuration/catalog";
-import { paystackSettings } from "./paystack/catalog";
+import { providerSettings as paystackSettings } from "./paystack/catalog";
 import {
 	facilitatorEnvironment,
 	STABLECOIN_CATALOG,
@@ -53,4 +53,16 @@ export const PROVIDER_SECRET_NAMES: ReadonlySet<string> = new Set([
 	),
 ]);
 
-export * from "./daraja/configuration/catalog";
+export {
+	envText,
+	resolveInstanceMode as darajaMode,
+	getApiUrlOverride as darajaApiUrlOverride,
+	usesLocalSandbox as darajaUsesLocalSandbox,
+	getCallbackSourceIps as darajaCallbackSourceIps,
+	COLLECT_GROUP as DARAJA_COLLECT_GROUP,
+	REFUND_GROUP as DARAJA_REFUND_GROUP,
+	PAYOUT_GROUP as DARAJA_PAYOUT_GROUP,
+	CATALOG_NETWORK as DARAJA_CATALOG_NETWORK,
+	LEGACY_SECRETS as DARAJA_LEGACY_SECRETS,
+	catalogEntry as darajaCatalogEntry,
+} from "./daraja/configuration/catalog";

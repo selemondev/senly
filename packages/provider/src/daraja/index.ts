@@ -7,5 +7,5 @@ export {
 	registerPaybillUrls,
 } from "./operations/register-paybill";
 export { stkCallbackReceiptNumber } from "./operations/stk-callback";
-export { DARAJA_PROVIDER_ID } from "./protocol";
-export { daraja } from "./provider";
+export { PROVIDER_ID as DARAJA_PROVIDER_ID } from "./protocol/settings";
+export { provider as daraja } from "./provider";

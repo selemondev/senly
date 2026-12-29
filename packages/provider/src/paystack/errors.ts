@@ -1,6 +1,6 @@
 import { defineProviderError } from "../index";
 
-export const paystackErrors = defineProviderError("paystack", {
+export const paymentErrors = defineProviderError("paystack", {
 	invalidEmail: {
 		code: "paystack_invalid_email",
 		message: "Paystack requires a valid email address.",

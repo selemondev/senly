@@ -8,17 +8,27 @@ import {
 	definePaymentMethod,
 	type PayerResult,
 } from "../../index";
-import { conflict, incomplete } from "../callbacks/evidence";
-import { darajaErrors } from "../errors";
-import type { DarajaOperation } from "../http/connection";
 import {
-	DARAJA_MAX_TRANSACTION_MINOR_UNITS,
-	DARAJA_STK_FINAL_FAILURE_CODES,
+	conflictingEvidence,
+	incompleteEvidence,
+	definePaymentLifecycle,
+} from "../../payments/lifecycle";
+import { paymentErrors } from "../errors/payment-codes";
+import type { OperationContext } from "../http/connection";
+import { STK_FINAL_FAILURE_CODES } from "../protocol/callbacks";
+import {
+	MAX_TRANSACTION_MINOR_UNITS,
 	isWholeShillingAmount,
 	KES_MINOR_UNITS_PER_SHILLING,
-	tryNormalizePhoneNumber,
-} from "../protocol";
+} from "../protocol/money";
+import { tryNormalizePhoneNumber } from "../protocol/phone";
 import { createStkEvidence } from "./stk-callback";
+
+const paymentLifecycle = definePaymentLifecycle({
+	failed: [...STK_FINAL_FAILURE_CODES],
+	succeeded: "0",
+	unknown: "pending",
+});
 
 const outboundFailures = {
 	insufficient_funds: "1",
@@ -64,7 +74,7 @@ export const mpesa = definePaymentMethod({
 	currencies: ["KES"],
 	amountStep: { KES: KES_MINOR_UNITS_PER_SHILLING },
 	minimumAmount: { KES: KES_MINOR_UNITS_PER_SHILLING },
-	maximumAmount: { KES: DARAJA_MAX_TRANSACTION_MINOR_UNITS },
+	maximumAmount: { KES: MAX_TRANSACTION_MINOR_UNITS },
 	flow: "PUSH_PROMPT",
 });
 
@@ -74,7 +84,7 @@ function preparePayer({ money, payer }: CollectInput): PayerResult {
 	if (
 		money.currency !== "KES" ||
 		money.amount <= 0 ||
-		money.amount > DARAJA_MAX_TRANSACTION_MINOR_UNITS ||
+		money.amount > MAX_TRANSACTION_MINOR_UNITS ||
 		!isWholeShillingAmount(money.amount)
 	)
 		return { type: "refused", providerCode: "2" };
@@ -92,7 +102,7 @@ export function createStkPush({
 	scope,
 	sourceIps,
 	sendFailure,
-}: DarajaOperation<"stkPush" | "stkQuery">) {
+}: OperationContext<"stkPush" | "stkQuery">) {
 	const evidence = createStkEvidence(secret, scope, sourceIps);
 	const collect: CollectPort = {
 		async send(input, signal) {
@@ -104,7 +114,7 @@ export function createStkPush({
 			const phone = prepared.payer.phone;
 			const now = new Date();
 			try {
-				const ack = await client.stkPush(
+				const acknowledgement = await client.stkPush(
 					{
 						phone_number: phone,
 						amount: money.amount,
@@ -115,11 +125,11 @@ export function createStkPush({
 				);
 				return {
 					type: "started",
-					providerReference: ack.CheckoutRequestID,
+					providerReference: acknowledgement.CheckoutRequestID,
 					evidence: evidence.accepted(
 						reference,
-						ack.CheckoutRequestID,
-						ack.MerchantRequestID,
+						acknowledgement.CheckoutRequestID,
+						acknowledgement.MerchantRequestID,
 						phone,
 						money,
 					),
@@ -139,7 +149,7 @@ export function createStkPush({
 					const code = z.string().safeParse(cause.context?.provider_code).data;
 					if (
 						code &&
-						darajaErrors.codes.collect.has(code) &&
+						paymentErrors.codes.collect.has(code) &&
 						[
 							"invalid_credentials",
 							"invalid_phone_number",
@@ -156,8 +166,8 @@ export function createStkPush({
 		},
 		async query(input, signal) {
 			const records = evidence.read(input);
-			if (!records) return conflict;
-			if (!records.accepted) return incomplete;
+			if (!records) return conflictingEvidence();
+			if (!records.accepted) return incompleteEvidence();
 			const { accepted, callback } = records;
 			const status = await client.stkQuery(
 				{ checkout_request_id: accepted.checkout },
@@ -169,40 +179,41 @@ export function createStkPush({
 				status.MerchantRequestID !== accepted.merchant ||
 				(callback && callback.code !== status.ResultCode)
 			)
-				return conflict;
-			const proof = {
+				return conflictingEvidence();
+			const decision = paymentLifecycle(status.ResultCode);
+			if (decision.status !== "verify") return decision;
+			const callbackEvidence = {
 				account,
 				reference: accepted.reference,
 				providerReference: accepted.checkout,
 				channel: "mpesa",
 			};
-			if (DARAJA_STK_FINAL_FAILURE_CODES.has(status.ResultCode)) {
+			if (decision.outcome === "failed") {
 				return {
 					status: "failed",
-					...proof,
+					...callbackEvidence,
 					providerCode: status.ResultCode,
 					money: accepted.requested,
 				};
 			}
-			if (status.ResultCode !== "0") return { status: "pending" };
 			if (
 				!callback?.money ||
 				!callback.phone ||
 				callback.occurredAt === undefined
 			)
-				return incomplete;
+				return incompleteEvidence();
 			const occurredAt = new Date(callback.occurredAt);
 			const money = callback.money;
 			if (!callback.receipt)
 				return {
 					status: "confirmed_without_receipt",
-					...proof,
+					...callbackEvidence,
 					money,
 					observedAt: occurredAt,
 				};
 			return {
 				status: "succeeded",
-				...proof,
+				...callbackEvidence,
 				money,
 				occurredAt,
 				transactionId: callback.receipt,

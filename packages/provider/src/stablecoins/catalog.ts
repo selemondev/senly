@@ -1,41 +1,38 @@
-import type { CatalogEntry } from "../configuration/catalog";
-import type { PaymentProviderAdapter } from "./contract";
-import type { EvmTwinInput } from "./evm/twin";
-import type { SolanaTwinInput } from "./solana/twin";
-import type { TronTwinInput } from "./tron/twin";
-
-export { BUILT_IN_ASSETS } from "./networks/registry";
-
-const importPeer = (name: string): Promise<object> => import(name);
-
 import type {
-	CatalogNetwork,
+	CatalogEntry,
 	CatalogPeer,
 	CatalogVariable,
 } from "../configuration/catalog";
-import { canonicalEvmAddress } from "./evm/address";
-import { evmNetworkVariables, validateEvmNetwork } from "./evm/settings";
+import { fieldCondition, receivingAddressIssue } from "../configuration/issues";
+import type { PaymentProviderAdapter } from "./contract";
+import { isValidConfiguredAddress } from "./evm/address";
+import { settings as evmSettings } from "./evm/settings";
+import type { EvmTwinInput } from "./evm/twin";
 import {
 	BROWSER_TRANSPORTS,
 	EVM_LOCAL_NETWORK_SLUG,
 	EVM_NETWORKS,
 	SOLANA_NETWORKS,
-	STABLECOIN_SYMBOLS,
 	TRON_NETWORKS,
 } from "./networks/registry";
-import { canonicalSolanaAddress } from "./solana/address";
+import { rpcNetworkVariables } from "./networks/rpc";
+import { canonicalAddress as solanaAddress } from "./solana/address";
 import { SOLANA_LOCAL_NETWORK_SLUG } from "./solana/local";
+import { settings as solanaSettings } from "./solana/settings";
+import type { SolanaTwinInput } from "./solana/twin";
+import { canonicalAddress as tronAddress } from "./tron/address";
 import {
-	solanaNetworkVariables,
-	validateSolanaNetwork,
-} from "./solana/settings";
-import { canonicalTronAddress } from "./tron/address";
-import { tronNetworkVariables, validateTronNetwork } from "./tron/settings";
+	settings as tronSettings,
+	networkVariables as tronNetworkVariables,
+} from "./tron/settings";
+import type { TronTwinInput } from "./tron/twin";
 import {
 	X402_FACILITATOR_TOKEN_VARIABLE,
 	X402_FACILITATOR_URL_VARIABLE,
 } from "./x402/settings";
 
+export { BUILT_IN_ASSETS } from "./networks/registry";
+const importPeer = (name: string): Promise<object> => import(name);
 export const ANVIL_DEFAULT_HOST = "127.0.0.1";
 export const ANVIL_DEFAULT_PORT = 8545;
 export const ANVIL_DEFAULT_RPC_URL = `http://${ANVIL_DEFAULT_HOST}:${ANVIL_DEFAULT_PORT}`;
@@ -49,13 +46,13 @@ export const SOLANA_DEFAULT_RPC_URL = `http://127.0.0.1:${SOLANA_DEFAULT_RPC_POR
 export const SOLANA_LOCAL_MERCHANT_ADDRESS =
 	"HXBndpArF5bEbw9Us9Ef6gTJgLubWLD32C6fo3i6Ruxy" as const;
 
-const localEvm = evmNetworkVariables(EVM_LOCAL_NETWORK_SLUG);
-const base = evmNetworkVariables("base");
-const localSolana = solanaNetworkVariables(SOLANA_LOCAL_NETWORK_SLUG);
-const devnet = solanaNetworkVariables("solana_devnet");
-const solana = solanaNetworkVariables("solana");
-const nile = tronNetworkVariables("tron_nile");
-const tron = tronNetworkVariables("tron");
+const localEvmVariables = rpcNetworkVariables(EVM_LOCAL_NETWORK_SLUG);
+const baseVariables = rpcNetworkVariables("base");
+const localSolanaVariables = rpcNetworkVariables(SOLANA_LOCAL_NETWORK_SLUG);
+const devnetVariables = rpcNetworkVariables("solana_devnet");
+const solanaVariables = rpcNetworkVariables("solana");
+const nileVariables = tronNetworkVariables("tron_nile");
+const tronVariables = tronNetworkVariables("tron");
 
 export const SOLANA_CATALOG_PEERS: readonly CatalogPeer[] = Object.freeze([
 	{
@@ -94,80 +91,58 @@ export const facilitatorEnvironment = {
 
 export const EVM_CATALOG_VARIABLES: readonly CatalogVariable[] = Object.freeze([
 	...EVM_NETWORKS.flatMap((network): CatalogVariable[] => {
-		const vars = evmNetworkVariables(network.slug);
+		const variables = rpcNetworkVariables(network.slug);
 		return [
 			{
-				name: vars.address,
+				name: variables.address,
+				condition: fieldCondition(
+					variables.address,
+					isValidConfiguredAddress,
+					receivingAddressIssue(variables.address),
+				),
 				secret: false,
 				publicPreview: true,
 				summary: `Merchant receiving address on ${network.name}.`,
 			},
 			{
-				name: vars.rpcUrls,
+				name: variables.rpcUrls,
 				secret: true,
 				valueType: "string",
 				summary: `Comma-separated RPC endpoint URLs for ${network.name}.`,
 			},
-			{ name: vars.assets, secret: false },
-			{ name: vars.refundSources, secret: false },
+			{ name: variables.assets, secret: false },
+			{ name: variables.refundSources, secret: false },
 		];
 	}),
 	...facilitatorEnvironment.variables,
 ]);
 
-export const EVM_CATALOG_NETWORKS: readonly CatalogNetwork[] = Object.freeze(
-	EVM_NETWORKS.map((network): CatalogNetwork => {
-		const vars = evmNetworkVariables(network.slug);
-		const entry: CatalogNetwork = {
-			id: network.id,
-			slug: network.slug,
-			name: network.name,
-			flow: "PAYER_TRANSFER",
-			assets: network.assets.map((asset) => ({
-				symbol: asset.symbol,
-				unit: asset.unit,
-			})),
-			assetSelection: true,
-			unissuedAssetCode: "STABLECOIN_ASSET_NOT_ISSUED_ON_NETWORK",
-			receivingAccountVariable: vars.address,
-			canonicalAccount: canonicalEvmAddress,
-			explorerTxTemplate: network.explorer_tx_template || null,
-			mode: () => (network.testnet ? "test" : "live"),
-			required: {
-				name: "collect",
-				port: "collect",
-				warnWhenUnset: false,
-				requirements: [
-					{ type: "all", variables: [vars.address, vars.rpcUrls] },
-				],
-			},
-			optional: [],
-			validate: (env) => validateEvmNetwork(network, env),
-		};
-		if (network.local === true) entry.local = true;
-		return entry;
-	}),
-);
+export const EVM_CATALOG_NETWORKS = evmSettings.catalog;
 
 export const SOLANA_CATALOG_VARIABLES: readonly CatalogVariable[] =
 	Object.freeze(
 		SOLANA_NETWORKS.flatMap((network): CatalogVariable[] => {
-			const vars = solanaNetworkVariables(network.slug);
+			const variables = rpcNetworkVariables(network.slug);
 			return [
 				{
-					name: vars.address,
+					name: variables.address,
+					condition: fieldCondition(
+						variables.address,
+						(value) => solanaAddress(value) !== null,
+						receivingAddressIssue(variables.address),
+					),
 					secret: false,
 					publicPreview: true,
 					summary: `Wallet address that receives ${network.name} payments; not a token account.`,
 				},
 				{
-					name: vars.rpcUrls,
+					name: variables.rpcUrls,
 					secret: true,
 					valueType: "string",
 					summary: `Comma-separated ${network.name} RPC URLs; keys in the URL stay secret.`,
 				},
 				{
-					name: vars.assets,
+					name: variables.assets,
 					secret: false,
 					summary: `Comma-separated assets to accept on ${network.name}; when set it must not be empty.`,
 				},
@@ -175,69 +150,42 @@ export const SOLANA_CATALOG_VARIABLES: readonly CatalogVariable[] =
 		}),
 	);
 
-export const SOLANA_CATALOG_NETWORKS: readonly CatalogNetwork[] = Object.freeze(
-	SOLANA_NETWORKS.map((network): CatalogNetwork => {
-		const vars = solanaNetworkVariables(network.slug);
-		const entry: CatalogNetwork = {
-			id: network.id,
-			slug: network.slug,
-			name: network.name,
-			flow: "PAYER_TRANSFER",
-			assets: network.assets.map((asset) => ({
-				symbol: asset.symbol,
-				unit: asset.unit,
-			})),
-			assetSelection: true,
-			unissuedAssetCode: "STABLECOIN_ASSET_NOT_ISSUED_ON_NETWORK",
-			receivingAccountVariable: vars.address,
-			canonicalAccount: canonicalSolanaAddress,
-			explorerTxTemplate: network.explorer_tx_template || null,
-			mode: () => (network.testnet ? "test" : "live"),
-			required: {
-				name: "collect",
-				port: "collect",
-				warnWhenUnset: false,
-				requirements: [
-					{ type: "all", variables: [vars.address, vars.rpcUrls] },
-				],
-			},
-			optional: [],
-			validate: (env) => validateSolanaNetwork(network, env),
-		};
-		if (network.local === true) entry.local = true;
-		return entry;
-	}),
-);
+export const SOLANA_CATALOG_NETWORKS = solanaSettings.catalog;
 
 export const TRON_CATALOG_VARIABLES: readonly CatalogVariable[] = Object.freeze(
 	TRON_NETWORKS.flatMap((network): CatalogVariable[] => {
-		const vars = tronNetworkVariables(network.slug);
+		const variables = tronNetworkVariables(network.slug);
 		return [
 			{
-				name: vars.address,
+				name: variables.address,
+				condition: fieldCondition(
+					variables.address,
+					(value) => tronAddress(value) !== null,
+					receivingAddressIssue(variables.address),
+				),
 				secret: false,
 				publicPreview: true,
 				summary: `Base58 T-address that receives ${network.name} payments.`,
 			},
 			{
-				name: vars.apiKey,
+				name: variables.apiKey,
 				secret: true,
 				summary: `TronGrid API key sent as TRON-PRO-API-KEY for ${network.name}.`,
 			},
 			{
-				name: vars.apiUrl,
+				name: variables.apiUrl,
 				secret: true,
 				valueType: "url",
 				summary: `${network.name} HTTP API base URL; defaults to ${network.api_url}.`,
 			},
 			{
-				name: vars.verifyUrl,
+				name: variables.verifyUrl,
 				secret: true,
 				valueType: "url",
 				summary: `Second ${network.name} HTTP API base URL that confirms each payment; must differ from the API URL.`,
 			},
 			{
-				name: vars.assets,
+				name: variables.assets,
 				secret: false,
 				summary: `Comma-separated assets to accept on ${network.name}; when set it must not be empty.`,
 			},
@@ -245,36 +193,7 @@ export const TRON_CATALOG_VARIABLES: readonly CatalogVariable[] = Object.freeze(
 	}),
 );
 
-export const TRON_CATALOG_NETWORKS: readonly CatalogNetwork[] = Object.freeze(
-	TRON_NETWORKS.map((network): CatalogNetwork => {
-		const vars = tronNetworkVariables(network.slug);
-		return {
-			id: network.id,
-			slug: network.slug,
-			name: network.name,
-			flow: "PAYER_TRANSFER",
-			assets: network.assets.map((asset) => ({
-				symbol: asset.symbol,
-				unit: asset.unit,
-			})),
-			assetSelection: true,
-			unissuedAssetCode: "STABLECOIN_ASSET_NOT_ISSUED_ON_NETWORK",
-			unissuedAssetSymbols: STABLECOIN_SYMBOLS,
-			receivingAccountVariable: vars.address,
-			canonicalAccount: canonicalTronAddress,
-			explorerTxTemplate: network.explorer_tx_template,
-			mode: () => (network.testnet ? "test" : "live"),
-			required: {
-				name: "collect",
-				port: "collect",
-				warnWhenUnset: false,
-				requirements: [{ type: "all", variables: [vars.address, vars.apiKey] }],
-			},
-			optional: [],
-			validate: (env) => validateTronNetwork(network, env),
-		};
-	}),
-);
+export const TRON_CATALOG_NETWORKS = tronSettings.catalog;
 
 export const evmCatalogEntry: CatalogEntry<
 	EvmTwinInput | undefined,
@@ -289,10 +208,10 @@ export const evmCatalogEntry: CatalogEntry<
 	browserTransports: BROWSER_TRANSPORTS.evm,
 	variables: EVM_CATALOG_VARIABLES,
 	template: [
-		{ key: localEvm.address, value: ANVIL_MERCHANT_ADDRESS },
-		{ key: localEvm.rpcUrls, value: ANVIL_DEFAULT_RPC_URL },
-		{ key: base.address, value: "" },
-		{ key: base.rpcUrls, value: "" },
+		{ key: localEvmVariables.address, value: ANVIL_MERCHANT_ADDRESS },
+		{ key: localEvmVariables.rpcUrls, value: ANVIL_DEFAULT_RPC_URL },
+		{ key: baseVariables.address, value: "" },
+		{ key: baseVariables.rpcUrls, value: "" },
 		{ key: X402_FACILITATOR_URL_VARIABLE, value: "" },
 	],
 	peers: [
@@ -323,12 +242,12 @@ export const solanaCatalogEntry: CatalogEntry<
 	browserTransports: BROWSER_TRANSPORTS.solana,
 	variables: SOLANA_CATALOG_VARIABLES,
 	template: [
-		{ key: localSolana.address, value: SOLANA_LOCAL_MERCHANT_ADDRESS },
-		{ key: localSolana.rpcUrls, value: SOLANA_DEFAULT_RPC_URL },
-		{ key: devnet.address, value: "" },
-		{ key: devnet.rpcUrls, value: "" },
-		{ key: solana.address, value: "" },
-		{ key: solana.rpcUrls, value: "" },
+		{ key: localSolanaVariables.address, value: SOLANA_LOCAL_MERCHANT_ADDRESS },
+		{ key: localSolanaVariables.rpcUrls, value: SOLANA_DEFAULT_RPC_URL },
+		{ key: devnetVariables.address, value: "" },
+		{ key: devnetVariables.rpcUrls, value: "" },
+		{ key: solanaVariables.address, value: "" },
+		{ key: solanaVariables.rpcUrls, value: "" },
 	],
 	peers: SOLANA_CATALOG_PEERS,
 	networks: SOLANA_CATALOG_NETWORKS,
@@ -351,10 +270,10 @@ export const tronCatalogEntry: CatalogEntry<
 	browserTransports: BROWSER_TRANSPORTS.tron,
 	variables: TRON_CATALOG_VARIABLES,
 	template: [
-		{ key: nile.address, value: "" },
-		{ key: nile.apiKey, value: "" },
-		{ key: tron.address, value: "" },
-		{ key: tron.apiKey, value: "" },
+		{ key: nileVariables.address, value: "" },
+		{ key: nileVariables.apiKey, value: "" },
+		{ key: tronVariables.address, value: "" },
+		{ key: tronVariables.apiKey, value: "" },
 	],
 	peers: [],
 	networks: TRON_CATALOG_NETWORKS,

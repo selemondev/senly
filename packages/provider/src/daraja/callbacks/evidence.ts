@@ -4,11 +4,12 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import * as z from "zod";
 
 import type { CallbackRequest, QueryInput, QueryResult } from "../../index";
+import { conflictingEvidence } from "../../payments/lifecycle";
 import {
-	isAllowedDarajaCallbackIp,
 	signCallbackToken,
 	verifyCallbackToken,
-} from "../protocol";
+} from "../protocol/callback-token";
+import { isAllowedCallbackIp } from "../protocol/callbacks";
 
 export function createEvidence<T extends { type: string }>(
 	{
@@ -50,10 +51,7 @@ export function createEvidence<T extends { type: string }>(
 	}
 
 	function reference(request: CallbackRequest) {
-		if (
-			!request.sourceIp ||
-			!isAllowedDarajaCallbackIp(request.sourceIp, sourceIps)
-		)
+		if (!request.sourceIp || !isAllowedCallbackIp(request.sourceIp, sourceIps))
 			return null;
 		const tokens = request.query.getAll("t");
 		if (tokens.length !== 1) return null;
@@ -80,49 +78,49 @@ export function createEvidence<T extends { type: string }>(
 	};
 }
 
-export const kes = z.object({
+export const kesMoneySchema = z.object({
 	amount: z.int().positive(),
 	currency: z.literal("KES"),
 });
-export const outboundIdentity = z.object({
+export const outboundIdentitySchema = z.object({
 	reference: z.string().min(1),
 	providerReference: z.string().min(1),
 });
-export const conflict = {
-	status: "review",
-	reason: "conflicting_evidence",
-} as const;
-export const incomplete = {
-	status: "review",
-	reason: "incomplete_evidence",
-} as const;
+type Identity = z.output<typeof outboundIdentitySchema>;
+type Accepted = Identity & {
+	type: "accepted";
+	money: z.output<typeof kesMoneySchema>;
+};
+type Result = Identity & {
+	type: "result";
+	money?: z.output<typeof kesMoneySchema>;
+};
 
-type Identity = z.output<typeof outboundIdentity>;
-type Accepted = Identity & { type: "accepted"; money: z.output<typeof kes> };
-type Result = Identity & { type: "result"; money?: z.output<typeof kes> };
-
-export function defineResultQuery<A extends Accepted, R extends Result>(
-	open: (value: string) => A | R | null | undefined,
-	resolve: (accepted: A, result: R) => QueryResult,
+export function defineResultQuery<
+	Acknowledgement extends Accepted,
+	Notification extends Result,
+>(
+	open: (value: string) => Acknowledgement | Notification | null | undefined,
+	resolve: (accepted: Acknowledgement, result: Notification) => QueryResult,
 ) {
 	return async (check: QueryInput): Promise<QueryResult> => {
-		let accepted: A | undefined;
-		let result: R | undefined;
+		let accepted: Acknowledgement | undefined;
+		let result: Notification | undefined;
 		for (const value of new Set(check.evidence)) {
-			const data = open(value);
+			const evidenceRecord = open(value);
 			if (
-				!data ||
-				data.reference !== check.reference ||
+				!evidenceRecord ||
+				evidenceRecord.reference !== check.reference ||
 				(check.providerReference !== null &&
-					data.providerReference !== check.providerReference)
+					evidenceRecord.providerReference !== check.providerReference)
 			)
-				return conflict;
-			if (data.type === "accepted") {
-				if (accepted) return conflict;
-				accepted = data;
+				return conflictingEvidence();
+			if (evidenceRecord.type === "accepted") {
+				if (accepted) return conflictingEvidence();
+				accepted = evidenceRecord;
 			} else {
-				if (result) return conflict;
-				result = data;
+				if (result) return conflictingEvidence();
+				result = evidenceRecord;
 			}
 		}
 		if (!accepted || !result) return { status: "pending" };
@@ -130,7 +128,7 @@ export function defineResultQuery<A extends Accepted, R extends Result>(
 			result.providerReference !== accepted.providerReference ||
 			(result.money && result.money.amount !== accepted.money.amount)
 		)
-			return conflict;
+			return conflictingEvidence();
 		return resolve(accepted, result);
 	};
 }

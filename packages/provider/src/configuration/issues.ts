@@ -1,4 +1,27 @@
-import type { InvalidVariableCode, VariableIssue } from "./catalog";
+import type {
+	EnvironmentCondition,
+	InvalidVariableCode,
+	VariableIssue,
+} from "./catalog";
+
+export function fieldCondition(
+	name: string,
+	valid: (value: string) => boolean,
+	issue: string,
+): EnvironmentCondition {
+	return {
+		accepts: (environment) => valid(environment[name]?.trim() ?? ""),
+		issue,
+	};
+}
+
+export function receivingAddressIssue(variable: string) {
+	if (variable.startsWith("SENLY_SOLANA_"))
+		return `Set ${variable} to a Solana wallet address in Base58.`;
+	if (variable.startsWith("SENLY_TRON_"))
+		return `Set ${variable} to a Tron Base58 address starting with T.`;
+	return `Set ${variable} to a valid EIP-55 checksummed receiving address; do not pass an all-lower-case address or a name.`;
+}
 
 const FIXES: Record<InvalidVariableCode, (variable: string) => string> = {
 	DARAJA_ENVIRONMENT_UNKNOWN: (variable) =>
@@ -29,10 +52,13 @@ const FIXES: Record<InvalidVariableCode, (variable: string) => string> = {
 		`Set ${variable} to at most 50 comma-separated IPv4 addresses, each four numbers from 0 to 255 separated by dots, such as 196.201.214.210.`,
 	STABLECOIN_ASSET_NOT_ISSUED_ON_NETWORK: (variable) =>
 		`Remove the asset symbol from ${variable} that is not issued on this network.`,
-	STABLECOIN_RECEIVING_ADDRESS_INVALID: (variable) =>
-		`Set ${variable} to a valid EIP-55 checksummed receiving address; do not pass an all-lower-case address or a name.`,
+	STABLECOIN_RECEIVING_ADDRESS_INVALID: receivingAddressIssue,
+	STABLECOIN_API_KEY_INVALID: (variable) =>
+		`Set ${variable} to a single API key without spaces or line breaks.`,
 	STABLECOIN_RPC_URL_INVALID: (variable) =>
-		`Set ${variable} to one or more comma-separated http:// or https:// RPC endpoint URLs.`,
+		variable.endsWith("_RPC_URLS")
+			? `Set ${variable} to distinct http:// or https:// RPC URLs without embedded credentials, separated by commas.`
+			: `Set ${variable} to a distinct http:// or https:// base URL without credentials, query or fragment.`,
 	STABLECOIN_RPC_URL_PUBLIC: (variable) =>
 		`Replace the shared public RPC host in ${variable} with a dedicated merchant RPC endpoint.`,
 	STABLECOIN_REFUND_SOURCES_INVALID: (variable) =>

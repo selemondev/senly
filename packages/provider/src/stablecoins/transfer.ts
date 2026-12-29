@@ -12,6 +12,7 @@ import type {
 import { configFields, type ProviderConfig } from "../configuration/fields";
 import type { ProviderConnection } from "../provider";
 import type { PaymentProviderAdapter } from "./contract";
+import { networkAccess } from "./networks/settings";
 
 const peerSchema = z.looseObject({ __loadedPeerModule: z.never().optional() });
 
@@ -115,13 +116,19 @@ export function defineTransferProvider(
 				!report.providers.some((provider) =>
 					provider.networks.some(
 						(network) =>
-							network.state === (watchOnly ? "account_pending" : "active"),
+							networkAccess(network) === (watchOnly ? "watch_only" : "active"),
 					),
 				)
-			)
+			) {
+				const issue = report.providers
+					.flatMap((entry) => entry.networks)
+					.flatMap((network) => network.reasons)
+					.find((reason) => reason.type === "invalid_variable");
 				throw new TypeError(
-					`No active ${catalog.name} payment networks in ${mode} mode.`,
+					`No active ${catalog.name} payment networks in ${mode} mode.` +
+						(issue ? " " + issue.fix : ""),
 				);
+			}
 			const peers = new Map<string, LoadedPeerModule>();
 			for (const dependency of catalog.peers) {
 				const module = peerSchema.safeParse(await dependency.load());

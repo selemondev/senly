@@ -1,18 +1,18 @@
 import { Buffer } from "node:buffer";
 import { constants, publicEncrypt } from "node:crypto";
 
-import { getDarajaCertificate } from "./certificates";
-import type { DarajaEnvironment, DarajaInitiator } from "./protocol/settings";
+import { getCertificate } from "./certificates";
+import type { Environment, InitiatorCredentials } from "./protocol/settings";
 
 export {
-	getDarajaCertificate,
+	getCertificate as getDarajaCertificate,
 	PRODUCTION_CERTIFICATE,
 	SANDBOX_CERTIFICATE,
 } from "./certificates";
 
 export type GenerateSecurityCredentialOptions =
-	| { environment: DarajaEnvironment; certificate?: string }
-	| { certificate: string; environment?: DarajaEnvironment };
+	| { environment: Environment; certificate?: string }
+	| { certificate: string; environment?: Environment };
 
 export const generateSecurityCredential = (
 	initiatorPassword: string,
@@ -29,7 +29,7 @@ export const generateSecurityCredential = (
 	if (certificate === undefined) {
 		if (!options?.environment)
 			throw new TypeError("Provide a Daraja environment or certificate.");
-		certificate = getDarajaCertificate(options.environment);
+		certificate = getCertificate(options.environment);
 	}
 
 	const encrypted = publicEncrypt(
@@ -42,8 +42,8 @@ export const generateSecurityCredential = (
 
 export const resolveSecurityCredential = (
 	explicit: string | undefined,
-	initiator: DarajaInitiator | undefined,
-	environment: DarajaEnvironment,
+	initiator: InitiatorCredentials | undefined,
+	environment: Environment,
 ): string | undefined => {
 	const preComputed = explicit?.trim() || initiator?.securityCredential?.trim();
 	if (preComputed) return preComputed;

@@ -9,14 +9,7 @@ import {
 import { type Currency, currencyExponent, isCurrency } from "@senly/shared";
 import * as z from "zod";
 
-import {
-	DARAJA_APPS,
-	isWholeShillingAmount,
-	normalizePhoneNumber,
-	parseDarajaDateTime,
-	parseDarajaDottedDateTime,
-	parseDarajaTimestamp,
-} from "./protocol";
+import { RECEIPT_NUMBER_PATTERN } from "./protocol/callbacks";
 import type {
 	AccountBalanceAccount,
 	AccountBalanceRequest,
@@ -48,8 +41,17 @@ import type {
 	TransactionStatusResultBody,
 	TransactionStatusTimeoutBody,
 } from "./protocol/messages";
-
+import { isWholeShillingAmount } from "./protocol/money";
+import { normalizePhoneNumber } from "./protocol/phone";
+import { APPLICATIONS } from "./protocol/settings";
+import {
+	parseDateTime,
+	parseDottedDateTime,
+	parseTimestampSeconds,
+} from "./protocol/time";
+export { RECEIPT_NUMBER_PATTERN as DARAJA_RECEIPT_NUMBER_PATTERN };
 export type * from "./protocol/messages";
+export type { PaymentClient as DarajaClient } from "./http/client";
 
 const jsonValueSchema = z.json();
 
@@ -80,23 +82,23 @@ const signedMinorUnits = (
 ): number | undefined => {
 	const text = value?.trim();
 	if (text === undefined || !SIGNED_AMOUNT_PATTERN.test(text)) return undefined;
-	const digits = currencyExponent(currency);
+	const fractionDigits = currencyExponent(currency);
 	const [whole, fraction = ""] = text.split(".");
-	if (/[^0]/.test(fraction.slice(digits))) return undefined;
+	if (/[^0]/.test(fraction.slice(fractionDigits))) return undefined;
 	const minorUnits = Number(
-		whole + fraction.slice(0, digits).padEnd(digits, "0"),
+		whole + fraction.slice(0, fractionDigits).padEnd(fractionDigits, "0"),
 	);
 	return Number.isSafeInteger(minorUnits) ? minorUnits : undefined;
 };
 
-const DARAJA_AMOUNT_PATTERN = /^\d+(\.\d{1,2})?$/;
+const AMOUNT_PATTERN = /^\d+(\.\d{1,2})?$/;
 
-const darajaAmountMinorUnits = (
+const parseAmountMinorUnits = (
 	value: string | number | undefined,
 ): number | undefined => {
 	if (value === undefined) return undefined;
 	const text = String(value).trim();
-	if (!DARAJA_AMOUNT_PATTERN.test(text)) return undefined;
+	if (!AMOUNT_PATTERN.test(text)) return undefined;
 	const minorUnits = signedMinorUnits(text);
 	return minorUnits !== undefined && minorUnits > 0 ? minorUnits : undefined;
 };
@@ -112,8 +114,6 @@ export const stkPushRequestSchema = z.object({
 export const stkQueryRequestSchema = z.object({
 	checkout_request_id: trimmedString(),
 }) satisfies z.ZodType<STKQueryRequest>;
-
-export const DARAJA_RECEIPT_NUMBER_PATTERN = /^[A-Z0-9]{10}$/;
 
 const STK_CALLBACK_REQUIRED_ITEMS: ReadonlySet<string> = new Set([
 	"Amount",
@@ -153,7 +153,7 @@ export const stkCallbackSchema = z.object({
 					const malformedReceipt =
 						item.Name === "MpesaReceiptNumber" &&
 						item.Value !== undefined &&
-						!DARAJA_RECEIPT_NUMBER_PATTERN.test(String(item.Value));
+						!RECEIPT_NUMBER_PATTERN.test(String(item.Value));
 					if (missing || malformedReceipt) {
 						ctx.addIssue({
 							code: "custom",
@@ -185,7 +185,7 @@ export const c2bCallbackSchema = z.object({
 	TransID: trimmedString(),
 	TransTime: trimmedString(),
 	TransAmount: trimmedString().refine(
-		(value) => darajaAmountMinorUnits(value) !== undefined,
+		(value) => parseAmountMinorUnits(value) !== undefined,
 		"TransAmount must be a positive number of shillings with at most two decimals",
 	),
 	BusinessShortCode: trimmedString(),
@@ -260,7 +260,7 @@ export const b2cPaymentRequestSchema = z.object({
 }) satisfies z.ZodType<B2CPaymentRequest>;
 
 export const accountBalanceRequestSchema = z.object({
-	app: z.enum(DARAJA_APPS).optional(),
+	app: z.enum(APPLICATIONS).optional(),
 	remarks: z.string().trim().min(2).max(100).optional(),
 	result_url: optionalTrimmedString(),
 	timeout_url: optionalTrimmedString(),
@@ -328,11 +328,12 @@ const toParameterMap = (
 		| undefined,
 ) => {
 	const items = !input ? [] : Array.isArray(input) ? input : [input];
-	const map: Record<string, string | undefined> = Object.create(null);
+	const parametersByKey: Record<string, string | undefined> =
+		Object.create(null);
 	for (const item of items) {
-		map[item.Key] = item.Value;
+		parametersByKey[item.Key] = item.Value;
 	}
-	return map;
+	return parametersByKey;
 };
 
 interface NormalizedC2BMsisdn {
@@ -372,7 +373,7 @@ export const parseStkCallbackBody = (body: unknown): ParsedSTKCallback => {
 			if (item.Value === undefined) continue;
 			switch (item.Name) {
 				case "Amount":
-					result.amount = darajaAmountMinorUnits(item.Value);
+					result.amount = parseAmountMinorUnits(item.Value);
 					break;
 				case "MpesaReceiptNumber":
 					result.provider_receipt_number = String(item.Value);
@@ -392,7 +393,7 @@ export const parseStkCallbackBody = (body: unknown): ParsedSTKCallback => {
 
 export const parseC2BCallbackBody = (body: unknown): ParsedC2BCallback => {
 	const parsed = c2bCallbackSchema.parse(body);
-	const amount = darajaAmountMinorUnits(parsed.TransAmount);
+	const amount = parseAmountMinorUnits(parsed.TransAmount);
 	if (amount === undefined) throw new TypeError("Invalid paybill amount.");
 	const { normalized_msisdn, msisdn_is_masked } = normalizeC2BMsisdn(
 		parsed.MSISDN,
@@ -402,7 +403,7 @@ export const parseC2BCallbackBody = (body: unknown): ParsedC2BCallback => {
 		transaction_type: parsed.TransactionType,
 		transaction_id: parsed.TransID,
 		transaction_time: parsed.TransTime,
-		transaction_at: parseDarajaTimestamp(parsed.TransTime),
+		transaction_at: parseTimestampSeconds(parsed.TransTime),
 		transaction_amount: amount,
 		business_short_code: parsed.BusinessShortCode,
 		bill_ref_number: parsed.BillRefNumber,
@@ -460,7 +461,7 @@ export const parseTransactionStatusResultBody = (
 		result_parameters: resultParameters,
 		transaction_status: resultParameters.TransactionStatus,
 		receipt_no: resultParameters.ReceiptNo,
-		amount: darajaAmountMinorUnits(resultParameters.Amount),
+		amount: parseAmountMinorUnits(resultParameters.Amount),
 	};
 };
 
@@ -474,7 +475,7 @@ export const parseB2CResult = (body: unknown): ParsedB2CResult => {
 	const registered =
 		parameters.B2CRecipientIsRegisteredCustomer?.trim().toUpperCase();
 	const completedAt = parameters.TransactionCompletedDateTime
-		? parseDarajaDottedDateTime(parameters.TransactionCompletedDateTime)
+		? parseDottedDateTime(parameters.TransactionCompletedDateTime)
 		: null;
 
 	return {
@@ -486,7 +487,7 @@ export const parseB2CResult = (body: unknown): ParsedB2CResult => {
 		success: isSuccessfulResultCode(status.result_code),
 		transaction_id: status.transaction_id,
 		transaction_receipt: parameters.TransactionReceipt ?? status.transaction_id,
-		amount: darajaAmountMinorUnits(parameters.TransactionAmount),
+		amount: parseAmountMinorUnits(parameters.TransactionAmount),
 		recipient_is_registered_customer:
 			registered === "Y" ? true : registered === "N" ? false : undefined,
 		receiver_party_public_name: parameters.ReceiverPartyPublicName,
@@ -543,7 +544,7 @@ export const parseAccountBalanceResult = (
 	const status = parseTransactionStatusResultBody(body);
 	const parameters = status.result_parameters;
 	const completedAt = parameters.BOCompletedTime
-		? parseDarajaDateTime(parameters.BOCompletedTime)
+		? parseDateTime(parameters.BOCompletedTime)
 		: null;
 
 	return {
@@ -710,11 +711,11 @@ export const parsePullTransactionsResponse = (
 		.map((row) => pullTransactionRowSchema.safeParse(row))
 		.flatMap((result) => (result.success ? [result.data] : []))
 		.flatMap((row) => {
-			const amount = darajaAmountMinorUnits(row.amount);
+			const amount = parseAmountMinorUnits(row.amount);
 			if (amount === undefined) {
 				return [];
 			}
-			const parsedAt = row.trxDate ? parseDarajaDateTime(row.trxDate) : null;
+			const parsedAt = row.trxDate ? parseDateTime(row.trxDate) : null;
 			return [
 				{
 					transaction_id: row.transactionId,
@@ -779,10 +780,15 @@ const redactLabelledValue = (
 	return undefined;
 };
 
-const maskDarajaFields = (value: CallbackJson, depth: number): CallbackJson => {
+const maskSensitiveFields = (
+	value: CallbackJson,
+	depth: number,
+): CallbackJson => {
 	if (depth > 32) return REDACTED;
 	if (Array.isArray(value)) {
-		return value.map((item: CallbackJson) => maskDarajaFields(item, depth + 1));
+		return value.map((item: CallbackJson) =>
+			maskSensitiveFields(item, depth + 1),
+		);
 	}
 	if (!isJsonObject(value)) return value;
 
@@ -793,7 +799,7 @@ const maskDarajaFields = (value: CallbackJson, depth: number): CallbackJson => {
 			? maskPhone(entry)
 			: NAME_KEYS.has(normalized)
 				? REDACTED
-				: maskDarajaFields(entry, depth + 1);
+				: maskSensitiveFields(entry, depth + 1);
 	}
 	const labelledValue = value.Value;
 	if (labelledValue !== undefined) {
@@ -810,6 +816,6 @@ const maskDarajaFields = (value: CallbackJson, depth: number): CallbackJson => {
 export const redactCallbackBody = (body: unknown): unknown =>
 	redactLogValue(
 		// SAFETY: every callback body reaches here from JSON.parse, so each value is JSON.
-		maskDarajaFields(body as CallbackJson, 0),
+		maskSensitiveFields(body as CallbackJson, 0),
 		STORED_BODY_REDACTION,
 	);

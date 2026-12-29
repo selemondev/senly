@@ -41,38 +41,45 @@ const PI_INDEX: readonly number[] = [
 
 const rotl64 = (value: bigint, shift: number): bigint => {
 	if (shift === 0) return value;
-	const s = BigInt(shift);
-	return ((value << s) | (value >> (64n - s))) & MASK_64;
+	const shiftBits = BigInt(shift);
+	return ((value << shiftBits) | (value >> (64n - shiftBits))) & MASK_64;
 };
 
 const keccakF1600 = (state: bigint[]): void => {
-	const c = Array.from({ length: 5 }, (): bigint => 0n);
-	const d = Array.from({ length: 5 }, (): bigint => 0n);
-	const b = Array.from({ length: 25 }, (): bigint => 0n);
+	const columnParity = Array.from({ length: 5 }, (): bigint => 0n);
+	const columnDelta = Array.from({ length: 5 }, (): bigint => 0n);
+	const rotatedLanes = Array.from({ length: 25 }, (): bigint => 0n);
 
 	for (let round = 0; round < KECCAK_ROUNDS; round += 1) {
-		for (let x = 0; x < 5; x += 1) {
-			c[x] =
-				state[x]! ^
-				state[x + 5]! ^
-				state[x + 10]! ^
-				state[x + 15]! ^
-				state[x + 20]!;
+		for (let column = 0; column < 5; column += 1) {
+			columnParity[column] =
+				state[column]! ^
+				state[column + 5]! ^
+				state[column + 10]! ^
+				state[column + 15]! ^
+				state[column + 20]!;
 		}
-		for (let x = 0; x < 5; x += 1) {
-			d[x] = c[(x + 4) % 5]! ^ rotl64(c[(x + 1) % 5]!, 1);
+		for (let column = 0; column < 5; column += 1) {
+			columnDelta[column] =
+				columnParity[(column + 4) % 5]! ^
+				rotl64(columnParity[(column + 1) % 5]!, 1);
 		}
-		for (let i = 0; i < 25; i += 1) {
-			state[i] = state[i]! ^ d[i % 5]!;
+		for (let lane = 0; lane < 25; lane += 1) {
+			state[lane] = state[lane]! ^ columnDelta[lane % 5]!;
 		}
-		for (let i = 0; i < 25; i += 1) {
-			b[PI_INDEX[i]!] = rotl64(state[i]!, ROTATION_OFFSETS[i]!);
+		for (let lane = 0; lane < 25; lane += 1) {
+			rotatedLanes[PI_INDEX[lane]!] = rotl64(
+				state[lane]!,
+				ROTATION_OFFSETS[lane]!,
+			);
 		}
-		for (let y = 0; y < 25; y += 5) {
-			for (let x = 0; x < 5; x += 1) {
-				state[y + x] =
-					b[y + x]! ^
-					(~b[y + ((x + 1) % 5)]! & MASK_64 & b[y + ((x + 2) % 5)]!);
+		for (let rowOffset = 0; rowOffset < 25; rowOffset += 5) {
+			for (let column = 0; column < 5; column += 1) {
+				state[rowOffset + column] =
+					rotatedLanes[rowOffset + column]! ^
+					(~rotatedLanes[rowOffset + ((column + 1) % 5)]! &
+						MASK_64 &
+						rotatedLanes[rowOffset + ((column + 2) % 5)]!);
 			}
 		}
 		state[0] = state[0]! ^ ROUND_CONSTANTS[round]!;
@@ -116,3 +123,6 @@ export const bytesToHex = (bytes: Uint8Array): string => {
 	}
 	return hex;
 };
+
+export const keccakText = (text: string): string =>
+	bytesToHex(keccak256(new TextEncoder().encode(text)));

@@ -1,3 +1,5 @@
+import type { ChainFamily } from "./contract";
+
 const HEX_ADDRESS = /^0x[0-9a-f]+$/i;
 
 export const accountsMatch = (
@@ -37,3 +39,36 @@ export const isLookAlikeAddress = (
 	destinationBody.slice(0, LOOK_ALIKE_END) ===
 		payerBody.slice(0, LOOK_ALIKE_END) &&
 	destinationBody.slice(-LOOK_ALIKE_END) === payerBody.slice(-LOOK_ALIKE_END);
+
+export function pinnedAccount(
+	pins: Readonly<Record<string, string>> | undefined,
+	providerId: string,
+	networkId: string,
+): string | undefined {
+	if (!pins) return;
+	const key = providerNetworkPinKey(providerId, networkId);
+	if (Object.hasOwn(pins, key)) return pins[key];
+	if (Object.hasOwn(pins, networkId)) return pins[networkId];
+}
+
+export function defineChainIdentity(identity: {
+	canonicalAddress: (value: string) => string | null;
+	canonicalTransaction: (value: string) => string | null;
+	addressBody: (canonical: string) => string;
+	destinationProblem: (
+		value: string,
+	) => ReturnType<ChainFamily["destinationProblem"]>;
+	simulatedAccount: ChainFamily["simulatedAccount"];
+}) {
+	return {
+		canonicalAddress: (_network: string, value: string) =>
+			identity.canonicalAddress(value),
+		canonicalTransaction: (_network: string, value: string) =>
+			identity.canonicalTransaction(value),
+		addressBody: (_network: string, canonical: string) =>
+			identity.addressBody(canonical),
+		destinationProblem: (_network: string, value: string) =>
+			identity.destinationProblem(value),
+		simulatedAccount: identity.simulatedAccount,
+	};
+}

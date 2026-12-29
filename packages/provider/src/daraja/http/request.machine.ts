@@ -13,7 +13,7 @@ export const requestMachine = setup({
 	// SAFETY: XState uses this field only to infer event types.
 	types: {} as RequestTypes,
 }).createMachine({
-	id: "daraja_request",
+	id: "apiRequest",
 	initial: "unsent",
 	states: {
 		unsent: { on: { SEND: "sent" } },

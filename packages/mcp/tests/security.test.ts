@@ -456,3 +456,25 @@ describe("PolicyGate & CredentialProxy", () => {
 		expect(index.getById("createCustomer")?.method).toBe("POST");
 	});
 });
+
+it("never previews credentials pasted into a provider account or address setting", () => {
+	const misplaced = "sk_test_misplaced_secret";
+	const settings = [
+		"DARAJA_BUSINESS_SHORT_CODE",
+		"DARAJA_B2C_SHORT_CODE",
+		"DARAJA_TILL_NUMBER",
+		"DARAJA_CALLBACK_SOURCE_IPS",
+		"PAYSTACK_INTEGRATION_ID",
+		"SENLY_BASE_ADDRESS",
+		"SENLY_SOLANA_ADDRESS",
+		"SENLY_TRON_ADDRESS",
+	];
+	const report = auditEnvironment(
+		Object.fromEntries(settings.map((name) => [name, misplaced])),
+	);
+	for (const name of settings)
+		expect(report.entries.find((entry) => entry.name === name)?.status).toBe(
+			"invalid",
+		);
+	expect(JSON.stringify(report)).not.toContain(misplaced);
+});

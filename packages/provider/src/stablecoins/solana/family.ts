@@ -2,6 +2,7 @@ import { ProviderUnavailableError } from "@senly/errors";
 import { trimTrailing } from "@senly/shared";
 import * as z from "zod";
 
+import { discardResponse } from "../../http";
 import type {
 	ChainFamily,
 	DoctorResult,
@@ -9,19 +10,12 @@ import type {
 	PaymentInstructions,
 } from "../contract";
 import { PAYMENT_NETWORK_STALLED } from "../contract";
-import { classifyTransportError } from "../errors";
+import { sourceUnavailable } from "../errors";
 import {
 	DEFAULT_STALL_AFTER_SECONDS,
 	HISTORY_PROBE_DEPTH_BLOCKS,
 } from "../networks/thresholds";
-import {
-	canonicalSolanaAddress,
-	canonicalSolanaTransaction,
-	isSolanaSignature,
-	solanaDestinationProblem,
-	solanaReference,
-	solanaSimulatedAccount,
-} from "./address";
+import { identity, isSignature, createReference } from "./address";
 
 interface AssociatedTokenSeeds {
 	readonly owner: never;
@@ -29,36 +23,36 @@ interface AssociatedTokenSeeds {
 	readonly mint: never;
 }
 
-export interface SolanaTokenModule {
+export interface TokenModule {
 	readonly TOKEN_PROGRAM_ADDRESS: string;
 	findAssociatedTokenPda(
 		seeds: AssociatedTokenSeeds,
 	): Promise<readonly [string, number]>;
 }
 
-export interface SolanaLibs {
-	readonly token: SolanaTokenModule;
+export interface TokenLibraries {
+	readonly token: TokenModule;
 }
 
-export interface SolanaFamilyAssetConfig {
+export interface FamilyAssetConfig {
 	readonly id: string;
 	readonly mint: string;
 	readonly decimals: number;
 }
 
-export interface SolanaFamilyNetworkConfig {
+export interface FamilyNetworkConfig {
 	readonly id: string;
 	readonly genesisHash: string | null;
 	readonly rpcUrls: readonly string[];
-	readonly assets: readonly SolanaFamilyAssetConfig[];
+	readonly assets: readonly FamilyAssetConfig[];
 	readonly receivingAccount?: string;
 	readonly stallAfterSeconds?: number;
 	readonly local?: boolean;
 }
 
-export interface SolanaFamilyInput {
-	readonly libs: SolanaLibs;
-	readonly networks: readonly SolanaFamilyNetworkConfig[];
+export interface FamilyInput {
+	readonly libs: TokenLibraries;
+	readonly networks: readonly FamilyNetworkConfig[];
 	readonly label?: string;
 	readonly fetchFn?: (
 		input: string | URL | Request,
@@ -178,25 +172,6 @@ class RpcErrorResponse extends Error {
 	}
 }
 
-interface TransportFailure {
-	readonly status?: number;
-	readonly code?: number;
-	readonly headers?: Headers;
-}
-
-const unavailableFor = (
-	cause: Error | TransportFailure,
-	source: number,
-): ProviderUnavailableError => {
-	const classified = classifyTransportError(cause, Date.now());
-	return classified.rateLimited
-		? new ProviderUnavailableError({
-				source,
-				retryAfterMs: classified.retryAfterMs ?? 0,
-			})
-		: new ProviderUnavailableError({ source });
-};
-
 interface BlockMeta {
 	readonly slot: bigint;
 	readonly hash: string;
@@ -224,15 +199,28 @@ const tokenAmountAt = (
 	return entry === undefined ? 0n : BigInt(entry.uiTokenAmount.amount);
 };
 
-export const createSolanaFamily = (input: SolanaFamilyInput): ChainFamily => {
+export const createFamily = (input: FamilyInput): ChainFamily => {
 	const { token } = input.libs;
 	const baseFetch = input.fetchFn ?? globalThis.fetch;
 	const clockNow = input.now ?? (() => new Date());
 	const maxScanTransactions =
 		input.maxScanTransactions ?? DEFAULT_MAX_SCAN_TRANSACTIONS;
-	const associatedAccounts = new Map<string, Promise<string>>();
+	if (!Number.isSafeInteger(maxScanTransactions) || maxScanTransactions < 1)
+		throw new RangeError("maxScanTransactions must be a positive integer.");
+	const receivingAccounts = new Map<string, Promise<string>>();
+	const configuredOwners = new Set(
+		input.networks.map((network) => network.receivingAccount),
+	);
 	const signaturePageLimit =
 		input.signaturePageLimit ?? DEFAULT_SIGNATURE_PAGE_LIMIT;
+	if (
+		!Number.isSafeInteger(signaturePageLimit) ||
+		signaturePageLimit < 1 ||
+		signaturePageLimit > DEFAULT_SIGNATURE_PAGE_LIMIT
+	)
+		throw new RangeError(
+			"signaturePageLimit must be an integer from 1 to 1000.",
+		);
 	let requestId = 0;
 
 	const networkEntries = new Map(
@@ -268,6 +256,7 @@ export const createSolanaFamily = (input: SolanaFamilyInput): ChainFamily => {
 		let response: Response;
 		try {
 			response = await baseFetch(url, {
+				redirect: "error",
 				method: "POST",
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify({ jsonrpc: "2.0", id: requestId, method, params }),
@@ -277,10 +266,11 @@ export const createSolanaFamily = (input: SolanaFamilyInput): ChainFamily => {
 			if (signal.aborted || !(error instanceof Error)) {
 				throw new ProviderUnavailableError({ source });
 			}
-			throw unavailableFor(error, source);
+			throw sourceUnavailable(error, source);
 		}
 		if (!response.ok) {
-			throw unavailableFor(
+			await discardResponse(response);
+			throw sourceUnavailable(
 				{ status: response.status, headers: response.headers },
 				source,
 			);
@@ -292,7 +282,7 @@ export const createSolanaFamily = (input: SolanaFamilyInput): ChainFamily => {
 			throw new ProviderUnavailableError({ source });
 		}
 		if (body.error !== undefined) {
-			const classified = unavailableFor({ code: body.error.code }, source);
+			const classified = sourceUnavailable({ code: body.error.code }, source);
 			if (classified.retryAfterMs !== null) throw classified;
 			throw new RpcErrorResponse(body.error.code);
 		}
@@ -322,7 +312,7 @@ export const createSolanaFamily = (input: SolanaFamilyInput): ChainFamily => {
 		source: number,
 	): Promise<string> => {
 		const key = `${owner}:${mint}`;
-		let pending = associatedAccounts.get(key);
+		let pending = receivingAccounts.get(key);
 		if (pending === undefined) {
 			pending = token
 				.findAssociatedTokenPda(
@@ -334,12 +324,12 @@ export const createSolanaFamily = (input: SolanaFamilyInput): ChainFamily => {
 					} as never,
 				)
 				.then(([address]) => address);
-			associatedAccounts.set(key, pending);
+			if (configuredOwners.has(owner)) receivingAccounts.set(key, pending);
 		}
 		try {
 			return await pending;
 		} catch {
-			associatedAccounts.delete(key);
+			if (receivingAccounts.get(key) === pending) receivingAccounts.delete(key);
 			throw new ProviderUnavailableError({ source });
 		}
 	};
@@ -442,7 +432,7 @@ export const createSolanaFamily = (input: SolanaFamilyInput): ChainFamily => {
 
 	const transfersIn = async (
 		networkId: string,
-		assetByMint: ReadonlyMap<string, SolanaFamilyAssetConfig>,
+		assetByMint: ReadonlyMap<string, FamilyAssetConfig>,
 		transaction: ParsedTransaction,
 		txId: string,
 		block: BlockMeta,
@@ -494,6 +484,7 @@ export const createSolanaFamily = (input: SolanaFamilyInput): ChainFamily => {
 	) => {
 		const collected: { readonly signature: string; readonly slot: bigint }[] =
 			[];
+		const cursors = new Set<string>();
 		let before: string | null = null;
 		for (;;) {
 			const pageOptions: RpcParam =
@@ -520,6 +511,9 @@ export const createSolanaFamily = (input: SolanaFamilyInput): ChainFamily => {
 			}
 			const last = page.at(-1);
 			if (reachedAfter || page.length < signaturePageLimit || !last) break;
+			if (!last.signature || cursors.has(last.signature))
+				throw new ProviderUnavailableError({ source: target.source });
+			cursors.add(last.signature);
 			before = last.signature;
 		}
 		return collected.reverse();
@@ -532,13 +526,8 @@ export const createSolanaFamily = (input: SolanaFamilyInput): ChainFamily => {
 				id: config.id,
 				sources: config.rpcUrls.length,
 			})),
-		canonicalAddress: (_network, value) => canonicalSolanaAddress(value),
-		addressBody: (_network, canonical) => canonical,
-		destinationProblem: (_network, value) => solanaDestinationProblem(value),
-		canonicalTransaction: (_network, value) =>
-			canonicalSolanaTransaction(value),
-		simulatedAccount: solanaSimulatedAccount,
-		reference: solanaReference,
+		...identity,
+		reference: createReference,
 		describePayment: ({
 			network,
 			asset,
@@ -674,7 +663,7 @@ export const createSolanaFamily = (input: SolanaFamilyInput): ChainFamily => {
 		lookup: async ({ network, txId, source }, signal) => {
 			const { entry, url } = requireEntry(network, source);
 			const signature = txId.trim();
-			if (!isSolanaSignature(signature)) return { status: "not_found" };
+			if (!isSignature(signature)) return { status: "not_found" };
 			const target = { url, source };
 			const statuses = await call(
 				target,

@@ -1,27 +1,21 @@
-import { createChainAdapter } from "../adapter";
-import type { PaymentProviderAdapter } from "../contract";
-import type {
-	StablecoinRegistryAsset,
-	TronRegistryNetwork,
-} from "../networks/registry";
+import { defineChainAdapter } from "../adapter";
 import type { SourcePoolOptions } from "../networks/source-pool";
 import { OBSERVE_SCAN_TIMEOUT_MS } from "../networks/thresholds";
 import {
-	createTronFamily,
-	TRON_SCAN_FIXED_REQUESTS,
-	TRON_SCAN_REQUESTS_PER_TRANSACTION,
-	type TronFamilyInput,
-	type TronFamilySource,
-	tronCheckRequestCount,
+	createFamily,
+	SCAN_FIXED_REQUESTS,
+	SCAN_REQUESTS_PER_TRANSACTION,
+	type FamilyInput,
+	checkRequestCount,
 } from "./family";
-import { TRON_PROVIDER_ID } from "./settings";
+import { PROVIDER_ID, type ActiveNetworkConfig, settings } from "./settings";
 
 const CHECK_HEADROOM_MS = 5_000;
 const SCAN_HEADROOM_MS = 7_000;
 
 export const tronMaxScanTransactions = (
 	networks: readonly Pick<
-		TronActiveNetworkConfig,
+		ActiveNetworkConfig,
 		"network" | "sources" | "assets"
 	>[],
 ): number =>
@@ -36,101 +30,88 @@ export const tronMaxScanTransactions = (
 			return Math.max(
 				1,
 				Math.floor(
-					(perScan - TRON_SCAN_FIXED_REQUESTS) /
-						TRON_SCAN_REQUESTS_PER_TRANSACTION,
+					(perScan - SCAN_FIXED_REQUESTS) / SCAN_REQUESTS_PER_TRANSACTION,
 				),
 			);
 		}),
 	);
 
 export {
-	canonicalTronAddress,
-	canonicalTronTransaction,
-	TRON_ZERO_ADDRESS,
-	tronAddressBody,
-	tronAddressFromBody,
-	tronChainReference,
-	tronDestinationProblem,
-	tronSimulatedAccount,
+	canonicalAddress as canonicalTronAddress,
+	canonicalTransaction as canonicalTronTransaction,
+	ZERO_ADDRESS as TRON_ZERO_ADDRESS,
+	addressBody as tronAddressBody,
+	addressFromBody as tronAddressFromBody,
+	chainReference as tronChainReference,
+	destinationProblem as tronDestinationProblem,
+	simulatedAccount as tronSimulatedAccount,
 } from "./address";
 export {
-	createTronFamily,
-	type TronFamilyAssetConfig,
-	type TronFamilyInput,
-	type TronFamilyNetworkConfig,
-	type TronFamilySource,
+	createFamily as createTronFamily,
+	type FamilyAssetConfig as TronFamilyAssetConfig,
+	type FamilyInput as TronFamilyInput,
+	type FamilyNetworkConfig as TronFamilyNetworkConfig,
+	type FamilySource as TronFamilySource,
 } from "./family";
-export {
-	parseActiveTronNetworks,
-	parseWatchOnlyTronNetworks,
-	TRON_PROVIDER_ID,
-	type TronNetworkVariables,
-	tronNetworkVariables,
-	tronSources,
-	validateTronNetwork,
-} from "./settings";
 export { createTronTwin, type TronTwinInput } from "./twin";
+export {
+	PROVIDER_ID as TRON_PROVIDER_ID,
+	type ActiveNetworkConfig as TronActiveNetworkConfig,
+} from "./settings";
+export {
+	validateNetwork as validateTronNetwork,
+	networkVariables as tronNetworkVariables,
+	type NetworkVariables as TronNetworkVariables,
+	getSources as tronSources,
+} from "./settings";
 
-export interface TronActiveNetworkConfig {
-	readonly network: TronRegistryNetwork;
-	readonly receivingAccount: string;
-	readonly sources: readonly TronFamilySource[];
-	readonly assets: readonly StablecoinRegistryAsset[];
-}
+export const parseActiveTronNetworks = settings.active;
+export const parseWatchOnlyTronNetworks = settings.watchOnly;
 
 export interface CreateTronAdapterInput {
-	readonly networks: readonly TronActiveNetworkConfig[];
-	readonly fetchFn?: TronFamilyInput["fetchFn"];
+	readonly networks: readonly ActiveNetworkConfig[];
+	readonly fetchFn?: FamilyInput["fetchFn"];
 	readonly maxScanTransactions?: number;
-	readonly now?: TronFamilyInput["now"];
+	readonly now?: FamilyInput["now"];
 	readonly sourcePoolOptions?: SourcePoolOptions;
 	readonly watchOnly?: boolean;
 }
 
-export const createTronAdapter = (
-	input: CreateTronAdapterInput,
-): PaymentProviderAdapter =>
-	createChainAdapter({
-		id: TRON_PROVIDER_ID,
-		family: createTronFamily({
+export const createTronAdapter = defineChainAdapter<CreateTronAdapterInput>({
+	id: PROVIDER_ID,
+	sources: (config) => config.sources.length,
+	createFamily: (input) =>
+		createFamily({
 			fetchFn: input.fetchFn,
 			maxScanTransactions:
 				input.maxScanTransactions ?? tronMaxScanTransactions(input.networks),
 			now: input.now,
 			sourcePoolOptions: input.sourcePoolOptions,
-			networks: input.networks.map((item) => ({
-				id: item.network.id,
-				chainReference: item.network.id.slice(item.network.id.indexOf(":") + 1),
-				sources: item.sources,
-				receivingAccount: item.receivingAccount,
-				stallAfterSeconds: item.network.stall_after_seconds,
-				requestBudget: item.network.request_budget,
-				assets: item.assets.map((asset) => ({
+			networks: input.networks.map((config) => ({
+				id: config.network.id,
+				chainReference: config.network.id.slice(
+					config.network.id.indexOf(":") + 1,
+				),
+				sources: config.sources,
+				receivingAccount: config.receivingAccount,
+				stallAfterSeconds: config.network.stall_after_seconds,
+				requestBudget: config.network.request_budget,
+				assets: config.assets.map((asset) => ({
 					id: asset.id,
 					contract: asset.canonicalAddress,
 					decimals: asset.decimals,
 				})),
 			})),
 		}),
-		networks: input.networks.map((item) => ({
-			network: item.network,
-			receivingAccount: item.receivingAccount,
-			assets: item.assets,
-			sources: item.sources.length,
-		})),
-		sourcePoolOptions: input.sourcePoolOptions,
-		watchOnly: input.watchOnly,
-		checkTimeoutMs: Math.max(
+	checkTimeoutMs: (input) =>
+		Math.max(
 			0,
 			...input.networks.map(({ network, assets }) => {
 				const { requestsPerSecond, burst } = network.request_budget;
-				const queued = Math.max(
-					0,
-					tronCheckRequestCount(assets.length) - burst,
-				);
+				const queued = Math.max(0, checkRequestCount(assets.length) - burst);
 				return (
 					Math.ceil((queued / requestsPerSecond) * 1000) + CHECK_HEADROOM_MS
 				);
 			}),
 		),
-	});
+});

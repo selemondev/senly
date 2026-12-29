@@ -1,9 +1,10 @@
 import { defineErrorCodes } from "@senly/errors";
 import type { ErrorGuidance } from "@senly/errors/types";
 
-import type { ProviderError } from "../../index";
+import { defineProviderError, type ProviderError } from "../../index";
+import { PROVIDER_ID } from "../protocol/settings";
 
-export const DARAJA_API_ERROR_CODES = defineErrorCodes({
+export const API_ERROR_CODES = defineErrorCodes({
 	DARAJA_CREDENTIALS_REJECTED: "Daraja rejected the consumer key or secret.",
 	DARAJA_C2B_VERIFICATION_UNAVAILABLE:
 		"The payment receipt could not be verified.",
@@ -15,7 +16,7 @@ export const DARAJA_API_ERROR_CODES = defineErrorCodes({
 
 export const apiErrors = {
 	credentialsRejected: {
-		...DARAJA_API_ERROR_CODES.DARAJA_CREDENTIALS_REJECTED,
+		...API_ERROR_CODES.DARAJA_CREDENTIALS_REJECTED,
 		action:
 			"Check DARAJA_CONSUMER_KEY and DARAJA_CONSUMER_SECRET for the selected Daraja environment.",
 		agent: {
@@ -26,7 +27,7 @@ export const apiErrors = {
 		},
 	},
 	verificationUnavailable: {
-		...DARAJA_API_ERROR_CODES.DARAJA_C2B_VERIFICATION_UNAVAILABLE,
+		...API_ERROR_CODES.DARAJA_C2B_VERIFICATION_UNAVAILABLE,
 		action:
 			"If your Paybill account has Pull Transactions access, set DARAJA_C2B_ENABLED=true and DARAJA_C2B_VERIFICATION=pull. Restart the server and keep queue workers running.",
 		agent: {
@@ -37,7 +38,7 @@ export const apiErrors = {
 		},
 	},
 	invalidResponse: {
-		...DARAJA_API_ERROR_CODES.DARAJA_INVALID_RESPONSE,
+		...API_ERROR_CODES.DARAJA_INVALID_RESPONSE,
 		statusCode: 502,
 		action:
 			"Check GET /payment_intents/:id for the outcome before charging again; Daraja's reply could not be read.",
@@ -49,7 +50,7 @@ export const apiErrors = {
 		},
 	},
 	invalidCallbackToken: {
-		...DARAJA_API_ERROR_CODES.DARAJA_CALLBACK_TOKEN_INVALID,
+		...API_ERROR_CODES.DARAJA_CALLBACK_TOKEN_INVALID,
 		statusCode: 403,
 		action:
 			"Check that Daraja calls the CallBackURL Senly sent with the STK push, token included.",
@@ -61,7 +62,7 @@ export const apiErrors = {
 		},
 	},
 	missingConfirmationInvoice: {
-		...DARAJA_API_ERROR_CODES.C2B_CONFIRMATION_INVOICE_MISSING,
+		...API_ERROR_CODES.C2B_CONFIRMATION_INVOICE_MISSING,
 		statusCode: 400,
 		action:
 			"Find the request_id in the server log and report the paybill confirmation it names to the Senly maintainers.",
@@ -88,3 +89,5 @@ export const apiErrors = {
 		},
 	},
 } as const satisfies Record<string, ProviderError & ErrorGuidance>;
+
+export const apiErrorFactories = defineProviderError(PROVIDER_ID, apiErrors);

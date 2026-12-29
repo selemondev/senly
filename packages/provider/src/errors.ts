@@ -7,7 +7,7 @@ import {
 	readAgentGuidance,
 } from "@senly/shared";
 
-import { assertProviderKey } from "./callbacks/routes";
+import { validateProviderKey } from "./callbacks/routes";
 import { isText } from "./validation";
 
 export type ProviderOperation = ProviderErrorOperation;
@@ -162,7 +162,7 @@ function readError(
 		(!Number.isInteger(statusCode) || statusCode < 400 || statusCode > 599)
 	)
 		throw new TypeError("Expected an HTTP error status from 400 to 599.");
-	if (providerId !== undefined) assertProviderKey(providerId);
+	if (providerId !== undefined) validateProviderKey(providerId);
 	const error: ErrorFields = {
 		code,
 		message,
@@ -234,7 +234,7 @@ export function defineProviderError(
 		return readError(args[0]);
 	}
 	const [providerId, definitions, options] = args;
-	assertProviderKey(providerId);
+	validateProviderKey(providerId);
 	const codes = {
 		collect: new Map<string, string>(),
 		refund: new Map<string, string>(),

@@ -7,23 +7,26 @@ import type { ErrorGuidance } from "@senly/errors/types";
 import type { Status } from "better-call";
 import * as z from "zod";
 
-import { darajaApiErrors, MPESA_ERROR_SOURCE } from "../errors";
+import { MPESA_ERROR_SOURCE } from "../errors";
+import { apiErrorFactories } from "../errors/api";
 import {
-	DARAJA_PROVIDER_ID,
-	type DarajaApp,
-	type DarajaSettings,
-} from "../protocol";
+	PROVIDER_ID,
+	type Application,
+	type ConnectionSettings,
+} from "../protocol/settings";
+import { runWithSignal } from "./signal";
 
-export const DARAJA_CALL_TIMEOUT_MS = 30_000;
-export const DARAJA_INVALID_RESPONSE_CODE =
-	darajaApiErrors.invalidResponse().code;
+export const CALL_TIMEOUT_MS = 30_000;
+export const INVALID_RESPONSE_CODE = apiErrorFactories.invalidResponse().code;
 
-const guidanceOf = (definition: PaymentErrorDefinition): ErrorGuidance => ({
+const getErrorGuidance = (
+	definition: PaymentErrorDefinition,
+): ErrorGuidance => ({
 	action: definition.action,
 	agent: definition.agent,
 });
 
-export const DarajaProviderError = (
+export const throwCollectionError = (
 	rawCode: string | number,
 	status?: number,
 	providerMessage?: string,
@@ -46,7 +49,7 @@ export const DarajaProviderError = (
 			provider_code: error.provider_code,
 		},
 	);
-	refusal.guidance = guidanceOf(definition);
+	refusal.guidance = getErrorGuidance(definition);
 	throw refusal;
 };
 
@@ -66,16 +69,16 @@ export const refuseWith = (
 		url: error.url,
 		provider_code: error.provider_code,
 	});
-	refusal.guidance = guidanceOf(definition);
+	refusal.guidance = getErrorGuidance(definition);
 	throw refusal;
 };
 
-const darajaErrorBodySchema = z.object({
+const errorResponseSchema = z.object({
 	errorCode: z.string().trim().min(1).optional().catch(undefined),
 	errorMessage: z.string().trim().min(1).optional().catch(undefined),
 });
 
-const darajaCodesSchema = z.object({
+const responseCodesSchema = z.object({
 	ResponseCode: z.coerce.string().optional().catch(undefined),
 	ResultCode: z.coerce.string().optional().catch(undefined),
 });
@@ -125,29 +128,20 @@ const registryCodeFor = (
 	return errorCode;
 };
 
-export interface DarajaCallOptions {
+export interface CallOptions {
 	signal: AbortSignal;
 }
 
-type DarajaPayload = Readonly<Record<string, string | number | undefined>>;
+type RequestPayload = Readonly<Record<string, string | number | undefined>>;
 
-const untilAborted = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> => {
-	if (signal.aborted) return Promise.reject(signal.reason);
-	const { promise, resolve, reject } = Promise.withResolvers<T>();
-	const onAbort = () => reject(signal.reason);
-	signal.addEventListener("abort", onAbort, { once: true });
-	work.then(resolve, reject);
-	return promise.finally(() => signal.removeEventListener("abort", onAbort));
-};
-
-export type DarajaFetchResponse = {
+export type TransportResponse = {
 	data: unknown;
 	error: { status: number } | null;
 };
 
-export interface DarajaRequest {
+export interface TransportRequest {
 	path: string;
-	app: DarajaApp;
+	app: Application;
 	body: string;
 	signal: AbortSignal;
 	callDeadline: number;
@@ -155,40 +149,36 @@ export interface DarajaRequest {
 interface RequestSpan {
 	setAttribute(key: string, value: string | number): void;
 }
-export interface DarajaClientOptions {
-	settings(): DarajaSettings;
+export interface ClientOptions {
+	settings(): ConnectionSettings;
 	callbackURL(): string;
 	publicBaseURL(): string | undefined;
-	request(input: DarajaRequest): Promise<DarajaFetchResponse>;
+	request(input: TransportRequest): Promise<TransportResponse>;
 	markRequestNotSent(cause: unknown): void;
 	now(): Date;
 	trace?<T>(path: string, run: (span?: RequestSpan) => Promise<T>): Promise<T>;
 }
 
-export function bindEndpoints(config: DarajaClientOptions) {
+export function bindEndpoints(config: ClientOptions) {
 	const trace = config.trace ?? ((_, run) => run());
 	const send = <Schema extends z.ZodType>(
 		path: string,
-		payload: DarajaPayload,
+		payload: RequestPayload,
 		schema: Schema,
 		signal: AbortSignal,
-		app: DarajaApp,
+		app: Application,
 	): Promise<z.output<Schema>> =>
 		trace(path, async (span) => {
-			const callDeadline =
-				config.now().getTime() + DARAJA_CALL_TIMEOUT_MS - 2_000;
+			const callDeadline = config.now().getTime() + CALL_TIMEOUT_MS - 2_000;
 			const response = await config.request({
 				app,
 				path,
 				body: JSON.stringify(payload),
-				signal: AbortSignal.any([
-					signal,
-					AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS),
-				]),
+				signal: AbortSignal.any([signal, AbortSignal.timeout(CALL_TIMEOUT_MS)]),
 				callDeadline,
 			});
 			if (response.error) {
-				const { errorCode, errorMessage } = darajaErrorBodySchema.parse(
+				const { errorCode, errorMessage } = errorResponseSchema.parse(
 					response.error,
 				);
 				const responseStatus = z.number().safeParse(response.error.status);
@@ -202,7 +192,7 @@ export function bindEndpoints(config: DarajaClientOptions) {
 				const lockedSubscriber =
 					errorCode === SUBSCRIBER_OR_MERCHANT_CODE &&
 					LOCKED_SUBSCRIBER_MESSAGE.test(errorMessage ?? "");
-				DarajaProviderError(
+				throwCollectionError(
 					registryCode ?? response.error.status ?? "500.003.1001",
 					registryCode === errorCode && !lockedSubscriber
 						? response.error.status
@@ -214,7 +204,7 @@ export function bindEndpoints(config: DarajaClientOptions) {
 			if (!parsed.success) {
 				throw new ApiError(
 					`Daraja sent an unreadable response to ${path}.`,
-					DARAJA_INVALID_RESPONSE_CODE,
+					INVALID_RESPONSE_CODE,
 					502,
 					{
 						type: "PROVIDER_ERROR",
@@ -226,9 +216,9 @@ export function bindEndpoints(config: DarajaClientOptions) {
 							),
 						},
 					},
-				).forProvider(DARAJA_PROVIDER_ID);
+				).forProvider(PROVIDER_ID);
 			}
-			const codes = darajaCodesSchema.parse(parsed.data);
+			const codes = responseCodesSchema.parse(parsed.data);
 			if (codes.ResponseCode !== undefined)
 				span?.setAttribute("senly.daraja.response_code", codes.ResponseCode);
 			if (codes.ResultCode !== undefined)
@@ -239,20 +229,20 @@ export function bindEndpoints(config: DarajaClientOptions) {
 	function defineEndpoint<
 		Request,
 		Reply,
-		Options extends DarajaCallOptions = DarajaCallOptions,
+		Options extends CallOptions = CallOptions,
 	>(definition: {
 		path: string;
 		request: z.ZodType<Request>;
 		response: z.ZodType<Reply>;
 		markUnsent?: true;
-		app?: (input: Request, options: Options) => DarajaApp;
-		payload(input: Request, app: DarajaApp): DarajaPayload;
+		app?: (input: Request, options: Options) => Application;
+		payload(input: Request, app: Application): RequestPayload;
 		check?: (reply: Reply) => void;
 	}) {
 		return async (request: Request, options: Options): Promise<Reply> => {
 			const { signal } = options;
-			let payload: DarajaPayload;
-			let app: DarajaApp;
+			let payload: RequestPayload;
+			let app: Application;
 			try {
 				const input = definition.request.parse(request);
 				app = definition.app?.(input, options) ?? "primary";
@@ -261,10 +251,8 @@ export function bindEndpoints(config: DarajaClientOptions) {
 				if (definition.markUnsent) config.markRequestNotSent(cause);
 				throw cause;
 			}
-			signal.throwIfAborted();
-			const reply = await untilAborted(
+			const reply = await runWithSignal(signal, () =>
 				send(definition.path, payload, definition.response, signal, app),
-				signal,
 			);
 			definition.check?.(reply);
 			return reply;

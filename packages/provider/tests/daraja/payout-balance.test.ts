@@ -348,3 +348,87 @@ test("a completed payout reports only the balances present in that result", asyn
 		],
 	});
 });
+
+test.each(["health", "payout"])(
+	"a concurrent payout uses the fresh grant when %s starts first",
+	async (first) => {
+		const renewal = Promise.withResolvers<Response>();
+		const posted: (string | null)[] = [];
+		let grants = 0;
+		vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+			if (init.method === "GET") {
+				if (++grants === 1) return Response.json({ access_token: "first" });
+				return renewal.promise;
+			}
+			posted.push(new Headers(init.headers).get("Authorization"));
+			return Response.json(ack);
+		});
+		const shop = await connect();
+		const send = () => shop.payout!.send(payout, signal);
+		expect((await send()).type).toBe("started");
+		const checkHealth = () =>
+			shop.maintenance!.health!({ network: "mpesa" }, signal);
+		const earlier = first === "payout" ? send() : undefined;
+		const check = checkHealth();
+		const waiting = earlier ?? send();
+		renewal.resolve(
+			Response.json({ access_token: "replacement", expires_in: "3599" }),
+		);
+		expect((await check).status).toBe("passed");
+		expect((await waiting).type).toBe("started");
+		expect((await send()).type).toBe("started");
+		expect(grants).toBe(2);
+		expect(posted).toEqual([
+			"Bearer first",
+			"Bearer replacement",
+			"Bearer replacement",
+		]);
+	},
+);
+
+test("a refused health check stops payouts from using a previously accepted grant", async () => {
+	let grants = 0;
+	let posts = 0;
+	vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+		if (init.method === "GET")
+			return ++grants === 1
+				? Response.json({ access_token: "first" })
+				: new Response(null, { status: 401 });
+		posts++;
+		return Response.json(ack);
+	});
+	const shop = await connect();
+	expect((await shop.payout!.send(payout, signal)).type).toBe("started");
+	expect(await shop.maintenance!.health!({}, signal)).toMatchObject({
+		status: "failed",
+		code: "DARAJA_CREDENTIALS_REJECTED",
+	});
+	expect((await shop.payout!.send(payout, signal)).type).toBe("not_sent");
+	expect({ grants, posts }).toEqual({ grants: 2, posts: 1 });
+});
+
+test.each(["cancelled", "lost"])(
+	"a %s health reply retires the previous grant",
+	async (outcome) => {
+		let grants = 0;
+		const posted: (string | null)[] = [];
+		vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+			if (init.method === "GET") {
+				grants++;
+				if (grants === 2 && outcome === "lost")
+					throw new Error("Connection lost after the grant was issued");
+				return Response.json({ access_token: "grant-" + grants });
+			}
+			posted.push(new Headers(init.headers).get("Authorization"));
+			return Response.json(ack);
+		});
+		const shop = await connect();
+		await shop.payout!.send(payout, signal);
+		const controller = new AbortController();
+		const check = shop.maintenance!.health!({}, controller.signal);
+		if (outcome === "cancelled") controller.abort();
+		expect((await check).status).toBe("inconclusive");
+		expect((await shop.payout!.send(payout, signal)).type).toBe("started");
+		expect(posted).toEqual(["Bearer grant-1", "Bearer grant-3"]);
+	},
+);

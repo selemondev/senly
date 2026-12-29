@@ -11,7 +11,7 @@ export const b2cFields = {
 	b2cSecurityCredential: optionalSecret("DARAJA_B2C_SECURITY_CREDENTIAL"),
 };
 
-export const darajaConfig = {
+export const templateFields = {
 	apiUrl: env.optional("DARAJA_API_URL"),
 	consumerKey: env.secret("DARAJA_CONSUMER_KEY"),
 	consumerSecret: env.secret("DARAJA_CONSUMER_SECRET"),
@@ -27,4 +27,9 @@ export const darajaConfig = {
 	...b2cFields,
 	c2bEnabled: env.optional("DARAJA_C2B_ENABLED"),
 	c2bVerification: env.optional("DARAJA_C2B_VERIFICATION"),
+};
+
+export const configFields = {
+	...templateFields,
+	environment: env.optional("DARAJA_ENVIRONMENT"),
 };

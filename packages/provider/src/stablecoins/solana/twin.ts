@@ -1,43 +1,23 @@
 import { createHash } from "node:crypto";
 
-import type { PaymentProviderAdapter } from "../contract";
 import {
 	SOLANA_NETWORKS,
 	type StablecoinRegistryNetwork,
 } from "../networks/registry";
-import { createStablecoinTwin, type StablecoinTwinTransfer } from "../twin";
-import {
-	canonicalSolanaAddress,
-	canonicalSolanaTransaction,
-	encodeBase58,
-	solanaDestinationProblem,
-	solanaSimulatedAccount,
-} from "./address";
-import { SOLANA_PROVIDER_ID } from "./settings";
+import { encodeBase58 } from "../primitives/base58";
+import { defineStablecoinTwin, type TwinOptions } from "../twin";
+import { identity } from "./address";
+import { PROVIDER_ID } from "./settings";
 
-export interface SolanaTwinInput {
-	readonly networks?: readonly StablecoinRegistryNetwork[];
-	readonly seed?: string;
-	readonly initialHeight?: bigint;
-	readonly transfers?: readonly StablecoinTwinTransfer[];
-}
+export type SolanaTwinInput = TwinOptions<StablecoinRegistryNetwork>;
 
-export const createSolanaTwin = (
-	input: SolanaTwinInput = {},
-): PaymentProviderAdapter =>
-	createStablecoinTwin({
-		id: SOLANA_PROVIDER_ID,
+export const createSolanaTwin = defineStablecoinTwin<StablecoinRegistryNetwork>(
+	{
+		id: PROVIDER_ID,
 		family: "solana",
-		networks: input.networks ?? SOLANA_NETWORKS,
-		simulatedAccount: solanaSimulatedAccount,
-		canonicalAddress: (_network, value) => canonicalSolanaAddress(value),
-		addressBody: (_network, canonical) => canonical,
-		destinationProblem: (_network, value) => solanaDestinationProblem(value),
-		canonicalTransaction: (_network, value) =>
-			canonicalSolanaTransaction(value),
+		networks: SOLANA_NETWORKS,
+		...identity,
 		simulatedTransaction: (entropy) =>
 			encodeBase58(createHash("sha512").update(entropy).digest()),
-		seed: input.seed,
-		initialHeight: input.initialHeight,
-		transfers: input.transfers,
-	});
+	},
+);

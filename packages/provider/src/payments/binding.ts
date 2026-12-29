@@ -204,22 +204,23 @@ export function matches(
 	input: BoundOperation,
 	operation: RegistryOperation,
 ) {
-	const b = input.binding;
+	const paymentBinding = input.binding;
 	validateOperation(input);
 	return (
-		b.version === 1 &&
-		b.operation === operation &&
-		JSON.stringify(identity(entry.source)) === JSON.stringify(identity(b)) &&
-		Array.isArray(b.channel) &&
-		b.channel.every(isText) &&
-		b.fingerprint ===
+		paymentBinding.version === 1 &&
+		paymentBinding.operation === operation &&
+		JSON.stringify(identity(entry.source)) ===
+			JSON.stringify(identity(paymentBinding)) &&
+		Array.isArray(paymentBinding.channel) &&
+		paymentBinding.channel.every(isText) &&
+		paymentBinding.fingerprint ===
 			fingerprint(
 				input,
 				entry.source,
 				operation,
-				b.channel,
-				b.selection,
-				b.flow,
+				paymentBinding.channel,
+				paymentBinding.selection,
+				paymentBinding.flow,
 			)
 	);
 }

@@ -4,7 +4,10 @@ import {
 	SOLANA_LOCAL_NETWORK_SLUG,
 	SOLANA_LOCAL_USDC_MINT,
 } from "../solana/local";
-import { canonicalTronAddress, tronChainReference } from "../tron/address";
+import {
+	canonicalAddress as canonicalTronAddress,
+	chainReference as tronChainReference,
+} from "../tron/address";
 import {
 	evmAssetEvidence,
 	evmNetworkEvidence,

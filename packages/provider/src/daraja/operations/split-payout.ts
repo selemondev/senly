@@ -7,99 +7,106 @@ import type {
 	SplitPayoutFactory,
 } from "../../payments/splits";
 import { createEvidence } from "../callbacks/evidence";
-import { DARAJA_CALL_TIMEOUT_MS } from "../client";
 import {
 	parseB2CResult,
 	parseTransactionStatusResultBody,
 	transactionStatusResultSchema,
 } from "../contracts";
-import { darajaErrors } from "../errors";
-import type { DarajaOperation } from "../http/connection";
+import { paymentErrors } from "../errors/payment-codes";
+import type { OperationContext } from "../http/connection";
+import { CALL_TIMEOUT_MS } from "../http/endpoint";
 import {
 	CALLBACK_TOKEN_TTL_SECONDS,
-	DARAJA_MAX_TRANSACTION_MINOR_UNITS,
-	formatDarajaTimestamp,
-	isAllowedDarajaCallbackIp,
-	isWholeShillingAmount,
-	parseDarajaDateTime,
 	signCallbackToken,
-	tryNormalizePhoneNumber,
 	verifyCallbackToken,
-} from "../protocol";
+} from "../protocol/callback-token";
+import { isAllowedCallbackIp } from "../protocol/callbacks";
+import {
+	MAX_TRANSACTION_MINOR_UNITS,
+	isWholeShillingAmount,
+} from "../protocol/money";
+import { tryNormalizePhoneNumber } from "../protocol/phone";
+import { formatTimestamp, parseDateTime } from "../protocol/time";
 
-const resultIds = z.object({
+const conversationIdsSchema = z.object({
 	OriginatorConversationID: z.string().trim().min(1).optional(),
 	ConversationID: z.string().trim().min(1).optional(),
 });
-const timeout = resultIds.extend({ Result: resultIds.optional() });
-const balance = z.object({
+const timeoutSchema = conversationIdsSchema.extend({
+	Result: conversationIdsSchema.optional(),
+});
+const balanceSchema = z.object({
 	available: z.int(),
 	recordedAt: z.int(),
 	currency: z.literal("KES"),
 });
 const retryableCodes = new Set<string>([
-	darajaErrors.payoutLimitExceeded().code,
-	darajaErrors.payoutInsufficientBalance().code,
+	paymentErrors.payoutLimitExceeded().code,
+	paymentErrors.payoutInsufficientBalance().code,
 ]);
 
 function parseResultCallback(body: unknown): ParsedSplitPayoutCallback {
 	const parsed = transactionStatusResultSchema.parse(body);
-	const entries = parsed.Result.ResultParameters?.ResultParameter;
-	const duplicate =
-		Array.isArray(entries) &&
-		entries.length !== new Set(entries.map((p) => p.Key)).size;
+	const resultParameters = parsed.Result.ResultParameters?.ResultParameter;
+	const hasDuplicateParameters =
+		Array.isArray(resultParameters) &&
+		resultParameters.length !==
+			new Set(resultParameters.map((parameter) => parameter.Key)).size;
 	const status = parseTransactionStatusResultBody(parsed);
 	const result = parseB2CResult(parsed);
-	const query = status.transaction_status?.toLowerCase();
-	const viaQuery = query !== undefined;
+	const transactionStatus = status.transaction_status?.toLowerCase();
+	const isStatusQuery = transactionStatus !== undefined;
 	const code = String(result.result_code);
-	const success = code === "0" && (!viaQuery || query === "completed");
-	const reason = darajaErrors.codes.payout.get(code);
-	const failed = viaQuery
+	const success =
+		code === "0" && (!isStatusQuery || transactionStatus === "completed");
+	const reason = paymentErrors.codes.payout.get(code);
+	const failed = isStatusQuery
 		? code === "0" &&
-			(query === "declined" || query === "cancelled" || query === "expired")
-		: !!reason && reason !== darajaErrors.duplicateTransaction().code;
-	const transactionId = viaQuery
+			(transactionStatus === "declined" ||
+				transactionStatus === "cancelled" ||
+				transactionStatus === "expired")
+		: !!reason && reason !== paymentErrors.duplicateTransaction().code;
+	const transactionId = isStatusQuery
 		? status.receipt_no
 		: result.transaction_receipt;
 	const amount = result.amount ?? status.amount;
 	const { CreditPartyName, FinalisedTime, TransactionCompletedDateTime } =
 		status.result_parameters;
-	const shown = (
-		viaQuery ? CreditPartyName : result.receiver_party_public_name
+	const recipientPhone = (
+		isStatusQuery ? CreditPartyName : result.receiver_party_public_name
 	)?.split(/\s+-\s+/, 1)[0];
-	const compact = viaQuery
+	const completionTimestamp = isStatusQuery
 		? FinalisedTime
 		: TransactionCompletedDateTime?.replace(
 				/^(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2}):(\d{2})$/,
 				"$3$2$1$4$5$6",
 			);
 	const completedAt =
-		viaQuery && FinalisedTime
-			? (parseDarajaDateTime(FinalisedTime) ?? undefined)
+		isStatusQuery && FinalisedTime
+			? (parseDateTime(FinalisedTime) ?? undefined)
 			: result.completed_at;
-	const recipient = shown && tryNormalizePhoneNumber(shown);
+	const recipient = recipientPhone && tryNormalizePhoneNumber(recipientPhone);
 	const currency = status.result_parameters.Currency;
-	const invalid =
-		duplicate ||
+	const hasInvalidResult =
+		hasDuplicateParameters ||
 		status.result_type !== 0 ||
-		(compact !== undefined &&
+		(completionTimestamp !== undefined &&
 			(completedAt === undefined ||
-				formatDarajaTimestamp(completedAt) !== compact)) ||
+				formatTimestamp(completedAt) !== completionTimestamp)) ||
 		(currency !== undefined && currency !== "KES") ||
 		(result.amount !== undefined &&
 			status.amount !== undefined &&
 			result.amount !== status.amount) ||
-		(!viaQuery &&
+		(!isStatusQuery &&
 			result.transaction_id &&
 			result.transaction_id !== transactionId) ||
-		(viaQuery &&
+		(isStatusQuery &&
 			result.result_parameters.TransactionReceipt &&
 			result.result_parameters.TransactionReceipt !== transactionId);
 	const callback = {
 		originatorConversationId: result.originator_conversation_id,
 		conversationId: result.conversation_id,
-		isStatusQueryResult: viaQuery,
+		isStatusQueryResult: isStatusQuery,
 		providerCode: success ? "0" : (status.transaction_status ?? code),
 		providerMessage: result.result_desc,
 		fundingBalance:
@@ -111,7 +118,7 @@ function parseResultCallback(body: unknown): ParsedSplitPayoutCallback {
 				: undefined,
 	};
 	if (
-		!invalid &&
+		!hasInvalidResult &&
 		success &&
 		amount &&
 		recipient &&
@@ -128,7 +135,7 @@ function parseResultCallback(body: unknown): ParsedSplitPayoutCallback {
 		};
 	}
 	const interim =
-		!!invalid ||
+		!!hasInvalidResult ||
 		success ||
 		!failed ||
 		amount !== undefined ||
@@ -140,38 +147,38 @@ function parseResultCallback(body: unknown): ParsedSplitPayoutCallback {
 		interim,
 		retryable:
 			!interim &&
-			(viaQuery
-				? query !== "declined"
+			(isStatusQuery
+				? transactionStatus !== "declined"
 				: !!reason && retryableCodes.has(reason)),
 	};
 }
 
 export function createSplitPayout(
-	input: DarajaOperation<"b2cPayment" | "transactionStatusQuery">,
+	input: OperationContext<"b2cPayment" | "transactionStatusQuery">,
 ): SplitPayoutFactory {
 	const { client, sourceIps, sendFailure } = input;
-	const proof = createEvidence(input, "daraja-payout-v1", z.never());
-	const key = (type: string) => proof.digest("split-token", type);
-	const balanceKey = proof.digest("split-balance", "KES");
+	const callbackEvidence = createEvidence(input, "daraja-payout-v1", z.never());
+	const callbackTokenKey = (type: string) =>
+		callbackEvidence.digest("split-token", type);
+	const balanceKey = callbackEvidence.digest("split-balance", "KES");
 	const queryKey = (id: string, conversation: string) =>
-		proof.digest("split-query", JSON.stringify([id, conversation]));
+		callbackEvidence.digest("split-query", JSON.stringify([id, conversation]));
 	return ({ cache, resultCallbackPath, timeoutCallbackPath }) => ({
 		resultCallbackPath,
 		timeoutCallbackPath,
-		callTimeoutMs: DARAJA_CALL_TIMEOUT_MS,
-		signCallbackToken: (id, at, type = "result") =>
-			signCallbackToken(id, key(type), at),
-		verifyCallbackToken: (token, at, type = "result") =>
-			verifyCallbackToken(token, key(type), at),
+		callTimeoutMs: CALL_TIMEOUT_MS,
+		signCallbackToken: (id, timestamp, type = "result") =>
+			signCallbackToken(id, callbackTokenKey(type), timestamp),
+		verifyCallbackToken: (token, timestamp, type = "result") =>
+			verifyCallbackToken(token, callbackTokenKey(type), timestamp),
 		hasCallbackTokenSecret: () => true,
-		isAllowedCallbackIp: (ip) =>
-			!!ip && isAllowedDarajaCallbackIp(ip, sourceIps),
+		isAllowedCallbackIp: (ip) => !!ip && isAllowedCallbackIp(ip, sourceIps),
 		async sendPayout(request) {
 			const { amount, currency, originatorConversationId } = request;
 			if (
 				currency !== "KES" ||
 				amount <= 0 ||
-				amount > DARAJA_MAX_TRANSACTION_MINOR_UNITS ||
+				amount > MAX_TRANSACTION_MINOR_UNITS ||
 				!isWholeShillingAmount(amount)
 			)
 				throw new ApiError(
@@ -179,7 +186,7 @@ export function createSplitPayout(
 					"payout_amount_rejected",
 					400,
 				);
-			const ack = await client.b2cPayment(
+			const acknowledgement = await client.b2cPayment(
 				{
 					originator_conversation_id: originatorConversationId,
 					phone_number: request.phoneNumber,
@@ -190,12 +197,15 @@ export function createSplitPayout(
 					timeout_url: request.timeoutUrl,
 				},
 				{
-					signal: request.signal ?? AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS),
+					signal: request.signal ?? AbortSignal.timeout(CALL_TIMEOUT_MS),
 				},
 			);
-			if (ack.OriginatorConversationID !== originatorConversationId)
+			if (acknowledgement.OriginatorConversationID !== originatorConversationId)
 				throw new Error("Mismatched payout acknowledgement.");
-			return { originatorConversationId, conversationId: ack.ConversationID };
+			return {
+				originatorConversationId,
+				conversationId: acknowledgement.ConversationID,
+			};
 		},
 		classifySendFailure(cause) {
 			const error = cause instanceof ApiError ? cause : undefined;
@@ -215,10 +225,10 @@ export function createSplitPayout(
 						cause instanceof z.ZodError || cause instanceof ApiError
 					),
 				};
-			const reason = darajaErrors.codes.payout.get(failureCode);
+			const reason = paymentErrors.codes.payout.get(failureCode);
 			if (
-				reason === darajaErrors.duplicateTransaction().code ||
-				error?.errorCode === darajaErrors.duplicateTransaction().code
+				reason === paymentErrors.duplicateTransaction().code ||
+				error?.errorCode === paymentErrors.duplicateTransaction().code
 			)
 				return { outcome: "unknown", failureCode, retryable: false };
 			if (reason)
@@ -240,7 +250,7 @@ export function createSplitPayout(
 				throw new Error(
 					"Payout status verification requires a correlation store.",
 				);
-			const ack = await client.transactionStatusQuery(
+			const acknowledgement = await client.transactionStatusQuery(
 				{
 					original_conversation_id: request.originatorConversationId,
 					result_url: request.resultUrl,
@@ -248,13 +258,16 @@ export function createSplitPayout(
 				},
 				{
 					app: "b2c",
-					signal: request.signal ?? AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS),
+					signal: request.signal ?? AbortSignal.timeout(CALL_TIMEOUT_MS),
 				},
 			);
-			if (ack.ResponseCode !== "0")
+			if (acknowledgement.ResponseCode !== "0")
 				throw new Error("Status query was refused.");
 			await cache.set(
-				queryKey(ack.OriginatorConversationID, ack.ConversationID),
+				queryKey(
+					acknowledgement.OriginatorConversationID,
+					acknowledgement.ConversationID,
+				),
 				request.originatorConversationId,
 				CALLBACK_TOKEN_TTL_SECONDS * 1000,
 			);
@@ -266,31 +279,32 @@ export function createSplitPayout(
 		},
 		parseResultCallback,
 		parseTimeoutCallback(body) {
-			const parsed = timeout.parse(body);
-			const ids = parsed.Result ?? parsed;
+			const parsed = timeoutSchema.parse(body);
+			const conversationIds = parsed.Result ?? parsed;
 			return {
-				originatorConversationId: ids.OriginatorConversationID ?? null,
-				conversationId: ids.ConversationID ?? null,
+				originatorConversationId:
+					conversationIds.OriginatorConversationID ?? null,
+				conversationId: conversationIds.ConversationID ?? null,
 				providerCode: "B2C_QUEUE_TIMEOUT",
 				providerMessage: "Daraja B2C queue timeout",
 			};
 		},
 		async recordAccountFunds({ recordedAt, available }) {
 			if (!cache || available.currency !== "KES") return;
-			const entry = balance.parse({
+			const entry = balanceSchema.parse({
 				available: available.amount,
 				currency: available.currency,
 				recordedAt,
 			});
-			const ttl = 15 * 60_000 - (Date.now() - recordedAt);
-			if (ttl > 0 && ttl <= 15 * 60_000)
-				await cache.set(balanceKey, JSON.stringify(entry), ttl);
+			const remainingLifetimeMs = 15 * 60_000 - (Date.now() - recordedAt);
+			if (remainingLifetimeMs > 0 && remainingLifetimeMs <= 15 * 60_000)
+				await cache.set(balanceKey, JSON.stringify(entry), remainingLifetimeMs);
 		},
 		async findBalanceShortfall({ amount, currency }) {
 			if (currency !== "KES") return null;
-			const raw = await cache?.get(balanceKey);
-			if (!raw) return null;
-			const entry = balance.parse(JSON.parse(raw));
+			const cachedBalance = await cache?.get(balanceKey);
+			if (!cachedBalance) return null;
+			const entry = balanceSchema.parse(JSON.parse(cachedBalance));
 			return entry.currency === currency && entry.available < amount
 				? {
 						available: money(entry.available, entry.currency),

@@ -1,6 +1,6 @@
 import type { PaymentErrorCode, PaymentErrorWording } from "@senly/errors";
 
-const FIX_DARAJA_KEYS_INSTRUCTION =
+const CORRECT_CREDENTIALS_INSTRUCTION =
 	"Do not retry; correct DARAJA_CONSUMER_KEY and DARAJA_CONSUMER_SECRET for this environment, then confirm the payment intent again with POST /payment_intents/:id/confirm.";
 
 export const wording = {
@@ -39,13 +39,13 @@ export const wording = {
 	invalid_access_token: {
 		action:
 			"Check the Daraja consumer key and secret for this environment, then try again.",
-		agentInstruction: FIX_DARAJA_KEYS_INSTRUCTION,
+		agentInstruction: CORRECT_CREDENTIALS_INSTRUCTION,
 	},
 	invalid_credentials: {
 		message: "M-PESA rejected the Daraja credentials.",
 		action:
 			"Check the consumer key, consumer secret, shortcode and passkey for this environment.",
-		agentInstruction: FIX_DARAJA_KEYS_INSTRUCTION,
+		agentInstruction: CORRECT_CREDENTIALS_INSTRUCTION,
 	},
 	initiator_rejected: {
 		action:

@@ -1,8 +1,7 @@
 import type { Currency } from "@senly/shared";
 import type { JSONType as JsonValue } from "zod";
 
-import type { DarajaApp } from ".";
-import type { createDarajaClient } from "../client";
+import type { Application } from "./settings";
 
 export type TokenData = {
 	access_token: string;
@@ -309,7 +308,7 @@ export interface ParsedB2CResult {
 }
 
 export interface AccountBalanceRequest {
-	app?: DarajaApp;
+	app?: Application;
 	remarks?: string;
 	result_url?: string;
 	timeout_url?: string;
@@ -343,5 +342,3 @@ export interface ParsedAccountBalanceResult {
 	completed_at?: number;
 	result_parameters: Record<string, string | undefined>;
 }
-
-export type DarajaClient = ReturnType<typeof createDarajaClient>;

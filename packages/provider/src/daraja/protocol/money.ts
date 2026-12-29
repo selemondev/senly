@@ -2,7 +2,7 @@ import { ApiError } from "@senly/errors";
 
 export const KES_MINOR_UNITS_PER_SHILLING = 100;
 
-export const DARAJA_MAX_TRANSACTION_MINOR_UNITS =
+export const MAX_TRANSACTION_MINOR_UNITS =
 	250_000 * KES_MINOR_UNITS_PER_SHILLING;
 
 export const minorUnitsToShillings = (minorUnits: number): number =>

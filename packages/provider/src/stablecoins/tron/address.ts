@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
-import { decodeBase58, encodeBase58 } from "../solana/address";
+import { defineChainIdentity } from "../accounts";
+import { decodeFixedBase58, encodeBase58 } from "../primitives/base58";
 
 const ADDRESS_PREFIX = 0x41;
 const PAYLOAD_BYTES = 21;
@@ -15,7 +16,7 @@ const checksum = (payload: Uint8Array): Uint8Array =>
 		.digest()
 		.subarray(0, CHECKSUM_BYTES);
 
-const encodeTronPayload = (payload: Uint8Array): string => {
+const encodeAddressPayload = (payload: Uint8Array): string => {
 	const bytes = new Uint8Array(PAYLOAD_BYTES + CHECKSUM_BYTES);
 	bytes.set(payload);
 	bytes.set(checksum(payload), PAYLOAD_BYTES);
@@ -29,10 +30,10 @@ const payloadFor = (body: Uint8Array): Uint8Array => {
 	return payload;
 };
 
-export const canonicalTronAddress = (value: string): string | null => {
+export const canonicalAddress = (value: string): string | null => {
 	const trimmed = value.trim();
-	const bytes = decodeBase58(trimmed);
-	if (bytes === null || bytes.length !== PAYLOAD_BYTES + CHECKSUM_BYTES) {
+	const bytes = decodeFixedBase58(trimmed, PAYLOAD_BYTES + CHECKSUM_BYTES);
+	if (bytes === null) {
 		return null;
 	}
 	const payload = bytes.subarray(0, PAYLOAD_BYTES);
@@ -43,40 +44,40 @@ export const canonicalTronAddress = (value: string): string | null => {
 	return encodeBase58(bytes) === trimmed ? trimmed : null;
 };
 
-export const tronAddressBody = (canonical: string): string => {
-	const bytes = decodeBase58(canonical);
-	if (bytes === null || bytes.length !== PAYLOAD_BYTES + CHECKSUM_BYTES) {
+export const addressBody = (canonical: string): string => {
+	const bytes = decodeFixedBase58(canonical, PAYLOAD_BYTES + CHECKSUM_BYTES);
+	if (bytes === null) {
 		return canonical;
 	}
 	return Buffer.from(bytes.subarray(1, PAYLOAD_BYTES)).toString("hex");
 };
 
-export const tronAddressFromBody = (bodyHex: string): string | null => {
+export const addressFromBody = (bodyHex: string): string | null => {
 	const body = bodyHex.toLowerCase();
 	if (!BODY_HEX.test(body)) return null;
-	return encodeTronPayload(payloadFor(Buffer.from(body, "hex")));
+	return encodeAddressPayload(payloadFor(Buffer.from(body, "hex")));
 };
 
-export const TRON_ZERO_ADDRESS = encodeTronPayload(
+export const ZERO_ADDRESS = encodeAddressPayload(
 	payloadFor(new Uint8Array(PAYLOAD_BYTES - 1)),
 );
 
-export const tronDestinationProblem = (
+export const destinationProblem = (
 	value: string,
 ): "invalid" | "zero_address" | null => {
-	const address = canonicalTronAddress(value);
+	const address = canonicalAddress(value);
 	if (address === null) return "invalid";
-	return address === TRON_ZERO_ADDRESS ? "zero_address" : null;
+	return address === ZERO_ADDRESS ? "zero_address" : null;
 };
 
-export const canonicalTronTransaction = (value: string): string | null => {
+export const canonicalTransaction = (value: string): string | null => {
 	const trimmed = value.trim().toLowerCase();
 	const body = trimmed.startsWith("0x") ? trimmed.slice(2) : trimmed;
 	return TRANSACTION_ID.test(body) ? body : null;
 };
 
-export const tronSimulatedAccount = (seed: Uint8Array): string =>
-	encodeTronPayload(
+export const simulatedAccount = (seed: Uint8Array): string =>
+	encodeAddressPayload(
 		payloadFor(
 			createHash("sha256")
 				.update(SIMULATED_ACCOUNT_DOMAIN)
@@ -85,8 +86,16 @@ export const tronSimulatedAccount = (seed: Uint8Array): string =>
 		),
 	);
 
-export const tronChainReference = (genesisBlockId: string): string | null => {
+export const chainReference = (genesisBlockId: string): string | null => {
 	const id = genesisBlockId.toLowerCase();
 	if (!TRANSACTION_ID.test(id)) return null;
 	return BigInt(`0x${id.slice(-8)}`).toString();
 };
+
+export const identity = defineChainIdentity({
+	canonicalAddress,
+	canonicalTransaction,
+	addressBody: (canonical) => canonical.slice(1),
+	destinationProblem,
+	simulatedAccount,
+});

@@ -1,12 +1,12 @@
 import { definePaymentMethod, definePaymentProvider } from "../index";
-import { paystackSettings } from "./catalog";
+import { integrationIdCondition, providerSettings } from "./catalog";
 import { currencies } from "./client";
-import { paystackErrors } from "./errors";
-import { paystackRefunds } from "./refund";
-import { paystackTransactions, preparePayer } from "./transaction";
-import { paystackCallbacks, routes } from "./webhook";
+import { paymentErrors } from "./errors";
+import { createRefundPort } from "./refund";
+import { createCollectionPort, preparePayer } from "./transaction";
+import { createCallbacks, routes } from "./webhook";
 
-export { paystackErrors };
+export { paymentErrors as paystackErrors };
 
 const minimumAmount = {
 	NGN: 5000,
@@ -18,7 +18,7 @@ const minimumAmount = {
 } as const satisfies Record<(typeof currencies)[number], number>;
 
 export const paystack = definePaymentProvider({
-	...paystackSettings,
+	...providerSettings,
 	version: 1,
 	methods: {
 		card: definePaymentMethod({
@@ -40,7 +40,7 @@ export const paystack = definePaymentProvider({
 			flow: "HOSTED",
 		}),
 	},
-	errors: paystackErrors,
+	errors: paymentErrors,
 	callbacks: routes,
 	requiresHttps: true,
 	create({ config, mode }) {
@@ -53,27 +53,32 @@ export const paystack = definePaymentProvider({
 		if (webhookSecret && !/^whsec_\S+$/.test(webhookSecret))
 			throw new TypeError("Invalid PAYSTACK_WEBHOOK_SECRET.");
 		if (callbackURL) {
-			const url = new URL(callbackURL);
-			if (url.protocol !== "https:" || url.username || url.password)
+			const url = URL.parse(callbackURL);
+			if (
+				!url ||
+				!/^https:\/\/[^/\\\s@?#]+/i.test(callbackURL) ||
+				url.protocol !== "https:" ||
+				url.username ||
+				url.password
+			)
 				throw new TypeError(
 					"Use an HTTPS PAYSTACK_CALLBACK_URL without credentials.",
 				);
 		}
 		const account = config.integrationId.trim();
-		if (!/^[1-9][0-9]*$/.test(account))
-			throw new TypeError(
-				"PAYSTACK_INTEGRATION_ID must be a positive integer.",
-			);
+		if (!integrationIdCondition.accepts({ PAYSTACK_INTEGRATION_ID: account }))
+			throw new TypeError(integrationIdCondition.issue);
 		const headers = {
 			Authorization: "Bearer " + secretKey,
 			"Content-Type": "application/json",
 		};
+		const connection = { mode, account, headers };
 		return {
 			account,
-			callbacks: paystackCallbacks(mode, account, secretKey, webhookSecret),
-			refund: paystackRefunds(mode, account, headers),
+			callbacks: createCallbacks(mode, account, secretKey, webhookSecret),
+			refund: createRefundPort(connection),
 			preparePayer,
-			collect: paystackTransactions(mode, account, headers, callbackURL),
+			collect: createCollectionPort(connection, callbackURL),
 		};
 	},
 });

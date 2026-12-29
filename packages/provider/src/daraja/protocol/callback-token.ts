@@ -63,11 +63,11 @@ export const isStkCallbackBody = (body: unknown): body is StkCallbackBody =>
 export const extractStkCheckoutRequestId = (body: unknown): string | null => {
 	const parsed = stkCallbackBodySchema.safeParse(body);
 	if (!parsed.success) return null;
-	const id = z
+	const checkoutRequestId = z
 		.string()
 		.min(1)
 		.safeParse(parsed.data.Body.stkCallback.CheckoutRequestID);
-	return id.success ? id.data : null;
+	return checkoutRequestId.success ? checkoutRequestId.data : null;
 };
 
 // STRUCTURAL: runs on the raw body of a route shared with result types that must pass through untouched.

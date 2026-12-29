@@ -192,3 +192,14 @@ export const classifyTransportError = (
 	cause: unknown,
 	nowMs: number,
 ): ClassifiedTransportError => inspectErrorChain(cause, nowMs);
+
+export function sourceUnavailable(cause: unknown, source: number) {
+	const { rateLimited, retryAfterMs } = classifyTransportError(
+		cause,
+		Date.now(),
+	);
+	return new ProviderUnavailableError({
+		source,
+		...(rateLimited && { retryAfterMs: retryAfterMs ?? 0 }),
+	});
+}
