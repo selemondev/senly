@@ -1,3 +1,4 @@
+import { COMPARE_AND_SET } from "./compare-and-set.js";
 import {
 	HEARTBEAT_ACTIVE_SCRIPT,
 	HEARTBEAT_DEL_SCRIPT,
@@ -80,6 +81,21 @@ export const ioRedisAdapter = (
 			} else {
 				await client.set(prefixedKey, stringValue);
 			}
+		},
+		async compareAndSet<T>(
+			key: string,
+			expected: T | null,
+			next: T,
+			ttlMs: number,
+		): Promise<boolean> {
+			const args = [
+				expected === null ? "" : JSON.stringify(expected),
+				JSON.stringify(next),
+				String(ttlMs),
+			];
+			return (
+				(await client.eval(COMPARE_AND_SET, 1, prefixKey(key), ...args)) === 1
+			);
 		},
 		async setIfAbsent<T>(
 			key: string,

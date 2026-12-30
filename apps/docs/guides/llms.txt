@@ -1,0 +1,32 @@
+# Senly
+
+> Senly is an open-source TypeScript billing framework. Applications run checkout, subscriptions, metering, invoicing and entitlements on their own infrastructure. The merchant controls the data, provider accounts and deployment.
+
+## Start here
+
+- [Evaluate Senly](https://senly.dev/evaluate.md) guides a read-only assessment of an existing application, a new project or a product idea without a repository. Start here for a fit decision.
+- [Capabilities](https://senly.dev/capabilities.md) lists package dependencies, versions and payment methods.
+- [Architecture](https://senly.dev/architecture.md) explains data ownership, background work and standalone packages.
+- [Quickstart](https://senly.dev/quickstart.md) verifies a signed delivery locally with a published package.
+- [Sandbox](https://senly.dev/sandbox.md) runs a payment network simulation without a provider account.
+- [Integration](https://senly.dev/integrate.md) covers configuration, tests and deployment after approval.
+- [Migration](https://senly.dev/migrate.md) covers reconciliation, cutover and rollback.
+- [Senly skill](https://senly.dev/SKILL.md) gives reusable instructions for coding agents.
+
+## Choose a version
+
+Start with [API {{api}}](https://senly.dev/docs/{{api}}/llms.txt). The build uses this date for the latest contracts. Check the lockfile and the billing configuration separately. For an existing API pin, replace the date in the directory URL with the configured date and follow the matching Markdown links. Use the [full export](https://senly.dev/llms-full.txt) only for offline or cross-topic analysis.
+
+## Operating model
+
+Core runs in a Node.js 24+ or Bun server. It stores billing records in PostgreSQL or MySQL. Redis backs queues and distributed limits. With Upstash REST, provide a TCP connection for BullMQ. Standalone packages can run without core.
+
+Framework guides cover Next.js, Nuxt, SvelteKit, Astro, React Router, Remix, SolidStart, TanStack Start, Waku, Express, Hono, Elysia, Nitro, Node.js and Bun.
+
+Source integrations include Daraja, Paystack, Stripe, Bachs, Flutterwave, EVM, Solana and Tron. Support depends on the release, account, method, network and currency. The merchant owns authorization, fulfillment, accounting and reconciliation. Keep amounts in their original currency.
+
+## Public package roles in this source build
+
+{{packages}}
+
+## Markdown pages for API {{api}}

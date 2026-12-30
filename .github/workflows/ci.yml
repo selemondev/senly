@@ -154,11 +154,27 @@ jobs:
       - name: Build Studio demo
         run: bunx turbo build --only --filter=@senly/studio-demo
 
+      - name: Set up Node for the agent examples and browser checks
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
       - name: Build docs
         run: |
           SENLY_CHANGELOG_REFS="$(git rev-parse origin/main origin/dev)"
           export SENLY_CHANGELOG_REFS
           bunx turbo build --only --filter=@senly/docs
+
+      - name: Verify search metadata and internal links
+        run: bun --cwd apps/docs run test:seo
+
+      - name: Verify the evaluation prompt and public agent guides
+        working-directory: apps/docs
+        env:
+          E2E_TELEMETRY_DISABLED: "1"
+        run: |
+          npx e2e-web install chromium
+          npx e2e run tests/hero.e2e.ts tests/landing.e2e.ts --grep 'evaluation|API version scopes' --workers 1
 
       - name: Type-check published declarations
         run: bun run check:dist

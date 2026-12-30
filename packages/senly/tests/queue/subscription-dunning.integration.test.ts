@@ -799,7 +799,7 @@ describe.skipIf(skip !== null)(
 					deliveryContext,
 					store,
 					job.data,
-					async () => sent.push(job.data.to),
+					async () => async () => sent.push(job.data.to),
 					async () => {
 						throw new Error("Unexpected deferral");
 					},
@@ -863,20 +863,21 @@ describe.skipIf(skip !== null)(
 					}),
 				};
 				const send = vi.fn(async () => true);
+				const prepare = vi.fn(async () => send);
 				const delayed = new Error("delay");
 				await expect(
 					dispatchRenewalReminder(
 						ctx,
 						kit.internalAdapter,
 						reminder,
-						send,
+						prepare,
 						async (at) => {
 							expect(at).toEqual(due);
 							throw delayed;
 						},
 					),
 				).rejects.toThrow(delayed);
-				expect(send).not.toHaveBeenCalled();
+				expect(prepare).not.toHaveBeenCalled();
 				vi.useFakeTimers({ toFake: ["Date"] });
 				vi.setSystemTime(due);
 				await queues.email!.obliterate({ force: true });
@@ -887,7 +888,7 @@ describe.skipIf(skip !== null)(
 					ctx,
 					kit.internalAdapter,
 					recovered.data,
-					send,
+					async () => send,
 					noDelay,
 				);
 				expect(send).toHaveBeenCalledTimes(1);
@@ -904,7 +905,7 @@ describe.skipIf(skip !== null)(
 					context,
 					kit.internalAdapter,
 					reminder,
-					send,
+					async () => send,
 					noDelay,
 				),
 			).rejects.toThrow("acknowledgement lost");
@@ -912,7 +913,7 @@ describe.skipIf(skip !== null)(
 				context,
 				kit.internalAdapter,
 				reminder,
-				send,
+				async () => send,
 				noDelay,
 			);
 			expect(send).toHaveBeenCalledTimes(1);
@@ -942,7 +943,7 @@ describe.skipIf(skip !== null)(
 						context,
 						kit.internalAdapter,
 						reminder,
-						send,
+						async () => send,
 						noDelay,
 					),
 				).rejects.toThrow("rejected");
@@ -950,7 +951,7 @@ describe.skipIf(skip !== null)(
 					context,
 					kit.internalAdapter,
 					reminder,
-					send,
+					async () => send,
 					noDelay,
 				);
 				expect(sends).toBe(retryable ? 2 : 1);
@@ -966,7 +967,7 @@ describe.skipIf(skip !== null)(
 					context,
 					kit.internalAdapter,
 					reminder,
-					send,
+					async () => send,
 					noDelay,
 					true,
 				);

@@ -1,9 +1,9 @@
 git fetch --quiet origin dev
 base=$(git merge-base HEAD origin/dev)
-changed=$(git diff --name-only --diff-filter=ACMR "$base"...HEAD)
+changed=$(git diff --name-only --no-renames "$base"...HEAD)
 [ -z "$changed" ] && exit 0
 
-lintable=$(printf '%s\n' "$changed" | grep -E '\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|vue|svelte)$' || true)
+lintable=$(git diff --name-only --diff-filter=ACMR "$base"...HEAD | grep -E '\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|vue|svelte)$' || true)
 if [ -n "$lintable" ]; then
 	printf '%s\n' "$lintable" | xargs bunx oxlint || exit 1
 fi
@@ -15,4 +15,29 @@ printf '%s\n' "$changed" | grep -E '(^|/)tests?/|^tsconfig' >/dev/null && filter
 
 exec 9>"$(git rev-parse --git-common-dir)/senly-pre-push.lock"
 command -v flock >/dev/null && flock 9
+changed_package_path() {
+	printf '%s\n' "$changed" | grep -E "^packages/($1)" >/dev/null
+}
+
+set --
+builds="--filter=@senly/errors"
+if changed_package_path 'cli/'; then
+	builds="$builds --filter=@senly/cli^..."
+	set -- "$@" ./packages/cli/tests/commands/help.test.ts ./packages/cli/tests/core/errors.test.ts
+fi
+if changed_package_path 'senly/(src/schemas|api-snapshots|tests/schemas)/|(shared|webhooks|machines|errors)/src/'; then
+	builds="$builds --filter=@senly/machines --filter=@senly/webhooks"
+	set -- "$@" ./packages/senly/tests/schemas/response-snapshot.test.ts
+fi
+if changed_package_path '(billing-core|react|vue|svelte)/|senly/package\.json$'; then
+	set -- "$@" ./packages/billing-core/tests/wallets/wallet-packaging.test.ts
+fi
+if changed_package_path 'email/src/|senly/(src/queue/workers/(email-|worker\.config)|tests/init/close-with-active-jobs)'; then
+	builds="$builds --filter=@senly/core^..."
+	set -- "$@" ./packages/senly/tests/init/close-with-active-jobs.integration.test.ts
+fi
+if [ "$#" -gt 0 ]; then
+	bunx turbo run build --concurrency=2 --output-logs=errors-only $builds || exit 1
+	bun test --parallel "$@" || exit 1
+fi
 bunx turbo run check-types --concurrency=2 $filters

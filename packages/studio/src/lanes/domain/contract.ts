@@ -3402,7 +3402,36 @@ export const invoiceCollectionSchema = z.object({
 });
 export type InvoiceCollection = z.infer<typeof invoiceCollectionSchema>;
 
+const deliveryTimestamp = z.int().min(0).max(8_640_000_000_000);
+
+export const invoiceEmailDeliverySchema = z.object({
+	type: z.string(),
+	provider: z.string(),
+	id: z.string(),
+	submittedAt: deliveryTimestamp,
+	status: z.enum([
+		"queued",
+		"processing",
+		"accepted",
+		"failed",
+		"delivered",
+		"delayed",
+		"bounced",
+		"complaint",
+		"rejected",
+		"unavailable",
+	]),
+	detail: z.string().nullable(),
+	deliveryAt: deliveryTimestamp.nullable(),
+});
+export type InvoiceEmailDelivery = z.infer<typeof invoiceEmailDeliverySchema>;
+
+export const invoiceEmailDeliveriesSchema = z
+	.array(invoiceEmailDeliverySchema)
+	.nullable();
+
 export const invoiceDetailSchema = z.object({
+	emailTracking: z.boolean().default(false),
 	invoice: invoiceFullSchema,
 	lines: z.array(invoiceLineSchema),
 	paymentIntents: z.array(paymentIntentSummarySchema),
@@ -5420,6 +5449,7 @@ export const domainOpSchema = z.enum([
 	"discounts.delete",
 	"invoices.list",
 	"invoices.get",
+	"invoices.email_deliveries",
 	"invoices.create",
 	"invoices.update",
 	"invoices.finalize",

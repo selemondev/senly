@@ -6,7 +6,7 @@
   "sideEffects": false,
   "scripts": {
     "dev": "bun scripts/copy-studio-demo.ts && bun scripts/generate-sidebar-icons.ts && bun scripts/generate-schema-media.ts && bun scripts/generate-cli-media.ts && node scripts/generate-framework-snippets.ts && bun scripts/generate-error-reference.ts && bun scripts/generate-api-reference.ts && bun scripts/generate-versions.ts && bun scripts/generate-changelog.ts && fumapress dev --host 127.0.0.1 --port 3335",
-    "build": "bun scripts/copy-studio-demo.ts && bun scripts/generate-sidebar-icons.ts && bun scripts/generate-schema-media.ts && bun scripts/generate-cli-media.ts && node scripts/generate-framework-snippets.ts && bun scripts/generate-error-reference.ts && bun scripts/generate-api-reference.ts && bun scripts/generate-versions.ts && bun scripts/generate-changelog.ts && NODE_OPTIONS=\"$NODE_OPTIONS --max-old-space-size=6144\" fumapress build",
+    "build": "bun scripts/copy-studio-demo.ts && bun scripts/generate-sidebar-icons.ts && bun scripts/generate-schema-media.ts && bun scripts/generate-cli-media.ts && node scripts/generate-framework-snippets.ts && bun scripts/generate-error-reference.ts && bun scripts/generate-api-reference.ts && bun scripts/generate-versions.ts && bun scripts/generate-changelog.ts && NODE_OPTIONS=\"$NODE_OPTIONS --max-old-space-size=6144\" fumapress build && bun scripts/check-agent-guides.ts",
     "build:beta": "bun run build",
     "start": "fumapress start",
     "check:fast": "bun check --no-script --incremental --project tsconfig.json && bun check --no-script --incremental --project tsconfig.snippets.json",
@@ -14,6 +14,7 @@
     "check:snippet-types": "node scripts/check-package-paths.ts && node scripts/check-twoslash.ts",
     "capture:studio": "bun scripts/capture-studio.ts",
     "test": "bun --cwd=../.. test --parallel ./apps/docs/tests-unit && bun --cwd=../.. run test:cli-capture",
+    "test:seo": "SENLY_CHECK_SITE=1 bun --cwd=../.. test --parallel ./apps/docs/tests-unit/seo.test.ts",
     "test:e2e": "e2e run"
   },
   "dependencies": {

@@ -835,6 +835,18 @@
 	font-variant-numeric: tabular-nums;
 }
 
+.invoice-email {
+	max-width: 28rem;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	line-height: 1.5;
+}
+
+.invoice-email__detail {
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+}
+
 .domain-related-table td code {
 	font-family: var(--senly-font-mono);
 	font-size: var(--senly-text-sm);

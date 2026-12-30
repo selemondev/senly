@@ -219,7 +219,11 @@ describe("completion", () => {
 	};
 
 	it("completes top-level commands in bash", async () => {
-		expect(await complete(["senly", "cl"])).toEqual(["clocks", "clock"]);
+		expect(await complete(["senly", "cl"])).toEqual([
+			"cloudflare",
+			"clocks",
+			"clock",
+		]);
 		expect(await complete(["senly", "co"])).toEqual(["completion"]);
 	});
 

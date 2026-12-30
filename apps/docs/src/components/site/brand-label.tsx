@@ -26,6 +26,7 @@ const marks = {
 	ioredis: "redis",
 	Upstash: "upstash-icon",
 	Resend: "resend-icon",
+	Sendy: "/logos/sendy.svg",
 	SendGrid: "sendgrid-icon",
 	Postmark: "/logos/postmark.svg",
 	Nodemailer: "/logos/nodemailer.png",

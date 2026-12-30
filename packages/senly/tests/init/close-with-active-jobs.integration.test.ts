@@ -49,7 +49,12 @@ const invoiceEmail = (to: string) => ({
 	type: "invoice.finalized" as const,
 	to,
 	customer_id: "cus_1",
-	data: { invoice_id: "inv_1", invoice_number: "INV-1", amount_due: 100 },
+	data: {
+		invoice_id: "inv_1",
+		invoice_number: "INV-1",
+		amount_due: 100,
+		currency: "KES",
+	},
 });
 
 describeRedis("Senly close() with jobs running", () => {
@@ -169,39 +174,55 @@ describeRedis("Senly close() with jobs running", () => {
 		}
 	});
 
-	it("leaves a job that fails after close() started in the queue for a retry", async () => {
-		const started: string[] = [];
-		const { promise: gate, resolve: release } = Promise.withResolvers<void>();
-		const { createSenly, closeRunningSenly } = await freshModules();
-		closeRunning = closeRunningSenly;
-		const senly = await boot(createSenly, {
-			email: {
-				async send(message) {
-					started.push(String(message.to));
-					await gate;
-					throw new Error("smtp connection reset");
+	it.each([
+		{ supportsIdempotency: false, state: "failed" },
+		{ supportsIdempotency: true, state: "delayed" },
+	])(
+		"close() leaves an unconfirmed send $state when supportsIdempotency is $supportsIdempotency",
+		async ({ supportsIdempotency, state }) => {
+			const started: string[] = [];
+			const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+			const { createSenly, closeRunningSenly } = await freshModules();
+			closeRunning = closeRunningSenly;
+			const senly = await boot(createSenly, {
+				email: {
+					supportsIdempotency,
+					async send(message) {
+						started.push(String(message.to));
+						await gate;
+						throw new Error("smtp connection reset");
+					},
 				},
-			},
-		});
-		const { emailQueue, reader } = await readerFor(senly);
-
-		try {
-			const job = await emailQueue.add("send", invoiceEmail("retry@acme.test"));
-			await vi.waitFor(() => expect(started).toHaveLength(1), {
-				timeout: 10_000,
 			});
+			const { emailQueue, reader } = await readerFor(senly);
 
-			const closing = senly.close();
-			release();
-			await closing;
+			try {
+				const job = await emailQueue.add(
+					"send",
+					invoiceEmail("retry@acme.test"),
+				);
+				await vi.waitFor(() => expect(started).toHaveLength(1), {
+					timeout: 10_000,
+				});
 
-			expect(started).toEqual(["retry@acme.test"]);
-			expect(await reader.getJobState(String(job.id))).toBe("delayed");
-		} finally {
-			release();
-			await reader.close();
-		}
-	});
+				const closing = senly.close();
+				release();
+				await closing;
+
+				expect(started).toEqual(["retry@acme.test"]);
+				const saved = await reader.getJob(String(job.id));
+				expect(await saved?.getState()).toBe(state);
+				expect(saved?.failedReason).toContain(
+					supportsIdempotency
+						? "smtp connection reset"
+						: "delivery is unconfirmed",
+				);
+			} finally {
+				release();
+				await reader.close();
+			}
+		},
+	);
 
 	it("resolves two close() calls made while a job runs only after that job ends", async () => {
 		const started: string[] = [];

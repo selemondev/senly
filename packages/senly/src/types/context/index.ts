@@ -68,6 +68,7 @@ import type { ListOrder } from "@/core/db/adapters/internal/pagination";
 import type { PortalSessionMethods } from "@/core/db/adapters/internal/portal-sessions";
 import type { ProviderNetworkHealthMethods } from "@/core/db/adapters/internal/provider-network-health";
 import type { ProviderWatchCursorMethods } from "@/core/db/adapters/internal/provider-watch-cursors";
+import type { InvoiceEmailDelivery } from "@/core/emails/delivery";
 import type { AsyncLocalStorage } from "@/core/hooks";
 import type { Violation } from "@/core/invariants";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
@@ -3412,6 +3413,9 @@ export type RefundChannel = {
 export type PaymentContext<Options extends SenlyOptions = SenlyOptions> =
 	InfoContext & {
 		options: Options;
+		emailDeliveries?:
+			| ((invoiceId: string) => Promise<InvoiceEmailDelivery[]>)
+			| undefined;
 		vatBasis?: VatBasis;
 		adapter: DBAdapter<Options>;
 		dunning: ResolvedDunningConfig;

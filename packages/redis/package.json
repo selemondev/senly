@@ -26,6 +26,7 @@
     "src/ioredis-adapter.ts",
     "src/upstash-adapter.ts",
     "src/rate-limit-script.ts",
+    "src/compare-and-set.ts",
     "LICENSE"
   ],
   "type": "module",

@@ -23,7 +23,9 @@ import { metaSchema, pageSchema } from "fumapress/adapters/mdx/schema";
 import { createNotebookLayoutPage } from "fumapress/layouts/notebook";
 import { createRootLayout } from "fumapress/layouts/root";
 import { linkValidationPlugin } from "fumapress/plugins/link-validation";
+import { robotsPlugin } from "fumapress/plugins/robots";
 import { rssPlugin } from "fumapress/plugins/rss";
+import { sitemapPlugin } from "fumapress/plugins/sitemap";
 import { takumiPlugin } from "fumapress/plugins/takumi";
 import takumiWasm from "fumapress/plugins/takumi.wasm";
 import {
@@ -80,7 +82,9 @@ import { SenlySearchDialog } from "./src/components/site/search-dialog";
 import { FullSearchTrigger } from "./src/components/site/search-trigger";
 import { siGithubPath } from "./src/lib/brand-paths";
 import { isInlineCommand, senlyCommandInText } from "./src/lib/inline-command";
-import { GITHUB_URL, SITE_ORIGIN } from "./src/lib/site";
+import { processedMarkdown } from "./src/lib/markdown-components";
+import { documentation, publicPage, PageHead } from "./src/lib/seo";
+import { GITHUB_URL, SITE_NAME, SITE_ORIGIN } from "./src/lib/site";
 import {
 	getSharedTwoslashTransformer,
 	POPUP_LANGUAGES,
@@ -97,7 +101,8 @@ import {
 const NOTEBOOK_LAYOUT_SCRIPT =
 	';if(location.pathname==="/docs"||location.pathname.startsWith("/docs/")){document.documentElement.setAttribute("data-notebook-layout","");document.addEventListener("DOMContentLoaded",function(){if(!document.getElementById("nd-notebook-layout"))document.documentElement.removeAttribute("data-notebook-layout");},{once:true});}';
 
-const SITE_NAME = "Senly";
+const preview = import.meta.env.DEV || process.env.SENLY_DOCS_PREVIEW === "1";
+const verification = process.env.GOOGLE_SITE_VERIFICATION?.trim();
 const { current: latest, versions } = z
 	.object({ current: z.string(), versions: z.array(z.string()) })
 	.parse(JSON.parse(readFileSync(".versions/releases.json", "utf8")));
@@ -159,17 +164,6 @@ const docsLinks = (version?: string): LinkItemType[] => [
 	...menuLinks(version),
 	GITHUB_LINK,
 ];
-
-function withSiteName(node: ReactNode): ReactNode {
-	if (!isValidElement<{ children?: ReactNode }>(node)) return node;
-	if (node.type === "title") {
-		return <title>{`${node.props.children} | ${SITE_NAME}`}</title>;
-	}
-	if (node.type === Fragment) {
-		return <>{Children.map(node.props.children, withSiteName)}</>;
-	}
-	return node;
-}
 
 const DESCRIPTION_CODE = new RegExp(
 	[
@@ -358,7 +352,7 @@ const docs = defineDocs({
 		schema: pageSchema,
 		lastModified: true,
 		postprocess: {
-			includeProcessedMarkdown: true,
+			includeProcessedMarkdown: processedMarkdown,
 		},
 		mdxOptions: applyMdxPreset({
 			remarkPlugins: [remarkDropIncludePath],
@@ -404,8 +398,12 @@ export default defineConfig({
 			return (
 				<>
 					<meta name="theme-color" content="#f7f7f8" />
-					<link rel="icon" href="/favicon.ico" sizes="any" />
-					<link rel="icon" href="/logo-mark.svg" type="image/svg+xml" />
+					<link
+						rel="icon"
+						href="/favicon.ico"
+						sizes="64x64"
+						type="image/x-icon"
+					/>
 				</>
 			);
 		},
@@ -624,7 +622,21 @@ export default defineConfig({
 	)
 	.plugins(
 		linkValidationPlugin(),
-		versionMarkdown(versions),
+		robotsPlugin({ sitemap: !preview }),
+		preview
+			? { name: "core:sitemap" }
+			: sitemapPlugin({
+					getEntry(page) {
+						if (docsVersion(page.url)) return undefined;
+						return { loc: this.absoluteUrl(page.url) };
+					},
+				}),
+		versionMarkdown(
+			versions,
+			z
+				.record(z.string(), z.string())
+				.parse(JSON.parse(readFileSync(".versions/guides.json", "utf8"))),
+		),
 		rssPlugin(),
 		rssPlugin({
 			path: "/changelog.xml",
@@ -717,32 +729,14 @@ export default defineConfig({
 		},
 		{
 			name: "senly-head",
-			configure() {
-				this.interceptPageMeta(({ page, next }) => {
-					const pageTitle = page.data.title ?? SITE_NAME;
-					const ogTitle = `${pageTitle} | ${SITE_NAME}`;
-					const ogAlt = `${pageTitle} | ${SITE_NAME} documentation`;
-					const imagePath =
-						page.url === "/" ? "/index.webp" : `${page.url}.webp`;
-					const imageUrl = this.absoluteUrl(imagePath);
-					return (
-						<>
-							{withSiteName(next())}
-							<meta property="og:type" content="article" />
-							<meta property="og:image:type" content="image/webp" />
-							<meta property="og:image:alt" content={ogAlt} />
-							<meta name="twitter:card" content="summary_large_image" />
-							<meta name="twitter:title" content={ogTitle} />
-							{page.data.description ? (
-								<meta
-									name="twitter:description"
-									content={page.data.description}
-								/>
-							) : null}
-							<meta name="twitter:image" content={imageUrl} />
-							<meta name="twitter:image:alt" content={ogAlt} />
-						</>
+			init() {
+				let metadata: ReturnType<typeof documentation> | undefined;
+				this.interceptPageMeta(async ({ page }) => {
+					metadata ??= documentation(
+						(await this.getLoader()).getPages(),
+						latest,
 					);
+					return <PageHead page={metadata(page)} preview={preview} />;
 				});
 				this.interceptRootMeta(({ next }) => (
 					<>
@@ -777,25 +771,6 @@ export default defineConfig({
 					</>
 				));
 			},
-			configureRoutes({ getRoutes }) {
-				for (const route of getRoutes()) {
-					if (!route.takumiOptions) continue;
-					route.meta.push((props) => {
-						const imagePath =
-							props.path === "/" ? "/index.webp" : `${props.path}.webp`;
-						const imageUrl = this.absoluteUrl(imagePath);
-						return (
-							<>
-								<meta property="og:site_name" content={SITE_NAME} />
-								<meta property="og:type" content="website" />
-								<meta property="og:image:type" content="image/webp" />
-								<meta name="twitter:card" content="summary_large_image" />
-								<meta name="twitter:image" content={imageUrl} />
-							</>
-						);
-					});
-				}
-			},
 		},
 		takumiPlugin({
 			options: {
@@ -826,4 +801,30 @@ export default defineConfig({
 				};
 			},
 		}),
+		{
+			name: "senly-public-pages",
+			configureRoutes({ getRoutes }) {
+				for (const route of getRoutes()) {
+					const image = route.takumiOptions;
+					if (
+						!image ||
+						!("title" in image) ||
+						!image.title ||
+						!image.description
+					) {
+						throw new Error("Missing title or description for " + route.path);
+					}
+					const { title, description } = image;
+					route.meta = [
+						({ path }) => (
+							<PageHead
+								page={publicPage(path, title, description)}
+								preview={preview}
+								verification={verification}
+							/>
+						),
+					];
+				}
+			},
+		},
 	);

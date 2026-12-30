@@ -226,7 +226,7 @@
           "negatable": false,
           "negated": false,
           "required": false,
-          "summary": "Add the dev tunnel for payment callbacks"
+          "summary": "Add Cloudflare for Studio and HTTPS payment callbacks"
         },
         {
           "name": "yes",
@@ -888,6 +888,256 @@
     },
     {
       "path": [
+        "cloudflare"
+      ],
+      "summary": "Deploy Studio and payment callbacks to Cloudflare",
+      "group": "Set up",
+      "aliases": [],
+      "usage": "cloudflare <command> [options]",
+      "arguments": [],
+      "options": [],
+      "commands": [
+        {
+          "name": "status",
+          "summary": "Show configured Studio and callback URLs",
+          "aliases": []
+        },
+        {
+          "name": "deploy",
+          "summary": "Deploy configured Workers to the merchant account",
+          "aliases": []
+        }
+      ],
+      "examples": [
+        "npx @senly/cli cloudflare status",
+        "npx @senly/cli cloudflare deploy"
+      ],
+      "notes": [],
+      "result": null
+    },
+    {
+      "path": [
+        "cloudflare",
+        "status"
+      ],
+      "summary": "Show configured Studio and callback URLs",
+      "group": null,
+      "aliases": [],
+      "usage": "cloudflare status [options]",
+      "arguments": [],
+      "options": [
+        {
+          "name": "production",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Use the production Studio hostname and require owner sign-in"
+        },
+        {
+          "name": "remote",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Check the Worker and hostname in the Cloudflare account"
+        },
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        }
+      ],
+      "commands": [],
+      "examples": [],
+      "notes": [],
+      "result": {
+        "type": "object",
+        "properties": {
+          "studio": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "callbacks": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deployment": {
+            "enum": [
+              "unchecked",
+              "missing",
+              "unattached",
+              "development",
+              "production"
+            ]
+          }
+        },
+        "required": [
+          "studio",
+          "callbacks",
+          "deployment"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
+        "cloudflare",
+        "deploy"
+      ],
+      "summary": "Deploy configured Workers to the merchant account",
+      "group": null,
+      "aliases": [],
+      "usage": "cloudflare deploy [options]",
+      "arguments": [],
+      "options": [
+        {
+          "name": "callbacks-only",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Deploy only registered test callbacks"
+        },
+        {
+          "name": "production",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Use the production Studio hostname and require owner sign-in"
+        },
+        {
+          "name": "runtime",
+          "short": null,
+          "type": "string",
+          "hint": "<RUNTIME>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Run in node or bun instead of the app's runtime"
+        },
+        {
+          "name": "studio-only",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Deploy only Studio"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli cloudflare deploy",
+        "npx @senly/cli cloudflare deploy --production"
+      ],
+      "notes": [
+        "Set SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID and SENLY_TUNNEL_CLOUDFLARE_TOKEN for deployment.",
+        "Set hostname in cloudflare() or set SENLY_CLOUDFLARE_HOSTNAME to host Studio and test callbacks together.",
+        "Production requires NODE_ENV=production, owner, SENLY_CLOUDFLARE_STUDIO_RELAY_KEY and One-time PIN in Cloudflare Zero Trust.",
+        "Start the connector with npx @senly/cli studio --production. Live callbacks use the billing URL."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "studio": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "workerName": {
+                    "type": "string"
+                  },
+                  "uploaded": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "url",
+                  "workerName",
+                  "uploaded"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "callbacks": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "workerName": {
+                    "type": "string"
+                  },
+                  "uploaded": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "url",
+                  "workerName",
+                  "uploaded"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "studio",
+          "callbacks"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
         "studio"
       ],
       "summary": "Open Studio on the billing file",
@@ -896,6 +1146,17 @@
       "usage": "studio [options]",
       "arguments": [],
       "options": [
+        {
+          "name": "local",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Use loopback pairing even when Studio has a Cloudflare hostname"
+        },
         {
           "name": "open",
           "short": null,
@@ -917,6 +1178,17 @@
           "negated": false,
           "required": false,
           "summary": "Start Studio on this port"
+        },
+        {
+          "name": "production",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Connect production Studio to its private Cloudflare Worker"
         },
         {
           "name": "read-only",
@@ -944,12 +1216,14 @@
       "commands": [],
       "examples": [
         "npx @senly/cli studio",
+        "npx @senly/cli studio --local",
+        "npx @senly/cli studio --production",
         "npx @senly/cli studio --read-only",
         "npx @senly/cli studio --port 4985 --no-open",
         "npx @senly/cli studio --config src/billing.ts"
       ],
       "notes": [
-        "Studio runs only when NODE_ENV is development or dev. Any other value, or none, stops it at start.",
+        "Local pairing requires NODE_ENV=development or dev. Production requires NODE_ENV=production and --production.",
         "Studio runs until it is stopped with Ctrl-C. Its output goes to stderr."
       ],
       "result": {

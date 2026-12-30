@@ -196,3 +196,8 @@
 /docs/frameworks/ /docs#pick-your-framework 301
 /docs/database /docs/manual-setup#configure-the-database 301
 /docs/database/ /docs/manual-setup#configure-the-database 301
+/index.html / 301
+/:page/index.html /:page 301
+/:page/ /:page 301
+/docs/*/index.html /docs/:splat 301
+/docs/*/ /docs/:splat 301
