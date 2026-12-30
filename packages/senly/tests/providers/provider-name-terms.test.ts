@@ -1,4 +1,7 @@
-import { PROVIDER_CATALOG } from "@senly/provider/catalog";
+import {
+	PROVIDER_CATALOG,
+	PROVIDER_ENVIRONMENT,
+} from "@senly/provider/catalog";
 import { describe, expect, test } from "vitest";
 
 import { describeProviders } from "@/core/providers/catalog";
@@ -41,27 +44,11 @@ describe("provider name term lists", () => {
 		expect(uncoveredProviderNames(providers)).toEqual([]);
 	});
 
-	test("report an uncovered catalogue key or network slug", () => {
-		const uncovered = uncoveredProviderNames([
-			{
-				key: "flutterwave",
-				adapterId: "DARAJA",
-				name: "M-PESA",
-				networks: [
-					{
-						id: "mpesa",
-						slug: "celo",
-						name: "M-PESA",
-						assets: [],
-						variables: [],
-					},
-				],
-			},
-		]);
-
-		expect(uncovered).toEqual([
-			{ field: "key", value: "flutterwave" },
-			{ field: "network.slug", value: "celo" },
-		]);
+	test("cover provider IDs and names in the environment catalog", () => {
+		for (const { key, name } of PROVIDER_ENVIRONMENT) {
+			if (key === "x402") continue;
+			expect(providerTermsIn(key), key).not.toHaveLength(0);
+			expect(providerTermsIn(name), name).not.toHaveLength(0);
+		}
 	});
 });

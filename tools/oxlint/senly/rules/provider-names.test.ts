@@ -18,6 +18,10 @@ tester.run("senly/provider-names", rule, {
 	valid: [
 		{
 			filename: core,
+			code: "type StripEmptyObjects<T> = T; const striped = true;",
+		},
+		{
+			filename: core,
 			code: "const amount = toBaseUnits(base, asset.unit);",
 		},
 		{
@@ -59,6 +63,15 @@ tester.run("senly/provider-names", rule, {
 		},
 	],
 	invalid: [
+		{
+			filename: core,
+			code: 'const key = "BACHS_API_KEY"; const receipt = stripeCharge(); const label = "Flutterwave";',
+			errors: [
+				named("BACHS_API_KEY", "bachs", "bachs"),
+				named("stripeCharge", "stripe", "stripe"),
+				named("Flutterwave", "flutterwave", "flutterwave"),
+			],
+		},
 		{
 			filename: "packages/senly/src/payments/legacy.ts",
 			code: 'const previous = "stk"; const next = stkSend();',
