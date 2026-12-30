@@ -8939,6 +8939,42 @@
 								"label": {
 									"type": "string"
 								},
+								"provider": {
+									"additionalProperties": false,
+									"properties": {
+										"id": {
+											"type": "string"
+										},
+										"methods": {
+											"items": {
+												"additionalProperties": false,
+												"properties": {
+													"name": {
+														"type": "string"
+													},
+													"type": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"type",
+													"name"
+												],
+												"type": "object"
+											},
+											"type": "array"
+										},
+										"name": {
+											"type": "string"
+										}
+									},
+									"required": [
+										"id",
+										"name",
+										"methods"
+									],
+									"type": "object"
+								},
 								"type": {
 									"const": "hosted",
 									"type": "string"
