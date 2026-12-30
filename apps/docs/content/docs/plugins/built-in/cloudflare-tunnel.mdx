@@ -1,42 +1,44 @@
 ---
 title: "Cloudflare Tunnel"
-description: "Receive test payment callbacks on a local development server."
+description: "Host Studio and receive test payment callbacks on your Cloudflare domain."
 ---
 
-The `cloudflare` plugin gives registered test callbacks a public HTTPS URL on your Cloudflare zone. It accepts only the registered method and path for each callback. The plugin requires `NODE_ENV=development` or `NODE_ENV=dev`.
+The `cloudflare` plugin hosts Studio and gives registered test callbacks a public HTTPS URL on your Cloudflare zone. One Worker serves both on the same hostname. It forwards only the registered method and path for each callback.
 
 ## Requirements
 
-Choose a hostname on an active Cloudflare zone, such as `dev.acme.com` on `acme.com`. The plugin uses a Cloudflare Worker. It does not start a [Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
+Choose an unused hostname on an active Cloudflare zone, such as `studio.acme.dev` on `acme.dev`. The plugin uses a Cloudflare Worker. It does not start a [Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
 
 Limit the [Cloudflare API token](https://developers.cloudflare.com/fundamentals/api/reference/template/) to the target account and zone. Grant these permissions.
 
-| Resource | Required permissions                          |
-| -------- | --------------------------------------------- |
-| Account  | Workers Scripts Write, Cloudflare Tunnel Read |
-| Zone     | Workers Routes Write, DNS Write, Zone Read    |
+| Resource | Required permissions                     |
+| -------- | ---------------------------------------- |
+| Account  | Workers Scripts Write                    |
+| Zone     | Workers Routes Read, DNS Read, Zone Read |
+
+[Install Studio](/docs/cli/studio#prerequisites) in the project where you deploy the Worker.
 
 ## Add the plugin
 
-Run **`init --tunnel`** to register the plugin in your billing file and add the required variables to `.env`.
+Run **`init --tunnel`** to register the plugin in your billing file and add the Cloudflare variables to `.env`.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli init --tunnel
+npx @senly/cli init --tunnel
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senlys/cli init --tunnel
+pnpm dlx @senly/cli init --tunnel
 ```
 
 ```bash tab="yarn"
-yarn dlx @senlys/cli init --tunnel
+yarn dlx @senly/cli init --tunnel
 ```
 
 ```bash tab="bun"
-bunx @senlys/cli init --tunnel
+bunx @senly/cli init --tunnel
 ```
 
-To register the plugin manually, pass `cloudflare()` inside the `plugins` array of your setup. This example uses the [Daraja sandbox](/docs/payments/daraja) together with the [database and Redis clients](/docs/manual-setup#configure-the-database) from manual setup.
+Set `hostname` on the `cloudflare()` entry in your billing file. If you register the plugin manually, add it to the `plugins` array. This example uses the [Daraja sandbox](/docs/payments/daraja) together with the [database and Redis clients](/docs/manual-setup#configure-the-database) from manual setup.
 
 <include meta='twoslash title="src/billing.ts"'>
 	../../../../snippets/cloudflare-tunnel.ts
@@ -44,7 +46,9 @@ To register the plugin manually, pass `cloudflare()` inside the `plugins` array 
 
 ## Configure
 
-To share other pages on the development server, replace `plugins: [cloudflare()]` in the billing file with `plugins: [cloudflare({ expose: "app" })]`. This makes the entire application public, including routes outside the billing path. Test clock routes always return `404`.
+Replace `studio.acme.dev` with your hostname, without a scheme, port or path. To use a different hostname in each environment, leave `cloudflare()` in your billing file and set `SENLY_CLOUDFLARE_HOSTNAME` instead.
+
+If `init --tunnel` added `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME`, leave it unset for this setup. That variable configures a separate callback Worker.
 
 Set the local URL and Cloudflare variables in `.env`. Add the [provider credentials](/docs/payments#register-providers) for test mode.
 
@@ -53,34 +57,114 @@ SENLY_URL=http://localhost:3000
 NODE_ENV=development
 SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID=…
 SENLY_TUNNEL_CLOUDFLARE_TOKEN=…
-SENLY_TUNNEL_CLOUDFLARE_HOSTNAME=dev.acme.com
 ```
 
-| Variable                              | Required | Description                                                                              |
-| ------------------------------------- | -------- | ---------------------------------------------------------------------------------------- |
-| `SENLY_URL` or `baseURL`              | Yes      | Local application URL that receives forwarded tunnel traffic.                            |
-| `SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`  | Yes      | Your Cloudflare account ID.                                                              |
-| `SENLY_TUNNEL_CLOUDFLARE_TOKEN`       | Yes      | Cloudflare API token with the [required permissions](#requirements).                     |
-| `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME`    | Yes      | Hostname without a scheme, port or path.                                                 |
-| `SENLY_TUNNEL_CLOUDFLARE_WORKER_NAME` | No       | Cloudflare Worker name (defaults to `senly-<app name>-<hostname>`, up to 63 characters). |
-| `DARAJA_CALLBACK_SOURCE_IPS`          | No       | Up to 50 extra IPv4 addresses for Daraja callbacks, separated by commas.                 |
+| Variable                             | Required | Description                                                                          |
+| ------------------------------------ | -------- | ------------------------------------------------------------------------------------ |
+| `SENLY_URL` or `baseURL`             | Yes      | Local application URL that receives forwarded tunnel traffic.                        |
+| `SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID` | Yes      | Your Cloudflare account ID.                                                          |
+| `SENLY_TUNNEL_CLOUDFLARE_TOKEN`      | Yes      | Cloudflare API token with the [required permissions](#requirements).                 |
+| `SENLY_CLOUDFLARE_HOSTNAME`          | No       | Hostname for Studio and test callbacks when you omit `hostname` in the billing file. |
 
-On startup, Senly creates or updates a Worker, a DNS record, and a `<hostname>/*` route in your Cloudflare account. It takes over a hostname only when the DNS record is absent, is an `AAAA` record for `100::`, or points to a Senly-managed tunnel. Any existing record or route owned by another resource stops tunnel setup and names the conflict.
+## Deploy the Worker
+
+Run **`cloudflare status`** to check that Studio and callbacks both use `https://studio.acme.dev`. Then deploy the Worker to your Cloudflare account.
+
+```bash title="Terminal" tab="npm" tab-group="senly-pm"
+npx @senly/cli cloudflare status
+npx @senly/cli cloudflare deploy
+```
+
+```bash title="Terminal" tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli cloudflare status
+pnpm dlx @senly/cli cloudflare deploy
+```
+
+```bash title="Terminal" tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli cloudflare status
+yarn dlx @senly/cli cloudflare deploy
+```
+
+```bash title="Terminal" tab="bun" tab-group="senly-pm"
+bunx @senly/cli cloudflare status
+bunx @senly/cli cloudflare deploy
+```
+
+Deploy again when you change the registered callback routes. To check the deployed Worker and its domain, run `npx @senly/cli cloudflare status --remote`.
 
 ## Startup and status
 
-Your terminal logs each connection step as the tunnel comes online:
+Start your development server with `NODE_ENV=development` or `NODE_ENV=dev`. When the server connects to the Worker, your terminal logs the public URL.
 
 ```txt title="Terminal"
-Uploaded the relay Worker senly-acme-dev-acme-com to Cloudflare.
-Tunnel connected: https://dev.acme.com
+Tunnel connected: https://studio.acme.dev
 ```
 
 - `GET /api/billing/tunnel/status` returns `{ state }` (`disabled`, `connecting`, `connected`, or `error`). When `connected`, the response also includes `url`, `workerName`, and `hostname`.
 - In test mode, callback URLs use the tunnel hostname. For manual setup, copy the full URL from [provider status](/docs/cli/providers). Keep the `/scopes/` segment and the registration name. Senly sends the callback URL with each Daraja phone prompt.
 - In live mode, provider callbacks use the configured billing URL.
 - When `NODE_ENV` is `development`, `trustedIpHeaders` defaults to `["cf-connecting-ip"]`.
-- [**`senly listen`**](/docs/cli/listen) streams tunnel and payment events.
+- [**`npx @senly/cli listen`**](/docs/cli/listen) streams tunnel and payment events.
+
+Run [`npx @senly/cli studio`](/docs/cli/studio) and open the pairing link in your terminal. In development, Studio loads over HTTPS and connects to your computer without asking you to sign in. To open Studio on localhost, run `npx @senly/cli studio --local`.
+
+## Deploy Studio to production
+
+When you deploy to production, Cloudflare Access sends a sign-in code to the owner’s email address. The production Worker replaces the development Worker on that hostname and stops forwarding test callbacks. To keep testing, use a different development hostname.
+
+Enable [One-time PIN](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/) in Cloudflare Zero Trust. Give the deployment token permission to edit Access applications and policies and to read your organization, identity providers and groups.
+
+Generate a separate key for the connection between the Worker and Studio.
+
+```bash title="Terminal"
+node -p "require('node:crypto').randomBytes(32).toString('base64url')"
+```
+
+Set the same owner email and key for the deployment and the Studio connector.
+
+```bash title=".env.production"
+NODE_ENV=production
+SENLY_CLOUDFLARE_STUDIO_OWNER=owner@acme.dev
+SENLY_CLOUDFLARE_STUDIO_RELAY_KEY=<generated-key>
+```
+
+Deploy the Worker with your Cloudflare account ID and API token.
+
+```bash title="Terminal" tab="npm" tab-group="senly-pm"
+npx @senly/cli cloudflare deploy --production
+```
+
+```bash title="Terminal" tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli cloudflare deploy --production
+```
+
+```bash title="Terminal" tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli cloudflare deploy --production
+```
+
+```bash title="Terminal" tab="bun" tab-group="senly-pm"
+bunx @senly/cli cloudflare deploy --production
+```
+
+On a server with access to your database and Redis, start the Studio connector and leave it running.
+
+```bash title="Terminal" tab="npm" tab-group="senly-pm"
+npx @senly/cli studio --production
+```
+
+```bash title="Terminal" tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli studio --production
+```
+
+```bash title="Terminal" tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli studio --production
+```
+
+```bash title="Terminal" tab="bun" tab-group="senly-pm"
+bunx @senly/cli studio --production
+```
+
+Open `https://studio.acme.dev` and sign in with the owner email. Senly refuses development deployments on a production hostname.
 
 ## Callbacks while the app is stopped
 
@@ -97,17 +181,16 @@ Each provider sets the delivery rules for its callbacks.
 | `tunnel.callback_expired`  | A queued callback stayed undelivered past 7 days and was dropped.                           |
 | `tunnel.callback_dropped`  | The queue held 10,000 callbacks. The Worker refused the new request with `503`.             |
 | `tunnel.callback_refused`  | A callback arrived from an IP outside the provider allowlist and received `403`.            |
-| `tunnel.page_while_down`   | A non-callback request arrived while the application was offline and received a `503` page. |
 
 The Worker rejects callback bodies larger than 65,536 bytes with `413`.
 
 ## Errors and limits
 
-| Condition           | Behavior                                                                                                                                                                            |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Missing variables   | If a test provider needs the tunnel, startup fails. Check the variable names in the startup error.                                                                                  |
-| Missing permissions | The log names the specific permission the API token lacks (such as `Workers Scripts Write (account)`). You can also test token permissions with [`senly doctor`](/docs/cli/doctor). |
-| Production          | Outside development, the plugin logs that it is disabled and payment providers use your configured public URL.                                                                      |
+| Condition           | Behavior                                                                                                                                                                                     |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Missing variables   | If a test provider needs the tunnel, startup fails. Check the variable names in the startup error.                                                                                           |
+| Missing permissions | The log names the specific permission the API token lacks (such as `Workers Scripts Write (account)`). You can also test token permissions with [`npx @senly/cli doctor`](/docs/cli/doctor). |
+| Production          | The development tunnel stays disabled. Studio requires owner sign-in and payment providers use your configured public billing URL.                                                           |
 
 ## Next steps
 

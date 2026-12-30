@@ -12,5 +12,5 @@ export const billing = createSenly({
 	redis: ioRedisAdapter({ client: redis }),
 	mode: "test",
 	providers: [daraja()],
-	plugins: [cloudflare()],
+	plugins: [cloudflare({ hostname: "studio.acme.dev" })],
 });

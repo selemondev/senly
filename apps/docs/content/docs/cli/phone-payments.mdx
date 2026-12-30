@@ -6,12 +6,12 @@ description: "Test M-PESA prompts and follow Daraja callbacks in development."
 import { Callout } from "fumadocs-ui/components/callout";
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-Pair `senly listen` and `senly trigger` with the dev tunnel to test M-PESA push prompts on a phone. Watch the prompt, provider callback, and settlement in real time.
+Pair `listen` and `trigger` with the dev tunnel to test M-PESA push prompts on a phone. Watch the prompt, provider callback, and settlement in real time.
 
 ## Prerequisites
 
 - The dev server started with `NODE_ENV` set to `development`
-- The [Cloudflare tunnel](/docs/plugins/built-in/cloudflare-tunnel#requirements) with a hostname and an API token for the target zone and account
+- The [Cloudflare Worker](/docs/plugins/built-in/cloudflare-tunnel#deploy-the-worker) deployed on your hostname
 - [Daraja registered](/docs/payments#register-providers) in `createSenly` with `mode: "test"` and sandbox credentials in `.env`
 - Matching `SENLY_SECRET` set in `.env`
 
@@ -21,19 +21,19 @@ Pair `senly listen` and `senly trigger` with the dev tunnel to test M-PESA push 
 ### Start `listen` in Terminal 1
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli listen
+npx @senly/cli listen
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli listen
+pnpm dlx @senly/cli listen
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli listen
+yarn dlx @senly/cli listen
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli listen
+bunx @senly/cli listen
 ```
 
 The **`listen`** command checks the tunnel connection and streams payment events. Senly sends the scoped callback URL with each prompt. [Provider status](/docs/cli/providers) marks the `stk` callback as automatic.
@@ -54,19 +54,19 @@ Listening for payments. Press Ctrl+C to stop.
 Pass `--phone` with a Kenyan M-PESA number (`07XXXXXXXX`, `2547XXXXXXXX`, or `+2547XXXXXXXX`) and `--currency KES`. Any other format exits `2` with `invalid_phone`. In an interactive terminal, if you omit `--phone` for `payment.succeeded` or `payment.failed` on a push-prompt network, `trigger` prompts for the number. In non-interactive mode or on push-prompt API fixtures, pass `--phone` on the command line:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli trigger payment.succeeded --currency KES --phone 0712345678
+npx @senly/cli trigger payment.succeeded --currency KES --phone 0712345678
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli trigger payment.succeeded --currency KES --phone 0712345678
+pnpm dlx @senly/cli trigger payment.succeeded --currency KES --phone 0712345678
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli trigger payment.succeeded --currency KES --phone 0712345678
+yarn dlx @senly/cli trigger payment.succeeded --currency KES --phone 0712345678
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli trigger payment.succeeded --currency KES --phone 0712345678
+bunx @senly/cli trigger payment.succeeded --currency KES --phone 0712345678
 ```
 
 This command creates a `100` minor-unit (`KES 1.00`) test payment for the reusable `senly-cli-trigger` customer. It sends the M-PESA push prompt to the phone. When multiple payment methods or networks are active for `KES`, pass `--network mpesa`.
@@ -81,19 +81,19 @@ This command creates a `100` minor-unit (`KES 1.00`) test payment for the reusab
 - `payment.cancelled`: Create and immediately cancel a payment intent without a phone prompt (`--phone` is not required):
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli trigger payment.cancelled
+npx @senly/cli trigger payment.cancelled
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli trigger payment.cancelled
+pnpm dlx @senly/cli trigger payment.cancelled
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli trigger payment.cancelled
+yarn dlx @senly/cli trigger payment.cancelled
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli trigger payment.cancelled
+bunx @senly/cli trigger payment.cancelled
 ```
 
 </Step>
@@ -145,7 +145,7 @@ Sample `trigger payment.succeeded --json` output:
 | `tunnel_disabled`    | `1`  | Check the [tunnel plugin and its variables](/docs/plugins/built-in/cloudflare-tunnel#configure).                                                                      |
 | `tunnel_connecting`  | `1`  | Tunnel is still connecting. Retry once `listen` shows it connected.                                                                                                   |
 | `secret_rejected`    | `1`  | `SENLY_SECRET` in `.env` does not match the active application.                                                                                                       |
-| `events_unavailable` | `1`  | Active application does not stream `/tunnel/events` (`NODE_ENV=development` required).                                                                                |
+| `events_unavailable` | `1`  | Active application does not stream `/tunnel/events` (`NODE_ENV=development` or `dev` required).                                                                       |
 
 ## Related pages
 

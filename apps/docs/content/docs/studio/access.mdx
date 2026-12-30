@@ -5,31 +5,32 @@ description: "Learn how Studio pairing tokens, origin allowlists, read-only mode
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-Every Studio launch generates a fresh pairing token so only your browser session can talk to the local connector. Studio never syncs credentials or billing records to a cloud service.
+In development, every Studio launch generates a fresh pairing token so only your browser session can talk to the local connector. If you [deploy Studio to production](/docs/plugins/built-in/cloudflare-tunnel#deploy-studio-to-production), the owner signs in through Cloudflare Access.
 
 ## How pairing works
 
-When the connector boots, it generates a random 32-byte URL-safe token (`base64url`). It then prints a pairing link that puts the token and local connector port in the URL fragment:
+When the local connector boots in development, it generates a random 32-byte URL-safe token (`base64url`). It then prints a pairing link that puts the token and local connector port in the URL fragment:
 
 ```txt title="Terminal output"
-Senly Studio running at https://studio.senly.dev/#token=<token>&port=4983
+Senly Studio running at https://studio.acme.dev/#token=<token>&port=4983
 ```
 
 The `#token=...&port=...` pair sits in the URL hash fragment. Browsers never send URL fragments in HTTP `Referer` headers or server access logs.
 
-| Interface | URL                            | Behavior                                                                                                                                                |
-| --------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Hosted UI | `https://studio.senly.dev/...` | Loads in your browser and talks directly to the local connector on `127.0.0.1:<port>`. API Reference playground requests execute through the connector. |
-| Dev UI    | `http://localhost:4400/...`    | Prints when you pass `--dev-ui` during Studio UI development.                                                                                           |
+| Interface | URL                           | Behavior                                                                                                                                                |
+| --------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Local UI  | `http://127.0.0.1:4983/...`   | Opens when you omit the hostname or pass `--local`.                                                                                                     |
+| Hosted UI | `https://studio.acme.dev/...` | Loads in your browser and talks directly to the local connector on `127.0.0.1:<port>`. API Reference playground requests execute through the connector. |
+| Dev UI    | `http://localhost:4400/...`   | Prints when you pass `--dev-ui` during Studio UI development.                                                                                           |
 
 ## Request authorization
 
-Every API call from the browser to the connector must satisfy two rules:
+In development, every API call from the browser to the connector must satisfy two rules.
 
-| Rule             | Header           | Behavior                                                                                                                                                                               |
-| ---------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pairing token    | `x-studio-token` | The browser sends the token in `x-studio-token`. The connector compares it in constant time. If the header is missing or wrong, the connector returns `401`.                           |
-| Origin allowlist | `Origin`         | Requests with an `Origin` header must match `https://studio.senly.dev`, `http://127.0.0.1:<port>`, `http://localhost:<port>`, or the bound connector URL. Other origins receive `403`. |
+| Rule             | Header           | Behavior                                                                                                                                                                                  |
+| ---------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pairing token    | `x-studio-token` | The browser sends the token in `x-studio-token`. The connector compares it in constant time. If the header is missing or wrong, the connector returns `401`.                              |
+| Origin allowlist | `Origin`         | Requests with an `Origin` header must match your configured Studio origin, `http://127.0.0.1:<port>`, `http://localhost:<port>`, or the bound connector URL. Other origins receive `403`. |
 
 <Callout type="info">
 	Pairing tokens rotate on every connector restart. If you restart Senly Studio,
@@ -51,19 +52,19 @@ To connect to a different connector, click Forget pairing in the connection bann
 To inspect production-like snapshots locally without accidental edits, start Studio with `--read-only`:
 
 ```bash tab="npm" tab-group="senly-pm"
-NODE_ENV=development npx @senlys/studio ./src/billing.ts --read-only
+NODE_ENV=development npx @senly/studio ./src/billing.ts --read-only
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-NODE_ENV=development pnpm dlx @senlys/studio ./src/billing.ts --read-only
+NODE_ENV=development pnpm dlx @senly/studio ./src/billing.ts --read-only
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-NODE_ENV=development yarn dlx @senlys/studio ./src/billing.ts --read-only
+NODE_ENV=development yarn dlx @senly/studio ./src/billing.ts --read-only
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-NODE_ENV=development bunx @senlys/studio ./src/billing.ts --read-only
+NODE_ENV=development bunx @senly/studio ./src/billing.ts --read-only
 ```
 
 In read-only mode, Studio applies three restrictions:
