@@ -157,6 +157,15 @@ export const probe = async (
 				response = await request(url, "GET", headers);
 			}
 			const { status } = response;
+			if (
+				status === 403 &&
+				response.headers.get("cf-mitigated") === "challenge"
+			) {
+				console.warn(
+					`Deferred ${url}: Cloudflare requested a browser check (HTTP 403).`,
+				);
+				return null;
+			}
 			const retryAfter = response.headers.get("retry-after");
 			if (
 				status === 503 &&
