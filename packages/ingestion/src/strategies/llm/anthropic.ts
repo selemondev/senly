@@ -3,8 +3,9 @@ import type { JsonValue } from "../../types";
 import type { FetchClient } from "./fetch-client";
 import { meterFetchClient } from "./fetch-client";
 import type { LLMModel } from "./index";
-import type { SendUsage, TokenUsage } from "./usage";
+import type { StartUsage, TokenUsage } from "./usage";
 import { tokensAt } from "./usage";
+import { isMethod, isRecord, isTokenCount } from "./validation";
 
 /** The Anthropic SDK client, from `new Anthropic()`. */
 export interface AnthropicClientLike extends FetchClient {
@@ -12,11 +13,13 @@ export interface AnthropicClientLike extends FetchClient {
 }
 
 export const isAnthropic = (model: LLMModel): model is AnthropicClientLike =>
-	"messages" in model && "withOptions" in model;
+	"messages" in model &&
+	isRecord(model.messages) &&
+	isMethod(model.withOptions);
 
 type MessageUsage = {
-	input: number;
-	output: number;
+	input: number | undefined;
+	output: number | undefined;
 	cacheRead: number;
 	cacheWrite: number;
 };
@@ -26,8 +29,8 @@ const usageAt = (
 	path: string,
 	base?: MessageUsage,
 ): MessageUsage => ({
-	input: tokensAt(json, `${path}.input_tokens`) ?? base?.input ?? 0,
-	output: tokensAt(json, `${path}.output_tokens`) ?? base?.output ?? 0,
+	input: tokensAt(json, `${path}.input_tokens`) ?? base?.input,
+	output: tokensAt(json, `${path}.output_tokens`) ?? base?.output,
 	cacheRead:
 		tokensAt(json, `${path}.cache_read_input_tokens`) ?? base?.cacheRead ?? 0,
 	cacheWrite:
@@ -37,19 +40,29 @@ const usageAt = (
 });
 
 const tokenUsage = (usage: MessageUsage): TokenUsage => ({
-	inputTokens: usage.input + usage.cacheRead + usage.cacheWrite,
+	inputTokens:
+		!isTokenCount(usage.input) ||
+		!isTokenCount(usage.cacheRead) ||
+		!isTokenCount(usage.cacheWrite)
+			? undefined
+			: usage.input + usage.cacheRead + usage.cacheWrite,
 	outputTokens: usage.output,
 	cachedInputTokens: usage.cacheRead,
 });
 
 export const meterAnthropic = <Client extends AnthropicClientLike>(
 	client: Client,
-	send: SendUsage,
+	start: StartUsage,
 ): Client =>
-	meterFetchClient(client, (path, init) => {
-		if (!path.endsWith("/messages")) return undefined;
+	meterFetchClient(client, start, (method, path, init, call) => {
+		if (method !== "POST" || !path.endsWith("/messages")) return undefined;
 		let model: string | undefined;
 		let usage: MessageUsage | undefined;
+		let terminal = false;
+		const emit = () => {
+			if (model && usage)
+				call.send({ vendor: "anthropic", model }, tokenUsage(usage));
+		};
 		return {
 			init,
 			read: (data) => {
@@ -58,7 +71,7 @@ export const meterAnthropic = <Client extends AnthropicClientLike>(
 				if (type === "message") {
 					const name = textOf(valueAt(payload, "model"));
 					if (name)
-						send(
+						call.send(
 							{ vendor: "anthropic", model: name },
 							tokenUsage(usageAt(payload, "usage")),
 						);
@@ -67,9 +80,14 @@ export const meterAnthropic = <Client extends AnthropicClientLike>(
 					usage = usageAt(payload, "message.usage");
 				} else if (type === "message_delta" && usage) {
 					usage = usageAt(payload, "usage", usage);
-				} else if (type === "message_stop" && model && usage) {
-					send({ vendor: "anthropic", model }, tokenUsage(usage));
+					terminal = !!textOf(valueAt(payload, "delta.stop_reason"));
+				} else if (type === "message_stop") {
+					emit();
 				}
+			},
+			end() {
+				if (terminal) emit();
+				call.missing();
 			},
 		};
 	});

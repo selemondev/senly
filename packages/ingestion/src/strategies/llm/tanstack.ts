@@ -1,8 +1,7 @@
-import { parseJson } from "../../json";
-import type { JsonValue } from "../../types";
 import type { LLMModel } from "./index";
-import type { SendUsage, TokenUsage } from "./usage";
-import { overrideMethods, tokensAt } from "./usage";
+import type { ModelIdentity, StartUsage, TokenUsage, UsageCall } from "./usage";
+import { overrideMethods, tokenTotal } from "./usage";
+import { isMethod, isModelLabel, isRecord } from "./validation";
 
 /** A TanStack AI text adapter, such as `openaiText("gpt-4.1-nano")`. */
 export interface TanStackTextAdapterLike {
@@ -17,93 +16,159 @@ export interface TanStackTextAdapterLike {
 
 export const isTanStackAI = (
 	model: LLMModel,
-): model is TanStackTextAdapterLike => "chatStream" in model;
+): model is TanStackTextAdapterLike =>
+	"kind" in model &&
+	model.kind === "text" &&
+	isModelLabel(model.name) &&
+	isModelLabel(model.model) &&
+	(model.provider === undefined || isModelLabel(model.provider)) &&
+	isMethod(model.chatStream) &&
+	isMethod(model.structuredOutput) &&
+	(model.structuredOutputStream === undefined ||
+		isMethod(model.structuredOutputStream));
 
-const sumOf = (entries: readonly JsonValue[], key: string) => {
-	const counts = entries.flatMap((entry) => tokensAt(entry, key) ?? []);
-	return counts.length === 0
-		? undefined
-		: counts.reduce((sum, count) => sum + count, 0);
-};
+interface UsageEntry extends TokenUsage {
+	provider?: string;
+	model?: string;
+	promptTokens?: number;
+	completionTokens?: number;
+	promptTokensDetails?: { cachedTokens?: number };
+	completionTokensDetails?: { reasoningTokens?: number };
+}
 
-const tanStackUsage = (encoded: string): TokenUsage | undefined => {
-	const json = parseJson(encoded);
-	const prompt = tokensAt(json, "usage.promptTokens");
-	if (prompt !== undefined) {
-		return {
-			inputTokens: prompt,
-			outputTokens: tokensAt(json, "usage.completionTokens") ?? 0,
-			totalTokens: tokensAt(json, "usage.totalTokens"),
-			cachedInputTokens: tokensAt(
-				json,
-				"usage.promptTokensDetails.cachedTokens",
-			),
-			reasoningTokens: tokensAt(
-				json,
-				"usage.completionTokensDetails.reasoningTokens",
-			),
-		};
+const completeSum = (a?: number, b?: number) =>
+	a !== undefined && b !== undefined ? a + b : undefined;
+
+interface UsageReport {
+	usage: unknown;
+	provider?: unknown;
+	model?: unknown;
+}
+
+function readUsage(source: UsageReport, fallback: ModelIdentity) {
+	const raw = source.usage;
+	const entries: readonly unknown[] = Array.isArray(raw) ? raw : [raw];
+	if (entries.length === 0) return;
+	const vendor = isModelLabel(source.provider)
+		? source.provider
+		: fallback.vendor;
+	const model = isModelLabel(source.model) ? source.model : fallback.model;
+	let provider: string | undefined;
+	let reportedModel: string | undefined;
+	let inputTokens: number | undefined = 0;
+	let outputTokens: number | undefined = 0;
+	let cachedInputTokens: number | undefined;
+	let reasoningTokens: number | undefined;
+	let totalTokens = 0;
+	for (const value of entries) {
+		if (!isRecord(value)) return;
+		const entry: UsageEntry = value;
+		const input = entry.inputTokens ?? entry.promptTokens;
+		const output = entry.outputTokens ?? entry.completionTokens;
+		const cached =
+			entry.cachedInputTokens ?? entry.promptTokensDetails?.cachedTokens;
+		const reasoning =
+			entry.reasoningTokens ?? entry.completionTokensDetails?.reasoningTokens;
+		const total = tokenTotal({
+			inputTokens: input,
+			outputTokens: output,
+			cachedInputTokens: cached,
+			reasoningTokens: reasoning,
+			totalTokens: entry.totalTokens,
+		});
+		if (total === undefined) return;
+		inputTokens = completeSum(inputTokens, input);
+		outputTokens = completeSum(outputTokens, output);
+		if (cached !== undefined)
+			cachedInputTokens = (cachedInputTokens ?? 0) + cached;
+		if (reasoning !== undefined)
+			reasoningTokens = (reasoningTokens ?? 0) + reasoning;
+		totalTokens += total;
+		if (isModelLabel(entry.provider))
+			provider =
+				provider === undefined || provider === entry.provider
+					? entry.provider
+					: vendor;
+		if (isModelLabel(entry.model))
+			reportedModel =
+				reportedModel === undefined || reportedModel === entry.model
+					? entry.model
+					: model;
 	}
-	const entries =
-		json instanceof Object && !Array.isArray(json) && Array.isArray(json.usage)
-			? json.usage
-			: [];
-	const input = sumOf(entries, "inputTokens");
-	if (input === undefined) return undefined;
 	return {
-		inputTokens: input,
-		outputTokens: sumOf(entries, "outputTokens") ?? 0,
-		totalTokens: sumOf(entries, "totalTokens"),
-		cachedInputTokens: sumOf(entries, "cachedInputTokens"),
-		reasoningTokens: sumOf(entries, "reasoningTokens"),
+		identity: { vendor: provider ?? vendor, model: reportedModel ?? model },
+		usage: {
+			inputTokens,
+			outputTokens,
+			totalTokens,
+			cachedInputTokens,
+			reasoningTokens,
+		},
 	};
-};
+}
 
 export const meterTanStackAI = <Adapter extends TanStackTextAdapterLike>(
 	adapter: Adapter,
-	send: SendUsage,
+	start: StartUsage,
 ): Adapter => {
 	const identity = {
 		vendor: adapter.provider ?? adapter.name,
 		model: adapter.model,
 	};
-	const sendEncoded = (encoded: string | undefined) =>
-		send(identity, encoded === undefined ? undefined : tanStackUsage(encoded));
-	const meter = async function* <Chunk extends { type: string }>(
-		chunks: AsyncIterable<Chunk>,
-	) {
+	const record = (call: UsageCall, cause: unknown) => {
 		try {
-			for await (const chunk of chunks) {
-				if (chunk.type === "RUN_FINISHED" || chunk.type === "RUN_ERROR") {
-					sendEncoded(JSON.stringify(chunk));
+			if (!isRecord(cause) || !("usage" in cause)) return;
+			const report = readUsage(cause, identity);
+			if (report) call.send(report.identity, report.usage);
+		} catch {
+			call.missing();
+		}
+	};
+	const meter = (method: TanStackTextAdapterLike["chatStream"]) =>
+		async function* (options: never) {
+			const call = start();
+			try {
+				for await (const chunk of method.call(adapter, options)) {
+					if (chunk.type === "RUN_FINISHED" || chunk.type === "RUN_ERROR") {
+						record(call, chunk);
+					}
+					if (chunk.type === "RUN_ERROR" && "error" in chunk)
+						record(call, chunk.error);
+					yield chunk;
 				}
-				yield chunk;
+			} catch (error) {
+				record(call, error);
+				throw error;
+			} finally {
+				try {
+					call.missing();
+				} finally {
+					call.finish();
+				}
 			}
+		};
+	const structuredOutput = async (options: never) => {
+		const call = start();
+		try {
+			const result = await adapter.structuredOutput(options);
+			record(call, result);
+			call.missing();
+			return result;
 		} catch (error) {
-			sendEncoded(JSON.stringify(error));
+			record(call, error);
 			throw error;
+		} finally {
+			call.finish();
 		}
 	};
 	const methods = new Map<PropertyKey, object>([
-		["chatStream", (options: never) => meter(adapter.chatStream(options))],
-		[
-			"structuredOutput",
-			async (options: never) => {
-				try {
-					const result = await adapter.structuredOutput(options);
-					sendEncoded(JSON.stringify(result));
-					return result;
-				} catch (error) {
-					sendEncoded(JSON.stringify(error));
-					throw error;
-				}
-			},
-		],
+		["chatStream", meter(adapter.chatStream)],
+		["structuredOutput", structuredOutput],
 	]);
-	const { structuredOutputStream } = adapter;
-	if (structuredOutputStream) {
-		methods.set("structuredOutputStream", (options: never) =>
-			meter(structuredOutputStream.call(adapter, options)),
+	if (adapter.structuredOutputStream) {
+		methods.set(
+			"structuredOutputStream",
+			meter(adapter.structuredOutputStream),
 		);
 	}
 	return overrideMethods(adapter, methods);

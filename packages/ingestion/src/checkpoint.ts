@@ -55,11 +55,10 @@ export function encodeCheckpoint(
 	};
 }
 
-export function decodeCheckpoint(
+export function decodePayload(
 	scope: string,
 	entry: StoredCheckpoint,
-	below = Infinity,
-): Checkpoint | undefined {
+): JsonValue | undefined {
 	if (!isUUID(entry.revision) || !isString(entry.value)) return;
 	const envelope = parseJson(entry.value);
 	if (
@@ -68,7 +67,15 @@ export function decodeCheckpoint(
 		envelope.checksum !== digest(scope, entry.revision, envelope.payload)
 	)
 		return;
-	const parsed = parseJson(envelope.payload);
+	return parseJson(envelope.payload);
+}
+
+export function decodeCheckpoint(
+	scope: string,
+	entry: StoredCheckpoint,
+	below = Infinity,
+): Checkpoint | undefined {
+	const parsed = decodePayload(scope, entry);
 	if (!isObject(parsed)) return;
 	const { version, settings, epoch, seq, carry, last, pending } = parsed;
 	if (

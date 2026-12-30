@@ -1,3 +1,5 @@
+import { runInNewContext } from "node:vm";
+
 import Anthropic from "@anthropic-ai/sdk";
 import { chat } from "@tanstack/ai";
 import { fakeText } from "@tanstack/ai/testing";
@@ -96,6 +98,37 @@ const llmIngestion = () => {
 	const fake = fakeBilling();
 	return { fake, ingestion: Ingestion({ billing: fake.billing }) };
 };
+
+test("a model from another JavaScript context records numeric token counts", async () => {
+	const sdk = runInNewContext(`new class {
+		provider = "vendor";
+		modelId = "example";
+		async doGenerate() {
+			return { usage: {
+				inputTokens: { total: 5, cacheRead: 2 },
+				outputTokens: { total: 7, reasoning: 1 }
+			} };
+		}
+		async doStream() {}
+	}`);
+	const { fake, ingestion } = llmIngestion();
+	const wrapped = ingestion
+		.strategy(new LLMStrategy(sdk))
+		.ingest("ai.usage")
+		.client({ externalCustomerId: "user_123" });
+	await wrapped.doGenerate();
+	await ingestion.close();
+
+	expect(fake.events().map((event) => event.properties)).toEqual([
+		expect.objectContaining({
+			input_tokens: 5,
+			output_tokens: 7,
+			total_tokens: 12,
+			cached_input_tokens: 2,
+			reasoning_tokens: 1,
+		}),
+	]);
+});
 
 test("an OpenAI client sends usage for chat completions, streamed chat completions and responses", async () => {
 	const requests: string[] = [];
@@ -370,6 +403,34 @@ test("streamed SSE metering flushes a final data line that ends without a traili
 
 test.each([
 	["an unsupported SDK client", { models: { generateContent: () => {} } }],
+	["a chat client unrelated to TanStack", { chat() {}, chatStream() {} }],
+	["a non-text adapter", Object.assign(fakeText(), { kind: "image" })],
+	[
+		"an adapter without a model name",
+		Object.assign(fakeText(), { model: null }),
+	],
+	["an invalid chatStream", Object.assign(fakeText(), { chatStream: false })],
+	[
+		"an invalid structuredOutput",
+		Object.assign(fakeText(), { structuredOutput: null }),
+	],
+	[
+		"an invalid structuredOutputStream",
+		Object.assign(fakeText(), { structuredOutputStream: true }),
+	],
+	["an invalid doGenerate", { ...model(), doGenerate: null }],
+	["an invalid doStream", { ...model(), doStream: false }],
+	["a model without a provider", { ...model(), provider: undefined }],
+	[
+		"an OpenAI client with invalid withOptions",
+		{ chat: {}, responses: {}, withOptions: 1 },
+	],
+	[
+		"an Anthropic client with invalid withOptions",
+		{ messages: {}, withOptions: null },
+	],
+	["a missing chat resource", { chat: null, responses: {}, withOptions() {} }],
+	["a missing messages resource", { messages: undefined, withOptions() {} }],
 	["a model without doStream", { doGenerate: () => {} }],
 	["a model ID string", "openai/gpt-4.1-nano"],
 	["null", null],

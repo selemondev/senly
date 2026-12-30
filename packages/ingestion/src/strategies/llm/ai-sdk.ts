@@ -1,14 +1,25 @@
 import type { LLMModel } from "./index";
-import type { SendUsage, TokenUsage } from "./usage";
+import { observeStream } from "./observe-stream";
+import type { StartUsage, TokenUsage, UsageCall } from "./usage";
 import { overrideMethods } from "./usage";
+import { isMethod, isModelLabel, isRecord, isTokenCount } from "./validation";
 
 type InputTokens =
 	| number
-	| { total?: number | undefined; cacheRead?: number | undefined }
+	| {
+			total?: number | undefined;
+			noCache?: number | undefined;
+			cacheRead?: number | undefined;
+			cacheWrite?: number | undefined;
+	  }
 	| undefined;
 type OutputTokens =
 	| number
-	| { total?: number | undefined; reasoning?: number | undefined }
+	| {
+			total?: number | undefined;
+			text?: number | undefined;
+			reasoning?: number | undefined;
+	  }
 	| undefined;
 
 /** Token usage as AI SDK language models report it, in specification v2, v3 and v4. */
@@ -31,64 +42,102 @@ export interface LanguageModelLike {
 }
 
 export const isLanguageModel = (model: LLMModel): model is LanguageModelLike =>
-	"doGenerate" in model && "doStream" in model;
+	"doGenerate" in model &&
+	isMethod(model.doGenerate) &&
+	isMethod(model.doStream) &&
+	isModelLabel(model.provider) &&
+	isModelLabel(model.modelId);
 
-const countOf = (tokens: InputTokens | OutputTokens) =>
-	tokens instanceof Object ? (tokens.total ?? 0) : (tokens ?? 0);
+const completeSum = (...parts: (number | undefined)[]) =>
+	parts.every(isTokenCount)
+		? parts.reduce((sum, value) => sum + value, 0)
+		: undefined;
 
-const tokenUsage = (
-	usage: LanguageModelUsage | undefined,
-): TokenUsage | undefined =>
-	usage && {
-		inputTokens: countOf(usage.inputTokens),
-		outputTokens: countOf(usage.outputTokens),
+function tokenUsage(usage: Partial<LanguageModelUsage>): TokenUsage {
+	const input = usage.inputTokens;
+	const output = usage.outputTokens;
+	return {
+		inputTokens: isRecord(input)
+			? (input.total ??
+				completeSum(input.noCache, input.cacheRead, input.cacheWrite))
+			: input,
+		outputTokens: isRecord(output)
+			? (output.total ?? completeSum(output.text, output.reasoning))
+			: output,
 		totalTokens: usage.totalTokens,
 		cachedInputTokens:
 			usage.cachedInputTokens ??
-			(usage.inputTokens instanceof Object
-				? usage.inputTokens.cacheRead
-				: undefined),
+			(isRecord(input) ? input.cacheRead : undefined),
 		reasoningTokens:
 			usage.reasoningTokens ??
-			(usage.outputTokens instanceof Object
-				? usage.outputTokens.reasoning
-				: undefined),
+			(isRecord(output) ? output.reasoning : undefined),
 	};
+}
 
 export const meterLanguageModel = <Model extends LanguageModelLike>(
 	model: Model,
-	send: SendUsage,
+	start: StartUsage,
 ): Model => {
 	const identity = { vendor: model.provider, model: model.modelId };
+	const record = (call: UsageCall, cause: unknown) => {
+		try {
+			if (!isRecord(cause) || !("usage" in cause)) return;
+			const usage = cause.usage;
+			if (isRecord(usage)) call.send(identity, tokenUsage(usage));
+		} catch {
+			call.missing();
+		}
+	};
+	const doGenerate = async (options: never) => {
+		const call = start();
+		try {
+			const result = await model.doGenerate(options);
+			record(call, result);
+			call.missing();
+			return result;
+		} catch (error) {
+			record(call, error);
+			throw error;
+		} finally {
+			call.finish();
+		}
+	};
+	const doStream = async (options: never) => {
+		const call = start();
+		try {
+			const result = await model.doStream(options);
+			const stream = observeStream(
+				result.stream,
+				(chunk) => {
+					if (chunk.type === "finish" || chunk.type === "error")
+						record(call, chunk);
+					if (chunk.type === "error" && "error" in chunk)
+						record(call, chunk.error);
+				},
+				(error) => {
+					try {
+						if (error !== undefined) record(call, error);
+						call.missing();
+					} finally {
+						call.finish();
+					}
+				},
+			);
+			return overrideMethods(result, new Map([["stream", stream]]));
+		} catch (error) {
+			try {
+				record(call, error);
+			} finally {
+				call.finish();
+			}
+			throw error;
+		}
+	};
 	return overrideMethods(
 		model,
-		new Map<PropertyKey, object>([
-			[
-				"doGenerate",
-				async (options: never) => {
-					const result = await model.doGenerate(options);
-					send(identity, tokenUsage(result.usage));
-					return result;
-				},
-			],
-			[
-				"doStream",
-				async (options: never) => {
-					const { stream, ...rest } = await model.doStream(options);
-					return {
-						...rest,
-						stream: stream.pipeThrough(
-							new TransformStream({
-								transform: (chunk, controller) => {
-									if (chunk.type === "finish")
-										send(identity, tokenUsage(chunk.usage));
-									controller.enqueue(chunk);
-								},
-							}),
-						),
-					};
-				},
-			],
+		new Map<string, object>([
+			["doGenerate", doGenerate],
+			["doStream", doStream],
 		]),
 	);
 };

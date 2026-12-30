@@ -1,14 +1,14 @@
 ---
 title: LLM Tokens
-description: Meter token usage from Vercel AI SDK, OpenAI SDK, Anthropic SDK, and TanStack AI calls with LLMStrategy.
+description: "Record reported token usage from Vercel AI SDK, OpenAI SDK, Anthropic SDK and TanStack AI calls using LLMStrategy."
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
 
 <DocsHero
 	eyebrow="AI metering"
-	headline="Meter every LLM call across AI SDK, OpenAI, Anthropic, and TanStack AI"
-	summary="`LLMStrategy` wraps your model or SDK client and emits input, output, cached, and reasoning token counts after every completion or stream."
+	headline="Meter token usage for AI SDK, OpenAI, Anthropic and TanStack AI"
+	summary="Use `LLMStrategy` to wrap your model or SDK client so Senly records the token counts the provider reports for a completion or stream."
 />
 
 ## Supported clients
@@ -20,7 +20,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 | Anthropic SDK client (`@anthropic-ai/sdk`)          | Messages API                                                             | Emits at `message_stop`                                                   |
 | [TanStack AI](https://tanstack.com/ai) text adapter | `chat()` calls and structured output. Failed calls with usage also emit. | Emits when the call finishes                                              |
 
-`new LLMStrategy()` throws a `TypeError` when you pass any other client or a model ID string.
+When you pass an unsupported client, a model ID string or an already wrapped client, `new LLMStrategy()` throws a `TypeError`. To share one SDK client between customers, create a separate wrapped client for each customer from the original instance.
 
 ## AI SDK
 
@@ -44,8 +44,8 @@ bun add @senlys/ingestion ai @ai-sdk/openai
 	../../../snippets/ingestion-llm.ts
 </include>
 
-- The wrapped model preserves all properties of the original model (`provider`, `modelId`, and custom fields).
-- `streamText` emits its meter event once the stream finishes and reports final usage.
+- Your wrapped model keeps every property from the original model, including `provider`, `modelId` and any custom fields.
+- After the stream finishes and reports its final usage, `streamText` emits the meter event for that call.
 
 ## OpenAI SDK
 
@@ -69,9 +69,19 @@ bun add @senlys/ingestion openai
 	../../../snippets/ingestion-llm-openai.ts
 </include>
 
-- `LLMStrategy` clones the client via `withOptions()` and leaves your original `openai` client untracked.
-- Streamed chat completions set `stream_options.include_usage: true` so OpenAI returns final token counts on the closing chunk.
-- The event sets `vendor` to `"openai"` and sets `model` to the model name from the API response.
+- By cloning your client through `withOptions()`, `LLMStrategy` meters the returned copy while keeping your original `openai` client untracked.
+- For streamed chat completions, the wrapper sets `stream_options.include_usage: true` so OpenAI includes the final token counts in the closing chunk.
+- Emitted events assign `"openai"` to `vendor` and populate `model` using the model name returned in the API response.
+
+### OpenAI background responses
+
+The default memory store drops pending response IDs and their original customer mapping on restart, and other workers cannot see them. Use [Redis setup](/docs/ingestion#redis-setup) to pass the same persistent store to Ingestion on every worker so those mappings survive restarts and stay available to every worker.
+
+1. Call `openai.responses.create()` with `background: true` through the wrapped OpenAI client from `LLMStrategy`, and save the returned response ID in your application.
+2. When a deployment replaces your server, keep the same OpenAI account, customer, event name and device for that response.
+3. Because Senly does not poll OpenAI for completion, your application must call `openai.responses.retrieve(id)` through a wrapped client, including on another worker, to fetch the final result.
+
+Even when multiple workers retrieve the same final result, Senly records the reported token counts only once. When a submission outcome is uncertain, such as when a billing acknowledgment is lost, retrieve the response again with the same response ID. A permanent rejection means billing declined the event, and any custom billing sink must honor `idempotency_key` so retried submissions record that usage only once.
 
 ## Anthropic SDK
 
@@ -95,8 +105,8 @@ bun add @senlys/ingestion @anthropic-ai/sdk
 	../../../snippets/ingestion-llm-anthropic.ts
 </include>
 
-- `LLMStrategy` clones the client via `withOptions()` and leaves your original `anthropic` client untracked.
-- `input_tokens` includes uncached input tokens, cache-read tokens, and cache-creation tokens. `cached_input_tokens` reports cache-read tokens separately so you can discount cached reads.
+- By cloning your client through `withOptions()`, `LLMStrategy` tracks usage on the returned copy and leaves your original `anthropic` client untracked.
+- The `input_tokens` field sums uncached input, cache-read and cache-creation tokens, while `cached_input_tokens` records cache-read tokens separately so you can discount cached reads.
 - Streamed messages emit their meter event on `message_stop`.
 
 ## TanStack AI
@@ -121,12 +131,12 @@ bun add @senlys/ingestion @tanstack/ai @tanstack/ai-openai
 	../../../snippets/ingestion-llm-tanstack.ts
 </include>
 
-- Each `chat()` call emits its event when it completes or fails with reported token usage.
-- `vendor` comes from the adapter provider, or falls back to the adapter name.
+- A `chat()` call emits its meter event whenever the call reports token usage, whether it succeeds or fails. If reported token usage is missing, no estimate is billed.
+- Senly populates `vendor` from the adapter provider, and falls back to the adapter name when no adapter provider is set.
 
 ## Event payload
 
-Every model call emits one meter event with normalized token fields:
+When a model returns complete usage data, Senly writes the reported token counts into a meter event matching the following payload.
 
 ```json title="Emitted LLM event"
 {
@@ -159,12 +169,12 @@ Every model call emits one meter event with normalized token fields:
 <Cards>
 	<Card
 		title="Usage-Based Billing"
-		description="Attach metered prices, tiered rates, and prepaid credit packs to your token meters."
+		description="Connect metered prices, tiered rates and prepaid credit packs to bill against your token meters."
 		href="/docs/metering"
 	/>
 	<Card
 		title="OpenTelemetry"
-		description="Meter full multi-step agent traces alongside individual LLM calls."
+		description="Record complete multi-step agent traces together with individual LLM calls."
 		href="/docs/ingestion/opentelemetry"
 	/>
 </Cards>
