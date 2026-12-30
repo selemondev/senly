@@ -1,14 +1,6 @@
-import { Badge } from "@senly/ui/react/badge";
 import { Button } from "@senly/ui/react/button";
 import { Card } from "@senly/ui/react/card";
 import { Checkbox } from "@senly/ui/react/checkbox";
-import {
-	InputGroup,
-	InputGroupAddon,
-	InputGroupButton,
-	InputGroupInput,
-} from "@senly/ui/react/input-group";
-import { Kbd } from "@senly/ui/react/kbd";
 import {
 	Select,
 	SelectContent,
@@ -28,7 +20,7 @@ import {
 import type { UseQueryResult } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { RefreshCw, Search, X } from "lucide-react";
+import { CalendarRange, Layers, RefreshCw, X } from "lucide-react";
 import type { MouseEvent, ReactElement, ReactNode, RefObject } from "react";
 import { lazy, Suspense, useId, useMemo, useRef, useState } from "react";
 
@@ -42,6 +34,8 @@ import {
 	jobListStateSchema,
 } from "../../../../src/lanes/jobs/contract";
 import { EmptyCell } from "../../components/cells";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import { ListSearch } from "../../components/data-table/list-search";
 import { ViewMenu } from "../../components/data-table/view-menu";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -51,6 +45,7 @@ import {
 	skeletonRowCount,
 } from "../../components/domain-columns";
 import { DomainEmpty } from "../../components/domain-list-table";
+import { StatusBadge } from "../../components/status-badge";
 import { TestClockBadge } from "../../components/test-clock-badge";
 import { StreamTimeCell } from "../../components/time-cell";
 import { explainDomainError } from "../../lib/domain-errors";
@@ -109,16 +104,6 @@ const PAGE = 50;
 const ROW_HEIGHT = 36;
 const OVERSCAN = 10;
 
-type FilterChip = {
-	key: string;
-	label: string;
-	value: string;
-	title?: string;
-	mono: boolean;
-	clearLabel: string;
-	onClear: () => void;
-};
-
 const runKey = (run: Pick<RunRow, "queue" | "id">): string =>
 	`${run.queue}\n${run.id}`;
 
@@ -141,6 +126,7 @@ const RUN_COLUMNS: ReadonlyArray<DomainColumn<RunRow>> = [
 	{
 		id: "scheduled",
 		header: "Scheduled for",
+		className: "job-runs__scheduled",
 		kind: "datetime",
 		priority: 1,
 		cell: (run) => <StreamTimeCell iso={run.runAt ?? run.createdAt} />,
@@ -298,6 +284,7 @@ const RunsTable = ({
 	onToggle: (run: RunRow, on: boolean) => void;
 	onToggleAll: (on: boolean) => void;
 }): ReactElement => {
+	const schedule = columns.find((column) => column.id === "scheduled");
 	const picked = rows.filter((run) => selected.has(runKey(run))).length;
 	const virtualizer = useVirtualizer({
 		count: pending ? 0 : rows.length,
@@ -434,6 +421,14 @@ const RunsTable = ({
 													title={column.title?.(run)}
 												>
 													{column.cell(run)}
+													{column.id === "job" && schedule ? (
+														<span className="job-runs__inline-time">
+															<span className="studio-visually-hidden">
+																{schedule.header}{" "}
+															</span>
+															{schedule.cell(run)}
+														</span>
+													) : null}
 												</TableCell>
 											))}
 										</TableRow>
@@ -458,85 +453,53 @@ const RunsTable = ({
 const ActivitySection = ({
 	activity,
 	queue,
-	queueName,
 	state,
-	searched,
 	range,
 	onSelect,
-	onClear,
 }: {
 	activity: UseQueryResult<JobsActivity, Error>;
 	queue: string | undefined;
-	queueName: string | undefined;
 	state: JobListState | undefined;
-	searched: boolean;
 	range: Partial<ActivityRange>;
 	onSelect: (range: ActivityRange) => void;
-	onClear: () => void;
 }): ReactElement => {
 	const headingId = useId();
-	const sectionRef = useRef<HTMLElement>(null);
 	const data: JobsActivity | undefined = activity.data;
 	const totals = { completed: 0, failed: 0 };
 	for (const bucket of data?.buckets ?? []) {
 		totals.completed += bucket.completed;
 		totals.failed += bucket.failed;
 	}
-	const ranged = range.from !== undefined || range.to !== undefined;
 
 	return (
-		<section
-			ref={sectionRef}
+		<Card
 			className="job-activity"
+			role="region"
 			aria-labelledby={headingId}
 			data-busy={activity.isPlaceholderData}
 			aria-busy={activity.isPlaceholderData}
 		>
 			<div className="job-activity__head">
 				<h2 id={headingId} className="job-activity__title">
-					Activity
+					Queue activity
 				</h2>
-				<span className="job-activity__meta">
-					<span>
-						{queueName === undefined
-							? "Last 7 days"
-							: `${queueName} · Last 7 days`}
-					</span>
-					{data === undefined ? null : (
-						<>
-							{activitySeries(state).map((series) => (
-								<span key={series} className="job-activity__key">
-									<span
-										className="job-activity__swatch"
-										data-series={series}
-										aria-hidden="true"
-									/>
-									{`${COUNT.format(totals[series])} ${series}`}
-								</span>
-							))}
-							{data.sampled ? (
-								<span title="The busiest queues show a sample of their jobs.">
-									Sampled
-								</span>
-							) : null}
-						</>
-					)}
-					{searched ? <span>Not filtered by search</span> : null}
-				</span>
-				{ranged ? (
-					<Button
-						variant="ghost"
-						size="sm"
-						className="job-activity__clear"
-						onClick={() => {
-							onClear();
-							sectionRef.current
-								?.querySelector<HTMLElement>(".job-activity__plot")
-								?.focus();
-						}}
-					>
-						Clear range
-					</Button>
+				<span className="job-activity__period">Last 7 days</span>
+				{data ? (
+					<div className="job-activity__totals">
+						{data.sampled ? (
+							<span title="The busiest queues show a sample of their jobs.">
+								Sampled
+							</span>
+						) : null}
+						{activitySeries(state).map((series) => (
+							<StatusBadge
+								key={series}
+								tone={series === "completed" ? "positive" : "negative"}
+							>
+								{COUNT.format(totals[series])} {series}
+							</StatusBadge>
+						))}
+					</div>
 				) : null}
 			</div>
 			{activity.error !== null && data === undefined ? (
@@ -566,7 +529,7 @@ const ActivitySection = ({
 					/>
 				</Suspense>
 			)}
-		</section>
+		</Card>
 	);
 };
 
@@ -669,7 +632,8 @@ export const JobRunsPage = (): ReactElement => {
 	}
 	const filtered = emptyFilterCopy("runs", filters);
 	const clearFilters = (): void => {
-		void navigate({ search: {}, replace: true });
+		box.clear();
+		void navigate({ search: { columns: search.columns }, replace: true });
 	};
 
 	const moreButton =
@@ -717,112 +681,16 @@ export const JobRunsPage = (): ReactElement => {
 				? "1 job selected"
 				: `${COUNT.format(selected.size)} jobs selected`;
 
-	const chips: FilterChip[] = [];
-	if (search.queue !== undefined) {
-		chips.push({
-			key: "queue",
-			label: "Queue",
-			value: queueItems[search.queue] ?? search.queue,
-			title: search.queue,
-			mono: false,
-			clearLabel: "Clear queue filter",
-			onClear: () => setSearch({ queue: undefined }),
-		});
-	}
-	if (search.state !== undefined) {
-		chips.push({
-			key: "state",
-			label: "State",
-			value: jobStateLabel(search.state),
-			mono: false,
-			clearLabel: "Clear state filter",
-			onClear: () => setSearch({ state: undefined }),
-		});
-	}
-	parsedSearch.fields.forEach((token, index) => {
-		chips.push({
-			key: `field:${index}:${token.field}`,
-			label: token.field,
-			value: token.value,
-			mono: true,
-			clearLabel: `Clear ${token.field} filter`,
-			onClear: () => {
-				const next = withoutSearchField(search.q ?? "", index);
-				setSearch({ q: next === "" ? undefined : next });
-			},
-		});
-	});
-	if (parsedSearch.text !== "") {
-		chips.push({
-			key: "text",
-			label: "Search",
-			value: parsedSearch.text,
-			mono: false,
-			clearLabel: "Clear search text",
-			onClear: () => {
-				const next = formatSearchQuery({
-					fields: parsedSearch.fields,
-					text: "",
-				});
-				setSearch({ q: next === "" ? undefined : next });
-			},
-		});
-	}
-	if (rangeLabel !== null) {
-		chips.push({
-			key: "time",
-			label: "Time",
-			value: rangeLabel,
-			mono: false,
-			clearLabel: "Clear time range",
-			onClear: () => setSearch({ from: undefined, to: undefined }),
-		});
-	}
+	const removeTerm = (next: string): void => {
+		box.change(next);
+		if (next) box.submit();
+		searchInput.current?.focus();
+	};
 
 	return (
 		<>
-			<div className="domain-list__tools job-runs__tools">
-				<InputGroup className="domain-search">
-					<InputGroupInput
-						ref={searchInput}
-						value={box.term}
-						placeholder="Search runs or field:value"
-						aria-label="Search runs or field:value"
-						aria-keyshortcuts="/"
-						autoComplete="off"
-						spellCheck={false}
-						onChange={(event) => box.change(event.target.value)}
-						onKeyDown={(event) => {
-							if (event.key === "Enter") box.submit();
-						}}
-					/>
-					<InputGroupAddon>
-						<Search aria-hidden="true" />
-					</InputGroupAddon>
-					{box.term === "" ? (
-						<InputGroupAddon
-							align="inline-end"
-							className="studio-shortcut"
-							aria-hidden="true"
-						>
-							<Kbd>/</Kbd>
-						</InputGroupAddon>
-					) : (
-						<InputGroupAddon align="inline-end">
-							<InputGroupButton
-								size="icon-xs"
-								aria-label="Clear search"
-								onClick={() => {
-									box.clear();
-									searchInput.current?.focus();
-								}}
-							>
-								<X aria-hidden="true" />
-							</InputGroupButton>
-						</InputGroupAddon>
-					)}
-				</InputGroup>
-				<div className="domain-list__group">
+			<div className="job-runs__scope" role="group" aria-label="Queue controls">
+				<div className="job-runs__filters">
 					<Select
 						items={queueItems}
 						value={search.queue ?? ALL}
@@ -835,6 +703,7 @@ export const JobRunsPage = (): ReactElement => {
 							className="domain-filter"
 							aria-label="Filter by queue"
 						>
+							<Layers aria-hidden="true" size={14} />
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
@@ -860,103 +729,124 @@ export const JobRunsPage = (): ReactElement => {
 							className="domain-filter"
 							aria-label="Filter by state"
 						>
-							<SelectValue />
+							<SelectValue>
+								{search.state ? (
+									<JobStateBadge state={search.state} />
+								) : (
+									ALL_STATES
+								)}
+							</SelectValue>
 						</SelectTrigger>
 						<SelectContent>
-							{Object.entries(stateItems).map(([value, label]) => (
-								<SelectItem key={value} value={value}>
-									{label}
+							<SelectItem value={ALL}>{ALL_STATES}</SelectItem>
+							{JOB_LIST_STATES.map((state) => (
+								<SelectItem key={state} value={state}>
+									<JobStateBadge state={state} />
 								</SelectItem>
 							))}
 						</SelectContent>
 					</Select>
+				</div>
+				<div className="job-runs__queue-actions">
 					<Button
-						variant="ghost"
+						variant="outline"
 						size="icon"
 						aria-label="Refresh runs"
+						title="Refresh runs"
 						pending={refreshing}
 						onClick={refresh}
 					>
 						<RefreshCw aria-hidden="true" />
 					</Button>
-				</div>
-				<ViewMenu
-					columns={RUN_COLUMNS}
-					value={search.columns}
-					onChange={(columns) => setSearch({ columns })}
-				/>
-				{queueSummary === undefined ? null : (
-					<div className="job-runs__queue-actions">
+					{queueSummary ? (
 						<QueueActionsMenu queue={queueSummary} size="default" />
-					</div>
-				)}
-			</div>
-
-			{chips.length === 0 ? null : (
-				<div className="job-runs__chips">
-					{chips.map((chip) => (
-						<div
-							key={chip.key}
-							className="domain-chip-group domain-chip-group--filter"
-						>
-							<Badge
-								variant="outline"
-								className="domain-chip"
-								title={`${chip.label}: ${chip.title ?? chip.value}`}
-							>
-								<span className="job-runs__chip-key">{`${chip.label}:`}</span>
-								<span
-									className={
-										chip.mono
-											? "domain-chip__value"
-											: "domain-chip__value domain-chip__value--name"
-									}
-									translate="no"
-								>
-									{chip.value}
-								</span>
-							</Badge>
-							<Button
-								variant="ghost"
-								size="icon-xs"
-								aria-label={chip.clearLabel}
-								onClick={() => {
-									chip.onClear();
-									searchInput.current?.focus();
-								}}
-							>
-								<X aria-hidden="true" />
-							</Button>
-						</div>
-					))}
-					{chips.length < 2 ? null : (
-						<Button
-							variant="ghost"
-							size="xs"
-							onClick={() => {
-								clearFilters();
-								searchInput.current?.focus();
-							}}
-						>
-							Clear all
-						</Button>
-					)}
+					) : null}
 				</div>
-			)}
+			</div>
 
 			<ActivitySection
 				activity={activity}
 				queue={search.queue}
-				queueName={
-					search.queue === undefined
-						? undefined
-						: (queueItems[search.queue] ?? search.queue)
-				}
 				state={search.state}
-				searched={search.q !== undefined}
 				range={{ from: search.from, to: search.to }}
 				onSelect={(range) => setSearch(range)}
-				onClear={() => setSearch({ from: undefined, to: undefined })}
+			/>
+
+			<DataTableToolbar
+				search={
+					<ListSearch
+						box={box}
+						inputRef={searchInput}
+						placeholder="Search runs or field:value"
+						label="Search runs or field:value"
+						shortcut="/"
+						maxLength={500}
+					/>
+				}
+				filters={
+					<>
+						{rangeLabel ? (
+							<Button
+								variant="outline"
+								className="job-runs__filter"
+								aria-label={`Clear time range: ${rangeLabel}`}
+								title={`Clear time range: ${rangeLabel}`}
+								onClick={() => {
+									setSearch({ from: undefined, to: undefined });
+									searchInput.current?.focus();
+								}}
+							>
+								<CalendarRange aria-hidden="true" data-icon="inline-start" />
+								<span>{rangeLabel}</span>
+								<X aria-hidden="true" data-icon="inline-end" />
+							</Button>
+						) : null}
+						{parsedSearch.fields.map((token, index) => (
+							<Button
+								key={`${token.field}:${index}`}
+								variant="outline"
+								className="job-runs__filter"
+								aria-label={`Clear ${token.field} filter`}
+								title={`${token.field}: ${token.value}`}
+								onClick={() =>
+									removeTerm(withoutSearchField(search.q ?? "", index))
+								}
+							>
+								<span translate="no">
+									{token.field}: {token.value}
+								</span>
+								<X aria-hidden="true" data-icon="inline-end" />
+							</Button>
+						))}
+						{parsedSearch.fields.length > 0 && parsedSearch.text ? (
+							<Button
+								variant="outline"
+								className="job-runs__filter"
+								aria-label="Clear search text"
+								onClick={() =>
+									removeTerm(
+										formatSearchQuery({
+											fields: parsedSearch.fields,
+											text: "",
+										}),
+									)
+								}
+							>
+								<span>{parsedSearch.text}</span>
+								<X aria-hidden="true" data-icon="inline-end" />
+							</Button>
+						) : null}
+					</>
+				}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<ViewMenu
+						columns={RUN_COLUMNS}
+						value={search.columns}
+						onChange={(columns) => setSearch({ columns })}
+					/>
+				}
 			/>
 
 			{runs.error !== null && rows.length === 0 ? (
