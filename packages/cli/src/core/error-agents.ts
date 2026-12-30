@@ -68,7 +68,7 @@ export const CLI_ERROR_AGENT = {
 		"Wait 5 seconds, then run the same command again.",
 	),
 	tunnel_error: none(
-		"Check the Cloudflare setting named in the error. Restart the connector if you changed its environment, then retry.",
+		"Check the Cloudflare setting named in the error. If the environment changed, restart the connector before retrying the command.",
 	),
 	command_not_found: none(
 		"Install the program named in message, then run the command again.",
