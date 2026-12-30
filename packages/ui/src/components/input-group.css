@@ -50,14 +50,14 @@
 					)
 			)
 	) {
-		border-color: var(--senly-color-border-strong, #82828a);
+		border-color: var(--senly-color-ring, #c94600);
 	}
 }
 
 :where(.senly-input-group:has(> .senly-input-group__control:focus-visible)) {
 	border-color: var(--senly-color-ring, #c94600);
-	outline: 1px solid var(--senly-color-ring, #c94600);
-	outline-offset: -2px;
+	outline: var(--senly-focus-width, 2px) solid var(--senly-color-ring, #c94600);
+	outline-offset: var(--senly-focus-offset, 2px);
 	transition-property: color;
 }
 

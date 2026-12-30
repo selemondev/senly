@@ -19,6 +19,7 @@
 	font-weight: 400;
 	line-height: 1;
 	letter-spacing: var(--senly-tracking, 0em);
+	text-align: start;
 	cursor: pointer;
 	transition-property: background-color, border-color;
 	transition-duration: var(--senly-duration-control, 150ms);
@@ -43,7 +44,7 @@
 				[aria-invalid="true"]
 			)
 	) {
-		border-color: var(--senly-color-border-strong, #82828a);
+		border-color: var(--senly-color-ring, #c94600);
 		background-color: var(--senly-color-card, #ffffff);
 	}
 }
@@ -54,8 +55,8 @@
 
 :where(.senly-select-trigger:focus-visible) {
 	border-color: var(--senly-color-ring, #c94600);
-	outline: 1px solid var(--senly-color-ring, #c94600);
-	outline-offset: -2px;
+	outline: var(--senly-focus-width, 2px) solid var(--senly-color-ring, #c94600);
+	outline-offset: var(--senly-focus-offset, 2px);
 	transition-property: background-color;
 }
 
@@ -102,6 +103,16 @@
 	line-height: var(--senly-leading-base, 1.125rem);
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+:where(.senly-select-trigger:has([data-slot="select-value"] > .senly-badge)) {
+	padding-inline-start: 0.3125rem;
+}
+
+:where(.senly-select-trigger [data-slot="select-value"]:has(> .senly-badge)) {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
 }
 
 :where(.senly-select-trigger + input[aria-hidden="true"][tabindex="-1"]) {
@@ -183,7 +194,10 @@
 }
 
 :where(.senly-select__item[data-highlighted]) {
-	background-color: var(--senly-color-accent, #f0f0f2);
+	background-color: var(
+		--senly-color-option-hover,
+		color-mix(in srgb, var(--senly-color-brand, #ff5800) 8%, transparent)
+	);
 }
 
 :where(.senly-select__item:focus-visible) {
@@ -208,15 +222,30 @@
 
 :where(.senly-select__item-indicator) {
 	position: absolute;
-	left: 0.5rem;
+	inset-inline-start: 0.5rem;
 	display: inline-flex;
 	align-items: center;
-	color: var(--senly-color-foreground, #131316);
+	color: var(--senly-color-brand-emphasis, #c64500);
 }
 
 :where(.senly-select__item-indicator svg) {
 	width: var(--senly-icon-size-md, 1rem);
 	height: var(--senly-icon-size-md, 1rem);
+}
+
+:where(
+	.senly-select:has(.senly-select__item .senly-badge) .senly-select__item
+) {
+	justify-content: flex-start;
+	padding-inline: 0.25rem 1.75rem;
+}
+
+:where(
+	.senly-select:has(.senly-select__item .senly-badge)
+		.senly-select__item-indicator
+) {
+	inset-inline-start: auto;
+	inset-inline-end: 0.5rem;
 }
 
 :where(.senly-select__label) {

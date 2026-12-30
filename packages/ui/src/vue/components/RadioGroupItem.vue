@@ -6,7 +6,6 @@ import { computed, useTemplateRef } from "vue";
 import {
 	cancelLabelActivation,
 	forwardChange,
-	HIDDEN_INPUT_STYLE,
 	useChoiceLabel,
 } from "./choice-input";
 
@@ -51,12 +50,10 @@ function onSpace(event: KeyboardEvent) {
 		<input
 			ref="input"
 			type="radio"
-			tabindex="-1"
-			aria-hidden="true"
+			hidden
 			:id="id"
 			:checked="checked"
 			:disabled="disabled || undefined"
-			:style="HIDDEN_INPUT_STYLE"
 			@change="forwardChange"
 		/>
 	</RadioGroupItem>

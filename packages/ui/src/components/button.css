@@ -84,7 +84,10 @@
 }
 
 :where(.senly-button--outline[aria-expanded="true"]) {
-	background-color: var(--senly-color-muted, #f0f0f2);
+	background-color: var(
+		--senly-color-option-hover,
+		color-mix(in srgb, var(--senly-color-brand, #ff5800) 8%, transparent)
+	);
 }
 
 :where(.senly-button--secondary) {
@@ -97,7 +100,10 @@
 }
 
 :where(.senly-button--ghost[aria-expanded="true"]) {
-	background-color: var(--senly-color-muted, #f0f0f2);
+	background-color: var(
+		--senly-color-option-hover,
+		color-mix(in srgb, var(--senly-color-brand, #ff5800) 8%, transparent)
+	);
 }
 
 :where(.senly-button--destructive) {
@@ -124,7 +130,10 @@
 		.senly-button--outline:hover:not(:disabled, [data-disabled]),
 		.senly-button--ghost:hover:not(:disabled, [data-disabled])
 	) {
-		background-color: var(--senly-color-muted, #f0f0f2);
+		background-color: var(
+			--senly-color-option-hover,
+			color-mix(in srgb, var(--senly-color-brand, #ff5800) 8%, transparent)
+		);
 	}
 
 	:where(.senly-button--secondary:hover:not(:disabled, [data-disabled])) {

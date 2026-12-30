@@ -33,16 +33,7 @@
 
 @media (hover: hover) and (pointer: fine) {
 	:where(.senly-date-picker:hover:not(:disabled)) {
-		border-color: color-mix(
-			in srgb,
-			var(--senly-color-foreground, #131316) 20%,
-			transparent
-		);
-		background-color: color-mix(
-			in srgb,
-			var(--senly-color-card, #ffffff) 96%,
-			var(--senly-color-muted, #f0f0f2)
-		);
+		border-color: var(--senly-color-ring, #c94600);
 	}
 }
 
@@ -56,8 +47,8 @@
 
 :where(.senly-date-picker:focus-visible) {
 	border-color: var(--senly-color-ring, #c94600);
-	outline: 1px solid var(--senly-color-ring, #c94600);
-	outline-offset: -2px;
+	outline: var(--senly-focus-width, 2px) solid var(--senly-color-ring, #c94600);
+	outline-offset: var(--senly-focus-offset, 2px);
 	transition-property: color;
 }
 

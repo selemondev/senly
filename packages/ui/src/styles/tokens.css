@@ -11,6 +11,11 @@
 	--senly-color-popover: #ffffff;
 	--senly-color-popover-foreground: #131316;
 	--senly-color-brand: #ff5800;
+	--senly-color-option-hover: color-mix(
+		in srgb,
+		var(--senly-color-brand) 8%,
+		transparent
+	);
 	--senly-color-brand-emphasis: #c64500;
 	--senly-color-primary: #d14800;
 	--senly-color-primary-foreground: #ffffff;
@@ -45,6 +50,9 @@
 	--senly-color-border-strong: #82828a;
 	--senly-color-ring: #c94600;
 	--senly-color-disabled-foreground: #9a9aa5;
+
+	--senly-focus-width: 2px;
+	--senly-focus-offset: 2px;
 
 	--senly-radius-small: 0.25rem;
 	--senly-radius-control: 0.375rem;
@@ -121,6 +129,11 @@
 	--senly-color-popover: #212126;
 	--senly-color-popover-foreground: #f6f6f7;
 	--senly-color-brand: #ff6a1a;
+	--senly-color-option-hover: color-mix(
+		in srgb,
+		var(--senly-color-brand) 14%,
+		transparent
+	);
 	--senly-color-brand-emphasis: #ff5800;
 	--senly-color-primary: #d14800;
 	--senly-color-primary-foreground: #ffffff;
