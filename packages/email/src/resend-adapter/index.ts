@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { Resend } from "resend";
 import type {
 	CreateEmailOptions,
@@ -49,24 +51,28 @@ export interface ResendAdapterOptions extends EmailAdapterOptions {
 export const resendAdapter = (options: ResendAdapterOptions): EmailAdapter => {
 	validateEmailAdapterOptions("Resend", options);
 	validateEmailField("Resend", "apiKey", options.apiKey);
-	const client = options.client ?? new Resend(options.apiKey);
+	const { apiKey, from } = options;
+	const replyTo = options.replyTo ?? options.brand?.supportEmail;
+	const client = options.client ?? new Resend(apiKey);
 
 	return {
 		provider: "resend",
 		supportsIdempotency: true,
+		deliveryScope: createHash("sha256")
+			.update(JSON.stringify([apiKey, from, replyTo]))
+			.digest("hex"),
 		brand: options.brand,
 		async send(message): Promise<SendResult> {
 			try {
 				const params = normalizeSendParams("Resend", message);
 				const { data, error } = await client.emails.send(
 					{
-						from: options.from,
+						from,
 						to: params.to,
 						subject: params.subject,
 						html: params.html,
 						text: params.text,
-						replyTo:
-							params.replyTo ?? options.replyTo ?? options.brand?.supportEmail,
+						replyTo: params.replyTo ?? replyTo,
 						cc: params.cc,
 						bcc: params.bcc,
 					},

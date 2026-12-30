@@ -31,6 +31,7 @@
     "src/postmark-adapter",
     "src/resend-adapter",
     "src/sendgrid-adapter",
+    "src/sendy-adapter",
     "LICENSE"
   ],
   "type": "module",
@@ -102,6 +103,15 @@
       "import": "./dist/sendgrid-adapter/index.js",
       "default": "./dist/sendgrid-adapter/index.js"
     },
+    "./sendy-adapter": {
+      "dev-source": {
+        "types": "./src/sendy-adapter/index.ts",
+        "default": "./dist/sendy-adapter/index.js"
+      },
+      "types": "./dist/sendy-adapter/index.d.ts",
+      "import": "./dist/sendy-adapter/index.js",
+      "default": "./dist/sendy-adapter/index.js"
+    },
     "./package.json": "./package.json"
   },
   "publishConfig": {
@@ -110,7 +120,7 @@
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
-    "build:js": "bun build ./src/index.ts ./src/aws-ses-adapter/index.ts ./src/mailersend-adapter/index.ts ./src/nodemailer-adapter/index.ts ./src/postmark-adapter/index.ts ./src/resend-adapter/index.ts ./src/sendgrid-adapter/index.ts --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external",
+    "build:js": "bun build ./src/index.ts ./src/aws-ses-adapter/index.ts ./src/mailersend-adapter/index.ts ./src/nodemailer-adapter/index.ts ./src/postmark-adapter/index.ts ./src/resend-adapter/index.ts ./src/sendgrid-adapter/index.ts ./src/sendy-adapter/index.ts --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "lint": "oxlint .",
     "check:fast": "bun check --no-script --incremental --project tsconfig.json",
