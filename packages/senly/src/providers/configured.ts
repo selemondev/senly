@@ -394,6 +394,14 @@ function reportFor(
 	};
 }
 
+export function runtimePaymentProviders(input: ConfiguredProviders) {
+	return Object.fromEntries(
+		Object.entries(input.providers).filter(
+			([, provider]) => !provider.testClockOnly,
+		),
+	);
+}
+
 export async function connectProviders(
 	input: ConfiguredProviders,
 	context: {
@@ -409,11 +417,7 @@ export async function connectProviders(
 	},
 ) {
 	const { mode } = input;
-	const providers = Object.fromEntries(
-		Object.entries(input.providers).filter(
-			([, provider]) => !provider.testClockOnly,
-		),
-	);
+	const providers = runtimePaymentProviders(input);
 	const { baseURL, store, running } = context;
 	const nonempty =
 		Object.keys(providers).length > 0 || input.transfers.length > 0;

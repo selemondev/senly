@@ -17,6 +17,7 @@ import {
 	CONNECT_HEADER,
 	callbackKey,
 	fromBase64,
+	isStudioRequest,
 	MAX_QUEUED_CALLBACKS,
 	NOTICE_BATCH,
 	NOTICE_LIMIT,
@@ -25,6 +26,7 @@ import {
 	RETENTION_MS,
 	readConnect,
 	signFrame,
+	studioRequestHeaders,
 	toBase64,
 	VALIDATION_TIMEOUT_MS,
 	WEBSOCKET_OPEN_TIMEOUT_MS,
@@ -71,7 +73,8 @@ type RelayNamespace = {
 export type RelayEnv = {
 	RELAY: RelayNamespace;
 	CALLBACKS: string;
-	EXPOSE?: "callbacks" | "app";
+	EXPOSE?: "callbacks" | "app" | "studio";
+	SENLY_RELAY_HOSTNAME?: string;
 	RELAY_KEY: string;
 	RETENTION_MS?: string;
 	MAX_QUEUED?: string;
@@ -174,7 +177,10 @@ export class SenlyRelay {
 		private readonly env: RelayEnv,
 	) {
 		// SAFETY: provisionRelay validates the policies before serializing the Worker binding.
-		const callbacks = JSON.parse(env.CALLBACKS) as RelayCallback[];
+		const callbacks =
+			env.EXPOSE === "studio"
+				? []
+				: (JSON.parse(env.CALLBACKS) as RelayCallback[]);
 		this.callbacks = new Map(
 			callbacks.map((callback) => [callbackKey(callback), callback]),
 		);
@@ -183,6 +189,9 @@ export class SenlyRelay {
 			sql.exec(
 				"CREATE TABLE IF NOT EXISTS outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, at INTEGER NOT NULL, stored INTEGER NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL)",
 			);
+			sql.exec("CREATE INDEX IF NOT EXISTS outbox_id ON outbox(id)");
+			sql.exec("CREATE INDEX IF NOT EXISTS outbox_stored ON outbox(stored)");
+			sql.exec("CREATE INDEX IF NOT EXISTS outbox_kind ON outbox(kind)");
 			sql.exec(
 				"CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL)",
 			);
@@ -195,6 +204,24 @@ export class SenlyRelay {
 	async fetch(request: Request): Promise<Response> {
 		const url = new URL(request.url);
 		if (url.pathname === RELAY_PATH) return this.accept(request);
+		if (this.env.EXPOSE === "studio") {
+			const target = url.pathname + url.search;
+			if (
+				request.headers.has("upgrade") ||
+				!isStudioRequest(request.method, target)
+			)
+				return new Response("Not found.", { status: 404 });
+			return (
+				(await this.forward({
+					method: request.method,
+					target,
+					headers: studioRequestHeaders(target, pairs(request.headers)),
+					ip: null,
+					body: request.body,
+					signal: request.signal,
+				})) ?? unavailable()
+			);
+		}
 		if (isTestClockPath(url.pathname)) {
 			return new Response("Not found.", { status: 404 });
 		}
@@ -251,6 +278,10 @@ export class SenlyRelay {
 
 	private send(socket: WebSocket, frame: RelayToApp): void {
 		socket.send(signFrame(this.env.RELAY_KEY, frame));
+	}
+
+	private caughtUp(app: WebSocket): boolean {
+		return this.readMeta("caught_up") === this.generation(app);
 	}
 
 	private accept(request: Request): Response {
@@ -399,7 +430,8 @@ export class SenlyRelay {
 			at,
 			JSON.stringify(payload),
 		);
-		if (app) this.send(app, { t: "cb", id, at, replay: false, ...payload });
+		if (app && this.caughtUp(app))
+			this.send(app, { t: "cb", id, at, replay: false, ...payload });
 		await this.scheduleExpiry();
 		return new Response(relay.responseBody, {
 			headers: { "content-type": relay.contentType ?? "application/json" },
@@ -457,10 +489,10 @@ export class SenlyRelay {
 			);
 		}
 		sql.exec(
-			"DELETE FROM outbox WHERE kind = 'nt' AND seq NOT IN (SELECT seq FROM outbox WHERE kind = 'nt' ORDER BY seq DESC LIMIT ?)",
-			NOTICE_LIMIT,
+			"DELETE FROM outbox WHERE kind = 'nt' AND seq < (SELECT seq FROM outbox WHERE kind = 'nt' ORDER BY seq DESC LIMIT 1 OFFSET ?)",
+			NOTICE_LIMIT - 1,
 		);
-		if (!app) return;
+		if (!app || !this.caughtUp(app)) return;
 		notices.forEach((notice, index) => {
 			this.send(app, {
 				t: "nt",
@@ -516,9 +548,8 @@ export class SenlyRelay {
 		}
 		const rows = sql
 			.exec(
-				"SELECT seq, id, at, kind, payload FROM outbox WHERE seq > ? AND seq <= ? ORDER BY seq LIMIT ?",
+				"SELECT seq, id, at, kind, payload FROM outbox WHERE seq > ? ORDER BY seq LIMIT ?",
 				after,
-				through,
 				REPLAY_BATCH,
 			)
 			.toArray();
@@ -533,7 +564,11 @@ export class SenlyRelay {
 				)
 					continue;
 			}
-			const base = { id: String(row.id), at: Number(row.at), replay: true };
+			const base = {
+				id: String(row.id),
+				at: Number(row.at),
+				replay: Number(row.seq) <= through,
+			};
 			this.send(
 				app,
 				row.kind === "cb"
@@ -541,8 +576,11 @@ export class SenlyRelay {
 					: { t: "nt", ...base, ...payload },
 			);
 		}
-		const last = Number(rows.at(-1)?.seq);
-		if (last < through) this.send(app, { t: "next", after: last, through });
+		if (rows.length === REPLAY_BATCH) {
+			this.send(app, { t: "next", after: Number(rows.at(-1)?.seq), through });
+		} else {
+			this.writeMeta("caught_up", this.generation(app));
+		}
 	}
 
 	private async proxy(
@@ -937,6 +975,8 @@ export class SenlyRelay {
 export default {
 	fetch(request: Request, env: RelayEnv): Promise<Response> {
 		const { hostname } = new URL(request.url);
+		if (env.SENLY_RELAY_HOSTNAME && hostname !== env.SENLY_RELAY_HOSTNAME)
+			return Promise.resolve(new Response("Not found.", { status: 404 }));
 		const stub = env.RELAY.get(env.RELAY.idFromName(hostname));
 		return stub.fetch(request);
 	},

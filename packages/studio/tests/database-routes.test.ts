@@ -264,6 +264,7 @@ const boot = async (
 	const token = generatePairingToken();
 	const server = await bootOnFreePort((port) =>
 		startStudioConnector({
+			hostedOrigin: "https://studio.acme.test",
 			port,
 			token,
 			handshake: buildHandshake({
@@ -318,13 +319,13 @@ describe("studio database routes", () => {
 		const response = await fetch(`${served.url}${DATABASE_LANE_BASE}/schema`, {
 			headers: {
 				"x-studio-token": served.token,
-				origin: "https://studio.senly.dev",
+				origin: "https://studio.acme.test",
 			},
 		});
 
 		expect(response.status).toBe(200);
 		expect(response.headers.get("access-control-allow-origin")).toBe(
-			"https://studio.senly.dev",
+			"https://studio.acme.test",
 		);
 		const snapshot = await response.json();
 		expect(snapshot).toEqual(SNAPSHOT);
@@ -607,12 +608,12 @@ describe("studio sql console routes", () => {
 		const response = await post(
 			"/query",
 			{ sql: "select 1 as n;\nselect 2 as n", runId: "run-abcdef12" },
-			{ headers: { origin: "https://studio.senly.dev" } },
+			{ headers: { origin: "https://studio.acme.test" } },
 		);
 
 		expect(response.status).toBe(200);
 		expect(response.headers.get("access-control-allow-origin")).toBe(
-			"https://studio.senly.dev",
+			"https://studio.acme.test",
 		);
 		const body = queryResultSchema.parse(await response.json());
 		expect(body.statements).toHaveLength(2);

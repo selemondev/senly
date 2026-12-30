@@ -212,7 +212,7 @@ const options = {
 	},
 	tunnel: {
 		type: "boolean",
-		summary: "Add the dev tunnel for payment callbacks",
+		summary: "Add Cloudflare for Studio and HTTPS payment callbacks",
 	},
 	git: {
 		type: "boolean",
@@ -993,8 +993,7 @@ export default defineCommand({
 		if (ask && !tunnel && !skipTunnel) {
 			tunnel = await prompts.confirm({
 				option: "--tunnel",
-				message:
-					"Add the dev tunnel? It gives payment callbacks a public URL to this machine.",
+				message: "Add Cloudflare for Studio and HTTPS payment callbacks?",
 				initialValue: false,
 			});
 		}

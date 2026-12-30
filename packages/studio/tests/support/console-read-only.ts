@@ -10,6 +10,7 @@ export const verifyConsoleReadOnly = async (
 	table: "app_notes" | "notes",
 ) => {
 	const { database } = createStudioLanes({
+		environment: "development",
 		instance: { options: { database: pool } },
 		apiVersion: "2026-11-26",
 		source: "fixture",

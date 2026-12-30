@@ -30,6 +30,47 @@ export function callbackKey({ kind, path }: RelayCallback) {
 	return (kind === "return" ? "GET " : "POST ") + path;
 }
 
+const studioMethods = new Set([
+	"GET",
+	"HEAD",
+	"POST",
+	"PUT",
+	"PATCH",
+	"DELETE",
+]);
+const studioHeaders = new Set([
+	"content-type",
+	"accept",
+	"idempotency-key",
+	"last-event-id",
+	"senly-version",
+]);
+
+export function isStudioRequest(method: string, target: string) {
+	if (!studioMethods.has(method) || !target.startsWith("/api/studio/"))
+		return false;
+	const path = target.split("?")[0];
+	if (!path || path.includes("\\") || /%2f|%5c/i.test(path)) return false;
+	const parsed = new URL(target, "http://127.0.0.1");
+	return parsed.pathname + parsed.search === target;
+}
+
+export function studioRequestHeaders(
+	target: string,
+	headers: HeaderPairs,
+): HeaderPairs {
+	const reference = target.split("?")[0] === "/api/studio/reference/proxy";
+	return headers.filter(([key]) => {
+		const name = key.toLowerCase();
+		return (
+			studioHeaders.has(name) ||
+			(reference &&
+				name !== CONNECT_HEADER &&
+				(name === "authorization" || name.startsWith("x-senly-")))
+		);
+	});
+}
+
 export type NoticeEvent =
 	| "callback.queued"
 	| "callback.refused"

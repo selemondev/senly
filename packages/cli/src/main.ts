@@ -21,6 +21,11 @@ export const main = defineCommand({
 			group: "Set up",
 			load: () => import("./commands/upgrade").then((m) => m.default),
 		},
+		cloudflare: {
+			summary: "Deploy Studio and payment callbacks to Cloudflare",
+			group: "Set up",
+			load: () => import("./commands/cloudflare").then((m) => m.default),
+		},
 		studio: {
 			summary: "Open Studio on the billing file",
 			group: "Set up",

@@ -1,7 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 
-export const HOSTED_STUDIO_ORIGIN = "https://studio.senly.dev";
-
 export const generatePairingToken = (): string =>
 	randomBytes(32).toString("base64url");
 
@@ -25,9 +23,10 @@ export const studioUrl = (host: string, port: number): string => {
 export const studioOriginAllowlist = (
 	port: number,
 	host: string = DEFAULT_STUDIO_HOST,
+	hostedOrigin?: string,
 ): string[] => {
 	const origins = [
-		HOSTED_STUDIO_ORIGIN,
+		...(hostedOrigin ? [hostedOrigin] : []),
 		`http://127.0.0.1:${port}`,
 		`http://localhost:${port}`,
 	];

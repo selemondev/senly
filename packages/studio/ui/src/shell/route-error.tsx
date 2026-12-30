@@ -6,6 +6,7 @@ import type { ReactElement } from "react";
 import { CommandHint } from "../components/command-hint";
 import { CONNECTOR_COPY } from "../lib/domain-errors";
 import { STUDIO_RUNNERS } from "../lib/package-manager";
+import { usesCloudflareAccess } from "../lib/pairing";
 import { failedImport } from "../lib/route-chunks";
 import { ConnectionContext } from "./connection";
 import { STUDIO_ARGS } from "./connection-states";
@@ -71,6 +72,7 @@ const ChunkError = ({ failure }: { failure: string }): ReactElement | null => {
 	}
 
 	if (
+		!usesCloudflareAccess() &&
 		connection !== null &&
 		new URL(connection.client.target).port === window.location.port
 	) {

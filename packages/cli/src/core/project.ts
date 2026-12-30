@@ -78,6 +78,13 @@ export const ENV_FILES = [
 	".env.development.local",
 ];
 
+const PRODUCTION_ENV_FILES = [
+	".env",
+	".env.local",
+	".env.production",
+	".env.production.local",
+];
+
 export const exists = async (
 	path: string,
 	kind?: "file" | "dir",
@@ -216,9 +223,10 @@ export interface EnvEntry {
 
 export const readEnvEntries = async (
 	cwd: string,
+	production = false,
 ): Promise<Record<string, EnvEntry>> => {
 	const entries: Record<string, EnvEntry> = {};
-	for (const file of ENV_FILES) {
+	for (const file of production ? PRODUCTION_ENV_FILES : ENV_FILES) {
 		const text = await readText(join(cwd, file));
 		if (text === null) continue;
 		for (const [key, value] of Object.entries(parseEnv(text))) {
@@ -312,7 +320,9 @@ export const decryptEnvEntries = (
 	const present = new Set(Object.values(entries).map((entry) => entry.file));
 	const decrypted = decryptWithDotenvx(
 		cwd,
-		ENV_FILES.filter((file) => present.has(file)),
+		[...new Set([...ENV_FILES, ...PRODUCTION_ENV_FILES])].filter((file) =>
+			present.has(file),
+		),
 	);
 	const missing: [string, EnvEntry][] = [];
 	for (const [key, entry] of pending) {

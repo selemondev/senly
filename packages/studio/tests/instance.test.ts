@@ -43,6 +43,25 @@ describe("resolveInstance", () => {
 		expect(env.SENLY_STUDIO).toBe("1");
 	}, 30_000);
 
+	it("prefers billing and then the default when a module exports multiple instances", async () => {
+		const cwd = await makeDir();
+		const source = `const make=(appName)=>({options:{appName,database:{}},handler:()=>{}});
+		export const alpha=make("other");
+		export default make("default");`;
+		await writeFile(join(cwd, "app.ts"), source);
+		await writeFile(
+			join(cwd, "billing.ts"),
+			source + 'export const billing=make("billing");',
+		);
+		expect(
+			(await resolveInstance({ cwd, env: {} })).instance.options.appName,
+		).toBe("billing");
+		expect(
+			(await resolveInstance({ cwd, env: {}, instancePath: "app.ts" })).instance
+				.options.appName,
+		).toBe("default");
+	});
+
 	it("finds an instance among named exports", async () => {
 		const dir = await makeDir();
 		const path = join(dir, "app.ts");

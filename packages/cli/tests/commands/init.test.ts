@@ -1188,7 +1188,7 @@ describe("init", () => {
 
 			expect(result.code).toBe(0);
 			expect(asked.map((question) => question.message)).toEqual([
-				"Add the dev tunnel? It gives payment callbacks a public URL to this machine.",
+				"Add Cloudflare for Studio and HTTPS payment callbacks?",
 				"Review setup",
 				expect.stringMatching(/^Write \d+ files\?$/),
 			]);

@@ -7,6 +7,7 @@ import type {
 import { CloudflarePermissionError } from "@/core/plugins/tunnel/cloudflare";
 import {
 	deriveRelayKey,
+	deriveStudioRelayKey,
 	provisionRelay,
 	relayHash,
 } from "@/core/plugins/tunnel/reconcile";
@@ -171,6 +172,35 @@ describe("provisionRelay", () => {
 		expect(rekeyed.calls).toContain("upload");
 	});
 
+	it("keeps deployment credentials out of the connector and rotates independently", async () => {
+		const first = fakeClient();
+		const relayKey = deriveRelayKey("connector-only");
+		const deployed = await provisionRelay({
+			client: first.client,
+			config: { ...config, relayKey },
+			callbacks,
+		});
+		expect(deployed.relayKey).toBe(relayKey);
+		expect(first.uploads[0]?.bindings).toContainEqual({
+			type: "secret_text",
+			name: "RELAY_KEY",
+			text: relayKey,
+		});
+		const again = fakeClient({ deployedHash: first.uploads[0]?.hash });
+		const renewed = await provisionRelay({
+			client: again.client,
+			config: { ...config, apiToken: "rotated", relayKey },
+			callbacks,
+		});
+		expect(renewed.uploaded).toBe(false);
+		const replaced = await provisionRelay({
+			client: again.client,
+			config: { ...config, relayKey: deriveRelayKey("new-key") },
+			callbacks,
+		});
+		expect(replaced.uploaded).toBe(true);
+	});
+
 	it("stops before any change when the token cannot write Workers Scripts", async () => {
 		const { client, calls } = fakeClient({
 			probe: async () => {
@@ -186,6 +216,36 @@ describe("provisionRelay", () => {
 });
 
 describe("relay values", () => {
+	it("isolates Studio credentials by hostname, owner and project while accepting equivalent addresses", () => {
+		const source = {
+			hostname: "studio.example.com",
+			owner: "owner@example.com",
+			appName: "Store",
+			key: Buffer.alloc(32, 7).toString("base64url"),
+		};
+		const key = deriveStudioRelayKey(source);
+		expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
+		expect(key).not.toBe(source.key);
+		expect(
+			deriveStudioRelayKey({
+				...source,
+				hostname: "STUDIO.Example.com",
+				owner: " Owner@Example.com ",
+			}),
+		).toBe(key);
+		for (const change of [
+			{ hostname: "other.example.com" },
+			{ owner: "other@example.com" },
+			{ appName: "Other" },
+			{ key: Buffer.alloc(32, 8).toString("base64url") },
+		]) {
+			expect(deriveStudioRelayKey({ ...source, ...change })).not.toBe(key);
+		}
+		expect(() => deriveStudioRelayKey({ ...source, key: "invalid" })).toThrow(
+			"32 random bytes",
+		);
+	});
+
 	it.each(
 		[
 			[policy, policy],
@@ -214,6 +274,7 @@ describe("relay values", () => {
 		const base = {
 			source: "s",
 			callbacks,
+			hostname: "pay.example.com",
 			key: "k",
 		};
 		const hash = relayHash(base);
@@ -239,7 +300,9 @@ describe("relay values", () => {
 				],
 			}),
 		).not.toBe(hash);
-		expect(relayHash({ ...base, expose: "app" })).not.toBe(hash);
+		expect(relayHash({ ...base, hostname: "other.example.com" })).not.toBe(
+			hash,
+		);
 		expect(relayHash({ ...base, key: "j" })).not.toBe(hash);
 	});
 });

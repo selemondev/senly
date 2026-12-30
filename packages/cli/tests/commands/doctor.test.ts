@@ -1672,6 +1672,35 @@ describe("doctor", () => {
 		expect(check.message).toContain("SENLY_TUNNEL_CLOUDFLARE_TOKEN");
 	});
 
+	it("accepts a Studio-only hostname without callback deployment credentials", async () => {
+		await billing(
+			`{ plugins: [{ id: "tunnel", cloudflare:{studio:{hostname:"studio.example.com"}} }] }`,
+		);
+		expect(byId(await runChecks({ cwd: dir }), "tunnel")).toMatchObject({
+			status: "pass",
+			message: expect.stringContaining("Only Studio"),
+		});
+	});
+
+	it("checks a shared Worker connection without asking for standalone tunnel permissions", async () => {
+		await billing(
+			`{ plugins: [{ id: "tunnel", cloudflare: { studio: {hostname: "studio.acme.dev"}, callbacks: {hostname: "studio.acme.dev"} } }] }`,
+		);
+		await put(".env", "SENLY_TUNNEL_CLOUDFLARE_TOKEN=tok\n");
+		const check = byId(
+			await runChecks({
+				cwd: dir,
+				deps: {
+					checkTunnelPermission: async () => {
+						throw new Error("Unexpected permission request");
+					},
+				},
+			}),
+			"tunnel",
+		);
+		expect(check.message).toContain("share a Cloudflare Worker");
+	});
+
 	describe("Workers Scripts permission", () => {
 		const withKeys = async () => {
 			await billing(`{ plugins: [{ id: "tunnel" }] }`);

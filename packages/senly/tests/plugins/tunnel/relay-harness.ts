@@ -9,6 +9,7 @@ import { WebSocketServer } from "ws";
 import { realClock } from "@/core/context/clock";
 import type { Relay, RelayNotice } from "@/core/plugins/tunnel/client";
 import { startRelay } from "@/core/plugins/tunnel/client";
+import { RELAY_COMPATIBILITY } from "@/core/plugins/tunnel/cloudflare";
 import { deriveRelayKey } from "@/core/plugins/tunnel/reconcile";
 import { RELAY_WORKER_SOURCE } from "@/core/plugins/tunnel/relay-worker.generated";
 import {
@@ -82,7 +83,7 @@ export const connectHeaders = (
 
 type WorkerBindings = {
 	CALLBACKS: string;
-	EXPOSE?: "app" | "callbacks";
+	EXPOSE?: "app" | "callbacks" | "studio";
 	RELAY_KEY: string;
 	RETENTION_MS?: string;
 	MAX_QUEUED?: string;
@@ -92,7 +93,7 @@ export const startWorker = async (
 	options: {
 		retentionMs?: number;
 		maxQueued?: number;
-		expose?: "app" | "callbacks";
+		expose?: "app" | "callbacks" | "studio";
 		callbacks?: readonly RelayCallback[];
 	} = {},
 ): Promise<RelayWorker> => {
@@ -111,8 +112,8 @@ export const startWorker = async (
 		modules: [
 			{ type: "ESModule", path: "worker.js", contents: RELAY_WORKER_SOURCE },
 		],
-		compatibilityDate: "2025-09-01",
-		compatibilityFlags: ["nodejs_compat"],
+		compatibilityDate: RELAY_COMPATIBILITY.date,
+		compatibilityFlags: [...RELAY_COMPATIBILITY.flags],
 		durableObjects: { RELAY: { className: "SenlyRelay", useSQLite: true } },
 		bindings,
 	});

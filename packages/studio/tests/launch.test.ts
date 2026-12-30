@@ -169,7 +169,7 @@ describe("launchStudio", () => {
 			expect(process.env.SENLY_STUDIO).toBe("1");
 			expect(session.handshake.appName).toBe("launch-test");
 			expect(
-				session.pairingUrl.startsWith("https://studio.senly.dev/#token="),
+				session.pairingUrl.startsWith("http://127.0.0.1:24983/#token="),
 			).toBe(true);
 			const token = new URLSearchParams(
 				session.pairingUrl.slice(session.pairingUrl.indexOf("#") + 1),
@@ -182,7 +182,7 @@ describe("launchStudio", () => {
 			const envelope = (await served.json()) as { appName?: string };
 			expect(envelope.appName).toBe("launch-test");
 			expect(session.pairingUrl).toBe(
-				`https://studio.senly.dev/#token=${token}&port=24983`,
+				`http://127.0.0.1:24983/#token=${token}&port=24983`,
 			);
 			expect(openedUrls).toEqual([session.pairingUrl]);
 		} finally {
@@ -429,5 +429,213 @@ describe("launchStudio", () => {
 			caught instanceof Error &&
 				caught.message.includes(join(dir, "src/billing.ts")),
 		).toBe(true);
+	});
+});
+
+describe("merchant Studio", () => {
+	const key = Buffer.alloc(32, 42).toString("base64url");
+	const owner = "owner@shop.test";
+	const production = {
+		NODE_ENV: "production",
+		SENLY_CLOUDFLARE_STUDIO_RELAY_KEY: key,
+	};
+	const priorStudioEnv = process.env.SENLY_STUDIO;
+	afterEach(() => {
+		if (priorStudioEnv === undefined) delete process.env.SENLY_STUDIO;
+		else process.env.SENLY_STUDIO = priorStudioEnv;
+	});
+	const project = async (email?: string) => {
+		const cwd = await makeDir();
+		const plugin = {
+			id: "tunnel",
+			cloudflare: { studio: { hostname: "studio.shop.test", owner: email } },
+		};
+		await writeFile(
+			join(cwd, "app.ts"),
+			`export const billing = { options: {version:"2026-11-26", database:{}, plugins:[${JSON.stringify(plugin)}]}, handler:()=>{} };`,
+		);
+		return {
+			cwd,
+			pickPort: async () => 0,
+			openBrowser: async () => {
+				throw new Error("The browser cannot open in production.");
+			},
+			recordLaunch: async () => {},
+		};
+	};
+
+	it("pairs a merchant development origin without accepting other origins", async () => {
+		const session = await launchStudio({
+			...(await project()),
+			env: { NODE_ENV: "development" },
+			flags: parseStudioFlags(["app.ts", "--no-open"]),
+			pickPort: async () => 24992,
+		});
+		try {
+			const url = new URL(session.pairingUrl);
+			expect(url.origin).toEqual("https://studio.shop.test");
+			const token = new URLSearchParams(url.hash.slice(1)).get("token") ?? "";
+			const request = (origin: string) =>
+				fetch(session.url + "/api/studio/handshake", {
+					headers: { "x-studio-token": token, origin },
+				});
+			expect((await request(url.origin)).status).toBe(200);
+			expect((await request("https://studio.other.test")).status).toBe(403);
+		} finally {
+			await session.stop();
+		}
+	});
+
+	it("keeps local pairing on loopback when the merchant configured a production hostname", async () => {
+		const input = await project(owner);
+		const session = await launchStudio({
+			...input,
+			env: { NODE_ENV: "development" },
+			flags: parseStudioFlags(["app.ts", "--local", "--no-open"]),
+			pickPort: async () => 24992,
+		});
+		try {
+			const link = new URL(session.pairingUrl);
+			expect(link.origin).toBe("http://127.0.0.1:24992");
+			const token = new URLSearchParams(link.hash.slice(1)).get("token") ?? "";
+			const response = await fetch(session.url + "/api/studio/handshake", {
+				headers: {
+					"x-studio-token": token,
+					origin: "https://studio.shop.test",
+				},
+			});
+			expect(response.status).toBe(403);
+		} finally {
+			await session.stop();
+		}
+		await expect(
+			launchStudio({
+				...input,
+				env: production,
+				flags: parseStudioFlags(["app.ts", "--local", "--production"]),
+			}),
+		).rejects.toThrow("--local");
+	});
+
+	it("refuses production without the owner, a separate relay key or the correct environment", async () => {
+		const flags = parseStudioFlags(["app.ts", "--production"]);
+		const input = await project(owner);
+		await expect(
+			launchStudio({ ...(await project()), env: production, flags }),
+		).rejects.toThrow("owner email");
+		await expect(
+			launchStudio({ ...input, env: { NODE_ENV: "production" }, flags }),
+		).rejects.toThrow("SENLY_CLOUDFLARE_STUDIO_RELAY_KEY");
+		await expect(
+			launchStudio({
+				...input,
+				env: { ...production, SENLY_TUNNEL_CLOUDFLARE_RELAY_KEY: key },
+				flags,
+			}),
+		).rejects.toThrow("separate");
+		await expect(
+			launchStudio({ ...input, env: { NODE_ENV: "dev" }, flags }),
+		).rejects.toThrow("NODE_ENV=production");
+		await expect(
+			launchStudio({
+				...input,
+				env: production,
+				flags: { ...flags, host: "0.0.0.0" },
+			}),
+		).rejects.toThrow("--host");
+	});
+
+	it("keeps the production token inside the relay and closes the private connector on shutdown", async () => {
+		let connector = "";
+		let credential = "";
+		let stopped = false;
+		const session = await launchStudio({
+			...(await project(owner)),
+			env: production,
+			flags: parseStudioFlags(["app.ts", "--production", "--read-only"]),
+			startRelay: ({ url, key: secret, origin, token }) => {
+				expect(url).toBe("https://studio.shop.test");
+				expect(secret).not.toBe(key);
+				expect(secret).not.toBe(token);
+				connector = origin;
+				credential = token;
+				return {
+					ready: Promise.resolve("connected"),
+					stop: async () => {
+						stopped = true;
+					},
+				};
+			},
+		});
+		const request = (token: string) =>
+			fetch(connector + "/api/studio/handshake", {
+				headers: { "x-studio-token": token },
+			});
+		try {
+			expect(session.pairingUrl).toBe("https://studio.shop.test");
+			expect(session.devPairingUrl).toBeUndefined();
+			expect(connector).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+			expect((await request("cloudflare-access")).status).toBe(401);
+			expect((await request(key)).status).toBe(401);
+			expect((await fetch(connector)).status).toBe(404);
+			const headers = { "x-studio-token": credential };
+			const proxy = await fetch(
+				connector + "/api/studio/reference/proxy?url=https%3A%2F%2Fshop.test",
+				{ headers },
+			);
+			expect(proxy.status).toBe(501);
+			expect(await (await request(credential)).json()).toMatchObject({
+				environment: "production",
+				readOnly: true,
+				testClocks: false,
+			});
+		} finally {
+			await session.stop();
+		}
+		expect(stopped).toBe(true);
+		await expect(request(credential)).rejects.toThrow();
+	});
+
+	it("binds production relay credentials to the selected owner", async () => {
+		const connect = async (email: string) => {
+			let credential = "";
+			const session = await launchStudio({
+				...(await project(email)),
+				env: production,
+				flags: parseStudioFlags(["app.ts", "--production"]),
+				startRelay: ({ key: secret }) => {
+					credential = secret;
+					return { ready: Promise.resolve("connected"), stop: async () => {} };
+				},
+			});
+			await session.stop();
+			return credential;
+		};
+		const first = await connect(owner);
+		expect(await connect(owner)).toBe(first);
+		expect(await connect("other@shop.test")).not.toBe(first);
+	});
+
+	it("shuts down the connector if the Worker cannot connect", async () => {
+		let connector = "";
+		let stopped = false;
+		await expect(
+			launchStudio({
+				...(await project(owner)),
+				env: production,
+				flags: parseStudioFlags(["app.ts", "--production"]),
+				startRelay: ({ origin }) => {
+					connector = origin;
+					return {
+						ready: Promise.reject(new Error("Worker offline")),
+						stop: async () => {
+							stopped = true;
+						},
+					};
+				},
+			}),
+		).rejects.toThrow("Worker offline");
+		expect(stopped).toBe(true);
+		await expect(fetch(connector)).rejects.toThrow();
 	});
 });
