@@ -4549,6 +4549,17 @@
           "summary": "Operator identifier recording the change (3-64 characters, not starting with studio:)"
         },
         {
+          "name": "registration",
+          "short": null,
+          "type": "string",
+          "hint": "<KEY>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Provider registration key when several registrations use the same network"
+        },
+        {
           "name": "runtime",
           "short": null,
           "type": "string",

@@ -68,6 +68,7 @@ export type {
 export {
 	createProviderRegistry,
 	inspectProviderCallbacks,
+	providerAccountKeys,
 	providersByKey,
 } from "./registry";
 export type { TransferProvider } from "./stablecoins/transfer";

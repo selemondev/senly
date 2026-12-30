@@ -2,7 +2,7 @@ import { definePaymentMethod, definePaymentProvider } from "../index";
 import { connectAccount } from "./account";
 import { providerSettings, stripeEnv } from "./catalog";
 import { collection } from "./checkout";
-import { connect } from "./client";
+import { connect, stripePeer } from "./client";
 import { stripeErrors } from "./errors";
 import { currencies } from "./records";
 import { refunds } from "./refund";
@@ -26,7 +26,9 @@ export const stripe = definePaymentProvider({
 	id: providerSettings.id,
 	name: providerSettings.name,
 	version: 1,
+	receivingAccount: (config) => config.accountId,
 	config: stripeEnv,
+	peers: [stripePeer],
 	errors: stripeErrors,
 	requiresHttps: true,
 	methods: { card },
@@ -35,7 +37,6 @@ export const stripe = definePaymentProvider({
 		const connection = await connect(context);
 		const account = await connectAccount(connection);
 		return {
-			account: context.config.accountId,
 			collect: collection(connection, account.checkCharges),
 			refund: refunds(connection),
 			callbacks: callbacks(connection),

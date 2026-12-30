@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { relative, resolve } from "node:path";
 
 import {
@@ -6,8 +6,7 @@ import {
 	DEFAULT_VERSION,
 	isValidOperatorActor,
 } from "@senly/core";
-import { PROVIDER_CATALOG } from "@senly/provider/catalog";
-import type { CatalogNetwork } from "@senly/provider/transfer-contract";
+import type { ProviderRegistrations, ProviderMode } from "@senly/provider";
 import type { QueryFn } from "@senly/schema/engine";
 import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
@@ -25,44 +24,7 @@ import { cli, quote } from "../../core/runner";
 import { defineCommand, type Warning } from "../../framework/command";
 import { t } from "../../framework/schema";
 import { openDatabase, type Database, type SqlDialect } from "../database";
-
-export interface ResolvedCatalogNetwork {
-	readonly provider: string;
-	readonly providerName: string;
-	readonly networkId: string;
-	readonly slug: string;
-	readonly networkName: string;
-	readonly receivingAccountVariable: string;
-	readonly canonicalAccount?: (value: string) => string | null;
-	readonly validate: CatalogNetwork["validate"];
-}
-
-export const resolveCatalogNetworkBySlug = (
-	slug: string,
-): ResolvedCatalogNetwork | null => {
-	const needle = slug.trim().toLowerCase();
-	for (const entry of PROVIDER_CATALOG) {
-		for (const network of entry.networks) {
-			if (
-				network.receivingAccountVariable !== null &&
-				(network.slug.toLowerCase() === needle ||
-					network.id.toLowerCase() === needle)
-			) {
-				return {
-					provider: entry.adapterId,
-					providerName: entry.name,
-					networkId: network.id,
-					slug: network.slug,
-					networkName: network.name,
-					receivingAccountVariable: network.receivingAccountVariable,
-					canonicalAccount: network.canonicalAccount,
-					validate: network.validate,
-				};
-			}
-		}
-	}
-	return null;
-};
+import { resolveAccountNetwork } from "./account-network";
 
 const placeholder = (dialect: SqlDialect, index: number): string =>
 	dialect === "postgres" ? `$${index}` : "?";
@@ -93,6 +55,8 @@ export interface AcceptAccountDeps {
 		readonly shownConfig: string;
 		readonly warnings: Warning[];
 		readonly baseURL: string | null;
+		readonly providers?: ProviderRegistrations;
+		readonly mode?: ProviderMode;
 	}>;
 	readonly env?: () => Readonly<Record<string, string | undefined>>;
 	readonly now?: () => Date;
@@ -138,18 +102,43 @@ const validateActorOption = (
 const readPinnedAccount = async (
 	query: QueryFn,
 	dialect: SqlDialect,
-	provider: string,
-	network: string,
-): Promise<string | null> => {
-	const result = await query(
-		`select account from provider_network_accounts where provider = ${placeholder(dialect, 1)} and network = ${placeholder(dialect, 2)}`,
-		[provider, network],
+	target: ReturnType<typeof resolveAccountNetwork>,
+	lock = false,
+) => {
+	const keys = target.pinKeys.map((_, index) =>
+		placeholder(dialect, index + 2),
 	);
-	const raw = result.rows[0]?.account;
-	return raw === undefined || raw === null ? null : String(raw);
+	const { rows } = await query(
+		`select provider, network, account from provider_network_accounts where network = ${placeholder(dialect, 1)} and provider in (${keys.join(", ")})${lock ? " for update" : ""}`,
+		[target.networkId, ...target.pinKeys],
+	);
+	if (!target.registered && !rows.length)
+		throw new CliError({
+			reason: "invalid_config",
+			message: "Register the provider before pinning a new receiving account.",
+		});
+	const pins = target.pinKeys.filter((key) =>
+		rows.some((row) => row.provider === key),
+	);
+	if (!rows.length) pins.push(target.provider);
+	const previousAccount = rows.length ? String(rows[0]?.account) : null;
+	if (
+		(rows.length && rows.length !== pins.length) ||
+		rows.some(
+			(row) =>
+				row.network !== target.networkId || row.account !== previousAccount,
+		) ||
+		pins.some((key) => target.shared.has(key))
+	)
+		throw new CliError({
+			reason: "invalid_arguments",
+			message:
+				"The selected network has conflicting or shared account pins. Resolve the conflicting registrations before accepting the change.",
+		});
+	return { pins, previousAccount };
 };
 
-const writeAccountChangeTransaction = async (
+const writeAccountChange = async (
 	query: QueryFn,
 	dialect: SqlDialect,
 	input: {
@@ -189,93 +178,127 @@ const writeAccountChangeTransaction = async (
 		network: input.network,
 		slug: input.slug,
 	});
-	const idempotencyKey = `${EventsEnum.PROVIDER_ACCOUNT_CHANGED}:${objectId}:${input.newAccount}:${input.acceptedAt.getTime()}`;
+	const key = `${EventsEnum.PROVIDER_ACCOUNT_CHANGED}:${objectId}:${input.newAccount}:${input.acceptedAt.getTime()}`;
+	const idempotencyKey =
+		key.length <= 255 ? key : createHash("sha256").update(key).digest("hex");
 
+	const param = (index: number) => placeholder(dialect, index);
+	if (input.previousAccount === null)
+		await query(
+			`insert into provider_network_accounts (provider, network, account, accepted_at, accepted_by)
+				 values (${param(1)}, ${param(2)}, ${param(3)}, ${param(4)}, ${param(5)})`,
+			[input.provider, input.network, input.newAccount, ts, input.actor],
+		);
+	else
+		await query(
+			`update provider_network_accounts set account = ${param(1)}, accepted_at = ${param(2)}, accepted_by = ${param(3)}
+				 where provider = ${param(4)} and network = ${param(5)}`,
+			[input.newAccount, ts, input.actor, input.provider, input.network],
+		);
+	if (dialect === "postgres") {
+		await query(
+			`insert into events (id, type, data, object_type, object_id, api_version, idempotency_key, delivery_count, successful_deliveries, failed_deliveries, created_at)
+				 values ($1, $2, $3::jsonb, $4, $5, $6, $7, 0, 0, 0, $8)`,
+			[
+				eventId,
+				EventsEnum.PROVIDER_ACCOUNT_CHANGED,
+				eventData,
+				"provider_network_account",
+				objectId,
+				DEFAULT_VERSION,
+				idempotencyKey,
+				ts,
+			],
+		);
+		await query(
+			`insert into audit_logs (id, action, actor_type, actor_id, object_type, object_id, changes, api_version, metadata, created_at)
+				 values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10)`,
+			[
+				auditLogId,
+				AuditAction.UPDATE,
+				AuditActor.SYSTEM,
+				input.actor,
+				"provider_network_account",
+				objectId,
+				auditChanges,
+				DEFAULT_VERSION,
+				auditMetadata,
+				ts,
+			],
+		);
+	} else {
+		await query(
+			`insert into events (id, type, data, object_type, object_id, api_version, idempotency_key, delivery_count, successful_deliveries, failed_deliveries, created_at)
+				 values (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?)`,
+			[
+				eventId,
+				EventsEnum.PROVIDER_ACCOUNT_CHANGED,
+				eventData,
+				"provider_network_account",
+				objectId,
+				DEFAULT_VERSION,
+				idempotencyKey,
+				ts,
+			],
+		);
+		await query(
+			`insert into audit_logs (id, action, actor_type, actor_id, object_type, object_id, changes, api_version, metadata, created_at)
+				 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			[
+				auditLogId,
+				AuditAction.UPDATE,
+				AuditActor.SYSTEM,
+				input.actor,
+				"provider_network_account",
+				objectId,
+				auditChanges,
+				DEFAULT_VERSION,
+				auditMetadata,
+				ts,
+			],
+		);
+	}
+	return { eventId, auditLogId };
+};
+
+const rotateAccount = async (
+	query: QueryFn,
+	dialect: SqlDialect,
+	target: ReturnType<typeof resolveAccountNetwork>,
+	approved: Awaited<ReturnType<typeof readPinnedAccount>>,
+	change: { newAccount: string; actor: string; acceptedAt: Date },
+) => {
 	await query("begin");
 	try {
-		if (dialect === "postgres") {
-			await query(
-				`insert into provider_network_accounts (provider, network, account, accepted_at, accepted_by)
-				 values ($1, $2, $3, $4, $5)
-				 on conflict (provider, network) do update
-				 set account = excluded.account,
-				     accepted_at = excluded.accepted_at,
-				     accepted_by = excluded.accepted_by`,
-				[input.provider, input.network, input.newAccount, ts, input.actor],
+		const { pins, previousAccount } = await readPinnedAccount(
+			query,
+			dialect,
+			target,
+			true,
+		);
+		if (
+			previousAccount !== approved.previousAccount ||
+			pins.length !== approved.pins.length ||
+			pins.some((key, index) => key !== approved.pins[index])
+		)
+			throw new CliError({
+				reason: "invalid_arguments",
+				message:
+					"The pinned account changed during confirmation. Review the current account and try again.",
+			});
+		const records = [];
+		for (const provider of pins)
+			records.push(
+				await writeAccountChange(query, dialect, {
+					provider,
+					network: target.networkId,
+					slug: target.slug,
+					previousAccount,
+					...change,
+				}),
 			);
-			await query(
-				`insert into events (id, type, data, object_type, object_id, api_version, idempotency_key, delivery_count, successful_deliveries, failed_deliveries, created_at)
-				 values ($1, $2, $3::jsonb, $4, $5, $6, $7, 0, 0, 0, $8)`,
-				[
-					eventId,
-					EventsEnum.PROVIDER_ACCOUNT_CHANGED,
-					eventData,
-					"provider_network_account",
-					objectId,
-					DEFAULT_VERSION,
-					idempotencyKey,
-					ts,
-				],
-			);
-			await query(
-				`insert into audit_logs (id, action, actor_type, actor_id, object_type, object_id, changes, api_version, metadata, created_at)
-				 values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10)`,
-				[
-					auditLogId,
-					AuditAction.UPDATE,
-					AuditActor.SYSTEM,
-					input.actor,
-					"provider_network_account",
-					objectId,
-					auditChanges,
-					DEFAULT_VERSION,
-					auditMetadata,
-					ts,
-				],
-			);
-		} else {
-			await query(
-				`insert into provider_network_accounts (provider, network, account, accepted_at, accepted_by)
-				 values (?, ?, ?, ?, ?)
-				 on duplicate key update
-				   account = values(account),
-				   accepted_at = values(accepted_at),
-				   accepted_by = values(accepted_by)`,
-				[input.provider, input.network, input.newAccount, ts, input.actor],
-			);
-			await query(
-				`insert into events (id, type, data, object_type, object_id, api_version, idempotency_key, delivery_count, successful_deliveries, failed_deliveries, created_at)
-				 values (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?)`,
-				[
-					eventId,
-					EventsEnum.PROVIDER_ACCOUNT_CHANGED,
-					eventData,
-					"provider_network_account",
-					objectId,
-					DEFAULT_VERSION,
-					idempotencyKey,
-					ts,
-				],
-			);
-			await query(
-				`insert into audit_logs (id, action, actor_type, actor_id, object_type, object_id, changes, api_version, metadata, created_at)
-				 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				[
-					auditLogId,
-					AuditAction.UPDATE,
-					AuditActor.SYSTEM,
-					input.actor,
-					"provider_network_account",
-					objectId,
-					auditChanges,
-					DEFAULT_VERSION,
-					auditMetadata,
-					ts,
-				],
-			);
-		}
 		await query("commit");
-		return { eventId, auditLogId };
+		return records[0]!;
 	} catch (error) {
 		await query("rollback").catch(() => undefined);
 		throw error;
@@ -285,6 +308,7 @@ const writeAccountChangeTransaction = async (
 export const runAcceptAccount = async (
 	input: {
 		readonly slug: string;
+		readonly registration?: string;
 		readonly actor: string;
 		readonly yes: boolean;
 		readonly account?: string;
@@ -300,26 +324,14 @@ export const runAcceptAccount = async (
 		"providers",
 		"accept-account",
 		quote(input.slug),
+		...(input.registration !== undefined
+			? ["--registration", quote(input.registration)]
+			: []),
 		...(root === process.cwd() ? [] : ["--cwd", quote(root)]),
 		...(input.config === undefined ? [] : ["--config", quote(input.config)]),
 	);
 
 	const actor = validateActorOption(input.actor, baseCommand);
-	const resolved = resolveCatalogNetworkBySlug(input.slug);
-	if (resolved === null) {
-		const supported = PROVIDER_CATALOG.flatMap((entry) =>
-			entry.networks
-				.filter((network) => network.receivingAccountVariable !== null)
-				.map((network) => network.slug),
-		);
-		throw new CliError({
-			reason: "invalid_arguments",
-			message: `Unknown provider network slug '${input.slug}'.`,
-			rows: [["Known slugs", supported.join(", ")]],
-			data: { slug: input.slug, known: supported },
-		});
-	}
-
 	const openDb =
 		deps.openDb ??
 		(async (cwdPath: string, configPath?: string) => {
@@ -352,6 +364,8 @@ export const runAcceptAccount = async (
 				shownConfig: shown,
 				warnings,
 				baseURL: loaded.baseURL ?? null,
+				providers: loaded.instance.options.providers,
+				mode: loaded.instance.options.mode,
 			};
 		});
 
@@ -362,45 +376,24 @@ export const runAcceptAccount = async (
 		for (const [key, value] of Object.entries(envSource)) {
 			if (value !== undefined) envSnapshot[key] = value;
 		}
-		const envAddress =
-			envSnapshot[resolved.receivingAccountVariable]?.trim() ?? "";
-		if (envAddress === "") {
-			throw new CliError({
-				reason: "invalid_arguments",
-				message: `${resolved.receivingAccountVariable} is not set in the environment.`,
-				why: "Set the new receiving account in the environment before accepting it.",
-				data: { variable: resolved.receivingAccountVariable },
-			});
-		}
-		for (const issue of resolved.validate(envSnapshot, {
+		const resolved = resolveAccountNetwork({
+			slug: input.slug,
+			registration: input.registration,
+			providers: opened.providers,
+			mode: opened.mode,
 			baseURL: opened.baseURL,
-		})) {
-			if (
-				issue.type !== "invalid_variable" ||
-				issue.variable !== resolved.receivingAccountVariable
-			)
-				continue;
-			throw new CliError({
-				reason: "invalid_arguments",
-				message: `${resolved.receivingAccountVariable} is invalid (${issue.code}).`,
-				why: issue.fix,
-				data: {
-					variable: resolved.receivingAccountVariable,
-					code: issue.code,
-				},
-			});
-		}
-
-		const previousAccount = await opened.database.withConnection((query) =>
-			readPinnedAccount(
-				query,
-				opened.database.dialect,
-				resolved.provider,
-				resolved.networkId,
-			),
+			env: envSnapshot,
+		});
+		const envAddress = resolved.account();
+		const approved = await opened.database.withConnection((query) =>
+			readPinnedAccount(query, opened.database.dialect, resolved),
 		);
 
+		const { pins, previousAccount } = approved;
+		const provider = pins[0]!;
 		input.output.rows([
+			["Registration", resolved.registration],
+			["Provider", pins.join(", ")],
 			["Network", `${resolved.networkName} (${resolved.slug})`],
 			["Current pinned account", previousAccount ?? "(none)"],
 			["New environment account", envAddress],
@@ -432,7 +425,7 @@ export const runAcceptAccount = async (
 			) {
 				throw new CliError({
 					reason: "invalid_arguments",
-					message: `--account does not match ${resolved.receivingAccountVariable}.`,
+					message: `--account does not match the configured receiving account for ${resolved.registration}.`,
 					why: `Expected ${envAddress}, received ${providedAccount}. Nothing was changed.`,
 					data: {
 						expected: envAddress,
@@ -462,11 +455,7 @@ export const runAcceptAccount = async (
 
 		const acceptedAt = (deps.now ?? (() => new Date()))();
 		const written = await opened.database.withConnection((query) =>
-			writeAccountChangeTransaction(query, opened.database.dialect, {
-				provider: resolved.provider,
-				network: resolved.networkId,
-				slug: resolved.slug,
-				previousAccount,
+			rotateAccount(query, opened.database.dialect, resolved, approved, {
 				newAccount: envAddress,
 				actor,
 				acceptedAt,
@@ -478,14 +467,14 @@ export const runAcceptAccount = async (
 		logError({
 			level: "error",
 			event: EventsEnum.PROVIDER_ACCOUNT_CHANGED,
-			provider: resolved.provider,
+			provider,
 			network: resolved.networkId,
 			slug: resolved.slug,
 			previousAccount,
 			newAccount: envAddress,
 			actor,
 			acceptedAt: acceptedAtIso,
-			message: `Receiving account for ${resolved.provider}/${resolved.networkId} (${resolved.slug}) changed from ${previousAccount ?? "(none)"} to ${envAddress} by ${actor}`,
+			message: `Receiving account for ${provider}/${resolved.networkId} (${resolved.slug}) changed from ${previousAccount ?? "(none)"} to ${envAddress} by ${actor}`,
 		});
 
 		input.output.success(
@@ -494,7 +483,7 @@ export const runAcceptAccount = async (
 
 		return {
 			result: {
-				provider: resolved.provider,
+				provider,
 				network: resolved.networkId,
 				slug: resolved.slug,
 				previousAccount,
@@ -510,7 +499,7 @@ export const runAcceptAccount = async (
 		if (error instanceof CliError) throw error;
 		throw new CliError({
 			reason: "internal_error",
-			message: `Failed to accept receiving account for ${resolved.slug}.`,
+			message: `Failed to accept receiving account for ${input.slug}.`,
 			rows: [
 				[
 					"Cause",
@@ -534,6 +523,12 @@ export default defineCommand({
 		},
 	},
 	options: {
+		registration: {
+			type: "string",
+			hint: "<KEY>",
+			summary:
+				"Provider registration key when several registrations use the same network",
+		},
 		actor: {
 			type: "string",
 			hint: "<ID>",
@@ -578,6 +573,7 @@ export default defineCommand({
 	run: async ({ args, options, cwd, output, prompts }) => {
 		const { result, warnings } = await runAcceptAccount({
 			slug: args.slug,
+			registration: options.registration,
 			actor: options.actor,
 			yes: options.yes,
 			account: options.account,

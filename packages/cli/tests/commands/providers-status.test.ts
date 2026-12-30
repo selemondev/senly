@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { it, expect, vi } from "vitest";
 
+import { runChecks } from "../../src/commands/doctor";
 import { runMain } from "../support/cli";
 
 it("ignores unregistered credentials and preserves the project flags", async () => {
@@ -177,6 +178,63 @@ it("reports a development simulator without routing live payments to it", async 
 		expect(human.stdout + human.stderr).toContain("Test clocks only");
 		vi.stubEnv("NODE_ENV", "production");
 		expect((await runMain(args)).code).not.toBe(0);
+	} finally {
+		vi.unstubAllEnvs();
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+it("reports a missing Stripe SDK in the merchant project before checking connectivity", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "senly providers "));
+	try {
+		const settings = {
+			STRIPE_ACCOUNT_ID: "acct_example",
+			STRIPE_SECRET_KEY: "sk_test_dummy",
+			STRIPE_WEBHOOK_SECRET: "whsec_demo",
+			STRIPE_SUCCESS_URL: "https://shop.example/success",
+			STRIPE_CANCEL_URL: "https://shop.example/cancel",
+		};
+		for (const [name, value] of Object.entries(settings))
+			vi.stubEnv(name, value);
+		await writeFile(
+			join(dir, "billing.ts"),
+			`import {stripe} from ${JSON.stringify(createRequire(import.meta.url).resolve("@senly/provider/stripe"))};
+		export const billing = { $schema: {}, options: {baseURL: "https://shop.example", providers: [stripe()]} };`,
+		);
+		const status = await runMain([
+			"providers",
+			"status",
+			"--cwd",
+			dir,
+			"--json",
+		]);
+		expect(status.code, status.stderr).toBe(0);
+		expect(JSON.parse(status.stdout)).toMatchObject({
+			networks: [
+				{ provider: "Stripe", state: "peer_missing", issues: ["stripe"] },
+			],
+		});
+		expect(status.stdout).not.toContain("acct_example");
+		const checks = await runChecks({
+			cwd: dir,
+			deps: {
+				checkProviderNetworks: async (options) => {
+					const { inspectProviders } = await import("@senly/core");
+					if (Object.keys(options?.providers ?? {}).length)
+						throw new Error("Missing SDK");
+					return { report: await inspectProviders(options), networks: [] };
+				},
+				fetch: async () => Response.json({}),
+			},
+		});
+		expect(
+			checks.find((check) => check.id === "providerReport")?.findings,
+		).toContainEqual(
+			expect.objectContaining({
+				code: "network_inactive",
+				message: expect.stringContaining("stripe"),
+			}),
+		);
 	} finally {
 		vi.unstubAllEnvs();
 		await rm(dir, { recursive: true, force: true });

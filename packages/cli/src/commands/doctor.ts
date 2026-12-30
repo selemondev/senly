@@ -9,6 +9,7 @@ import {
 	checkProviderNetworks,
 	describeProviders,
 	foldNetworkChecks,
+	inspectProviders,
 	type InstanceMode,
 	LEGACY_PAYMENT_JOB_TYPES,
 	type LegacyQueueJobSummary,
@@ -37,6 +38,7 @@ import {
 } from "@senly/core/security";
 import { stateOfMigrationStep } from "@senly/machines";
 import type { TunnelStatus } from "@senly/machines/tunnel/tunnel.machine";
+import { providersByKey } from "@senly/provider";
 import { PROVIDER_CATALOG } from "@senly/provider/catalog";
 import { DARAJA_PROVIDER_ID, paybillBaseURL } from "@senly/provider/daraja";
 import {
@@ -2879,13 +2881,34 @@ export const runChecks = async (opts: {
 		storedMode: InstanceMode | null,
 		unhealthyNetworks: readonly StoredNetworkHealthRow[],
 	) => {
+		const resolves =
+			deps.resolveProjectPackage ?? projectResolvesPackage(opts.cwd);
 		let checked: Awaited<ReturnType<typeof checkProviderNetworks>>;
 		try {
-			checked = await (deps.checkProviderNetworks ?? checkProviderNetworks)({
+			const options = {
 				storedMode,
 				...providerSettings(config),
 				timeoutMs: NETWORK_CHECK_TIMEOUT_MS,
-			});
+			};
+			const definitions = Object.entries(
+				providersByKey(options.providers ?? []),
+			);
+			const available = definitions.filter(
+				([, definition]) =>
+					"type" in definition ||
+					!definition.peers?.some((peer) => !resolves(peer.name)),
+			);
+			const check = deps.checkProviderNetworks ?? checkProviderNetworks;
+			if (available.length === definitions.length)
+				checked = await check(options);
+			else {
+				const report = await inspectProviders(options);
+				const { networks } = await check({
+					...options,
+					providers: Object.fromEntries(available),
+				});
+				checked = { report, networks };
+			}
 		} catch (error) {
 			const check: Check = {
 				id: "providerReport",
@@ -2895,10 +2918,7 @@ export const runChecks = async (opts: {
 			};
 			return { report: null, check };
 		}
-		const report = requireProjectPackages(
-			checked.report,
-			deps.resolveProjectPackage ?? projectResolvesPackage(opts.cwd),
-		);
+		const report = requireProjectPackages(checked.report, resolves);
 		const missingPackages = new Set(
 			report.providers.flatMap((provider, index) =>
 				provider === checked.report.providers[index]

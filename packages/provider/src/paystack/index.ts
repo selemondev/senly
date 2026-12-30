@@ -45,6 +45,7 @@ export const paystack = definePaymentProvider({
 	id: providerSettings.id,
 	name: providerSettings.name,
 	version: 1,
+	receivingAccount: (config) => config.integrationId,
 	config: paystackEnv,
 	errors: source.errors,
 	requiresHttps: true,
@@ -53,7 +54,6 @@ export const paystack = definePaymentProvider({
 	create(context) {
 		const connection = connect(context);
 		return {
-			account: connection.account,
 			preparePayer,
 			collect: collection(connection),
 			refund: refunds(connection),

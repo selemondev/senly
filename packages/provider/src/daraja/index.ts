@@ -31,6 +31,7 @@ export const daraja = definePaymentProvider({
 	id: PROVIDER_ID,
 	name: "M-PESA",
 	version: 1,
+	receivingAccount: (config) => config.account,
 	config: darajaEnv,
 	errors: MPESA_ERROR_SOURCE.errors,
 	methods: { mpesa },
@@ -49,7 +50,6 @@ export const daraja = definePaymentProvider({
 		const b2c = createPayout(connection, callbacks);
 		const funds = createBalance(connection, callbacks);
 		return {
-			account: connection.account,
 			preparePayer: checkout.preparePayer,
 			collect: checkout.collect,
 			...transfers.verification,
