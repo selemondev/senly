@@ -46,6 +46,7 @@ const bootConnector = async (
 	});
 	const server = await bootOnFreePort((port) =>
 		startStudioConnector({
+			hostedOrigin: "https://studio.acme.test",
 			port,
 			token,
 			handshake,
@@ -116,14 +117,14 @@ describe("studio connector", () => {
 		const preflight = await fetch(`${url}/api/studio/handshake`, {
 			method: "OPTIONS",
 			headers: {
-				origin: "https://studio.senly.dev",
+				origin: "https://studio.acme.test",
 				"access-control-request-method": "GET",
 				"access-control-request-headers": "x-studio-token",
 			},
 		});
 		expect(preflight.status).toBe(204);
 		expect(preflight.headers.get("access-control-allow-origin")).toBe(
-			"https://studio.senly.dev",
+			"https://studio.acme.test",
 		);
 		expect(preflight.headers.get("access-control-allow-private-network")).toBe(
 			"true",
@@ -383,7 +384,7 @@ describe("studio connector domain dispatch", () => {
 		const preflight = await fetch(`${url}${DOMAIN_LANE_BASE}/customers`, {
 			method: "OPTIONS",
 			headers: {
-				origin: "https://studio.senly.dev",
+				origin: "https://studio.acme.test",
 				"access-control-request-method": "PUT",
 				"access-control-request-headers": "x-studio-token, content-type",
 			},

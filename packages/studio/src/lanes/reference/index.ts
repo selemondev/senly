@@ -32,6 +32,7 @@ export type ReferenceLaneOptions = {
 	pinnedVersion?: string | undefined;
 	serverUrl?: string | undefined;
 	readOnly?: boolean | undefined;
+	playground?: boolean;
 };
 
 export type ReferenceLane = {
@@ -136,6 +137,8 @@ export const createReferenceLane = (input: {
 			return documents[wanted] ?? generate(wanted);
 		},
 		playground: async () => {
+			if (input.options?.playground === false)
+				return { authorization: null, expiresAt: null };
 			const context = await settled;
 			if (!context.ok || !context.ctx.secret || input.options?.readOnly) {
 				return { authorization: null, expiresAt: null };
@@ -146,25 +149,28 @@ export const createReferenceLane = (input: {
 				expiresAt: issued.expiresAt.getTime(),
 			};
 		},
-		proxy: async (request) => {
-			const method = request.method.toUpperCase();
-			if (
-				input.options?.readOnly === true &&
-				PROXY_MUTATING_METHODS.has(method)
-			) {
-				throw new StudioReferenceError(
-					"read_only",
-					`this connector is running read-only, so ${method} playground requests are refused.`,
-				);
-			}
-			if (input.handler === undefined) {
-				throw new StudioReferenceError(
-					"proxy_unavailable",
-					"this connector was started without an in-process instance handler, so playground requests cannot be executed.",
-				);
-			}
-			return await input.handler(request, LOOPBACK_CONNECTION);
-		},
+		proxy:
+			input.options?.playground === false
+				? undefined
+				: async (request) => {
+						const method = request.method.toUpperCase();
+						if (
+							input.options?.readOnly === true &&
+							PROXY_MUTATING_METHODS.has(method)
+						) {
+							throw new StudioReferenceError(
+								"read_only",
+								`this connector is running read-only, so ${method} playground requests are refused.`,
+							);
+						}
+						if (input.handler === undefined) {
+							throw new StudioReferenceError(
+								"proxy_unavailable",
+								"this connector was started without an in-process instance handler, so playground requests cannot be executed.",
+							);
+						}
+						return await input.handler(request, LOOPBACK_CONNECTION);
+					},
 		refresh: () => {
 			documents = {};
 		},

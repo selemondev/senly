@@ -110,7 +110,7 @@ export type CloudflareClientOptions = {
 };
 
 export type CloudflareClient = {
-	getRelayHash(scriptName: string): Promise<string | null>;
+	getRelayHash(scriptName: string, hostname?: string): Promise<string | null>;
 	probeScriptsPermission(): Promise<PermissionProbe>;
 	probeTunnelsPermission(): Promise<PermissionProbe>;
 	assertScriptsWritable(): Promise<void>;
@@ -146,7 +146,7 @@ const ZONES_PER_PAGE = 50;
 
 export const RELAY_COMPATIBILITY = {
 	date: COMPATIBILITY_DATE,
-	flags: ["nodejs_compat"],
+	flags: ["nodejs_compat", "enable_request_signal"],
 	durableObjectClass: DURABLE_OBJECT_CLASS,
 } as const;
 
@@ -220,16 +220,30 @@ export const createCloudflareClient = (
 	const scriptPath = (name: string) =>
 		`/accounts/${options.accountId}/workers/scripts/${encodeURIComponent(name)}`;
 
-	const getRelayHash = async (scriptName: string): Promise<string | null> => {
-		const { result } = await send<{
+	const getRelayHash = async (
+		scriptName: string,
+		hostname?: string,
+	): Promise<string | null> => {
+		const { result, status } = await send<{
 			bindings?: Array<{ name: string; type: string; text?: string }>;
 		}>(`${scriptPath(scriptName)}/settings`, {
 			permission: PERMISSIONS.scripts,
 		});
-		return (
-			result?.bindings?.find((binding) => binding.name === RELAY_HASH_BINDING)
-				?.text ?? null
-		);
+		if (status === 404) return null;
+		const binding = (name: string) =>
+			result?.bindings?.find(
+				(entry) => entry.name === name && entry.type === "plain_text",
+			)?.text;
+		const hash = binding(RELAY_HASH_BINDING);
+		const owner = binding("SENLY_RELAY_HOSTNAME");
+		if (hostname && (!hash || (owner && owner !== hostname))) {
+			throw new CloudflareApiError(
+				409,
+				[],
+				`The Worker ${scriptName} is not a Senly callback relay for ${hostname}. Choose a different Worker name.`,
+			);
+		}
+		return hash ?? null;
 	};
 
 	const probeScriptsPermission = async (): Promise<PermissionProbe> => {

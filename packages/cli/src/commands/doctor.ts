@@ -678,7 +678,7 @@ export const providerFailureMessage = (error: Error | null): string => {
 			case "AMBIGUOUS_PAYMENT_CHANNEL":
 				return "Two providers offer the same payment channel for one currency. Set the channel option so only one provider handles each channel per currency.";
 			case "INVALID_TUNNEL_HOSTNAME":
-				return "Set SENLY_TUNNEL_CLOUDFLARE_HOSTNAME to a DNS hostname without a scheme, path or port.";
+				return "Use a DNS hostname without a scheme, path or port for cloudflare() or SENLY_TUNNEL_CLOUDFLARE_HOSTNAME.";
 		}
 	}
 	return "Couldn't check payment providers. Check the billing file, credentials and callback URL settings.";
@@ -1446,11 +1446,56 @@ const checkTunnel = async (
 	config: LoadedConfig,
 	deps: DoctorDeps,
 ): Promise<Check> => {
-	const enabled = config.instance.options.plugins?.some(
+	const plugin = config.instance.options.plugins?.find(
 		(plugin) => plugin.id === "tunnel",
 	);
-	if (!enabled) return pass("tunnel", "Tunnel plugin isn't enabled");
-	const absent = TUNNEL_KEYS.filter((key) => !env[key]?.trim());
+	if (!plugin) return pass("tunnel", "Tunnel plugin isn't enabled");
+	const hostname =
+		plugin.cloudflare?.callbacks?.hostname ??
+		env.SENLY_TUNNEL_CLOUDFLARE_HOSTNAME;
+	if (plugin.cloudflare?.studio && !hostname)
+		return pass(
+			"tunnel",
+			"Only Studio uses Cloudflare. No development callback relay is configured.",
+		);
+	if (env.NODE_ENV === "production")
+		return pass("tunnel", "Live payment callbacks use the billing URL.");
+	const relayKey = env.SENLY_TUNNEL_CLOUDFLARE_RELAY_KEY;
+	if (hostname && relayKey) {
+		if (
+			relayKey.length !== 43 ||
+			Buffer.from(relayKey, "base64url").toString("base64url") !== relayKey ||
+			relayKey === env.SENLY_CLOUDFLARE_STUDIO_RELAY_KEY
+		)
+			return {
+				id: "tunnel",
+				status: "fail",
+				message: "The callback relay key is invalid or shared with Studio.",
+				fix: "Set a separate 32-byte base64url key and deploy the callback Worker again.",
+			};
+		return tunnelFromApp(
+			await readTunnelState(config),
+			"The app uses a preconfigured callback relay key",
+		);
+	}
+	if (hostname && hostname === plugin.cloudflare?.studio?.hostname) {
+		if (!env.SENLY_TUNNEL_CLOUDFLARE_TOKEN?.trim())
+			return {
+				id: "tunnel",
+				status: "fail",
+				message: "Missing the shared Worker connection credentials",
+				fix: "Set SENLY_TUNNEL_CLOUDFLARE_TOKEN or SENLY_TUNNEL_CLOUDFLARE_RELAY_KEY in the app environment.",
+			};
+		return tunnelFromApp(
+			await readTunnelState(config),
+			"Studio and test callbacks share a Cloudflare Worker",
+		);
+	}
+	const absent = TUNNEL_KEYS.filter((key) =>
+		key === "SENLY_TUNNEL_CLOUDFLARE_HOSTNAME"
+			? !hostname?.trim()
+			: !env[key]?.trim(),
+	);
 	if (absent.length > 0) {
 		return {
 			id: "tunnel",

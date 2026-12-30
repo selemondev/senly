@@ -1,83 +1,89 @@
 ---
 title: "studio"
-description: "Launch @senlys/studio against the project billing file from the Senly CLI."
+description: "Launch @senly/studio against the project billing file from the Senly CLI."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-The `studio` command discovers your billing file, resolves the project `@senlys/studio` package, and launches Studio in your JavaScript runtime (`node` or `bun`).
+The `studio` command discovers your billing file, resolves the project `@senly/studio` package, and launches Studio in your JavaScript runtime (`node` or `bun`).
 
 ## Prerequisites
 
-Install `@senlys/studio` in your project before invoking `senly studio`:
+Install `@senly/studio` in your project before invoking `npx @senly/cli studio`:
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install -D @senlys/studio
+npm install -D @senly/studio
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm add -D @senlys/studio
+pnpm add -D @senly/studio
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn add -D @senlys/studio
+yarn add -D @senly/studio
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bun add -D @senlys/studio
+bun add -D @senly/studio
 ```
 
 <Callout type="warn">
-	Set `NODE_ENV` to `development` or `dev` before starting Studio. Any other
-	value, or an unset `NODE_ENV`, stops Studio at startup.
+	For local development, set `NODE_ENV` to `development` or `dev`. For
+	[production
+	Studio](/docs/plugins/built-in/cloudflare-tunnel#deploy-studio-to-production),
+	set `NODE_ENV=production` and pass `--production`.
 </Callout>
 
 ## Usage
 
 ```bash tab="npm" tab-group="senly-pm"
-NODE_ENV=development npx @senlys/cli studio
+NODE_ENV=development npx @senly/cli studio
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-NODE_ENV=development pnpm dlx @senlys/cli studio
+NODE_ENV=development pnpm dlx @senly/cli studio
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-NODE_ENV=development yarn dlx @senlys/cli studio
+NODE_ENV=development yarn dlx @senly/cli studio
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-NODE_ENV=development bunx @senlys/cli studio
+NODE_ENV=development bunx @senly/cli studio
 ```
+
+If you [deploy Studio on Cloudflare](/docs/plugins/built-in/cloudflare-tunnel#deploy-the-worker), the pairing link opens your HTTPS hostname. To open Studio on localhost, run `npx @senly/cli studio --local`.
 
 Start Studio in read-only mode on a specific port without opening a browser tab:
 
 ```bash tab="npm" tab-group="senly-pm"
-NODE_ENV=development npx @senlys/cli studio --read-only --port 4985 --no-open
+NODE_ENV=development npx @senly/cli studio --read-only --port 4985 --no-open
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-NODE_ENV=development pnpm dlx @senlys/cli studio --read-only --port 4985 --no-open
+NODE_ENV=development pnpm dlx @senly/cli studio --read-only --port 4985 --no-open
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-NODE_ENV=development yarn dlx @senlys/cli studio --read-only --port 4985 --no-open
+NODE_ENV=development yarn dlx @senly/cli studio --read-only --port 4985 --no-open
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-NODE_ENV=development bunx @senlys/cli studio --read-only --port 4985 --no-open
+NODE_ENV=development bunx @senly/cli studio --read-only --port 4985 --no-open
 ```
 
 The `studio` command accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, and `--json`.
 
 ## Flags
 
-| Flag                    | Default         | Description                                                                                         |
-| ----------------------- | --------------- | --------------------------------------------------------------------------------------------------- |
-| `--read-only`           | `false`         | Refuse every write and mutation in Studio.                                                          |
-| `--port <NUMBER>`       | Auto-selected   | Whole number from `1` to `65535` passed to Studio (`@senlys/studio` binds within `4983` to `4993`). |
-| `--open`, `--no-open`   | `true`          | Open Studio in a browser tab. Pass `--no-open` to print URLs without launching a browser.           |
-| `--runtime <node\|bun>` | Project runtime | Execute in `node` or `bun` instead of the detected application runtime.                             |
+| Flag                    | Default         | Description                                                                                        |
+| ----------------------- | --------------- | -------------------------------------------------------------------------------------------------- |
+| `--local`               | `false`         | Open Studio on localhost even when you configured a Cloudflare hostname.                           |
+| `--production`          | `false`         | Connect to production Studio. Omit `--local` and `--port`.                                         |
+| `--read-only`           | `false`         | Refuse every write and mutation in Studio.                                                         |
+| `--port <NUMBER>`       | Auto-selected   | Whole number from `1` to `65535` passed to Studio (`@senly/studio` binds within `4983` to `4993`). |
+| `--open`, `--no-open`   | `true`          | Open Studio in a browser tab. Pass `--no-open` to print URLs without launching a browser.          |
+| `--runtime <node\|bun>` | Project runtime | Execute in `node` or `bun` instead of the detected application runtime.                            |
 
 ## Lifecycle and output
 
@@ -95,21 +101,20 @@ With `--json`, the command returns the resolved billing file path, the Studio ex
 }
 ```
 
-When Studio exits with a non-zero code, `senly studio` exits with code `1`.
+When Studio exits with a non-zero code, `npx @senly/cli studio` exits with code `1`.
 
 ## Common errors
 
-| Code                | Exit | Cause                                                                                 |
-| ------------------- | ---- | ------------------------------------------------------------------------------------- |
-| `command_not_found` | `1`  | `@senlys/studio` is not installed in the project.                                     |
-| `production_app`    | `1`  | `NODE_ENV` is not `development` or `dev`. Studio refuses startup outside development. |
-| `invalid_arguments` | `2`  | `--port` is not a whole number from `1` to `65535`.                                   |
-| `config_not_found`  | `1`  | No billing file matched default paths and you omitted `--config`.                     |
-| `invalid_config`    | `1`  | The billing file threw during import or exported no `createSenly(...)` instance.      |
-| `spawn_failed`      | `1`  | The runtime failed to spawn the `@senlys/studio` binary.                              |
+| Code                | Exit | Cause                                                                            |
+| ------------------- | ---- | -------------------------------------------------------------------------------- |
+| `command_not_found` | `1`  | `@senly/studio` is not installed in the project.                                 |
+| `invalid_arguments` | `2`  | The port is invalid, or you combined `--production` with `--local` or `--port`.  |
+| `config_not_found`  | `1`  | No billing file matched default paths and you omitted `--config`.                |
+| `invalid_config`    | `1`  | The billing file threw during import or exported no `createSenly(...)` instance. |
+| `spawn_failed`      | `1`  | The runtime failed to spawn the `@senly/studio` binary.                          |
 
 ## Related
 
-- [Launch Studio](/docs/studio/launch): Connector port range, pairing URLs, host binding, and direct `@senlys/studio` flags.
+- [Launch Studio](/docs/studio/launch): Connector port range, pairing URLs, host binding, and direct `@senly/studio` flags.
 - [Access tokens](/docs/studio/access): Pairing tokens, origin rules, and read-only enforcement.
 - [Local workflow](/docs/studio/local-workflow): Using Studio alongside CLI commands.

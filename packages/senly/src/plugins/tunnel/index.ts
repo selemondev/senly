@@ -1,4 +1,5 @@
 import { createTunnelTracker } from "@senly/machines/tunnel/tunnel.machine";
+import { createProviderRegistry } from "@senly/provider";
 import { trimTrailing } from "@senly/shared";
 import { getEnvVar, isStudioRun } from "@senly/std-env";
 
@@ -8,6 +9,12 @@ import {
 	defineSenlyPlugin,
 	type SenlyPluginContext,
 } from "@/core/plugins/types";
+import {
+	captureProviders,
+	runtimePaymentProviders,
+} from "@/core/providers/configured";
+import type { SenlyOptions } from "@/core/types/init";
+import { getBaseURL } from "@/core/utils/url";
 
 import { startRelay } from "./client";
 import { runningRelays } from "./connectors";
@@ -15,30 +22,49 @@ import { createTunnelEventsEndpoint } from "./events";
 import { reportRelayNotice } from "./notices";
 import {
 	provisionRelay,
+	relayPolicies,
+	relayTarget,
 	resolveTunnelConfig,
+	sharedRelayTarget,
 	tunnelPluginEnabled,
 } from "./reconcile";
+import {
+	type CloudflarePluginOptions,
+	cloudflareSettings,
+	providerCallbackBase,
+} from "./tunnel-url";
 import type { RelayCallback } from "./worker/protocol";
 
-export { checkTunnelPermission } from "./cloudflare";
 export type { TunnelPermissionCheck } from "./cloudflare";
+export { checkTunnelPermission } from "./cloudflare";
 
-export type CloudflarePluginOptions = {
-	/** Expose only registered callbacks by default. Choose app to publish the development server. */
-	readonly expose?: "callbacks" | "app";
-};
+export type { CloudflarePluginOptions } from "./tunnel-url";
 
 export type CloudflarePlugin = ReturnType<typeof cloudflare>;
 
 export type TunnelPluginDependencies = {
 	provision: typeof provisionRelay;
+	start?: typeof startRelay;
 };
 
 const needsTunnel = (ctx: SenlyPluginContext) =>
 	ctx.providerCallbacks?.some((callback) => callback.mode === "test");
 
+type DeploymentOptions = Pick<
+	SenlyOptions,
+	| "baseURL"
+	| "basePath"
+	| "appName"
+	| "plugins"
+	| "providers"
+	| "mode"
+	| "testClocks"
+>;
+
 const relayCallbacks = (
-	ctx: SenlyPluginContext,
+	ctx: Pick<SenlyPluginContext, "baseURL" | "providerCallbacks"> & {
+		options: Pick<SenlyOptions, "plugins">;
+	},
 	hostname: string,
 ): RelayCallback[] => {
 	const prefix = trimTrailing(new URL(ctx.baseURL).pathname, "/") + "/";
@@ -78,10 +104,19 @@ const relayCallbacks = (
 };
 
 export const createTunnelPlugin = (
-	{ provision }: TunnelPluginDependencies,
-	{ expose = "callbacks" }: CloudflarePluginOptions = {},
+	{ provision, start = startRelay }: TunnelPluginDependencies,
+	options: CloudflarePluginOptions = {},
 ) => {
 	const tunnel = createTunnelTracker();
+	const cloudflare = cloudflareSettings(options);
+	const hostname = cloudflare.callbacks?.hostname;
+	const shared =
+		hostname !== undefined && hostname === cloudflare.studio?.hostname;
+	const deploy = (appName: string, callbacks: readonly RelayCallback[]) =>
+		provision({
+			config: resolveTunnelConfig(appName, hostname),
+			callbacks,
+		});
 
 	const statusEndpoint = () =>
 		createPaymentEndpoint(
@@ -93,7 +128,7 @@ export const createTunnelPlugin = (
 					public: true,
 					openapi: {
 						description:
-							"Dev-only: current state of the Cloudflare Worker relay that carries payment callbacks and other requests to the local app. A connected status holds the public URL, the Worker name and the hostname.",
+							"Dev-only: current state of the Cloudflare Worker relay for registered payment callbacks. A connected status holds the public URL, the Worker name and the hostname.",
 						responses: {
 							"200": {
 								description: "Tunnel status",
@@ -112,12 +147,19 @@ export const createTunnelPlugin = (
 			);
 		}
 		const { origin } = new URL(ctx.baseURL);
-		const config = resolveTunnelConfig(ctx.appName);
-		const provisioned = await provision({
-			config,
-			callbacks: relayCallbacks(ctx, config.hostname),
-			expose,
-		});
+		const target = shared
+			? sharedRelayTarget(ctx.appName, hostname)
+			: relayTarget(ctx.appName, hostname);
+		const callbacks = relayCallbacks(ctx, target.hostname);
+		const provisioned = target.relayKey
+			? {
+					...target,
+					relayKey: target.relayKey,
+					url: `https://${target.hostname}`,
+					uploaded: false,
+					record: "unchanged",
+				}
+			: await deploy(ctx.appName, callbacks);
 		if (provisioned.uploaded) {
 			ctx.logger.info(
 				`Uploaded the relay Worker ${provisioned.workerName} to Cloudflare.`,
@@ -136,10 +178,11 @@ export const createTunnelPlugin = (
 		};
 		const relays = runningRelays();
 		const previous = relays.get(provisioned.workerName);
-		const relay = startRelay({
+		const relay = start({
 			url: provisioned.url,
 			key: provisioned.relayKey,
 			origin,
+			callbacks,
 			logger: ctx.logger,
 			onDisconnected: (retryInMs) => {
 				tunnel.send({ type: "DISCONNECTED" });
@@ -185,8 +228,71 @@ export const createTunnelPlugin = (
 		}
 	};
 
+	const prepareCallbacks = async (options: DeploymentOptions) => {
+		if (!hostname)
+			throw new Error(
+				"Configure a separate callback hostname before deploying payment callbacks.",
+			);
+		if (!tunnelPluginEnabled() || options.mode === "live")
+			throw new Error(
+				"Deploy test callbacks only in development. Live callbacks use the configured billing URL.",
+			);
+		const local = getBaseURL(options.baseURL, options.basePath);
+		if (!local)
+			throw new Error(
+				"Set SENLY_URL or baseURL before deploying payment callbacks.",
+			);
+		const input = captureProviders(options);
+		const baseURL = providerCallbackBase(local, input.mode, options.plugins);
+		if (new URL(baseURL).origin !== "https://" + hostname)
+			throw new Error(
+				"Use the Cloudflare plugin in the billing configuration being deployed.",
+			);
+		const registry = await createProviderRegistry({
+			providers: runtimePaymentProviders(input),
+			mode: input.mode,
+			baseURL,
+		});
+		let callbacks: RelayCallback[];
+		try {
+			callbacks = relayCallbacks(
+				{
+					baseURL,
+					options,
+					providerCallbacks: registry.callbacks.map(
+						({ registration, url, type, relay }) => ({
+							providerId: registration,
+							url,
+							kind: type,
+							relay,
+							mode: input.mode,
+						}),
+					),
+				},
+				hostname,
+			);
+		} finally {
+			await registry.shutdown();
+		}
+		return shared ? relayPolicies(callbacks) : callbacks;
+	};
+
 	return defineSenlyPlugin({
 		id: "tunnel",
+		cloudflare,
+		prepareCallbacks,
+		async deployCallbacks(options: DeploymentOptions) {
+			if (shared)
+				throw new Error(
+					"Deploy Studio and callbacks together with npx @senly/cli cloudflare deploy.",
+				);
+			const callbacks = await prepareCallbacks(options);
+			const { url, workerName, uploaded } = await deploy(
+				options.appName || "Senly",
+				callbacks,
+			);
+			return { url, workerName, uploaded };
+		},
 		endpoints: () => ({
 			status: statusEndpoint(),
 			events: createTunnelEventsEndpoint(() => {
@@ -204,6 +310,11 @@ export const createTunnelPlugin = (
 			if (isStudioRun() || getEnvVar("SENLY_INTROSPECT") === "1") {
 				return;
 			}
+			if (
+				(cloudflare.studio && !hostname) ||
+				(shared && ctx.options.mode === "live")
+			)
+				return;
 
 			tunnel.send({ type: "START" });
 			try {
@@ -219,6 +330,6 @@ export const createTunnelPlugin = (
 	});
 };
 
-/** Gives test callbacks a public HTTPS URL during development. */
+/** Hosts Studio and receives registered test callbacks on your Cloudflare domain. */
 export const cloudflare = (options: CloudflarePluginOptions = {}) =>
 	createTunnelPlugin({ provision: provisionRelay }, options);

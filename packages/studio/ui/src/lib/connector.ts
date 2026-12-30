@@ -82,8 +82,11 @@ export type ConnectorClient = {
 };
 
 export const createConnectorClient = (pairing: Pairing): ConnectorClient => {
-	const baseUrl = connectorBaseUrl(pairing.port);
-	const target = connectorTarget(pairing.port);
+	const baseUrl = pairing.port === null ? "" : connectorBaseUrl(pairing.port);
+	const target =
+		pairing.port === null
+			? window.location.origin
+			: connectorTarget(pairing.port);
 	const id = `${pairing.port}:${pairing.token.slice(0, 8)}`;
 
 	const request = async <T>(

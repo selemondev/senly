@@ -613,7 +613,7 @@ export const billing = createSenly({
 });
 ```
 
-`cloudflare()` exposes a local HTTPS callback URL in development only. If a plugin hook runs past 15 seconds, Senly logs a warning and starts the next hook without cancelling the unfinished one.
+`cloudflare()` hosts Studio on your domain and forwards test callbacks to your development server over HTTPS. If a plugin hook runs past 15 seconds, Senly logs a warning and starts the next hook without cancelling the unfinished one.
 
 ### Redacting, sampling, and enriching logs
 

@@ -6,7 +6,7 @@ description: Inspect customers, subscriptions, invoices, payments, webhooks, usa
 <DocsHero
 	eyebrow="Local workspace"
 	headline="Inspect every customer, invoice, webhook, and test clock, straight from your database"
-	summary="Senly Studio (`@senlys/studio`) is a local developer dashboard that connects directly to your billing instance. Debug renewals, advance test clocks, and inspect billing records without writing ad-hoc SQL."
+	summary="Senly Studio (`@senly/studio`) is a local developer dashboard that connects directly to your billing instance. Debug renewals, advance test clocks, and inspect billing records without writing ad-hoc SQL."
 	pills={[
 		"Direct DB access",
 		"Dev-only safety lock",
@@ -24,26 +24,28 @@ description: Inspect customers, subscriptions, invoices, payments, webhooks, usa
 Pass the path to the billing file that exports your `billing` instance (usually `./src/billing.ts`):
 
 ```bash tab="npm" tab-group="senly-pm"
-NODE_ENV=development npx @senlys/studio ./src/billing.ts
+NODE_ENV=development npx @senly/studio ./src/billing.ts
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-NODE_ENV=development pnpm dlx @senlys/studio ./src/billing.ts
+NODE_ENV=development pnpm dlx @senly/studio ./src/billing.ts
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-NODE_ENV=development yarn dlx @senlys/studio ./src/billing.ts
+NODE_ENV=development yarn dlx @senly/studio ./src/billing.ts
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-NODE_ENV=development bunx @senlys/studio ./src/billing.ts
+NODE_ENV=development bunx @senly/studio ./src/billing.ts
 ```
 
 Studio loads your database connection from your billing file, starts a local connector server, and opens the dashboard in your browser. See [Launch Studio](/docs/studio/launch) for all CLI flags and auto-discovery paths.
 
 <Callout type="warn">
-	Never expose Studio directly on the public internet. Studio starts only in
-	local development when `NODE_ENV` is `development` or `dev`.
+	Never expose the local connector directly on the public internet. For
+	[production
+	Studio](/docs/plugins/built-in/cloudflare-tunnel#deploy-studio-to-production),
+	the owner signs in through Cloudflare Access.
 </Callout>
 
 ## What you can do in Studio
@@ -99,7 +101,7 @@ Studio pairs with the CLI during day-to-day development:
 	</StepItem>
 	<StepItem number="02" title="Launch Studio">
 
-Open Studio in Terminal 2: `NODE_ENV=development npx @senlys/studio ./src/billing.ts`.
+Open Studio in Terminal 2: `NODE_ENV=development npx @senly/studio ./src/billing.ts`.
 
 </StepItem>
 	<StepItem number="03" title="Trigger events & watch live">

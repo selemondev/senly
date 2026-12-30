@@ -8,7 +8,7 @@ import { WebSocket as WsClient } from "ws";
 import * as z from "zod";
 
 import { realClock } from "@/core/context/clock";
-import { startRelay } from "@/core/plugins/tunnel/client";
+import { startRelay, startStudioRelay } from "@/core/plugins/tunnel/client";
 import {
 	type RelayToApp,
 	signFrame,
@@ -78,6 +78,165 @@ const rejectedStatus = (socket: WsClient) =>
 			done(response.statusCode ?? 0),
 		),
 	);
+
+describe("Studio relay", () => {
+	const token = Buffer.alloc(32, 7).toString("base64url");
+	it("closes the local event stream when a Studio tab disconnects", async () => {
+		const relayWorker = await worker({ expose: "studio" });
+		const closed = Promise.withResolvers<void>();
+		const app = await origin((_request, response) => {
+			response.on("close", () => closed.resolve());
+			response.writeHead(200, { "content-type": "text/event-stream" });
+			response.write("data: connected\n\n");
+		});
+		const connector = startStudioRelay({
+			url: relayWorker.url.origin,
+			origin: app.url,
+			key: KEY,
+			token,
+		});
+		cleanups.push(() => connector.stop());
+		await connector.ready;
+		const controller = new AbortController();
+		const response = await relayWorker.request("/api/studio/events", {
+			signal: controller.signal,
+		});
+		const reader = response.body?.getReader();
+		expect((await reader?.read())?.done).toBe(false);
+		controller.abort();
+		await reader?.cancel().catch(() => {});
+		await closed.promise;
+	});
+
+	it("isolates the Studio API from callbacks, public app pages and browser credentials", async () => {
+		const relayWorker = await worker({ expose: "studio" });
+		const target = "/api/studio/domain/products/abc?expand=price";
+		expect((await relayWorker.request(target)).status).toBe(503);
+		const app = await origin(
+			respond(200, "ok", {
+				"set-cookie": "private=session",
+				"x-studio-token": token,
+			}),
+		);
+		const connector = startStudioRelay({
+			url: relayWorker.url.origin,
+			origin: app.url,
+			key: KEY,
+			token,
+		});
+		cleanups.push(() => connector.stop());
+		await connector.ready;
+		expect((await relayWorker.request("/admin")).status).toBe(404);
+		expect((await relayWorker.request("/api/studio-other/foo")).status).toBe(
+			404,
+		);
+		expect((await relayWorker.request("/api/studio/%2fadmin")).status).toBe(
+			404,
+		);
+		expect((await callback(relayWorker, STK_PATH, {})).status).toBe(404);
+		const response = await relayWorker.request(target, {
+			method: "PUT",
+			headers: {
+				"content-type": "application/json",
+				cookie: "CF_Authorization=private",
+				authorization: "Bearer untrusted",
+				"cf-access-jwt-assertion": "private",
+				"x-studio-token": "untrusted",
+				"last-event-id": "resume",
+				origin: "https://studio.example.com",
+			},
+			body: '{"name":"Example"}',
+		});
+		expect(response.status).toBe(200);
+		expect(await response.text()).toBe("ok");
+		expect(response.headers.has("set-cookie")).toBe(false);
+		expect(response.headers.has("x-studio-token")).toBe(false);
+		expect(app.requests).toHaveLength(1);
+		const request = app.requests[0]!;
+		expect(request.url).toBe(target);
+		expect(request.body.toString()).toBe('{"name":"Example"}');
+		expect(request.headers).toMatchObject({
+			"x-studio-token": token,
+			host: new URL(app.url).host,
+			"content-type": "application/json",
+			"last-event-id": "resume",
+		});
+		for (const field of [
+			"cookie",
+			"authorization",
+			"cf-access-jwt-assertion",
+			"origin",
+			"cf-connecting-ip",
+		])
+			expect(request.headers[field]).toBeUndefined();
+	});
+
+	it("limits a signed relay to Studio API requests even if the Worker sends other frames", async () => {
+		const fake = await startFakeRelay();
+		cleanups.push(() => fake.close());
+		const app = await origin(
+			respond(302, "", { location: "https://elsewhere.example.com" }),
+		);
+		const connector = startStudioRelay({
+			url: fake.url,
+			origin: app.url,
+			key: KEY,
+			token,
+		});
+		cleanups.push(() => connector.stop());
+		await connector.ready;
+		const frame = { t: "req", m: "GET", ip: null, h: [], end: true } as const;
+		fake.send({
+			...frame,
+			h: [],
+			id: "traversal",
+			u: "/api/studio/%2e%2e/admin",
+		});
+		fake.send({
+			t: "cb",
+			id: "callback",
+			at: 0,
+			replay: false,
+			kind: "event",
+			m: "POST",
+			u: "/admin",
+			h: [],
+			ip: null,
+			d: "",
+		});
+		fake.send({
+			t: "wso",
+			id: "socket",
+			u: "/api/studio/socket",
+			protocols: [],
+			h: [],
+			ip: null,
+		});
+		fake.send({
+			...frame,
+			h: [
+				["authorization", "Bearer api-key"],
+				["x-studio-token", "forged"],
+			],
+			id: "redirect",
+			u: "/api/studio/reference/proxy?url=example",
+		});
+		await until(() =>
+			fake.received.some(
+				(entry) =>
+					z
+						.object({ t: z.literal("rerr"), id: z.literal("redirect") })
+						.safeParse(entry).success,
+			),
+		);
+		expect(app.requests).toHaveLength(1);
+		expect(app.requests[0]?.headers).toMatchObject({
+			authorization: "Bearer api-key",
+			"x-studio-token": token,
+		});
+		expect(app.sockets).toHaveLength(0);
+	});
+});
 
 describe("pass-through while the app runs", () => {
 	it("returns the page with the same status, headers and body, and sends the request unchanged", async () => {
@@ -420,6 +579,29 @@ describe("callbacks while the app is down", () => {
 		expect(bodies(app)).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }]);
 		expect(app.requests[1]?.url).toBe(CONFIRMATION_PATH);
 		expect(overlapped).toBe(false);
+	});
+
+	it("delivers the full backlog before callbacks that arrive during recovery", async () => {
+		const relayWorker = await worker({ expose: "callbacks" });
+		const backlog = Array.from({ length: 40 }, (_, id) => ({ id }));
+		for (const event of backlog) {
+			const accepted = await callback(relayWorker, STK_PATH, event);
+			expect(accepted.status).toBe(200);
+			await accepted.text();
+		}
+		const resume = Promise.withResolvers<void>();
+		const app = await origin(async (_request, response) => {
+			await resume.promise;
+			response.end("ok");
+		});
+		await connect(relayWorker, app);
+		await until(() => app.requests.length === 1);
+		const fresh = { id: 40 };
+		const accepted = await callback(relayWorker, STK_PATH, fresh);
+		await accepted.text();
+		resume.resolve();
+		await until(() => app.requests.length >= backlog.length + 1);
+		expect(bodies(app)).toEqual([...backlog, fresh]);
 	});
 
 	it("does not replay a callback again after the app acknowledged it", async () => {

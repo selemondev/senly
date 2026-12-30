@@ -15,6 +15,7 @@ export const refreshDelayMs = (expiresAt: number | null, now: number) =>
 
 export const usePlaygroundAuthorization = (pairing: Pairing): void => {
 	useEffect(() => {
+		if (pairing.port === null) return;
 		let live = true;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 

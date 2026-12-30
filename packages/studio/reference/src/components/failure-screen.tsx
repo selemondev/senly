@@ -16,6 +16,7 @@ import {
 	usePackageManager,
 } from "../../../ui/src/lib/package-manager.ts";
 import { ConnectorError } from "../lib/connector.ts";
+import { usesCloudflareAccess } from "../lib/pairing.ts";
 import { StateScreen } from "./state-screen.tsx";
 
 export const StudioCommand = () => {
@@ -69,6 +70,31 @@ export const FailureScreen = (props: {
 	}
 
 	const { failure } = props.error;
+
+	if (
+		usesCloudflareAccess() &&
+		(failure.kind === "unreachable" || failure.kind === "unauthorized")
+	) {
+		return (
+			<StateScreen
+				title={
+					failure.kind === "unauthorized"
+						? "Studio requires owner access"
+						: "Studio cannot reach the connector"
+				}
+				tone="warning"
+				action={
+					<Action onClick={() => window.location.reload()}>Reload page</Action>
+				}
+			>
+				<p>
+					{failure.kind === "unauthorized"
+						? "Reload the page to sign in with Cloudflare Access."
+						: "Make sure the production connector is running, then reload the page."}
+				</p>
+			</StateScreen>
+		);
+	}
 
 	if (failure.kind === "unreachable") {
 		return (

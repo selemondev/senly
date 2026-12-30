@@ -71,6 +71,7 @@ const boot = async (options: {
 	const token = generatePairingToken();
 	const server = await bootOnFreePort((port) =>
 		startStudioConnector({
+			hostedOrigin: "https://studio.acme.test",
 			port,
 			token,
 			handshake: buildHandshake({
@@ -149,14 +150,14 @@ describe("studio reference api routes", () => {
 			{
 				headers: {
 					"x-studio-token": served.token,
-					origin: "https://studio.senly.dev",
+					origin: "https://studio.acme.test",
 				},
 			},
 		);
 
 		expect(response.status).toBe(200);
 		expect(response.headers.get("access-control-allow-origin")).toBe(
-			"https://studio.senly.dev",
+			"https://studio.acme.test",
 		);
 		// SAFETY: GET /api/studio/reference/versions answers a JSON-serialized ApiVersionList on HTTP 200.
 		const body = (await response.json()) as ApiVersionList;
@@ -383,7 +384,7 @@ describe("studio reference playground proxy", () => {
 			{
 				method: "OPTIONS",
 				headers: {
-					origin: "https://studio.senly.dev",
+					origin: "https://studio.acme.test",
 					"access-control-request-method": "PATCH",
 					"access-control-request-headers":
 						"authorization, x-studio-token, idempotency-key",
@@ -393,7 +394,7 @@ describe("studio reference playground proxy", () => {
 
 		expect(preflight.status).toBe(204);
 		expect(preflight.headers.get("access-control-allow-origin")).toBe(
-			"https://studio.senly.dev",
+			"https://studio.acme.test",
 		);
 		expect(preflight.headers.get("access-control-allow-private-network")).toBe(
 			"true",
@@ -415,8 +416,8 @@ describe("studio reference playground proxy", () => {
 			`${writable.url}${REFERENCE_LANE_BASE}/proxy?url=${encodeURIComponent(target)}`,
 			{
 				headers: {
-					origin: "https://studio.senly.dev",
-					referer: "https://studio.senly.dev/reference/",
+					origin: "https://studio.acme.test",
+					referer: "https://studio.acme.test/reference/",
 					"x-studio-token": writable.token,
 					authorization: "Bearer sp1.9999999999.sig",
 				},
@@ -425,7 +426,7 @@ describe("studio reference playground proxy", () => {
 
 		expect(getRes.status).toBe(200);
 		expect(getRes.headers.get("access-control-allow-origin")).toBe(
-			"https://studio.senly.dev",
+			"https://studio.acme.test",
 		);
 		expect(getRes.headers.get("x-request-id")).toBe("req_proxy_test");
 		expect(getRes.headers.get("access-control-expose-headers")).toContain(
@@ -442,7 +443,7 @@ describe("studio reference playground proxy", () => {
 			{
 				method: "POST",
 				headers: {
-					origin: "https://studio.senly.dev",
+					origin: "https://studio.acme.test",
 					"x-studio-token": writable.token,
 					"content-type": "application/json",
 					authorization: "Bearer sp1.9999999999.sig",
@@ -473,7 +474,7 @@ describe("studio reference playground proxy", () => {
 			`${writable.url}${REFERENCE_LANE_BASE}/proxy?url=${encodeURIComponent("http://127.0.0.1:4020/api/billing/events/stream")}`,
 			{
 				headers: {
-					origin: "https://studio.senly.dev",
+					origin: "https://studio.acme.test",
 					"x-studio-token": writable.token,
 				},
 			},

@@ -120,3 +120,15 @@ describe("playground connector proxy", () => {
 		expect(manualHeaders.get("x-studio-token")).toBe(pairing.token);
 	});
 });
+
+it("keeps the production playground on the Studio Worker", () => {
+	expect(
+		playgroundProxyUrl(
+			"https://app.shop.test/api/billing/customers",
+			{ token: "cloudflare-access", port: null },
+			false,
+		),
+	).toBe(
+		"/api/studio/reference/proxy?url=https%3A%2F%2Fapp.shop.test%2Fapi%2Fbilling%2Fcustomers",
+	);
+});

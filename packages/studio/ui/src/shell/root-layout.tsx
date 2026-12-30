@@ -64,6 +64,7 @@ import type { Handshake } from "../lib/connector";
 import { createDomainClient } from "../lib/domain-client";
 import { explainDomainError, toastDomainError } from "../lib/domain-errors";
 import { useJobsAvailable } from "../lib/jobs-queries";
+import { usesCloudflareAccess, signOut } from "../lib/pairing";
 import { RAIL_OPEN_KEY, usePersistedFlag } from "../lib/persisted-flag";
 import { useHandshake, useTestClocksEnabled } from "../lib/queries";
 import { useTheme } from "../lib/theme";
@@ -473,18 +474,23 @@ const SettingsMenu = ({
 							}
 						/>
 						<SettingRow
-							label="Pairing"
-							description="Disconnects Studio from this connector"
+							label={usesCloudflareAccess() ? "Cloudflare Access" : "Pairing"}
+							description={
+								usesCloudflareAccess()
+									? "Ends this Studio session"
+									: "Disconnects Studio from this connector"
+							}
 							control={
 								<Button
 									variant="outline"
 									size="xs"
 									onClick={() => {
 										setOpen(false);
-										onUnpair();
+										if (usesCloudflareAccess()) signOut();
+										else onUnpair();
 									}}
 								>
-									Forget pairing
+									{usesCloudflareAccess() ? "Sign out" : "Forget pairing"}
 								</Button>
 							}
 						/>
@@ -581,10 +587,12 @@ const ConnectedShell = ({
 	}, [location.pathname]);
 
 	const referenceHref =
-		SAME_ORIGIN_REFERENCE_URL ??
-		(import.meta.env.DEV
-			? `${session.client.target}/reference/#token=${session.pairing.token}&port=${session.pairing.port}`
-			: `${window.location.origin}/reference/#token=${session.pairing.token}&port=${session.pairing.port}`);
+		session.pairing.port === null
+			? "/reference/"
+			: (SAME_ORIGIN_REFERENCE_URL ??
+				(import.meta.env.DEV
+					? `${session.client.target}/reference/#token=${session.pairing.token}&port=${session.pairing.port}`
+					: `${window.location.origin}/reference/#token=${session.pairing.token}&port=${session.pairing.port}`));
 
 	const requestUnpair = useCallback(() => {
 		const focused = document.activeElement;
@@ -640,10 +648,10 @@ const ConnectedShell = ({
 				},
 				{
 					id: "connector.unpair",
-					label: "Forget pairing…",
+					label: usesCloudflareAccess() ? "Sign out" : "Forget pairing…",
 					group: "Studio",
 					keywords: ["token", "re-pair", "sign out"],
-					run: requestUnpair,
+					run: usesCloudflareAccess() ? signOut : requestUnpair,
 				},
 			);
 		}

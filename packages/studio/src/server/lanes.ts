@@ -12,11 +12,13 @@ import type {
 } from "../lanes/reference";
 import { createSystemLane } from "../lanes/system";
 import type { SystemRoute } from "../lanes/system";
+import type { StudioEnvironment } from "./handshake";
 import { StudioInstanceError } from "./instance-error";
 
 export type StudioInstance = {
 	options: {
 		appName?: string;
+		plugins?: readonly { id: string; cloudflare?: unknown }[];
 		version?: string;
 		database?: unknown;
 		testClocks?: boolean;
@@ -71,6 +73,7 @@ export const billingTimeZoneOf = (instance: StudioInstance): string => {
 
 export const createStudioLanes = (input: {
 	instance: StudioInstance;
+	environment: StudioEnvironment;
 	apiVersion: string;
 	readOnly: boolean;
 	source: string;
@@ -95,7 +98,11 @@ export const createStudioLanes = (input: {
 		ctxPromise:
 			instance.$context ?? missingContext("its endpoint tree cannot be read"),
 		handler: instance.handler,
-		options: { pinnedVersion: input.apiVersion, readOnly: input.readOnly },
+		options: {
+			pinnedVersion: input.apiVersion,
+			readOnly: input.readOnly,
+			playground: input.environment === "development",
+		},
 	});
 
 	const domainLane = createDomainLane({

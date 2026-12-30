@@ -7,6 +7,7 @@ import type { ConnectorFailureKind } from "./connector";
 import { DomainLaneError } from "./domain-client";
 import { JobsLaneError } from "./jobs-client";
 import { explainJobsError } from "./jobs-errors";
+import { usesCloudflareAccess } from "./pairing";
 
 export type LaneCopy = { title: string; body: string };
 
@@ -371,6 +372,24 @@ export const CONNECTOR_COPY: Record<ConnectorFailureKind, LaneCopy> = {
 	},
 };
 
+export const connectorErrorCopy = (kind: ConnectorFailureKind): LaneCopy => {
+	if (!usesCloudflareAccess()) return CONNECTOR_COPY[kind];
+	if (kind === "unauthorized" || kind === "forbidden")
+		return {
+			title: "Studio requires owner access",
+			body: "Reload the page to sign in with Cloudflare Access.",
+		};
+	if (kind === "protocol")
+		return {
+			title: CONNECTOR_COPY.protocol.title,
+			body: "Deploy the same Studio version on the Worker and the connector.",
+		};
+	return {
+		title: "Studio cannot reach the connector",
+		body: "Make sure the production connector is running, then reload the page.",
+	};
+};
+
 const API_MESSAGE_CODES: Partial<Record<DomainErrorCode, true>> = {
 	invalid_input: true,
 	invalid_time_zone: true,
@@ -394,7 +413,7 @@ export const explainDomainError = (error: Error): LaneCopy => {
 			: copy;
 	}
 	if (error instanceof JobsLaneError) return explainJobsError(error);
-	if (error instanceof ConnectorError) return CONNECTOR_COPY[error.kind];
+	if (error instanceof ConnectorError) return connectorErrorCopy(error.kind);
 	return {
 		title: UNEXPLAINED_FAILURE_COPY.title,
 		body: `${UNEXPLAINED_FAILURE_COPY.body} (${error.message})`,

@@ -22,19 +22,19 @@ If you plan to simulate M-PESA `invoice.paid`, check [Configure Local Email](/do
 In Terminal 1, point `listen --forward-to` at your local webhook route:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli listen --forward-to http://localhost:3000/senly
+npx @senly/cli listen --forward-to http://localhost:3000/senly
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli listen --forward-to http://localhost:3000/senly
+pnpm dlx @senly/cli listen --forward-to http://localhost:3000/senly
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli listen --forward-to http://localhost:3000/senly
+yarn dlx @senly/cli listen --forward-to http://localhost:3000/senly
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli listen --forward-to http://localhost:3000/senly
+bunx @senly/cli listen --forward-to http://localhost:3000/senly
 ```
 
 When you omit `--secret`, `listen` derives a `whsec_` signing secret from `SENLY_SECRET` and prints it. It never uses `SENLY_SECRET` directly:
@@ -61,19 +61,19 @@ Pass the original `Request` and the CLI signing secret to [`verifyWebhookFromReq
 In Terminal 2, trigger M-PESA `invoice.paid` with sandbox number `254708000001` to mark the first invoice `PAID`. Terminal 1 forwards emitted webhook events and prints a log.
 
 ```bash tab="npm" tab-group="senly-pm"
-NODE_ENV=development npx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
+NODE_ENV=development npx @senly/cli trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-NODE_ENV=development pnpm dlx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
+NODE_ENV=development pnpm dlx @senly/cli trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-NODE_ENV=development yarn dlx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
+NODE_ENV=development yarn dlx @senly/cli trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-NODE_ENV=development bunx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
+NODE_ENV=development bunx @senly/cli trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
 Terminal 1 prints each delivered event, its HTTP status code, and latency:

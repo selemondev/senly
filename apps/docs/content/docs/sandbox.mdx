@@ -27,7 +27,7 @@ The local sandbox executes mobile money and stablecoin flows on your development
 | Workflow                                      | Use                                                           | Why                                                                                                 |
 | --------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Day-to-day local dev and automated tests      | `@senlys/sandbox`                                             | Executes day-to-day local tests for mobile money and stablecoins.                                   |
-| Remote Studio access                          | [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) | Use `cloudflare({ expose: "app" })` to share the development server with a hosted Studio session.   |
+| Studio over HTTPS                             | [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) | Use `cloudflare({ hostname: "studio.acme.dev" })` to host Studio on your domain.                    |
 | Final pre-launch test against a real provider | [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) | Forwards real callbacks from Safaricom's hosted servers or other external providers to `localhost`. |
 
 ## Quick start
