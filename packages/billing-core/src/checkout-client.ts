@@ -1,3 +1,5 @@
+import * as z from "zod/mini";
+
 /** True when `error` is an `AbortError` from `Error`, `DOMException`, or a cross-realm rejection. */
 export function isAbortError(
 	error: unknown,
@@ -49,9 +51,21 @@ export type MobileMoneyNetworkOption = {
 	name: string;
 };
 
+export type CheckoutProvider = {
+	id: string;
+	name: string;
+	methods: readonly { type: string; name: string }[];
+};
+
 export type CheckoutPaymentOption =
 	| { type: "free"; currency: string }
-	| { type: "hosted"; id: string; label: string; currency: string }
+	| {
+			type: "hosted";
+			id: string;
+			label: string;
+			currency: string;
+			provider?: CheckoutProvider;
+	  }
 	| {
 			type: "mobile_money";
 			currency: string;
@@ -246,7 +260,13 @@ type WireStablecoinNetwork = {
 
 type WirePaymentOption =
 	| { type: "free"; currency: string }
-	| { type: "hosted"; id: string; label: string; currency: string }
+	| {
+			type: "hosted";
+			id: string;
+			label: string;
+			currency: string;
+			provider?: unknown;
+	  }
 	| {
 			type: "mobile_money";
 			currency?: string;
@@ -362,6 +382,15 @@ const STABLECOIN_STAGES = new Map<string, StablecoinAttemptStage>([
 	["under_review", "under_review"],
 ]);
 
+const providerText = z.string().check(z.trim(), z.minLength(1));
+const providerSchema = z.object({
+	id: providerText,
+	name: providerText,
+	methods: z
+		.array(z.object({ type: providerText, name: providerText }))
+		.check(z.minLength(1)),
+});
+
 function parsePaymentOption(
 	raw: WirePaymentOption,
 ): CheckoutPaymentOption | null {
@@ -369,10 +398,17 @@ function parsePaymentOption(
 	if (!currency) return null;
 
 	if (raw.type === "free") return { type: "free", currency };
-	if (raw.type === "hosted")
-		return raw.id?.trim() && raw.label?.trim()
-			? { type: "hosted", id: raw.id, label: raw.label, currency }
-			: null;
+	if (raw.type === "hosted") {
+		if (!raw.id?.trim() || !raw.label?.trim()) return null;
+		const { data: provider } = providerSchema.safeParse(raw.provider);
+		return {
+			type: "hosted",
+			id: raw.id,
+			label: raw.label,
+			currency,
+			...(provider && { provider }),
+		};
+	}
 	if (raw.type === "mobile_money") {
 		const networks: MobileMoneyNetworkOption[] = [];
 		for (const entry of raw.networks ?? []) {

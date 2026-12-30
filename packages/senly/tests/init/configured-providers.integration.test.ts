@@ -562,6 +562,15 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 			expect(options.map((option: { label: string }) => option.label)).toEqual(
 				experience === "provider" ? ["Paystack"] : ["Card", "Mobile money"],
 			);
+			const card = { type: "card", name: "Card" };
+			const mobile = { type: "mobile_money", name: "Mobile money" };
+			expect(
+				options.map((option: { provider: unknown }) => option.provider),
+			).toEqual(
+				(experience === "provider" ? [[card, mobile]] : [[card], [mobile]]).map(
+					(methods) => ({ id: "paystack", name: "Paystack", methods }),
+				),
+			);
 			for (let i = 0; i < 2; i++)
 				expect(await order.pay()).toMatchObject({
 					status: "pending",

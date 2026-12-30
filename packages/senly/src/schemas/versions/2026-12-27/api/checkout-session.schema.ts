@@ -93,6 +93,13 @@ export const buyerPaymentOptionSchema = z.discriminatedUnion("type", [
 		currency: publishedCurrencySchema,
 		id: z.string(),
 		label: z.string(),
+		provider: z
+			.object({
+				id: z.string(),
+				name: z.string(),
+				methods: z.array(z.object({ type: z.string(), name: z.string() })),
+			})
+			.optional(),
 	}),
 ]);
 export const buyerPaymentOptionsResponseSchema =

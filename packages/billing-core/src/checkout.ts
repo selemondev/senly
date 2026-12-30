@@ -1,7 +1,13 @@
 import { currencyExponent, KENYAN_PHONE_MESSAGE } from "@senly/shared";
 
-import type { CheckoutSessionTotals } from "./checkout-client";
-import type { CheckoutOptionsStatus } from "./checkout-client-store";
+import type {
+	CheckoutPaymentOption,
+	CheckoutSessionTotals,
+} from "./checkout-client";
+import type {
+	CheckoutClientSnapshot,
+	CheckoutOptionsStatus,
+} from "./checkout-client-store";
 import type { AnimatedNumberFormat } from "./format";
 import {
 	maskPhone,
@@ -81,7 +87,47 @@ export type CheckoutPaymentMethod<Node = string> = {
 	icon?: Node;
 	networks?: CheckoutNetwork<Node>[];
 	currency?: string;
+	provider?: {
+		id: string;
+		methodIcon?: "card" | "phone" | "wallet";
+		title: string;
+		description: string;
+		cards: boolean;
+		action: string;
+	};
 };
+
+export function hostedCheckoutMethod(
+	option: Extract<CheckoutPaymentOption, { type: "hosted" }>,
+): CheckoutPaymentMethod {
+	const { id, label, currency, provider } = option;
+	const method = { id, label, currency, kind: "hosted" as const };
+	if (!provider) return method;
+	const cards = provider.methods.some(({ type }) => type === "card");
+	const grouped = provider.methods.length > 1;
+	const channel = provider.methods[0];
+	return {
+		...method,
+		provider: {
+			id: provider.id,
+			...(provider.id === "paystack" && {
+				methodIcon: grouped
+					? "wallet"
+					: channel?.type === "mobile_money"
+						? "phone"
+						: "card",
+			}),
+			title: grouped ? provider.name : (channel?.name ?? label),
+			action: `Continue to ${provider.name}`,
+			description: grouped
+				? provider.methods.map(({ name }) => name).join(" · ")
+				: provider.name,
+			cards:
+				cards &&
+				["stripe", "paystack", "flutterwave", "bachs"].includes(provider.id),
+		},
+	};
+}
 
 export type CheckoutPayment = {
 	email: string;
@@ -307,6 +353,25 @@ export function checkoutApproveText(phone: string): string {
 	return maskedPhone
 		? `Approve the payment on your phone (${maskedPhone})`
 		: "Approve the payment on your phone";
+}
+
+export function checkoutProcessingMessage(
+	kind: CheckoutPaymentMethodKind,
+	phone: string,
+	snapshot: CheckoutClientSnapshot | null,
+) {
+	const phonePrompt =
+		!snapshot?.options.pending &&
+		(kind === "mobile-money" ||
+			(kind === "saved" &&
+				snapshot?.attempt?.type === "mobile_money" &&
+				snapshot.attempt.stage === "awaiting_approval"));
+	return {
+		phonePrompt,
+		text: phonePrompt
+			? checkoutApproveText(phone)
+			: "We're waiting for payment confirmation.",
+	};
 }
 
 /** Subscriptions carry a recurring-charge mandate; one-off payments have no default terms. */

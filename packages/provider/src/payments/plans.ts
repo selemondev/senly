@@ -184,13 +184,24 @@ export function createPayments(
 
 	function options(quote: PaymentQuote) {
 		return choices(quote).map(({ id, label, registration, channel }) => {
-			const method = entries.get(registration)!.provider.methods[channel[0]!]!;
+			const { provider, name } = entries.get(registration)!;
+			const method = provider.methods[channel[0]!]!;
 			return {
 				id,
 				label,
 				...(quote.collectOnly && {
 					flow: method.flow,
 					network: method.network ?? channel[0]!,
+					...((method.flow === "HOSTED" || method.flow === "POPUP") && {
+						provider: {
+							id: provider.id,
+							name,
+							methods: channel.map((key) => {
+								const { type, name } = provider.methods[key]!;
+								return { type, name };
+							}),
+						},
+					}),
 				}),
 			};
 		});

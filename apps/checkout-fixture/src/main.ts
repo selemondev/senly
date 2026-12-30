@@ -82,7 +82,10 @@ if (app) {
 	nav.setAttribute("aria-label", "Framework");
 	const stage = document.createElement("div");
 	stage.className = "fixture-stage";
-	shell.append(heading, nav, stage);
+	shell.append(heading);
+	if (!new URLSearchParams(window.location.search).has("preview"))
+		shell.append(nav);
+	shell.append(stage);
 	app.append(shell);
 
 	let activeFramework = resolveFramework(window.location.pathname);

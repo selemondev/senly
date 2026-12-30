@@ -7,7 +7,8 @@
 		type CheckoutSubmissionUpdate,
 		type CheckoutPaymentOption,
 		checkoutMethodLabel,
-		checkoutApproveText,
+		hostedCheckoutMethod,
+		checkoutProcessingMessage,
 		checkoutClockOffset,
 		checkoutPromptWait,
 		checkoutDiscountRowIndex,
@@ -63,7 +64,7 @@
 				continue;
 			}
 			if (option.type === "hosted") {
-				methods.push({ id: option.id, kind: "hosted", label: option.label, currency: option.currency });
+				methods.push(hostedCheckoutMethod(option));
 				continue;
 			}
 			const kind = option.type === "mobile_money" ? "mobile-money" : "stablecoin";
@@ -104,6 +105,7 @@
 	import { useMachineActor } from "../../internal/machine-actor.svelte.js";
 	import RenderNode, { type RenderableNode } from "../../internal/RenderNode.svelte";
 	import { cn } from "@senly/ui/svelte";
+	import { RadioGroup, RadioGroupItem } from "@senly/ui/svelte/radio-group";
 	import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@senly/ui/svelte/select";
 	import Money from "./Money.svelte";
 	import { useClientSnapshot } from "./stablecoin/client-snapshot.svelte.js";
@@ -505,10 +507,13 @@
 	const showAddDiscount = $derived(!revealOpen && !discount);
 	const subscription = $derived(mode === "subscription");
 	const payText = $derived(
-		payLabel ?? (subscription ? CHECKOUT_DEFAULTS.subscribeLabel : CHECKOUT_DEFAULTS.payLabel),
+		payLabel ?? (subscription ? CHECKOUT_DEFAULTS.subscribeLabel : selectedMethod.provider?.action ?? CHECKOUT_DEFAULTS.payLabel),
 	);
-	const approveText = $derived(processingLabel ?? checkoutApproveText(phoneNumber));
-	const promptPending = $derived(processing && selectedMethod.kind === "mobile-money");
+	const processingMessage = $derived(
+		checkoutProcessingMessage(selectedMethod.kind, phoneNumber, clientSnapshot.current),
+	);
+	const approveText = $derived(processingLabel ?? processingMessage.text);
+	const promptPending = $derived(processing && processingMessage.phonePrompt);
 	const promptWindow = $derived(
 		!promptPending
 			? null
@@ -825,6 +830,18 @@
 			d="M9.75 6.1c-.3-.5-.95-.85-1.75-.85-1 0-1.75.55-1.75 1.3 0 1.7 3.5.9 3.5 2.75 0 .75-.75 1.4-1.75 1.4-.85 0-1.5-.4-1.8-.95M8 4.25v1M8 10.75v1"
 		/></svg
 	>{/snippet}
+
+{#snippet providerMark(provider: NonNullable<CheckoutPaymentMethod["provider"]>)}
+	<span class="senly-checkout__provider" data-provider={provider.id} data-method-icon={provider.methodIcon}>
+		<span class="senly-checkout__provider-copy">
+			<span>{provider.title}</span>
+			<span>{provider.description}</span>
+		</span>
+		{#if provider.cards}
+			<span class="senly-checkout__cards" role="img" aria-label="Visa and Mastercard"></span>
+		{/if}
+	</span>
+{/snippet}
 
 {#snippet networkOption(option: CheckoutNetwork)}<span class="senly-checkout__network-label"
 		>{option.label}</span
@@ -1146,7 +1163,28 @@
 										>{CHECKOUT_DEFAULTS.paymentUnavailableMessage}</p
 									></div
 								></div
-							>{:else}<div class="senly-checkout__methods"
+							>{:else if methods.length > 0 && methods.every((method) => method.provider)}
+								<RadioGroup
+									class="senly-checkout__methods"
+									aria-label={CHECKOUT_DEFAULTS.paymentHeading}
+									value={switchingTo ?? selectedMethod.id}
+									disabled={locked || switchingTo !== null}
+									onValueChange={(value) => {
+										const method = methods.find((item) => item.id === value);
+										if (method) chooseMethod(method);
+									}}
+								>
+									{#each methods as method (method.id)}
+										<label
+											class="senly-checkout__method senly-checkout__method-header"
+											data-selected={method.id === (switchingTo ?? selectedMethod.id) ? "" : undefined}
+										>
+											<RadioGroupItem value={method.id} />
+											{#if method.provider}{@render providerMark(method.provider)}{/if}
+										</label>
+									{/each}
+								</RadioGroup>
+							{:else}<div class="senly-checkout__methods"
 								>{#each methods as method (method.id)}{@const selected =
 										method.id === (switchingTo ?? selectedMethod.id)}{@const open =
 										selected &&
@@ -1175,9 +1213,11 @@
 												onchange={() => chooseMethod(method)}
 											/>{#if icon}<span class="senly-checkout__method-icon"
 													><RenderNode node={icon} /></span
-												>{/if}<span class="senly-checkout__method-label"
-												><RenderNode node={method.label} /></span
-											>{#if method.detail}<span class="senly-checkout__method-detail"
+												>{/if}{#if method.provider}
+												{@render providerMark(method.provider)}
+											{:else}
+												<span class="senly-checkout__method-label"><RenderNode node={method.label} /></span>
+											{/if}{#if method.detail}<span class="senly-checkout__method-detail"
 													>{method.detail}</span
 												>{/if}{#if switchingTo === method.id}<span
 													class="senly-checkout__spinner"
@@ -1272,6 +1312,7 @@
 							><span
 								class="senly-checkout__pay-label"
 								data-pay-label="idle"
+								data-handoff={!payLabel && !subscription && selectedMethod.provider ? "" : undefined}
 								aria-hidden={phase !== "idle"}><RenderNode node={payText} /></span
 							><span
 								class="senly-checkout__pay-label"
