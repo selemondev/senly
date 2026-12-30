@@ -12,6 +12,7 @@ import { dirname, join, normalize, relative } from "node:path";
 import { listApiVersions } from "@senly/core/openapi";
 import { z } from "zod";
 
+import { agentGuides } from "./agent-guides";
 import { buildApiReference } from "./api-reference";
 import { archivedMdx, readSnapshot } from "./docs-snapshot";
 
@@ -154,7 +155,9 @@ for (const version of previous)
 	rmSync(join("content", version), { recursive: true, force: true });
 for (const folder of [".versions", "public/docs-changes"])
 	rmSync(folder, { recursive: true, force: true });
+
 write(manifest, JSON.stringify({ current, versions: versions.toReversed() }));
+write(".versions/guides.json", JSON.stringify(agentGuides(current)));
 for (const [index, version] of versions.entries()) {
 	const next = versions[index + 1];
 	const files = next
