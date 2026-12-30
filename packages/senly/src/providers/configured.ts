@@ -12,6 +12,7 @@ import {
 	type Provider,
 	type ProviderConnection,
 	type ProviderRegistry,
+	providerAccountKeys,
 	providersByKey,
 	type TransferProvider,
 } from "@senly/provider";
@@ -160,7 +161,7 @@ export function changedAccount(
 			(item) => item.adapterId === registration,
 		);
 		for (const { id } of provider?.networks ?? []) {
-			for (const key of [registration, providerId, providerId.toUpperCase()]) {
+			for (const key of providerAccountKeys(registration, providerId)) {
 				const pinned = pins[providerNetworkPinKey(key, id)];
 				if (pinned !== undefined && !accountsMatch(pinned, account))
 					return { provider: key, network: id };
@@ -365,7 +366,11 @@ function reportFor(
 				}),
 			name: definition.name,
 			status: state === "active" ? ("active" as const) : ("inactive" as const),
-			packages: [],
+			packages: (definition.peers ?? []).map(({ name, range }) => ({
+				name,
+				range,
+				loaded: !!registry,
+			})),
 			networks: [...networks.values()],
 		};
 	});

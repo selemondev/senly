@@ -13,6 +13,7 @@ export const flutterwave = definePaymentProvider({
 	id: providerSettings.id,
 	name: providerSettings.name,
 	version: 1,
+	receivingAccount: (config) => config.accountId,
 	config: flutterwaveEnv,
 	errors: flutterwaveErrors,
 	requiresHttps: true,
@@ -21,7 +22,6 @@ export const flutterwave = definePaymentProvider({
 	create(context) {
 		const connection = connect(context);
 		return {
-			account: connection.account,
 			preparePayer,
 			collect: collection(connection),
 			refund: refunds(connection),

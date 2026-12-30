@@ -140,6 +140,8 @@ type SupportedConfirmation<M extends PaymentMethod> = {
 	readonly confirmationCurrency?: NoInfer<M["currencies"][number]>;
 };
 
+type PeerRequirement = { readonly name: string; readonly range: string };
+
 export interface ProviderDefinition<
 	Id extends string,
 	M extends PaymentMethods,
@@ -153,6 +155,8 @@ export interface ProviderDefinition<
 		readonly [K in keyof M]: SupportedConfirmation<M[K]>;
 	};
 	readonly config?: C;
+	readonly peers?: readonly PeerRequirement[];
+	receivingAccount?(config: ResolvedConfig<C>): string;
 	readonly errors?: PaymentErrorCatalog | ProviderErrors<NoInfer<Id>>;
 	readonly paymentErrors?: () => PaymentErrorCatalog;
 	enabledCallbacks?(
@@ -199,6 +203,11 @@ export interface PaymentProvider<
 	readonly callbacks: CallbackRoutes;
 	readonly requiresHttps?: boolean;
 	readonly testClockOnly?: true;
+	readonly peers?: readonly PeerRequirement[];
+	receivingAccount?(
+		readEnv: NonNullable<ProviderConnection["readEnv"]>,
+		mode: ProviderMode,
+	): string;
 	readonly errorFor: ReturnType<typeof errorResolver>;
 	readonly paymentErrors?: () => PaymentErrorCatalog;
 }
@@ -484,6 +493,10 @@ export function definePaymentProvider<
 			"The payment error catalog belongs to another provider.",
 		);
 	const environment = providerEnv(definition.config);
+	const { receivingAccount } = definition;
+	const peers = definition.peers?.map(({ name, range }) =>
+		Object.freeze({ name, range }),
+	);
 	const callbacks: CallbackRoutes = Object.freeze(
 		Object.fromEntries(
 			Object.entries(definition.callbacks ?? {}).map(([key, route]) => [
@@ -544,6 +557,13 @@ export function definePaymentProvider<
 			methods: active,
 			checkout,
 			config: environment.fields,
+			...(peers && { peers: Object.freeze(peers) }),
+			...(receivingAccount && {
+				receivingAccount: (
+					readEnv: NonNullable<ProviderConnection["readEnv"]>,
+					mode: ProviderMode,
+				) => receivingAccount(environment.read(readEnv, mode).resolve()),
+			}),
 			callbacks,
 			get requiresHttps() {
 				return needsHttps();
@@ -587,6 +607,7 @@ export function definePaymentProvider<
 				if (!routes)
 					throw new TypeError(name + " requires an HTTPS callback URL.");
 				const values = environment.read(readEnv, mode).resolve();
+				const account = receivingAccount?.(values);
 				const adapter = await definition.create({
 					key,
 					mode,
@@ -597,6 +618,14 @@ export function definePaymentProvider<
 					callbacks: { url: routes.url },
 				});
 				try {
+					if (
+						account !== undefined &&
+						adapter.account !== undefined &&
+						account !== adapter.account
+					)
+						throw new TypeError(
+							"The receiving account differs from the connected account.",
+						);
 					const bound = routes.bind(
 						adapter.callbacks ?? {},
 						adapter.relay,
@@ -617,7 +646,7 @@ export function definePaymentProvider<
 						callbacks: bound,
 						verifyTransfer: adapter.verifyTransfer?.bind(adapter),
 						reconciliation: adapter.reconciliation,
-						account: adapter.account,
+						account: account ?? adapter.account,
 						maintenance: adapter.maintenance,
 						funding:
 							adapter.funding &&

@@ -48,6 +48,12 @@ export function providersByKey<P extends Definition>(
 	return Object.freeze(keyed);
 }
 
+export function providerAccountKeys(registration: string, providerId: string) {
+	validateProviderKey(registration);
+	validateProviderKey(providerId);
+	return [...new Set([registration, providerId, providerId.toUpperCase()])];
+}
+
 export interface ProviderRegistryOptions {
 	readonly providers: ProviderRegistrations<PaymentProvider>;
 	readonly retired?: ProviderRegistrations<PaymentProvider>;

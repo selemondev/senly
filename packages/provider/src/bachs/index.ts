@@ -15,6 +15,7 @@ export const bachs = definePaymentProvider({
 	id: providerSettings.id,
 	name: providerSettings.name,
 	version: 1,
+	receivingAccount: (config) => config.accountId,
 	config: bachsEnv,
 	errors: source.errors,
 	requiresHttps: true,
@@ -24,7 +25,6 @@ export const bachs = definePaymentProvider({
 		const connection = connect(context);
 		const merchant = await connectAccount(connection);
 		return {
-			account: connection.account,
 			collect: collection(connection, merchant),
 			refund: refunds(connection),
 			callbacks: callbacks(connection),

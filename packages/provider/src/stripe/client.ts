@@ -21,11 +21,12 @@ type Settings = Pick<
 	ProviderContext<typeof stripeEnv, CallbackRoutes>,
 	"config" | "key" | "mode" | "scope"
 >;
+export const stripePeer = { name: "stripe", range: "^23.4.0" } as const;
 const importPeer = (name: string): Promise<{ default: typeof Stripe }> =>
 	import(name);
 
 export async function connect({ config, key, mode, scope }: Settings) {
-	const { default: sdk } = await importPeer("stripe").catch(() => {
+	const { default: sdk } = await importPeer(stripePeer.name).catch(() => {
 		throw new Error(apiErrors.STRIPE_SDK_MISSING.message);
 	});
 	const owner = {
