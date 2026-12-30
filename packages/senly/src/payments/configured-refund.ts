@@ -12,11 +12,22 @@ import * as z from "zod";
 
 import { currentClock } from "@/core/context/clock";
 import type { InternalAdapterOptions } from "@/core/db/adapters/internal/helpers/base";
+import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { checkProviderState } from "@/core/providers/configured";
 import type { RefundResponse } from "@/core/schemas";
 import { openSecret, sealSecret } from "@/core/security/secret-box";
-import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+import type {
+	InternalAdapter,
+	PaymentContext,
+	PaymentReceiptRecord,
+	ProviderEventRecord,
+	RefundChannel,
+} from "@/core/types/context";
+import type {
+	DbPaymentReceipt,
+	DbProviderEventRecord,
+} from "@/core/types/db/schema/db";
 
 import { ClockPrompt } from "./clock-prompt";
 import { isConfiguredCharge, readCharge } from "./configured-charge";
@@ -235,6 +246,83 @@ export async function prepareConfiguredRefund(
 		);
 	return source.prepare(amount);
 }
+
+function receiptProof(
+	secret: string,
+	event: DbProviderEventRecord | ProviderEventRecord,
+	receipt: DbPaymentReceipt | PaymentReceiptRecord,
+) {
+	try {
+		const payload = openSecret(event.raw_payload, secret);
+		const proof = receiptSchema.parse(JSON.parse(payload));
+		if (
+			digest(payload) === event.payload_hash &&
+			proof.transactionId === receipt.provider_transaction_id &&
+			digest(proof.transactionId) === event.event_id &&
+			proof.account === receipt.account &&
+			proof.reference === receipt.payment_reference &&
+			proof.money.currency === receipt.currency &&
+			proof.money.amount === receipt.amount
+		)
+			return proof;
+	} catch {
+		return null;
+	}
+	return null;
+}
+
+export async function readRefundChannels(
+	ctx: PaymentContext,
+	receiptIds: readonly string[],
+) {
+	const result = new Map<string, RefundChannel>();
+	const registry = ctx.paymentRegistry.configured;
+	if (!registry || !receiptIds.length) return result;
+	const { findAll } = getAdapterOperations(ctx.adapter);
+	const receipts = await findAll("payment_receipts", [
+		{ field: "id", operator: "in", value: [...receiptIds] },
+		{ field: "status", value: "SETTLED" },
+	]);
+	const intents = receipts.flatMap((row) =>
+		row.payment_intent_id ? [row.payment_intent_id] : [],
+	);
+	if (!intents.length) return result;
+	const events = await findAll("provider_event_records", [
+		{ field: "payment_intent_id", operator: "in", value: intents },
+		{ field: "status", value: ProviderEventRecordStatus.PROCESSED },
+		{ field: "event_type", value: "provider.payment" },
+	]);
+	const byIntent = Map.groupBy(events, (event) => event.payment_intent_id);
+	const sources = new Map(
+		registry.refundSources.map((source) => [source.registration, source]),
+	);
+	for (const receipt of receipts) {
+		const intentId = receipt.payment_intent_id;
+		const source = sources.get(receipt.provider);
+		if (!intentId || !source || source.account !== receipt.account) continue;
+		const account = verifiedAccount(source);
+		const id = digest(receipt.provider_transaction_id);
+		const event = byIntent
+			.get(intentId)
+			?.find(
+				(row) =>
+					row.provider === source.providerId &&
+					row.provider_account_id === account &&
+					row.event_id === id,
+			);
+		if (!event) continue;
+		const proof = receiptProof(ctx.secret, event, receipt);
+		if (!proof?.channel) continue;
+		result.set(receipt.id, {
+			provider: receipt.provider,
+			intentId,
+			channel: proof.channel,
+			refundable: proof.refundable !== false,
+		});
+	}
+	return result;
+}
+
 export async function configuredRefundSource(
 	ctx: PaymentContext,
 	intent: Intent,
@@ -292,13 +380,8 @@ export async function configuredRefundSource(
 		stripPrefix(event.payment_intent_id) !== stripPrefix(intent.id)
 	)
 		throw unsupported();
-	const payload = openSecret(event.raw_payload, ctx.secret);
-	let proof = receiptSchema.parse(JSON.parse(payload));
-	if (
-		digest(payload) !== event.payload_hash ||
-		proof.transactionId !== originalTransactionId ||
-		proof.providerReference !== attempt.provider_reference
-	)
+	let proof = receiptProof(ctx.secret, event, receipt);
+	if (!proof || proof.providerReference !== attempt.provider_reference)
 		throw unsupported();
 	if (proof.refundable === false) {
 		if (
