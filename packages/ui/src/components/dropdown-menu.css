@@ -69,7 +69,10 @@
 }
 
 :where(.senly-menu__item[data-highlighted]) {
-	background-color: var(--senly-color-accent, #f0f0f2);
+	background-color: var(
+		--senly-color-option-hover,
+		color-mix(in srgb, var(--senly-color-brand, #ff5800) 8%, transparent)
+	);
 }
 
 :where(.senly-menu__item:focus-visible) {
@@ -130,6 +133,7 @@
 }
 
 :where(.senly-menu__indicator) {
+	color: var(--senly-color-brand-emphasis, #c64500);
 	display: inline-flex;
 	margin-left: auto;
 	padding-left: 1rem;

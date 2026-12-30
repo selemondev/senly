@@ -25,8 +25,8 @@
 
 :where(.senly-number-field__group:has(:focus-visible)) {
 	border-color: var(--senly-color-ring, #c94600);
-	outline: 1px solid var(--senly-color-ring, #c94600);
-	outline-offset: -2px;
+	outline: var(--senly-focus-width, 2px) solid var(--senly-color-ring, #c94600);
+	outline-offset: var(--senly-focus-offset, 2px);
 	transition-property: none;
 }
 
@@ -76,7 +76,10 @@
 }
 
 :where(.senly-number-field__button:hover:not(:disabled)) {
-	background-color: var(--senly-color-muted, #f0f0f2);
+	background-color: var(
+		--senly-color-option-hover,
+		color-mix(in srgb, var(--senly-color-brand, #ff5800) 8%, transparent)
+	);
 	color: var(--senly-color-foreground, #131316);
 }
 

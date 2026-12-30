@@ -74,12 +74,10 @@
 			bind:this={input}
 			{id}
 			type="radio"
-			tabindex={-1}
-			aria-hidden="true"
+			hidden
 			value={rest.value}
 			{checked}
 			disabled={Boolean(disabled) || undefined}
-			style="clip-path: inset(50%); overflow: hidden; white-space: nowrap; border: 0px; padding: 0px; width: 1px; height: 1px; margin: -1px; position: absolute;"
 			onchange={(event) => {
 				event.currentTarget.checked = false;
 				if (!guard.pressing && typeof choose === "function") choose(event);
