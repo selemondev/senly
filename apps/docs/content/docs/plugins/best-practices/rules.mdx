@@ -388,7 +388,7 @@ Answer calls are callbacks whose return value or thrown error decides whether a 
 Test plugins at two levels to match the Senly test suite:
 
 1. Unit tests (no database or Redis): Inject a fake external client into the plugin factory. Call `hooks.*`, `jobs(ctx).<name>.handler`, `validateBenefit`, or `calculateLineTax` directly with a stub `SenlyPluginContext` that captures `ctx.jobs.enqueue`, `ctx.invoices.setExternalReference`, and `ctx.events.emit` calls.
-2. Integration tests (PostgreSQL, Redis, and Test Clocks): Boot `createSenly({ version: "2026-11-26", plugins: [plugin], testClocks: true, ... })` with `NODE_ENV=development` and await `billing.$context`. Run real billing operations through `billing.*` or `billing.handler`, advance time with `billing.testClocks.advanceAndWait()`, assert persisted state, and call `await billing.close()` in teardown. Read [Test clocks](/docs/test-clocks).
+2. Integration tests (PostgreSQL, Redis, and Test Clocks): Boot `createSenly({ version: "2026-12-27", plugins: [plugin], testClocks: true, ... })` with `NODE_ENV=development` and await `billing.$context`. Run real billing operations through `billing.*` or `billing.handler`, advance time with `billing.testClocks.advanceAndWait()`, assert persisted state, and call `await billing.close()` in teardown. Read [Test clocks](/docs/test-clocks).
 
 ```ts title="tests/erp-sync.unit.test.ts"
 // @filename: erp-sync.ts
@@ -516,7 +516,7 @@ import { erpSync } from "./erp-sync";
 
 describe("erpSync integration (NODE_ENV=development)", () => {
 	const testBilling = createSenly({
-		version: "2026-11-26",
+		version: "2026-12-27",
 		appName: "plugin-test",
 		baseURL: "http://localhost:3000",
 		database: pool,
@@ -577,7 +577,7 @@ describe("erpSync integration (NODE_ENV=development)", () => {
 ```
 
 <Callout type="warn" title="Set NODE_ENV to development for test clocks">
-	`createSenly({ version: "2026-11-26", testClocks: true })` throws
+	`createSenly({ version: "2026-12-27", testClocks: true })` throws
 	`TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION` unless `NODE_ENV` is `development` or
 	`dev`. Set `NODE_ENV=development` in your test runner configuration when running
 	test-clock integration tests.

@@ -21,7 +21,7 @@ Direct server SDK calls such as `billing.customers.list()` bypass HTTP and skip 
 
 ```ts title="src/billing.ts"
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	trustedIpHeaders: ["x-real-ip"],
@@ -75,7 +75,7 @@ Senly also compares the resolved client IP against provider source allowlists on
 
 ```ts title="src/billing.ts"
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	baseURL: "https://acme.example",
 	trustedOrigins: ["https://app.acme.example", "*.acme.example"],
 });

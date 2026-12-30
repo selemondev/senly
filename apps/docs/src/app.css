@@ -8,6 +8,8 @@
 @import "@fontsource-variable/inter";
 @import "@senly/ui/tokens.css";
 @import "@senly/ui/css/input-group.css";
+@import "@senly/ui/css/dropdown-menu.css";
+@import "@senly/ui/css/button.css";
 @source "../src";
 @source "../content";
 @source "../snippets";
@@ -782,13 +784,22 @@ html:has(#nd-nav) {
 
 :focus-visible:not(
 	:where(
+		.senly-checkout :is(input, .senly-radio),
+		.senly-prepaid-credits input,
+		.senly-usage-alerts__custom-input,
+		.senly-customer-portal__add-method-input,
+		.senly-input,
+		.senly-textarea,
+		.senly-number-field__group > *,
+		.senly-otp__slot,
+		.senly-date-picker,
 		.senly-select-trigger,
 		.senly-button,
 		.senly-input-group > .senly-input-group__control
 	)
 ) {
-	outline: 2px solid var(--senly-color-ring);
-	outline-offset: 2px;
+	outline: var(--senly-focus-width) solid var(--senly-color-ring);
+	outline-offset: var(--senly-focus-offset);
 }
 
 :root[data-notebook-layout] {
@@ -1020,7 +1031,19 @@ html:has(#nd-nav) {
 	}
 }
 
+@media (max-width: 22rem) {
+	[data-version-compact] {
+		margin-inline-start: 0.25rem;
+	}
+	[data-version-compact] [data-version-trigger] {
+		padding-inline: 0.25rem;
+		font-size: var(--senly-text-sm);
+	}
+}
+
 [data-version-trigger] {
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
 	display: inline-flex;
 	align-items: center;
 	gap: 0.25rem;
@@ -1055,8 +1078,68 @@ html:has(#nd-nav) {
 }
 
 [data-version-menu] {
-	width: 16rem;
-	min-width: 16rem;
+	width: min(17rem, calc(100vw - 1rem));
+}
+
+[data-version-trigger]:focus-visible,
+[data-version-notice] :focus-visible {
+	outline: 2px solid var(--docs-brand-text);
+	outline-offset: 2px;
+}
+
+[data-version-notice] {
+	border-block: 1px solid var(--senly-color-border);
+	padding-block: 0.5rem;
+	margin-block: 0.5rem;
+	font-size: var(--senly-text-base);
+	font-variant-numeric: tabular-nums;
+}
+
+[data-version-notice] a {
+	display: inline-flex;
+	align-items: center;
+	min-height: 2rem;
+	text-decoration: underline;
+	text-underline-offset: 0.2em;
+}
+
+[data-version-diff] {
+	padding-block: 0.75rem;
+}
+
+[data-version-diff] pre {
+	margin-top: 0.5rem;
+	max-height: 24rem;
+	overflow: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	background: var(--senly-color-muted);
+}
+
+[data-version-diff] span {
+	display: block;
+	word-break: normal;
+	line-height: 1.6;
+	padding-block: 0.25rem;
+	padding-inline: 0.5rem;
+}
+
+[data-version-diff] [data-change="section"] {
+	font-family: var(--font-sans);
+	font-weight: 500;
+	padding-block: 0.5rem;
+}
+
+[data-change="+"] {
+	background: color-mix(in srgb, var(--senly-color-success) 12%, transparent);
+}
+
+[data-change="-"] {
+	background: color-mix(
+		in srgb,
+		var(--senly-color-destructive) 10%,
+		transparent
+	);
 }
 
 [data-version-heading] {
@@ -2238,14 +2321,18 @@ code.inline-command,
 
 .senly-showcase-stage .senly-date-picker {
 	height: 2.25rem;
-	border-color: var(--senly-color-input, rgb(19 19 22 / 10%));
 	border-radius: 0.5rem;
 	padding: 0 0.75rem 0 0.625rem;
-	box-shadow: 0 1px 2px rgb(19 19 22 / 4%);
 }
 
-@media (hover: hover) {
-	.senly-showcase-stage .senly-date-picker:hover:not(:disabled) {
+@media (hover: hover) and (pointer: fine) {
+	.senly-showcase-stage
+		.senly-date-picker:hover:not(
+			:disabled,
+			:focus-visible,
+			[data-popup-open],
+			[aria-invalid="true"]
+		) {
 		border-color: color-mix(
 			in srgb,
 			var(--senly-color-foreground, #131316) 20%,
@@ -2272,7 +2359,12 @@ code.inline-command,
 		.senly-number-field__group,
 		.senly-input-group,
 		.senly-date-picker
-	):not(:focus-visible, [aria-invalid="true"]) {
+	):not(
+		:focus-visible,
+		:has(:focus-visible),
+		[data-popup-open],
+		[aria-invalid="true"]
+	) {
 	border-color: var(--senly-color-input, rgb(19 19 22 / 10%));
 	border-radius: 0.5rem;
 	box-shadow: 0 1px 2px rgb(19 19 22 / 4%);

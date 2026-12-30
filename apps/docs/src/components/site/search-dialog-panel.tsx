@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "fumadocs-core/framework";
+import { usePathname, useRouter } from "fumadocs-core/framework";
 import {
 	type SearchResultRecord,
 	useDocsSearch,
@@ -42,6 +42,8 @@ import {
 	useState,
 } from "react";
 import { z } from "zod";
+
+import { docsVersion, topicPath, versionPath } from "../../lib/versions";
 
 type ScopeId = "all" | "guides" | "api" | "errors" | "cli" | "studio";
 
@@ -124,8 +126,6 @@ const SUGGESTED: readonly { title: string; parent: string; url: string }[] = [
 	{ title: "Error codes", parent: "Reference", url: "/docs/errors" },
 ];
 
-const searchClient = flexsearchStaticClient({});
-
 const RECENT_KEY = "senly:docs-search:recent";
 const RECENT_LIMIT = 5;
 const CHILD_LIMIT = 3;
@@ -140,11 +140,11 @@ const recentSchema = z.array(
 
 type Recent = z.infer<typeof recentSchema>[number];
 
-function readRecent(): Recent[] {
+function readRecent(key: string): Recent[] {
 	if (typeof window === "undefined") return [];
 	try {
 		const parsed = recentSchema.safeParse(
-			JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]"),
+			JSON.parse(localStorage.getItem(key) ?? "[]"),
 		);
 		return parsed.success ? parsed.data : [];
 	} catch {
@@ -152,12 +152,16 @@ function readRecent(): Recent[] {
 	}
 }
 
-function writeRecent(items: Recent[]) {
-	localStorage.setItem(RECENT_KEY, JSON.stringify(items));
+function writeRecent(key: string, items: Recent[]) {
+	try {
+		localStorage.setItem(key, JSON.stringify(items));
+	} catch {
+		return;
+	}
 }
 
 function scopeFor(url: string): Scope {
-	const path = url.split("#")[0] ?? url;
+	const path = topicPath(url.split("#")[0] ?? url);
 	return (
 		SCOPES.find(
 			({ prefix }) =>
@@ -337,7 +341,24 @@ function Keycap({ children, label }: { children: ReactNode; label?: string }) {
 }
 
 export function SenlySearchDialogPanel(props: SharedProps) {
+	const version = docsVersion(usePathname());
+	return (
+		<ScopedSearch key={version ?? "default"} version={version} {...props} />
+	);
+}
+function ScopedSearch({
+	version,
+	...props
+}: SharedProps & { version?: string }) {
 	const router = useRouter();
+	const key = version ? `${RECENT_KEY}:${version}` : RECENT_KEY;
+	const searchClient = useMemo(
+		() =>
+			flexsearchStaticClient({
+				from: version ? `/api/search-${version}` : "/api/search",
+			}),
+		[version],
+	);
 	const { search, setSearch, query } = useDocsSearch({
 		client: searchClient,
 	});
@@ -345,8 +366,8 @@ export function SenlySearchDialogPanel(props: SharedProps) {
 
 	useEffect(() => {
 		if (props.open) void searchClient.search("");
-	}, [props.open]);
-	const [recent, setRecent] = useState<Recent[]>(readRecent);
+	}, [props.open, searchClient]);
+	const [recent, setRecent] = useState<Recent[]>(() => readRecent(key));
 
 	const blocks = useMemo(
 		() =>
@@ -373,9 +394,9 @@ export function SenlySearchDialogPanel(props: SharedProps) {
 	}, [blocks, scope]);
 
 	const clearRecent = useCallback(() => {
-		writeRecent([]);
+		writeRecent(key, []);
 		setRecent([]);
-	}, []);
+	}, [key]);
 
 	const defaultItems = useMemo<SearchItemType[]>(() => {
 		const go = (url: string) => () => router.push(url);
@@ -406,9 +427,12 @@ export function SenlySearchDialogPanel(props: SharedProps) {
 				/>
 			),
 		}));
-		const unvisited = SUGGESTED.filter(
-			(entry) => !recent.some((item) => item.url === entry.url),
-		);
+		const unvisited = SUGGESTED.flatMap((item) => {
+			const url = version ? versionPath(item.url, version) : item.url;
+			return recent.some((entry) => entry.url === url)
+				? []
+				: [{ ...item, url }];
+		});
 		const suggested: SearchItemType[] = unvisited.map((entry, index) => ({
 			id: `suggested-${entry.url}`,
 			type: "action",
@@ -423,27 +447,30 @@ export function SenlySearchDialogPanel(props: SharedProps) {
 			),
 		}));
 		return [...recentItems, ...suggested];
-	}, [recent, router, clearRecent]);
+	}, [recent, router, clearRecent, version]);
 
-	const remember = useCallback((item: SearchItemType) => {
-		if (item.type === "action") return;
-		const entry: Recent = {
-			title: plainText(String(item.content)),
-			parent:
-				String(
-					(item.type === "page"
-						? item.breadcrumbs?.at(-1)
-						: item.breadcrumbs?.[0]) ?? "",
-				) || undefined,
-			url: item.url,
-		};
-		const next = [
-			entry,
-			...readRecent().filter(({ url }) => url !== entry.url),
-		].slice(0, RECENT_LIMIT);
-		writeRecent(next);
-		setRecent(next);
-	}, []);
+	const remember = useCallback(
+		(item: SearchItemType) => {
+			if (item.type === "action") return;
+			const entry: Recent = {
+				title: plainText(String(item.content)),
+				parent:
+					String(
+						(item.type === "page"
+							? item.breadcrumbs?.at(-1)
+							: item.breadcrumbs?.[0]) ?? "",
+					) || undefined,
+				url: item.url,
+			};
+			const next = [
+				entry,
+				...readRecent(key).filter(({ url }) => url !== entry.url),
+			].slice(0, RECENT_LIMIT);
+			writeRecent(key, next);
+			setRecent(next);
+		},
+		[key],
+	);
 
 	const activeScope = SCOPES.find(({ id }) => id === scope) ?? ALL_SCOPE;
 	const term = search.trim();

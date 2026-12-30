@@ -14,7 +14,7 @@ const logService = createDrain(async (records) => {
 });
 
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	appName: "Acme",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),

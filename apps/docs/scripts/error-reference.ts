@@ -98,8 +98,7 @@ export const mpesaErrorDefinitions = (): PaymentErrorDefinition[] =>
 		cleanEntry(paymentErrorDefinitionFor(code, MPESA_ERROR_SOURCE)),
 	);
 
-function groups(): Group[] {
-	const entries = mpesaErrorDefinitions();
+function groups(entries: PaymentErrorDefinition[]): Group[] {
 	return GROUP_ORDER.flatMap((group) => {
 		const members = entries.filter((entry) => groupOf(entry) === group);
 		return members.length === 0 ? [] : [{ ...group, entries: members }];
@@ -214,8 +213,12 @@ function sidebar(all: Group[]): ErrorReferenceFile {
 }
 
 /** Every page of the error reference, built from the `@senly/errors` registry. */
-export function buildErrorReference(): ErrorReferenceFile[] {
-	const all = groups();
+export function buildErrorReference(
+	archive?: PaymentErrorDefinition[],
+): ErrorReferenceFile[] {
+	const all = groups(
+		archive ? archive.map(cleanEntry) : mpesaErrorDefinitions(),
+	);
 	return [
 		indexPage(all),
 		sidebar(all),
