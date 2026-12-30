@@ -296,10 +296,17 @@ describe("UsageAlerts behaviour", () => {
 		);
 	});
 
+	it("offers only email unless the host passes other channels", () => {
+		render(UsageAlerts, { meters });
+		expect(screen.getByRole("button", { name: "Email" })).not.toBeNull();
+		expect(screen.queryByRole("button", { name: "SMS" })).toBeNull();
+	});
+
 	it("toggles channels and warns when none is chosen", async () => {
 		const onChange = vi.fn();
 		render(UsageAlerts, {
 			meters,
+			channels: ["sms", "email"],
 			defaultValue: saved,
 			onChange,
 			onSave: () => {},
@@ -414,6 +421,7 @@ describe("UsageAlerts value binding", () => {
 		let bound: UsageAlertsValue | undefined = saved;
 		render(UsageAlerts, {
 			meters,
+			channels: ["sms", "email"],
 			get value() {
 				return bound;
 			},
@@ -447,6 +455,7 @@ describe("UsageAlerts value binding", () => {
 	it("takes a value the host replaces as the new clean state", async () => {
 		const { rerender } = render(UsageAlerts, {
 			meters,
+			channels: ["sms", "email"],
 			value: saved,
 			onSave: () => {},
 		});

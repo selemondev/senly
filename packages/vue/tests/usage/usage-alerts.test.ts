@@ -161,7 +161,7 @@ describe("UsageAlerts behaviour", () => {
 		});
 		expect(wrapper.find(".senly-usage-alerts__warning").exists()).toBe(false);
 		await wrapper
-			.findAll(".senly-usage-alerts__channels button")[1]!
+			.findAll(".senly-usage-alerts__channels button")[0]!
 			.trigger("click");
 
 		const warning = wrapper.get(".senly-usage-alerts__warning");

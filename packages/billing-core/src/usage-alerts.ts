@@ -80,10 +80,8 @@ export type UsageAlertsSaveStatus = "idle" | "saving" | "saved" | "error";
 export type UsageAlertMeter = UsageMeter & { limit: number };
 
 export const DEFAULT_USAGE_ALERT_PRESETS: number[] = [50, 80, 100];
-export const DEFAULT_USAGE_ALERT_CHANNELS: UsageAlertChannel[] = [
-	"sms",
-	"email",
-];
+/** Senly delivers usage alerts by email only; offer `sms` when the host app sends it. */
+export const DEFAULT_USAGE_ALERT_CHANNELS: UsageAlertChannel[] = ["email"];
 export const EMPTY_USAGE_ALERT_RULE: UsageAlertRule = {
 	thresholds: [],
 	custom: null,

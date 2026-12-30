@@ -20,7 +20,7 @@
 		presets?: number[];
 		allowCustom?: boolean;
 		allowStopAtLimit?: boolean;
-		/** Channels offered; pass an empty array to hide the choice. */
+		/** Channels offered, `["email"]` by default; Senly does not send `sms`. Pass an empty array to hide the choice. */
 		channels?: UsageAlertChannel[];
 		formatNumber?: (n: number) => string;
 		labels?: Partial<UsageAlertsLabels>;

@@ -64,6 +64,7 @@ if (!allowed) {
 - Read alerts with `GET /usage_alerts/:id` or `GET /usage_alerts` (filterable by `customer_id`, `meter_id`, or `subscription_item_id`).
 - Update `limit`, `thresholds`, `channels`, `stop_at_limit`, or `metadata` with `PUT /usage_alerts/:id`. Existing thresholds at the same units do not fire again.
 - Delete an alert with `DELETE /usage_alerts/:id` to allow writes again when blocked. Unknown IDs return `404` `USAGE_ALERT_NOT_FOUND`.
+- The `UsageAlerts` component offers email by default. If your app sends its own SMS alerts, pass `channels={["sms", "email"]}` and store the `sms` choice in your app. The Senly API rejects it.
 
 ## Hard caps and counting periods
 
