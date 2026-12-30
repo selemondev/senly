@@ -20,7 +20,7 @@
 		presets?: number[];
 		allowCustom?: boolean;
 		allowStopAtLimit?: boolean;
-		/** Channels offered, `["email"]` by default; Senly does not send `sms`. Pass an empty array to hide the choice. */
+		/** Channels offered, `["email"]` by default; Senly does not send `sms`. A saved channel stays visible until it is turned off and saved. Pass an empty array to hide the choice. */
 		channels?: UsageAlertChannel[];
 		formatNumber?: (n: number) => string;
 		labels?: Partial<UsageAlertsLabels>;
@@ -44,6 +44,7 @@
 		toggleUsageAlertChannel,
 		usageAlertsSaveMachine,
 		usageAlertsStatusText,
+		visibleUsageAlertChannels,
 		withoutEmptyUsageAlertRules,
 	} from "@senly/billing-core";
 	import { untrack } from "svelte";
@@ -108,6 +109,7 @@
 	const limited = $derived(limitedUsageMeters(meters));
 	const dirty = $derived(serializeUsageAlerts(current) !== serializeUsageAlerts(baseline));
 	const showChannels = $derived(channels.length > 0 && limited.length > 0);
+	const visibleChannels = $derived(visibleUsageAlertChannels(channels, baseline, current));
 	const missingChannel = $derived(showChannels && current.channels.length === 0);
 	const canSave = $derived(dirty && status !== "saving" && !missingChannel && invalid.size === 0);
 	const statusText = $derived(usageAlertsStatusText(status, dirty, copy));
@@ -167,7 +169,7 @@
 		>{#if showChannels}<div class="senly-usage-alerts__channels"
 				><span id={channelsId} class="senly-usage-alerts__channels-label">{copy.channels}</span
 				><div role="group" aria-labelledby={channelsId} class="senly-usage-alerts__chips"
-					>{#each channels as channel (channel)}<Chip
+					>{#each visibleChannels as channel (channel)}<Chip
 							pressed={current.channels.includes(channel)}
 							onToggle={() => toggleChannel(channel)}>{copy[channel]}</Chip
 						>{/each}</div

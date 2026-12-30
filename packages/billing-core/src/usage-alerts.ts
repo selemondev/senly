@@ -160,6 +160,15 @@ export function toggleUsageAlertChannel(
 		: [...channels, channel];
 }
 
+/** Channels to show: those offered, then any others saved or selected, so each can be turned off. */
+export function visibleUsageAlertChannels(
+	offered: readonly UsageAlertChannel[],
+	saved: UsageAlertsValue,
+	current: UsageAlertsValue,
+): UsageAlertChannel[] {
+	return [...new Set([...offered, ...saved.channels, ...current.channels])];
+}
+
 export function usageAlertThresholdReached(
 	percent: number,
 	threshold: number | null,

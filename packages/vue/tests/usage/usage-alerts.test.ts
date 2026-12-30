@@ -155,6 +155,31 @@ describe("UsageAlerts behaviour", () => {
 		expect(changes?.at(-1)?.[0].rules.api?.custom).toBe(90);
 	});
 
+	it("shows a saved channel that is not offered until its removal is saved", async () => {
+		const onSave = vi.fn();
+		const wrapper = mount(UsageAlerts, {
+			props: {
+				meters,
+				defaultValue: { rules: {}, channels: ["sms", "email"] },
+				onSave,
+			},
+		});
+		const sms = () =>
+			wrapper
+				.findAll(".senly-usage-alerts__channels button")
+				.find((item) => item.text() === labels.sms);
+
+		expect(sms()?.attributes("aria-pressed")).toBe("true");
+		await sms()!.trigger("click");
+		expect(sms()?.attributes("aria-pressed")).toBe("false");
+
+		await wrapper
+			.findAll(".senly-usage-alerts__actions button")[1]!
+			.trigger("click");
+		expect(onSave).toHaveBeenCalledWith({ rules: {}, channels: ["email"] });
+		await vi.waitFor(() => expect(sms()).toBeUndefined());
+	});
+
 	it("warns and blocks saving when no channel is chosen", async () => {
 		const wrapper = mount(UsageAlerts, {
 			props: { meters, defaultValue: emailOnly, onSave: vi.fn() },

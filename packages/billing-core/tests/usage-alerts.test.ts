@@ -13,6 +13,7 @@ import {
 	usageAlertsStatusText,
 	usageAlertThresholdReached,
 	usageAlertThresholdTone,
+	visibleUsageAlertChannels,
 	withoutEmptyUsageAlertRules,
 } from "../src/usage-alerts";
 
@@ -150,6 +151,26 @@ describe("toggleUsageAlertChannel", () => {
 	it("appends a channel that is off and removes one that is on", () => {
 		expect(toggleUsageAlertChannel(["email"], "sms")).toEqual(["email", "sms"]);
 		expect(toggleUsageAlertChannel(["sms", "email"], "sms")).toEqual(["email"]);
+	});
+});
+
+describe("visibleUsageAlertChannels", () => {
+	it("adds saved and selected channels that are not offered, once each", () => {
+		const none: UsageAlertsValue = { rules: {}, channels: [] };
+		const sms: UsageAlertsValue = { rules: {}, channels: ["sms"] };
+		expect(visibleUsageAlertChannels(["email"], none, none)).toEqual(["email"]);
+		expect(visibleUsageAlertChannels(["email"], sms, none)).toEqual([
+			"email",
+			"sms",
+		]);
+		expect(visibleUsageAlertChannels(["email"], none, sms)).toEqual([
+			"email",
+			"sms",
+		]);
+		expect(visibleUsageAlertChannels(["sms", "email"], sms, sms)).toEqual([
+			"sms",
+			"email",
+		]);
 	});
 });
 

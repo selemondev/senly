@@ -177,3 +177,25 @@ describe("UsageAlerts value sync", () => {
 		expect(customInput("Seats").value).toBe("95");
 	});
 });
+
+describe("UsageAlerts channels", () => {
+	it("shows a saved channel that is not offered until its removal is saved", async () => {
+		const onSave = vi.fn();
+		const { host } = renderAlerts({
+			defaultValue: { rules: {}, channels: ["sms", "email"] },
+			onSave,
+		});
+		const find = (text: string) =>
+			Array.from(host.querySelectorAll("button")).find(
+				(element) => element.textContent?.trim() === text,
+			);
+
+		expect(find("SMS")?.getAttribute("aria-pressed")).toBe("true");
+		click(find("SMS")!);
+		expect(find("SMS")?.getAttribute("aria-pressed")).toBe("false");
+
+		await act(async () => find("Save")!.click());
+		expect(onSave).toHaveBeenCalledWith({ rules: {}, channels: ["email"] });
+		expect(find("SMS")).toBeUndefined();
+	});
+});

@@ -29,6 +29,7 @@ import {
 	usageAlertThresholdTone,
 	type UsageMeter,
 	type UsageTone,
+	visibleUsageAlertChannels,
 	withoutEmptyUsageAlertRules,
 } from "@senly/billing-core";
 import { cn } from "@senly/ui/react";
@@ -57,7 +58,7 @@ export type UsageAlertsProps = {
 	presets?: number[];
 	allowCustom?: boolean;
 	allowStopAtLimit?: boolean;
-	/** Channels offered, `["email"]` by default; Senly does not send `sms`. Pass an empty array to hide the choice. */
+	/** Channels offered, `["email"]` by default; Senly does not send `sms`. A saved channel stays visible until it is turned off and saved. Pass an empty array to hide the choice. */
 	channels?: UsageAlertChannel[];
 	formatNumber?: (n: number) => string;
 	labels?: Partial<UsageAlertsLabels>;
@@ -199,15 +200,17 @@ export function UsageAlerts({
 							aria-labelledby={channelsId}
 							className="senly-usage-alerts__chips"
 						>
-							{channels.map((channel) => (
-								<Chip
-									key={channel}
-									pressed={current.channels.includes(channel)}
-									onToggle={() => toggleChannel(channel)}
-								>
-									{copy[channel]}
-								</Chip>
-							))}
+							{visibleUsageAlertChannels(channels, baseline, current).map(
+								(channel) => (
+									<Chip
+										key={channel}
+										pressed={current.channels.includes(channel)}
+										onToggle={() => toggleChannel(channel)}
+									>
+										{copy[channel]}
+									</Chip>
+								),
+							)}
 						</div>
 						{missingChannel ? (
 							<p

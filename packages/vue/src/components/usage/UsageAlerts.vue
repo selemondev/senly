@@ -19,6 +19,7 @@ import {
 	usageAlertsStatusText,
 	type UsageAlertsValue,
 	type UsageMeter,
+	visibleUsageAlertChannels,
 	withoutEmptyUsageAlertRules,
 } from "@senly/billing-core";
 import { Button } from "@senly/ui/vue/button";
@@ -39,7 +40,7 @@ export type UsageAlertsProps = {
 	presets?: number[];
 	allowCustom?: boolean;
 	allowStopAtLimit?: boolean;
-	/** Channels offered, `["email"]` by default; Senly does not send `sms`. Pass an empty array to hide the choice. */
+	/** Channels offered, `["email"]` by default; Senly does not send `sms`. A saved channel stays visible until it is turned off and saved. Pass an empty array to hide the choice. */
 	channels?: UsageAlertChannel[];
 	formatNumber?: (n: number) => string;
 	labels?: Partial<UsageAlertsLabels>;
@@ -101,6 +102,9 @@ const dirty = computed(
 );
 const showChannels = computed(
 	() => props.channels.length > 0 && limited.value.length > 0,
+);
+const visibleChannels = computed(() =>
+	visibleUsageAlertChannels(props.channels, baseline.value, current.value),
 );
 const missingChannel = computed(
 	() => showChannels.value && current.value.channels.length === 0,
@@ -184,7 +188,7 @@ function cancel() {
 					class="senly-usage-alerts__chips"
 				>
 					<UsageAlertChip
-						v-for="channel in channels"
+						v-for="channel in visibleChannels"
 						:key="channel"
 						:pressed="current.channels.includes(channel)"
 						@toggle="

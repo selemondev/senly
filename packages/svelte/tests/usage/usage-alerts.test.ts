@@ -302,6 +302,25 @@ describe("UsageAlerts behaviour", () => {
 		expect(screen.queryByRole("button", { name: "SMS" })).toBeNull();
 	});
 
+	it("shows a saved channel that is not offered until its removal is saved", async () => {
+		const onSave = vi.fn();
+		render(UsageAlerts, {
+			meters,
+			defaultValue: { rules: {}, channels: ["sms", "email"] },
+			onSave,
+		});
+		const user = userEvent.setup();
+		const sms = () => screen.queryByRole("button", { name: "SMS" });
+
+		expect(sms()?.getAttribute("aria-pressed")).toBe("true");
+		await user.click(sms()!);
+		expect(sms()?.getAttribute("aria-pressed")).toBe("false");
+
+		await user.click(button(document.body, "Save"));
+		expect(onSave).toHaveBeenCalledWith({ rules: {}, channels: ["email"] });
+		await vi.waitFor(() => expect(sms()).toBeNull());
+	});
+
 	it("toggles channels and warns when none is chosen", async () => {
 		const onChange = vi.fn();
 		render(UsageAlerts, {
