@@ -59,6 +59,7 @@ import {
 	eventDetailSchema,
 	eventListSchema,
 	invoiceDetailSchema,
+	invoiceEmailDeliveriesSchema,
 	invoiceLineDeletedSchema,
 	invoiceLineSchema,
 	invoiceListSchema,
@@ -167,6 +168,7 @@ import type {
 	GithubRepositoryList,
 	InvoiceCreateInputDraft,
 	InvoiceDetail,
+	InvoiceEmailDelivery,
 	InvoiceLine,
 	InvoiceLineCreateInputDraft,
 	InvoiceLineDeleted,
@@ -560,6 +562,10 @@ export type DomainClient = {
 		signal?: AbortSignal,
 	): Promise<InvoiceList>;
 	getInvoice(id: string, signal?: AbortSignal): Promise<InvoiceDetail>;
+	getInvoiceEmailDeliveries(
+		id: string,
+		signal?: AbortSignal,
+	): Promise<InvoiceEmailDelivery[] | null>;
 	getInvoicePdf(id: string, signal?: AbortSignal): Promise<InvoicePdf>;
 	createInvoice(
 		input: InvoiceCreateInputDraft,
@@ -1375,6 +1381,12 @@ export const createDomainClient = (
 		},
 		getInvoice: (id, signal) =>
 			request(invoicePath(id), invoiceDetailSchema, signal),
+		getInvoiceEmailDeliveries: (id, signal) =>
+			request(
+				`${invoicePath(id)}/email-deliveries`,
+				invoiceEmailDeliveriesSchema,
+				signal,
+			),
 		getInvoicePdf: (id, signal) => fetchPdf(`${invoicePath(id)}/pdf`, signal),
 		getCreditNotePdf: (id, signal) =>
 			fetchPdf(`${creditNotePath(id)}/pdf`, signal),

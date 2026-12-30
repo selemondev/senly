@@ -1164,6 +1164,7 @@ describe("domain lane writes without an instance", () => {
 			`DELETE ${DOMAIN_LANE_BASE}/discounts/:id discounts.delete`,
 			`GET ${DOMAIN_LANE_BASE}/invoices invoices.list`,
 			`GET ${DOMAIN_LANE_BASE}/invoices/:id invoices.get`,
+			`GET ${DOMAIN_LANE_BASE}/invoices/:id/email-deliveries invoices.email_deliveries`,
 			`POST ${DOMAIN_LANE_BASE}/invoices invoices.create`,
 			`PUT ${DOMAIN_LANE_BASE}/invoices/:id invoices.update`,
 			`POST ${DOMAIN_LANE_BASE}/invoices/:id/finalize invoices.finalize`,
