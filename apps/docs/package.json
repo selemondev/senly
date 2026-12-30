@@ -14,6 +14,7 @@
     "check:snippet-types": "node scripts/check-package-paths.ts && node scripts/check-twoslash.ts",
     "capture:studio": "bun scripts/capture-studio.ts",
     "test": "bun --cwd=../.. test --parallel ./apps/docs/tests-unit && bun --cwd=../.. run test:cli-capture",
+    "test:seo": "SENLY_CHECK_SITE=1 bun --cwd=../.. test --parallel ./apps/docs/tests-unit/seo.test.ts",
     "test:e2e": "e2e run"
   },
   "dependencies": {

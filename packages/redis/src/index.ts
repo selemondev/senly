@@ -27,6 +27,12 @@ export interface RedisClient<TRaw = unknown> {
 	prefixKey: (key: string) => string;
 	get<T>(key: string): Promise<T | null>;
 	set<T>(key: string, value: T, ttlMs?: number): Promise<void>;
+	compareAndSet?<T>(
+		key: string,
+		expected: T | null,
+		next: T,
+		ttlMs: number,
+	): Promise<boolean>;
 	setIfAbsent?<T>(key: string, value: T, ttlMs: number): Promise<boolean>;
 	delIfValue?<T>(key: string, value: T): Promise<boolean>;
 	del(key: string): Promise<void>;

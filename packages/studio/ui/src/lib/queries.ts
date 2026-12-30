@@ -1624,6 +1624,17 @@ export const useInvoice = (
 		retry: retryTransportOnly,
 	});
 
+export const useInvoiceEmailDeliveries = (client: DomainClient, id: string) =>
+	useQuery({
+		queryKey: [
+			...studioQueryKeys.domain.invoice(client.id, id),
+			"email-deliveries",
+		],
+		queryFn: ({ signal }) => client.getInvoiceEmailDeliveries(id, signal),
+		staleTime: 30_000,
+		retry: false,
+	});
+
 export const useDownloadInvoicePdf = (
 	client: DomainClient,
 	id: string,

@@ -49,6 +49,7 @@ import {
 	DOMAIN_LIST_LIMIT_DEFAULT,
 	DOMAIN_LIST_LIMIT_MAX,
 	eventIdSchema,
+	invoiceEmailDeliveriesSchema,
 	invoiceIdSchema,
 	invoiceStatusSchema,
 	METER_EVENT_SCAN,
@@ -159,6 +160,7 @@ import type {
 	InvoiceCollection,
 	InvoiceCollectionMethod,
 	InvoiceDetail,
+	InvoiceEmailDelivery,
 	InvoiceFull,
 	InvoiceLine,
 	InvoiceList,
@@ -1387,6 +1389,7 @@ type RefundChannels = ReadonlyMap<
 >;
 
 export type DomainContext = {
+	emailDeliveries?: (invoiceId: string) => Promise<InvoiceEmailDelivery[]>;
 	readRefundChannels?: (
 		receiptIds: readonly string[],
 	) => Promise<RefundChannels>;
@@ -10222,10 +10225,7 @@ const readInvoiceCollection = async (
 			});
 };
 
-export const readInvoiceDetail = async (
-	ctx: DomainContext,
-	invoiceId: string,
-): Promise<InvoiceDetail> => {
+const requireInvoice = async (ctx: DomainContext, invoiceId: string) => {
 	if (!invoiceIdSchema.safeParse(invoiceId).success) {
 		throw new StudioDomainError(
 			"unknown_invoice",
@@ -10242,6 +10242,32 @@ export const readInvoiceDetail = async (
 		);
 	}
 
+	return { invoice, physicalId };
+};
+
+export const readInvoiceEmailDeliveries = async (
+	ctx: DomainContext,
+	invoiceId: string,
+): Promise<InvoiceEmailDelivery[] | null> => {
+	const { invoice } = await requireInvoice(ctx, invoiceId);
+	if (!ctx.emailDeliveries) return null;
+	try {
+		return invoiceEmailDeliveriesSchema.parse(
+			await ctx.emailDeliveries(invoice.id),
+		);
+	} catch {
+		throw new StudioDomainError(
+			"domain_unavailable",
+			"Email delivery status is unavailable.",
+		);
+	}
+};
+
+export const readInvoiceDetail = async (
+	ctx: DomainContext,
+	invoiceId: string,
+): Promise<InvoiceDetail> => {
+	const { invoice, physicalId } = await requireInvoice(ctx, invoiceId);
 	const [customerName, lines, intents, events, [row], receiptRows] =
 		await Promise.all([
 			readCustomerName(ctx, invoice.customer_id),
@@ -10291,6 +10317,7 @@ export const readInvoiceDetail = async (
 			: ((await readClockRefs(ctx, [clockId])).get(clockId) ?? null);
 
 	return {
+		emailTracking: !!ctx.emailDeliveries,
 		invoice: toInvoiceFull(invoice, customerName),
 		lines: [...lines]
 			.sort((a, b) => lineNumber(a.id) - lineNumber(b.id))

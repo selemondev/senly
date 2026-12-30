@@ -19,20 +19,6 @@ export default async function SchemaPage() {
 	const media = await buildSchemaMedia();
 	return (
 		<SchemaLayout>
-			<title>{TITLE}</title>
-			<meta name="description" content={DESCRIPTION} />
-			<meta property="og:title" content={TITLE} />
-			<meta property="og:description" content={DESCRIPTION} />
-			<meta
-				property="og:image:alt"
-				content="Senly Schema for PostgreSQL and MySQL"
-			/>
-			<meta name="twitter:title" content={TITLE} />
-			<meta name="twitter:description" content={DESCRIPTION} />
-			<meta
-				name="twitter:image:alt"
-				content="Senly Schema for PostgreSQL and MySQL"
-			/>
 			<SchemaHero />
 			<Band tone="inverse" notch="both">
 				<FeatureSection
@@ -97,6 +83,8 @@ export default async function SchemaPage() {
 export const getConfig = async () => ({
 	render: "static" as const,
 	takumiOptions: {
+		title: TITLE,
+		description: DESCRIPTION,
 		node: (
 			<OgImage
 				variant="code"

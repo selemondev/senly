@@ -111,6 +111,7 @@ import type {
 	EventList,
 	EventListQueryInput,
 	InvoiceDetail,
+	InvoiceEmailDelivery,
 	InvoiceLine,
 	InvoiceLineDeleted,
 	InvoiceList,
@@ -216,6 +217,7 @@ import {
 	readCustomerName,
 	INVOICE_ID_PREFIX,
 	readInvoiceDetail,
+	readInvoiceEmailDeliveries,
 	readInvoices,
 	readCustomerDetail,
 	readDiscountDetail,
@@ -516,6 +518,9 @@ export type DomainLane = {
 	deleteDiscount(discountId: string): Promise<DiscountDeleted>;
 	listInvoices(query: InvoiceListQueryInput): Promise<InvoiceList>;
 	getInvoice(invoiceId: string): Promise<InvoiceDetail>;
+	getInvoiceEmailDeliveries(
+		invoiceId: string,
+	): Promise<InvoiceEmailDelivery[] | null>;
 	createInvoice(input: unknown): Promise<InvoiceSummary>;
 	updateInvoice(invoiceId: string, input: unknown): Promise<InvoiceSummary>;
 	finalizeInvoice(invoiceId: string): Promise<InvoiceSummary>;
@@ -1161,6 +1166,8 @@ export const createDomainLane = (input: {
 			return run((ctx) => readInvoices(ctx, parsed.data));
 		},
 		getInvoice: (invoiceId) => run((ctx) => readInvoiceDetail(ctx, invoiceId)),
+		getInvoiceEmailDeliveries: (invoiceId) =>
+			run((ctx) => readInvoiceEmailDeliveries(ctx, invoiceId)),
 		createInvoice: async (payload) =>
 			createInvoice(callables(), payload, customerNameOf),
 		updateInvoice: async (invoiceId, payload) =>
@@ -2514,6 +2521,19 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		path: INVOICE_DETAIL_PATH,
 		handle: (url) =>
 			byId(INVOICES_PATH, url, "invoice", (id) => lane.getInvoice(id)),
+	},
+	{
+		method: "GET",
+		op: "invoices.email_deliveries",
+		path: `${INVOICE_DETAIL_PATH}/email-deliveries`,
+		handle: (url) =>
+			byId(
+				INVOICES_PATH,
+				url,
+				"invoice",
+				(id) => lane.getInvoiceEmailDeliveries(id),
+				"email-deliveries",
+			),
 	},
 	{
 		method: "POST",

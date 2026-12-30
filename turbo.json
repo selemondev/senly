@@ -38,7 +38,11 @@
       "outputs": ["dist/**", "ui/dist/**"]
     },
     "@senly/docs#build": {
-      "env": ["SENLY_CHANGELOG_REFS"],
+      "env": [
+        "SENLY_CHANGELOG_REFS",
+        "GOOGLE_SITE_VERIFICATION",
+        "SENLY_DOCS_PREVIEW"
+      ],
       "dependsOn": ["^build"],
       "inputs": [
         "$TURBO_DEFAULT$",

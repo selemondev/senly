@@ -33,6 +33,7 @@ const EMAIL_PROVIDERS = new Set([
 	"postmark",
 	"resend",
 	"sendgrid",
+	"sendy",
 ]);
 
 declare global {

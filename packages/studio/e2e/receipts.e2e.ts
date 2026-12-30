@@ -182,5 +182,14 @@ describe("receipts", { tags: ["receipts"] }, () => {
 		await invoice.tap();
 		await expect(browser).toHaveURL(invoicePath);
 		await expect(browser).toHaveTitle(/INV-1082/, { timeout: 15_000 });
+		const emails = screen.getByRole("table", "Recent email deliveries");
+		await expect(
+			emails.getByRole("row", /Payment receipt.*Mailbox not found.*Bounced/),
+		).toBeVisible();
+		await expect(emails.getByRole("row", /Invoice.*Delivered/)).toBeVisible();
+		await screen.getByRole("button", "Refresh email deliveries").tap();
+		await expect(
+			emails.getByRole("row", /Payment receipt.*Bounced/),
+		).toBeVisible();
 	});
 });

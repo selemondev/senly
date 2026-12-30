@@ -135,7 +135,9 @@ test("the changelog groups commits by area and finds older changes", async ({
 	await screen.getByRole("option", "Webhooks", { exact: true }).tap();
 	const search = screen.getByRole("searchbox", "Search by subject or hash");
 	await search.fill("typed webhook event bodies");
-	await expect(screen.getByRole("link", /ca3f4a9a3/)).toBeVisible();
+	await expect(
+		screen.getByRole("link", /export typed webhook event bodies/),
+	).toBeVisible();
 	await expect(
 		screen.getByRole("link", /Merge pull request #2140/),
 	).toBeVisible();
@@ -164,16 +166,24 @@ test("the Integrations menu opens the payment providers guide", async ({
 }) => {
 	await app.open("/");
 	await screen.getByRole("button", "Integrations", { exact: true }).tap();
-	await screen.getByRole("link", /^Payment providers\b/).tap();
+	await screen
+		.getByRole("list", "Services")
+		.getByRole("link", /^Payment providers\b/)
+		.tap();
 	await expect(browser).toHaveURL("/docs/payments");
-	await expect(
-		browser.locator("#nd-page code.inline-command").first(),
-	).toContainText("npx @senlys/cli doctor");
+	await expect(browser.locator("#nd-page")).toContainText(
+		"npx @senlys/cli doctor",
+	);
 	await expect(browser.locator("#nd-page pre code.inline-command")).toHaveCount(
 		0,
 	);
 	await screen.getByRole("link", "Tron", { exact: true }).first().tap();
 	await expect(browser).toHaveURL("/docs/payments/tron");
+	await expect(
+		browser
+			.locator('#nd-page a[href="/docs/cli/doctor"] code.inline-command')
+			.first(),
+	).toContainText("doctor");
 	await expect(
 		browser.locator('#nd-sidebar a[href="/docs/payments/tron"] img'),
 	).toBeVisible();
@@ -265,8 +275,8 @@ test("the Docs menu opens the API reference", async ({
 	await app.open("/");
 	await screen.getByRole("button", "Docs", { exact: true }).first().tap();
 	await screen
+		.getByRole("list", "Reference")
 		.getByRole("link", /^API reference\b/)
-		.first()
 		.tap();
 	await expect(browser).toHaveURL("/docs/api");
 });
@@ -282,8 +292,8 @@ test("the mobile menu closes when a visitor jumps to Plugins", async ({
 	await toggle.tap();
 	await screen.getByRole("button", "Product", { exact: true }).tap();
 	await screen
+		.getByRole("list", "Developer tools")
 		.getByRole("link", /^Plugins\b/)
-		.first()
 		.tap();
 	await expect(toggle).toHaveAttribute("aria-expanded", "false");
 	await expect(browser).toHaveURL("/#ecosystem");
@@ -304,6 +314,12 @@ test("Configure email opens the email overview and its provider guides", async (
 	await expect(browser).toHaveURL("/docs/email/resend");
 	await expect(
 		screen.getByRole("heading", "Resend", { exact: true }),
+	).toBeVisible();
+	await app.open("/docs/email");
+	await screen.getByRole("table").getByRole("link", "Sendy").tap();
+	await expect(browser).toHaveURL("/docs/email/sendy");
+	await expect(
+		screen.getByRole("heading", "Sendy", { level: 1 }),
 	).toBeVisible();
 });
 
@@ -560,4 +576,22 @@ test("the API version scopes the Markdown directory and the full document", asyn
 	expect(await read("/docs/2026-12-27/api/checkout-sessions.md")).toContain(
 		"selection.quote",
 	);
+});
+
+test("the footer opens entitlement management from the homepage", async ({
+	app,
+	browser,
+	screen,
+}) => {
+	await app.open("/");
+	const footer = screen.getByRole("navigation", "Footer");
+	await expect(footer.getByRole("link", "Senly CLI")).toHaveAttribute(
+		"href",
+		"/cli",
+	);
+	await footer.getByRole("link", "Entitlement management").tap();
+	await expect(browser).toHaveURL("/docs/entitlements");
+	await expect(
+		screen.getByRole("heading", "Entitlements & Seats", { level: 1 }),
+	).toBeVisible();
 });

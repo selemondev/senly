@@ -15,6 +15,7 @@ import type {
 } from "@/core/db/adapters/internal/adapter-event-types";
 import { getTables } from "@/core/db/get-tables";
 import { resolveDiscountStacking } from "@/core/discounts/stack";
+import { invoiceEmailReader } from "@/core/emails/delivery";
 import { enqueueInvoicePaidEmail } from "@/core/invoices/paid-email";
 import {
 	getVatBasis,
@@ -353,6 +354,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 
 	const ctx: PaymentContext<Options> = {
 		paymentRegistry: new ProviderRegistry(),
+		emailDeliveries: invoiceEmailReader(options),
 		readRefundChannels: (ids) => readRefundChannels(widenContext(ctx), ids),
 		networkDirectory: readNetworkDirectory(),
 		x402Facilitator: null,

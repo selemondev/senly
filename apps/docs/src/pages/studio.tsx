@@ -27,20 +27,6 @@ const StudioLayout = createHomeLayout({
 export default function StudioPage() {
 	return (
 		<StudioLayout>
-			<title>{TITLE}</title>
-			<meta name="description" content={DESCRIPTION} />
-			<meta property="og:title" content={TITLE} />
-			<meta property="og:description" content={DESCRIPTION} />
-			<meta
-				property="og:image:alt"
-				content="Senly Studio local billing dashboard"
-			/>
-			<meta name="twitter:title" content={TITLE} />
-			<meta name="twitter:description" content={DESCRIPTION} />
-			<meta
-				name="twitter:image:alt"
-				content="Senly Studio local billing dashboard"
-			/>
 			<StudioHero />
 			<Band tone="inverse" notch="both">
 				<FeatureSection
@@ -167,6 +153,8 @@ export default function StudioPage() {
 export const getConfig = async () => ({
 	render: "static" as const,
 	takumiOptions: {
+		title: TITLE,
+		description: DESCRIPTION,
 		node: (
 			<OgImage
 				variant="showcase"

@@ -36,6 +36,7 @@ import { now, realClock } from "@/core/context/clock";
 import { CREDIT_NOTE_REASON_LABEL } from "@/core/credit-notes/labels";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { applyEmailBrand, escapeHtml } from "@/core/emails/brand";
+import { recordInvoiceEmail } from "@/core/emails/delivery";
 import {
 	EmailWriterOutputError,
 	writeEmailContent,
@@ -128,6 +129,7 @@ import {
 import { handleBenefitFulfillmentSweep } from "./benefit-fulfillment";
 import { replayCallbackIntake } from "./callback-intake";
 import { sendEmailOnce, UnconfirmedEmailDelivery } from "./email-send-guard";
+import { emailSubmission, type QueuedEmail } from "./email-submission";
 import {
 	handleInvoiceAutoCharge,
 	handleInvoiceDunningSweep,
@@ -1587,25 +1589,32 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		);
 	};
 
+	const renderEmail = async (data: EmailJobData | WebhookAlert) => {
+		if (data.type === "webhook.alert") return webhookAlertEmail(data);
+		const timeZone = await dueDateTimeZone(data);
+		const resolved = await resolveEmailJobPaymentLines(deps, data);
+		return applyEmailBrand(
+			await writeEmailContent(
+				deps.context.options.emailWriters,
+				resolved,
+				timeZone,
+				buildEmailContent(resolved.type, resolved.data, timeZone),
+				emailAdapter?.brand,
+			),
+			emailAdapter?.brand,
+		);
+	};
+
 	const emailWorker = emailAdapter
-		? new BullWorker<EmailJobData | WebhookAlert>(
+		? new BullWorker<QueuedEmail>(
 				getQueueName("QUEUE_EMAIL", prefix),
 				traceJob(
 					tracing,
 					"email",
-					async (job: Job<EmailJobData | WebhookAlert>, token?: string) => {
-						if (job.data.type === "webhook.alert") {
-							const message = webhookAlertEmail(job.data);
-							return sendEmailOnce(
-								{
-									redis: deps.context.options.redis,
-									logger: deps.context.logger,
-									jobId: job.id,
-								},
-								() => emailAdapter.send(message),
-							);
-						}
-						switch (job.data.type) {
+					async (job: Job<QueuedEmail>, token?: string) => {
+						const { data } = job;
+						switch (data.type) {
+							case "webhook.alert":
 							case "invoice.finalized":
 							case "invoice.reminder":
 							case "invoice.paid":
@@ -1621,78 +1630,57 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							case "usage_alert.threshold_reached":
 								break;
 							default:
-								return failUnknownJob(job, token, job.data);
+								return failUnknownJob(job, token, data);
 						}
 						const reminder =
-							job.data.type === "invoice.payment_retry_upcoming" &&
+							data.type === "invoice.payment_retry_upcoming" &&
 							currencySupportsPushPrompt(
-								job.data.data.currency ?? PUBLISHED_CURRENCY,
+								data.data.currency ?? PUBLISHED_CURRENCY,
 							)
-								? job.data
+								? data
 								: null;
 						const receiptId = reminder?.delivery_id;
+						const { prepare, keyed, canReplay } = emailSubmission(
+							deps.context,
+							emailAdapter,
+							job,
+							reminder,
+							() => renderEmail(data),
+						);
 						try {
-							const timeZone = await dueDateTimeZone(job.data);
-							const resolvedJob = await resolveEmailJobPaymentLines(
-								deps,
-								job.data,
-							);
-							const { subject, html, text } = applyEmailBrand(
-								await writeEmailContent(
-									deps.context.options.emailWriters,
-									resolvedJob,
-									timeZone,
-									buildEmailContent(
-										resolvedJob.type,
-										resolvedJob.data,
-										timeZone,
-									),
-									emailAdapter.brand,
-								),
-								emailAdapter.brand,
-							);
+							const prepared = keyed && !receiptId ? await prepare() : null;
 							const result = await sendEmailOnce(
 								{
 									redis: deps.context.options.redis,
 									logger: deps.context.logger,
 									jobId: receiptId ? undefined : job.id,
+									canReplay,
 								},
 								async () => {
-									const message = { to: job.data.to, subject, html, text };
-									if (!reminder) return emailAdapter.send(message);
-									const idempotencyKey = receiptId ?? job.id;
+									if (!reminder) {
+										const send = prepared ?? (await prepare());
+										return send();
+									}
 									return dispatchRenewalReminder(
 										deps.context,
 										internalAdapter,
 										reminder,
-										async () => {
-											try {
-												return await emailAdapter.send({
-													...message,
-													idempotencyKey,
-												});
-											} catch (error) {
-												if (
-													(emailAdapter.supportsIdempotency &&
-														idempotencyKey) ||
-													(error instanceof EmailDeliveryError &&
-														!error.deliveryUnknown)
-												)
-													throw error;
-												throw new UnconfirmedEmailDelivery(
-													"Renewal reminder delivery is unconfirmed. Check the email provider before resending.",
-												);
-											}
-										},
+										prepared ? async () => prepared : prepare,
 										async (due) => {
 											await job.moveToDelayed(due.getTime(), token);
 											throw delayedError();
 										},
-										emailAdapter.supportsIdempotency,
+										keyed,
 									);
 								},
 							);
-
+							if (
+								result &&
+								emailAdapter.getDelivery &&
+								data.type !== "webhook.alert" &&
+								"invoice_id" in data.data
+							)
+								await recordInvoiceEmail(deps.context, data, result);
 							return result;
 						} catch (error) {
 							const message =

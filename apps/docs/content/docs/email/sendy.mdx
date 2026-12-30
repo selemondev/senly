@@ -1,0 +1,258 @@
+---
+title: "Sendy"
+description: "Send invoices, receipts and reminders through Sendy over HTTP or SMTP."
+---
+
+[Sendy](https://usesendy.com/) is a messaging service that lets applications send transactional emails and WhatsApp notifications. Senly uses Sendy’s email API to send customers an invoice with a payment link and a receipt once they pay.
+
+Use the HTTP adapter below to track delivery in Studio, or [connect to Sendy over SMTP](#sendy-over-smtp) if you need a separate reply address or want to copy another recipient.
+
+## 1. Install the Package
+
+Install `@senlys/email` in your billing project to use [Sendy’s HTTP API](https://usesendy.com/docs/api/send-email) without a separate SDK.
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/email
+```
+
+```bash tab="pnpm"
+pnpm add @senlys/email
+```
+
+```bash tab="yarn"
+yarn add @senlys/email
+```
+
+```bash tab="bun"
+bun add @senlys/email
+```
+
+## 2. Configure the Sender
+
+In Sendy, open **Domains** and verify the domain you plan to send from. Once Sendy confirms it, create an API key and save the full key as `SENDY_API_KEY` in your server environment.
+
+Use an address on the verified domain in `from`. In this example, customers see **Acme Billing** as the sender and **Acme** at the top of the email.
+
+```ts title="src/email.ts"
+import { sendyAdapter } from "@senlys/email/sendy-adapter";
+
+export const email = sendyAdapter({
+	apiKey: process.env.SENDY_API_KEY!,
+	from: "Acme Billing <billing@acme.example>",
+	brand: { name: "Acme" },
+	webhookSecret: process.env.SENDY_WEBHOOK_SECRET,
+});
+```
+
+Pass `email` to your existing `createSenly` call and set `baseURL` to the public URL Senly uses for payment links. Leave `SENDY_WEBHOOK_SECRET` unset until [step 4](#4-receive-delivery-updates).
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/core/redis";
+import { email } from "./email.ts";
+
+export const billing = createSenly({
+	version: "2026-12-27",
+	baseURL: "https://billing.acme.example",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	email,
+});
+```
+
+If you deploy the email worker separately, give it the same sender, API key and `SENLY_SECRET` as the server so retries go through the original account.
+
+## 3. Follow an Invoice
+
+In Studio, open **Invoices** and choose an [unpaid invoice](/docs/invoices#manual-invoice-creation) for a test customer whose inbox you control. Check that the invoice is **Open**, then select the ID that starts with `in_` to copy it.
+
+<a
+	href="/studio/shots/sendy-invoice.png"
+	className="block dark:hidden mx-auto max-w-[24rem] sm:max-w-full"
+>
+	<picture>
+		<source
+			media="(width < 40rem)"
+			srcSet="/studio/shots/sendy-invoice-mobile.png"
+			width={780}
+			height={380}
+		/>
+		<img
+			src="/studio/shots/sendy-invoice.png"
+			alt="Invoice INV-1086 is open in Studio. The highlighted button copies the invoice ID."
+			width={1520}
+			height={360}
+			loading="lazy"
+			className="h-auto w-full rounded-lg"
+		/>
+	</picture>
+</a>
+
+<a
+	href="/studio/shots/sendy-invoice-dark.png"
+	className="hidden dark:block mx-auto max-w-[24rem] sm:max-w-full"
+>
+	<picture>
+		<source
+			media="(width < 40rem)"
+			srcSet="/studio/shots/sendy-invoice-mobile-dark.png"
+			width={780}
+			height={380}
+		/>
+		<img
+			src="/studio/shots/sendy-invoice-dark.png"
+			alt="Invoice INV-1086 is open in Studio. The highlighted button copies the invoice ID."
+			width={1520}
+			height={360}
+			loading="lazy"
+			className="h-auto w-full rounded-lg"
+		/>
+	</picture>
+</a>
+
+Replace the example ID below with the one you copied to email the customer an invoice with a payment link.
+
+```ts title="src/send-invoice.ts"
+import { billing } from "./billing.ts";
+
+await billing.invoices.send(
+	{ id: "in_019b85df-df00-7055-8f49-ec1bb0d0c9e6" },
+	{ idempotencyKey: "acme-invoice-copy-1" },
+);
+```
+
+When `send` returns, Senly has queued the email. If you use [Sendy over SMTP](#sendy-over-smtp), check the delivery status under **Emails** in Sendy. Studio’s delivery history and the [webhook in step 4](#4-receive-delivery-updates) require the HTTP adapter.
+
+With `sendyAdapter`, scroll to **Recent email deliveries** on the same invoice in Studio and select the refresh button in the upper right to check the status.
+
+<a
+	href="/studio/shots/sendy-delivery.png"
+	className="block dark:hidden mx-auto max-w-[24rem] sm:max-w-full"
+>
+	<picture>
+		<source
+			media="(width < 40rem)"
+			srcSet="/studio/shots/sendy-delivery-mobile.png"
+			width={732}
+			height={318}
+		/>
+		<img
+			src="/studio/shots/sendy-delivery.png"
+			alt="Studio shows the invoice email as Delivered. The highlighted refresh button checks Sendy for updates."
+			width={1848}
+			height={318}
+			loading="lazy"
+			className="h-auto w-full rounded-lg"
+		/>
+	</picture>
+</a>
+
+<a
+	href="/studio/shots/sendy-delivery-dark.png"
+	className="hidden dark:block mx-auto max-w-[24rem] sm:max-w-full"
+>
+	<picture>
+		<source
+			media="(width < 40rem)"
+			srcSet="/studio/shots/sendy-delivery-mobile-dark.png"
+			width={732}
+			height={318}
+		/>
+		<img
+			src="/studio/shots/sendy-delivery-dark.png"
+			alt="Studio shows the invoice email as Delivered. The highlighted refresh button checks Sendy for updates."
+			width={1848}
+			height={318}
+			loading="lazy"
+			className="h-auto w-full rounded-lg"
+		/>
+	</picture>
+</a>
+
+**Accepted** means Sendy handed the email to the sending provider, while **Delivered** means the customer’s mail server accepted it. Neither status tells you whether the customer opened the message or paid the invoice.
+
+To check the same email from your server, replace `72381` with the **Job ID** from the invoice row. If the column is hidden, widen the Studio window. [Sendy reports each stage separately](https://usesendy.com/docs/api/email-status), so a delivered email has both `status: "accepted"` and `deliveryStatus: "delivered"`.
+
+```ts title="src/delivery.ts"
+import { email } from "./email.ts";
+
+const job = await email.getDelivery("72381");
+console.log(job.status, job.deliveryStatus, job.detail);
+```
+
+## 4. Receive Delivery Updates
+
+Studio checks Sendy when you open or refresh the invoice. To keep a record of later updates, such as a bounce that arrives after you close Studio, add a [webhook in Sendy](https://usesendy.com/docs/webhooks) for the verified domain.
+
+Enter the public HTTPS URL for the webhook on port 443. For the server in step 2, that URL is `https://billing.acme.example/api/billing/email/webhook`. Substitute your host and replace `/api/billing` with your billing path if you set one in `baseURL` or `basePath`.
+
+Select `email.delivered`, `email.delayed`, `email.bounced`, `email.complaint` and `email.rejected`. When you save the webhook, copy the signing secret into `SENDY_WEBHOOK_SECRET` and restart the billing server.
+
+Pass the original POST headers and body to `billing.handler` so Senly can verify the signature and timestamp. Senly returns HTTP 204 after it saves the update and ignores repeat deliveries of the same event.
+
+## Retry a message
+
+If the call in step 3 times out, repeat it with `acme-invoice-copy-1` so Senly can return the original result. Use a new key such as `acme-invoice-copy-2` only when you intend to email another copy of the open invoice.
+
+If Sendy queues the email but the worker loses the response, the worker retries with the original message and its own [idempotency key](https://usesendy.com/docs/delivery). Sendy recognizes that key and returns the existing job ID without sending another copy.
+
+| [Sendy error](https://usesendy.com/docs/errors) | What to do before trying again                                                                          |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| HTTP 402                                        | Add email credits to the Sendy account that sent the request.                                           |
+| HTTP 409 with `recipient_delivery_delayed`      | Wait for Sendy to resolve the earlier delivery to that address.                                         |
+| HTTP 409 with a key conflict                    | Compare the request with the original Sendy job. A retry must use the same recipient, subject and body. |
+
+## Message limits and history
+
+Sendy’s HTTP API accepts one recipient per email, with up to 255 bytes for the subject and 60,000 bytes each for the HTML and plain text versions. If you need multiple recipients, `cc`, `bcc`, `replyTo` or `brand.supportEmail`, use [Sendy over SMTP](#sendy-over-smtp).
+
+Studio shows up to 10 emails per invoice from the past seven days. Senly keeps a separate history in Redis for each sender and API key, so earlier messages disappear from this view if you change either one.
+
+Both built-in Redis adapters support delivery history. A custom Redis adapter needs `compareAndSet` so two workers can save updates to the same invoice without overwriting each other.
+
+## Sendy over SMTP
+
+SMTP (Simple Mail Transfer Protocol) lets your application send email through a mail server. In this example, Acme uses [Sendy’s SMTP server](https://usesendy.com/docs/smtp) to send invoices from `billing@acme.example` and route customer replies to `support@acme.example`.
+
+Install [Nodemailer](https://usesendy.com/docs/integrations/nodemailer) alongside `@senlys/email` in your billing project.
+
+```bash tab="npm" tab-group="senly-pm" title="Terminal"
+npm install @senlys/email nodemailer
+```
+
+```bash tab="pnpm" title="Terminal"
+pnpm add @senlys/email nodemailer
+```
+
+```bash tab="yarn" title="Terminal"
+yarn add @senlys/email nodemailer
+```
+
+```bash tab="bun" title="Terminal"
+bun add @senlys/email nodemailer
+```
+
+Verify your sending domain in Sendy and save the full API key, including the `snd_key_` prefix, as `SENDY_API_KEY` on your server and worker. Nodemailer connects over TLS on port `465` using the literal username `apikey` and your API key as the password.
+
+Use this adapter in place of `sendyAdapter` in `src/email.ts`. Replace the example addresses with a sender on your verified domain and the inbox where your team answers billing questions.
+
+```ts title="src/email.ts"
+import { nodemailerAdapter } from "@senlys/email/nodemailer-adapter";
+
+export const email = nodemailerAdapter({
+	host: "smtp.usesendy.com",
+	port: 465,
+	secure: true,
+	auth: {
+		user: "apikey",
+		pass: process.env.SENDY_API_KEY!,
+	},
+	from: "Acme Billing <billing@acme.example>",
+	replyTo: "support@acme.example",
+	brand: { name: "Acme" },
+});
+```
+
+In `src/billing.ts`, pass `email` to [`createSenly` as shown in step 2](#2-configure-the-sender), then use [`billing.invoices.send` from step 3](#3-follow-an-invoice) to send an open invoice to a test inbox you control. When you select **Reply** on the invoice email, the **To** field should show your support address.
+
+With SMTP, delivery updates appear under **Emails** in Sendy. Senly’s Nodemailer adapter does not expose Sendy job IDs in Studio or set the `Sendy-Idempotency-Key` header. If the worker loses the connection before Sendy confirms the submission, check **Emails** before sending another copy.

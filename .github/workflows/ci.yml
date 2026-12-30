@@ -160,6 +160,9 @@ jobs:
           export SENLY_CHANGELOG_REFS
           bunx turbo build --only --filter=@senly/docs
 
+      - name: Verify search metadata and internal links
+        run: bun --cwd apps/docs run test:seo
+
       - name: Type-check published declarations
         run: bun run check:dist
 

@@ -53,6 +53,7 @@ import { useDomainClient } from "../customers/client";
 import { invoiceActionsFor, invoiceHasPdf } from "./actions";
 import type { InvoiceAction } from "./actions";
 import { InvoiceCreditNotesCard } from "./credit-notes-card";
+import { InvoiceEmailDeliveries } from "./email-deliveries";
 import {
 	dueOrPaid,
 	INVOICE_STATUS_LABELS,
@@ -595,6 +596,10 @@ export const InvoiceDetailPage = (): ReactElement => {
 							readOnly={readOnly}
 						/>
 					)}
+
+					{detail.data.emailTracking && invoice.status !== "DRAFT" ? (
+						<InvoiceEmailDeliveries invoiceId={invoice.id} />
+					) : null}
 
 					<RelatedPagedTable
 						relation="invoices.events"

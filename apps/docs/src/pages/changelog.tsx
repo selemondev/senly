@@ -48,12 +48,6 @@ export default function ChangelogPage() {
 				Skip to content
 			</a>
 			<Layout>
-				<title>Changelog | Senly</title>
-				<meta name="description" content={description} />
-				<meta property="og:title" content="Changelog | Senly" />
-				<meta property="og:description" content={description} />
-				<meta name="twitter:title" content="Changelog | Senly" />
-				<meta name="twitter:description" content={description} />
 				<div id="main" tabIndex={-1} className="mb-20">
 					<header className="relative isolate -mt-6 ml-[calc(50%-50cqw)] w-[100cqw] overflow-hidden border-b border-fd-border px-4 pt-10 pb-28 md:py-14 lg:py-16">
 						<Waves />
@@ -77,6 +71,8 @@ export default function ChangelogPage() {
 export const getConfig = async () => ({
 	render: "static" as const,
 	takumiOptions: {
+		title: "Changelog | Senly",
+		description,
 		node: (
 			<OgImage title="Changelog" description={description} path="/changelog" />
 		),

@@ -13,6 +13,21 @@ const baseOptions = {
 };
 
 describe("email provider adapters", () => {
+	it("limits Resend retries to the original account, sender and reply address", () => {
+		const options = { ...baseOptions, apiKey: "re_test" };
+		const { deliveryScope } = resendAdapter(options);
+		expect(resendAdapter({ ...options }).deliveryScope).toBe(deliveryScope);
+		for (const change of [
+			{ apiKey: "re_other" },
+			{ from: "other@example.test" },
+			{ replyTo: "help@example.test" },
+		]) {
+			expect(resendAdapter({ ...options, ...change }).deliveryScope).not.toBe(
+				deliveryScope,
+			);
+		}
+	});
+
 	it("constructs each adapter without requiring unused brand metadata", () => {
 		const adapters = [
 			awsSesAdapter({ ...baseOptions, region: "us-east-1" }),
