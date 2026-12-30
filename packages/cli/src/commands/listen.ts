@@ -31,6 +31,7 @@ import {
 	forwardEvents,
 	lostConnection,
 	MISSED_EVENTS_WARNING,
+	targetLabel,
 	type ReconnectPolicy,
 } from "./listen-forward";
 
@@ -355,7 +356,7 @@ const forwardTarget = (raw: string, rerun: string): string => {
 	if (url?.protocol !== "http:" && url?.protocol !== "https:") {
 		throw new CliError({
 			reason: "invalid_url",
-			message: `Can't forward events to ${plain(raw)}. It isn't an http or https URL.`,
+			message: `Can't forward events to ${targetLabel(raw)}. It isn't an http or https URL.`,
 			rows: [
 				[
 					"Expected",
@@ -366,7 +367,7 @@ const forwardTarget = (raw: string, rerun: string): string => {
 				text: "Run:",
 				command: `${rerun} --forward-to http://localhost:3000/webhooks`,
 			},
-			data: { url: plain(raw) },
+			data: { url: targetLabel(raw) },
 		});
 	}
 	return raw;
@@ -440,7 +441,7 @@ export default defineCommand({
 		const rerunBase =
 			forwardTo === undefined
 				? cli("listen")
-				: `${cli("listen")} --forward-to ${quote(forwardTo)}`;
+				: `${cli("listen")} --forward-to ${quote(targetLabel(forwardTo))}`;
 		const window = listenWindow(options.timeout, mode.ci, rerunBase);
 		const signal =
 			window === undefined
@@ -461,7 +462,7 @@ export default defineCommand({
 			const loaded = await discoverConfig({ cwd, config: options.config });
 			const app = resolveDevApp(loaded, {
 				url: options.url,
-				rerun: `${cli("listen")} --forward-to ${quote(forwardTo)}`,
+				rerun: rerunBase,
 			});
 			await requireMatchingCore(cwd, app.rerun);
 			const source = options.secret ?? app.secret;

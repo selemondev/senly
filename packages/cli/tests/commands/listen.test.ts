@@ -1154,6 +1154,144 @@ describe("listen --forward-to", () => {
 		expect(app.requests).toEqual([]);
 	});
 
+	it("delivers the entire first burst in order and picks up a late event after a cut page", async () => {
+		forwardPoll.intervalMs = 10;
+		fastReconnect();
+		const target = await startTarget();
+		const events = Array.from({ length: 121 }, (_, index) => ({
+			...EVENT,
+			id: "evt_" + index,
+		}));
+		let cut = false;
+		let started = false;
+		app = await startDevApp((request, response) => {
+			if (!started) {
+				started = true;
+				return json(response, 200, { data: [] });
+			}
+			const q = new URL(request.path, "http://localhost").searchParams;
+			const before = q.get("ending_before");
+			const after = q.get("starting_after");
+			if (before && !cut) {
+				cut = true;
+				response.writeHead(200, { "content-length": "1000" });
+				response.write('{"data":[');
+				setTimeout(() => response.destroy(), 10);
+				return;
+			}
+			const rows =
+				target.deliveries.length < events.length - 1
+					? events.filter((event) => event.id !== "evt_12")
+					: events;
+			const limit = Number(q.get("limit"));
+			const available = before
+				? rows.slice(rows.findIndex((event) => event.id === before) + 1)
+				: after
+					? rows.slice(
+							0,
+							rows.findIndex((event) => event.id === after),
+						)
+					: rows;
+			const data = before ? available.slice(0, limit) : available.slice(-limit);
+			json(response, 200, {
+				data: data.reverse(),
+				has_more: available.length > limit,
+			});
+		});
+		const running = stream([
+			"--forward-to",
+			target.url,
+			"--url",
+			app.url,
+			"--secret",
+			SECRET,
+		]);
+		try {
+			await vi.waitFor(
+				() => expect(target.deliveries.length).toBeGreaterThanOrEqual(121),
+				{ timeout: 5000 },
+			);
+			expect(target.deliveries.map((d) => d.headers["webhook-id"])).toEqual([
+				...events.filter((e) => e.id !== "evt_12").map((e) => e.id),
+				"evt_12",
+			]);
+			expect(running.err()).toContain(MISSED_EVENTS_WARNING);
+		} finally {
+			await interrupt(running);
+			await target.close();
+		}
+	});
+
+	it("resumes from the same event after the app limits reads", async () => {
+		const target = await startTarget();
+		let limited = false;
+		app = await startDevApp((request, response) => {
+			if (request.path.endsWith("limit=1"))
+				return json(response, 200, {
+					data: [{ ...EVENT, id: "evt_previous" }],
+				});
+			if (!limited) {
+				limited = true;
+				response.writeHead(429, { "retry-after": "1" }).end("{}");
+				return;
+			}
+			json(response, 200, {
+				data: request.path.includes("ending_before=evt_previous")
+					? [EVENT]
+					: [],
+			});
+		});
+		const running = stream([
+			"--forward-to",
+			target.url,
+			"--url",
+			app.url,
+			"--secret",
+			SECRET,
+		]);
+		try {
+			await vi.waitFor(() => expect(target.deliveries).toHaveLength(1), {
+				timeout: 3000,
+			});
+			expect(target.deliveries[0]?.body).toMatchObject({ id: EVENT.id });
+		} finally {
+			await interrupt(running);
+			await target.close();
+		}
+	});
+
+	it("keeps the signing headers and body on the selected target and hides the URL token", async () => {
+		const redirected = await startTarget();
+		const target = await startDevApp((_request, response) => {
+			response.writeHead(307, { location: redirected.url }).end();
+		});
+		app = await startDevApp((request, response) =>
+			json(response, 200, {
+				data: request.path.endsWith("limit=1") ? [] : [EVENT],
+			}),
+		);
+		const running = stream([
+			"--forward-to",
+			target.url + "/hook?token=private-marker",
+			"--url",
+			app.url,
+			"--secret",
+			SECRET,
+			"--json",
+		]);
+		try {
+			await vi.waitFor(() => expect(running.out()).toContain('"status":307'));
+			expect(target.requests[0]?.path).toBe("/hook?token=private-marker");
+			expect(redirected.deliveries).toHaveLength(0);
+			expect(running.out() + running.err()).not.toContain("private-marker");
+			expect(running.out() + running.err()).not.toContain(SECRET);
+		} finally {
+			await interrupt(running);
+			await target.close();
+			await redirected.close();
+		}
+	});
+
 	it("identifies HTTP rejection and shows its time while listening", async () => {
 		forwardPoll.intervalMs = 10;
 		const target = await startTarget(503);

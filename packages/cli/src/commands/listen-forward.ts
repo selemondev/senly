@@ -9,7 +9,6 @@ import {
 	callApp,
 	connectionFailure,
 	type DevApp,
-	readJson,
 	shorten,
 } from "../core/dev-app";
 import { formatDuration } from "../core/duration";
@@ -23,8 +22,7 @@ export const forwardPoll = { intervalMs: 1000 };
 const PAGE_SIZE = 100;
 const FORWARD_TIMEOUT_MS = 10_000;
 const TYPE_WIDTH = 24;
-const LOOKBACK_SECONDS = 5;
-const FORWARDED_LIMIT = 10_000;
+const LOOKBACK_MS = 5000;
 
 interface ApiEvent {
 	id: string;
@@ -87,10 +85,9 @@ const parsePage = (body: unknown): EventPage | undefined => {
 			created_at: item.created_at,
 		});
 	}
-	return {
-		events,
-		hasMore: "has_more" in body && body.has_more === true,
-	};
+	const hasMore = "has_more" in body && body.has_more === true;
+	if (hasMore && events.length === 0) return undefined;
+	return { events, hasMore };
 };
 
 const readPage = async (
@@ -98,8 +95,32 @@ const readPage = async (
 	query: string,
 	signal: AbortSignal,
 ): Promise<EventPage> => {
-	const response = await callApp(app, `/events?${query}`, { signal });
-	const body = await readJson(response);
+	const path = `/events?${query}`;
+	let response = await callApp(app, path, { signal });
+	if (response.status === 429) {
+		const retryAfter = Number(response.headers.get("retry-after"));
+		if (
+			Number.isSafeInteger(retryAfter) &&
+			retryAfter > 0 &&
+			retryAfter <= 300
+		) {
+			await response.body?.cancel();
+			await sleep(retryAfter * 1000, undefined, { signal });
+			response = await callApp(app, path, { signal });
+		}
+	}
+	let body: unknown;
+	try {
+		body = await response.json();
+	} catch (error) {
+		if (signal.aborted) throw error;
+		if (!(error instanceof SyntaxError))
+			throw new CliError({
+				reason: "app_unreachable",
+				message:
+					"The connection closed before the app sent a complete event list.",
+			});
+	}
 	const page = response.ok ? parsePage(body) : undefined;
 	if (page === undefined) {
 		throw new CliError({
@@ -118,6 +139,48 @@ const readPage = async (
 		});
 	}
 	return page;
+};
+
+const forwardPage = async (
+	app: DevApp,
+	after: string | undefined,
+	signal: AbortSignal,
+): Promise<EventPage> => {
+	const query = `limit=${PAGE_SIZE}`;
+	if (after !== undefined)
+		return readPage(
+			app,
+			`${query}&ending_before=${encodeURIComponent(after)}`,
+			signal,
+		);
+	let page = await readPage(app, query, signal);
+	if (!page.hasMore) return page;
+	let oldest = page.events.at(-1);
+	while (page.hasMore && oldest) {
+		const previous = oldest.id;
+		page = await readPage(
+			app,
+			`${query}&starting_after=${encodeURIComponent(previous)}`,
+			signal,
+		);
+		oldest = page.events.at(-1);
+		if (!oldest || previous === oldest.id)
+			throw new CliError({
+				reason: "events_failed",
+				message: "The app did not return the previous page of events.",
+			});
+	}
+	return { events: page.events, hasMore: true };
+};
+
+export const targetLabel = (raw: string): string => {
+	const url = URL.parse(raw);
+	if (!url) return "(invalid URL)";
+	url.username = "";
+	url.password = "";
+	url.search = "";
+	url.hash = "";
+	return plain(url.href);
 };
 
 const deliver = async (
@@ -151,6 +214,7 @@ const deliver = async (
 	try {
 		const response = await fetch(target, {
 			method: "POST",
+			redirect: "manual",
 			headers,
 			body,
 			signal: AbortSignal.any([
@@ -251,38 +315,39 @@ export const forwardEvents = async (input: {
 		throw error;
 	}
 	let cursor = newest.events[0]?.id;
-	let cursorAt = newest.events[0]?.created_at ?? Number.NEGATIVE_INFINITY;
-	let newestAt = cursorAt;
-	const forwarded = new Set<string>();
-	let unsettled: ApiEvent[] = [];
+	const forwarded = new Map<string, number>();
+	const forwardTo = targetLabel(target);
 	if (output.mode.interactive && output.mode.stdout.tty) {
 		output.success(`Connected to ${app.origin}`);
-		output.rows([["Forward to", plain(target)]]);
+		output.rows([["Forward to", forwardTo]]);
 		output.info("Waiting for new events. Press Ctrl+C to stop.");
-	} else output.info(`Forwarding events to ${target}. Press Ctrl+C to stop.`);
+	} else
+		output.info(`Forwarding events to ${forwardTo}. Press Ctrl+C to stop.`);
 	if (showSecret) output.note(secret, "Signing secret");
 	if (output.json)
 		output.print(
 			JSON.stringify(
 				showSecret
-					? { event: "listening", forwardTo: target, secret }
-					: { event: "listening", forwardTo: target },
+					? { event: "listening", forwardTo, secret }
+					: { event: "listening", forwardTo },
 			),
 		);
 
 	let failures = 0;
 	let downSince = 0;
 	let after = cursor;
+	let canAdvance = true;
+	const rescanMs = Math.min(LOOKBACK_MS, 5 * forwardPoll.intervalMs);
+	let rescanAt = performance.now() + rescanMs;
 	while (!signal.aborted) {
+		if (!canAdvance && performance.now() >= rescanAt) {
+			after = cursor;
+			canAdvance = true;
+			rescanAt = performance.now() + rescanMs;
+		}
 		let page: EventPage;
 		try {
-			page = await readPage(
-				app,
-				after === undefined
-					? `limit=${PAGE_SIZE}`
-					: `limit=${PAGE_SIZE}&ending_before=${encodeURIComponent(after)}`,
-				signal,
-			);
+			page = await forwardPage(app, after, signal);
 		} catch (error) {
 			if (signal.aborted) return;
 			if (!(error instanceof CliError) || error.reason !== "app_unreachable")
@@ -313,29 +378,25 @@ export const forwardEvents = async (input: {
 			output.success("Reconnected to the app.");
 		}
 		for (const event of page.events.toReversed()) {
-			newestAt = Math.max(newestAt, event.created_at);
-			if (forwarded.has(event.id)) continue;
+			const deliveredAt = forwarded.get(event.id);
+			if (
+				canAdvance &&
+				deliveredAt !== undefined &&
+				performance.now() - deliveredAt >= LOOKBACK_MS
+			) {
+				cursor = event.id;
+				forwarded.delete(event.id);
+				continue;
+			}
+			canAdvance = false;
+			if (deliveredAt !== undefined) continue;
 			const delivery = await deliver(event, target, secret, signal);
 			if (delivery === undefined) return;
 			report(output, event, delivery);
-			forwarded.add(event.id);
-			if (forwarded.size > FORWARDED_LIMIT)
-				forwarded.delete(forwarded.values().next().value ?? "");
-			unsettled.push(event);
+			forwarded.set(event.id, performance.now());
 		}
-		if (page.hasMore) {
-			after = page.events[0]?.id ?? after;
-			continue;
-		}
-		const settledBy = newestAt - LOOKBACK_SECONDS;
-		for (const event of unsettled) {
-			if (event.created_at <= settledBy && event.created_at >= cursorAt) {
-				cursor = event.id;
-				cursorAt = event.created_at;
-			}
-		}
-		unsettled = unsettled.filter((event) => event.created_at > settledBy);
-		after = cursor;
+		after = page.events[0]?.id ?? after;
+		if (page.hasMore) continue;
 		await sleep(forwardPoll.intervalMs, undefined, { signal }).catch(() => {});
 	}
 };
