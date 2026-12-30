@@ -41,6 +41,9 @@
       "@senlys/email/resend-adapter": [
         "../../packages/email/dist/resend-adapter/index.d.ts"
       ],
+      "@senlys/email/sendy-adapter": [
+        "../../packages/email/dist/sendy-adapter/index.d.ts"
+      ],
       "@senlys/email/sendgrid-adapter": [
         "../../packages/email/dist/sendgrid-adapter/index.d.ts"
       ],

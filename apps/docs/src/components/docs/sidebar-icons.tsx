@@ -18,6 +18,7 @@ const guideBrands = new Map<string, Brand>([
 	["/docs/redis/ioredis", "ioredis"],
 	["/docs/redis/upstash", "Upstash"],
 	["/docs/email/resend", "Resend"],
+	["/docs/email/sendy", "Sendy"],
 	["/docs/email/sendgrid", "SendGrid"],
 	["/docs/email/postmark", "Postmark"],
 	["/docs/email/nodemailer", "Nodemailer"],

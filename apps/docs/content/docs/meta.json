@@ -35,6 +35,7 @@
     "---Email---",
     "email/index",
     "email/resend",
+    "email/sendy",
     "email/sendgrid",
     "email/postmark",
     "email/nodemailer",

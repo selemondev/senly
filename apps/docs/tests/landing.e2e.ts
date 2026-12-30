@@ -305,6 +305,12 @@ test("Configure email opens the email overview and its provider guides", async (
 	await expect(
 		screen.getByRole("heading", "Resend", { exact: true }),
 	).toBeVisible();
+	await app.open("/docs/email");
+	await screen.getByRole("table").getByRole("link", "Sendy").tap();
+	await expect(browser).toHaveURL("/docs/email/sendy");
+	await expect(
+		screen.getByRole("heading", "Sendy", { level: 1 }),
+	).toBeVisible();
 });
 
 test("Twoslash shows SDK methods and API request types", async ({
