@@ -8,7 +8,8 @@ import {
 	type CheckoutSubmissionUpdate,
 	type CheckoutPaymentOption,
 	checkoutMethodLabel,
-	checkoutApproveText,
+	hostedCheckoutMethod,
+	checkoutProcessingMessage,
 	checkoutClockOffset,
 	checkoutPromptWait,
 	checkoutDiscountRowIndex,
@@ -30,6 +31,7 @@ import {
 	stablecoinAssetLogo,
 	validateCheckoutFields,
 } from "@senly/billing-core";
+import { RadioGroup, RadioGroupItem } from "@senly/ui/vue/radio-group";
 import {
 	Select,
 	SelectContent,
@@ -68,6 +70,7 @@ import {
 } from "./icons";
 import MethodCollapse from "./MethodCollapse";
 import { defaultNetworks, LogoMark } from "./NetworkLogos";
+import ProviderMark from "./ProviderMark.vue";
 import StablecoinPayment, {
 	type StablecoinReceipt,
 } from "./stablecoin/StablecoinPayment";
@@ -260,12 +263,7 @@ function clientPaymentMethods(
 			continue;
 		}
 		if (option.type === "hosted") {
-			result.push({
-				id: option.id,
-				kind: "hosted",
-				label: option.label,
-				currency: option.currency,
-			});
+			result.push(hostedCheckoutMethod(option));
 			continue;
 		}
 		const kind = option.type === "mobile_money" ? "mobile-money" : "stablecoin";
@@ -647,13 +645,20 @@ const payText = computed(
 		props.payLabel ??
 		(subscription.value
 			? CHECKOUT_DEFAULTS.subscribeLabel
-			: CHECKOUT_DEFAULTS.payLabel),
+			: (selectedMethod.value.provider?.action ?? CHECKOUT_DEFAULTS.payLabel)),
+);
+const processingMessage = computed(() =>
+	checkoutProcessingMessage(
+		selectedMethod.value.kind,
+		phone.value,
+		clientSnapshot.value,
+	),
 );
 const approveText = computed(
-	() => props.processingLabel ?? checkoutApproveText(phone.value),
+	() => props.processingLabel ?? processingMessage.value.text,
 );
 const promptPending = computed(
-	() => processing.value && selectedMethod.value.kind === "mobile-money",
+	() => processing.value && processingMessage.value.phonePrompt,
 );
 const promptWindow = computed(() => {
 	if (!promptPending.value) return null;
@@ -861,6 +866,11 @@ async function syncMethodRadios() {
 		".senly-checkout__method-radio",
 	) ?? [])
 		radio.checked = radio.value === checkedMethodId.value;
+}
+
+function chooseProvider(value: AcceptableValue) {
+	const method = methods.value.find((item) => item.id === value);
+	if (method) chooseMethod(method);
 }
 
 function chooseMethod(method: CheckoutPaymentMethod) {
@@ -1485,6 +1495,32 @@ const hasThumbs = computed(() =>
 									</p>
 								</div>
 							</div>
+							<RadioGroup
+								v-else-if="
+									methods.length > 0 &&
+									methods.every((method) => method.provider)
+								"
+								class="senly-checkout__methods"
+								:aria-label="CHECKOUT_DEFAULTS.paymentHeading"
+								:model-value="checkedMethodId"
+								:disabled="locked || switchingTo !== null"
+								@update:model-value="chooseProvider"
+							>
+								<label
+									v-for="method in methods"
+									:key="method.id"
+									class="senly-checkout__method senly-checkout__method-header"
+									:data-selected="
+										method.id === checkedMethodId ? '' : undefined
+									"
+								>
+									<RadioGroupItem :value="method.id" />
+									<ProviderMark
+										v-if="method.provider"
+										:provider="method.provider"
+									/>
+								</label>
+							</RadioGroup>
 							<div v-else class="senly-checkout__methods">
 								<div
 									v-for="method in methods"
@@ -1513,7 +1549,11 @@ const hasThumbs = computed(() =>
 										>
 											<RenderNode :node="methodIcon(method)" />
 										</span>
-										<span class="senly-checkout__method-label">
+										<ProviderMark
+											v-if="method.provider"
+											:provider="method.provider"
+										/>
+										<span v-else class="senly-checkout__method-label">
 											<RenderNode :node="method.label" />
 										</span>
 										<span
@@ -1674,6 +1714,11 @@ const hasThumbs = computed(() =>
 								<span
 									class="senly-checkout__pay-label"
 									data-pay-label="idle"
+									:data-handoff="
+										!payLabel && !subscription && selectedMethod.provider
+											? ''
+											: undefined
+									"
 									:aria-hidden="phase !== 'idle'"
 								>
 									<RenderNode :node="payText" />

@@ -120,6 +120,7 @@ async function configuredOptions(
 				currency,
 				id: option.id,
 				label: option.label,
+				...(option.provider && { provider: option.provider }),
 			});
 		}
 	}

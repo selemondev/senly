@@ -61,7 +61,9 @@ function evmNetwork(
 	};
 }
 
-const STABLECOIN_OPTION: CheckoutPaymentOption = {
+type StablecoinOption = Extract<CheckoutPaymentOption, { type: "stablecoin" }>;
+
+const STABLECOIN_OPTION: StablecoinOption = {
 	type: "stablecoin",
 	currency: "USD",
 	networks: [
@@ -198,6 +200,103 @@ const MOBILE_OPTION: CheckoutPaymentOption = {
 	networks: [{ id: "mpesa", name: "M-PESA" }],
 };
 
+const card = { type: "card", name: "Card" };
+const mobileMoney = { type: "mobile_money", name: "Mobile money" };
+const bankTransfer = { type: "bank_transfer", name: "Bank transfer" };
+const opay = { type: "opay", name: "OPay" };
+const ussd = { type: "ussd", name: "USSD" };
+
+function hosted(
+	currency: "KES" | "USD" | "NGN",
+	name: "Paystack" | "Stripe" | "Bachs" | "Flutterwave",
+	first: { type: string; name: string },
+	...others: { type: string; name: string }[]
+): CheckoutPaymentOption {
+	return {
+		type: "hosted",
+		id: `demo-${first.type}`,
+		label: others.length ? name : first.name,
+		currency,
+		provider: {
+			id: name.toLowerCase(),
+			name,
+			methods: [first, ...others],
+		},
+	};
+}
+
+function demoOptions(
+	params: URLSearchParams,
+	stablecoin: StablecoinOption,
+): readonly CheckoutPaymentOption[] {
+	const provider = params.get("provider");
+	const scenario = params.get("scenario");
+	switch (scenario) {
+		case "kes-only":
+		case "renewal":
+			return [MOBILE_OPTION];
+		case "card-only":
+		case "card-stablecoins": {
+			const name =
+				provider === "paystack"
+					? "Paystack"
+					: provider === "flutterwave"
+						? "Flutterwave"
+						: provider === "bachs"
+							? "Bachs"
+							: "Stripe";
+			const option = hosted("USD", name, card);
+			return scenario === "card-only" ? [option] : [option, stablecoin];
+		}
+		case "stablecoins": {
+			const family = params.get("family");
+			if (family !== "solana" && family !== "evm" && family !== "tron")
+				return [stablecoin];
+			return [
+				{
+					...stablecoin,
+					networks: stablecoin.networks.filter(
+						(network) => network.family === family,
+					),
+				},
+			];
+		}
+		case "daraja-card": {
+			const name = provider === "flutterwave" ? "Flutterwave" : "Paystack";
+			const options = [MOBILE_OPTION, hosted("KES", name, card)];
+			return params.has("stablecoins") ? [...options, stablecoin] : options;
+		}
+		case "hosted":
+		case "hosted-return":
+			return [
+				MOBILE_OPTION,
+				{ type: "hosted", id: "demo-card", label: "Card", currency: "KES" },
+			];
+		case "paystack-methods":
+			return [
+				hosted("KES", "Paystack", card),
+				hosted("KES", "Paystack", mobileMoney),
+			];
+		case "paystack-grouped":
+			return [hosted("KES", "Paystack", card, mobileMoney)];
+		case "flutterwave-methods":
+			return [
+				hosted("KES", "Flutterwave", card),
+				hosted("KES", "Flutterwave", { ...mobileMoney, name: "M-PESA" }),
+			];
+		case "bachs-methods":
+			return [hosted("NGN", "Bachs", card, bankTransfer, opay)];
+		case "nigeria":
+			return [
+				hosted("NGN", "Paystack", card),
+				hosted("NGN", "Bachs", bankTransfer, opay),
+				hosted("NGN", "Flutterwave", ussd),
+			];
+		default:
+			return [MOBILE_OPTION, stablecoin];
+	}
+}
+
 const DEMO_TOTALS = new Map<string, CheckoutSessionTotals>([
 	[
 		"KES",
@@ -213,6 +312,24 @@ const DEMO_TOTALS = new Map<string, CheckoutSessionTotals>([
 					quantity: 1,
 					unitAmount: 150_000,
 					amount: 150_000,
+				},
+			],
+		},
+	],
+	[
+		"NGN",
+		{
+			currency: "NGN",
+			subtotal: 100_000,
+			discount: 0,
+			tax: 0,
+			total: 100_000,
+			lineItems: [
+				{
+					description: "Pro Plan",
+					quantity: 1,
+					unitAmount: 100_000,
+					amount: 100_000,
 				},
 			],
 		},
@@ -273,13 +390,13 @@ function createDemoTransport(
 ): CheckoutTransport {
 	const scenario = params.get("scenario");
 	const renewal = !invoice && scenario === "renewal";
-	const kesOnly = invoice
-		? invoice.currency === "KES"
-		: scenario === "kes-only" || renewal;
+	const rememberAttempt =
+		persist &&
+		!params.has("preview") &&
+		(invoice !== undefined || scenario !== "card-only");
 	const startUsd = scenario === "usd" || scenario === "delayed";
 	const startDelayed = scenario === "delayed";
-	const stablecoin: CheckoutPaymentOption =
-		STABLECOIN_OPTION.type === "stablecoin" &&
+	const stablecoin: StablecoinOption =
 		params.get("paymentUri") === "verified"
 			? {
 					...STABLECOIN_OPTION,
@@ -289,21 +406,15 @@ function createDemoTransport(
 					})),
 				}
 			: STABLECOIN_OPTION;
-	const options: readonly CheckoutPaymentOption[] =
-		scenario === "hosted" || scenario === "hosted-return"
-			? [
-					MOBILE_OPTION,
-					{ type: "hosted", id: "demo-card", label: "Card", currency: "KES" },
-				]
-			: kesOnly
-				? [MOBILE_OPTION]
-				: invoice
-					? [stablecoin]
-					: [MOBILE_OPTION, stablecoin];
+	const options = invoice
+		? [invoice.currency === "KES" ? MOBILE_OPTION : stablecoin]
+		: demoOptions(params, stablecoin);
 
-	const stored = readStored(persist);
+	const stored = readStored(rememberAttempt);
 	let currentCurrency =
-		invoice?.currency ?? stored?.currency ?? (startUsd ? "USD" : "KES");
+		invoice?.currency ??
+		stored?.currency ??
+		(startUsd ? "USD" : options[0].currency);
 	let currentAttempt: CheckoutAttemptView | null = stored?.attempt ?? null;
 	let pollCount = 0;
 	const reportedTransactions: string[] = [];
@@ -311,7 +422,7 @@ function createDemoTransport(
 	const attemptsByKey = new Map<string, CheckoutAttemptView>();
 
 	const store = () => {
-		if (!persist) return;
+		if (!rememberAttempt) return;
 		const state: StoredState = {
 			currency: currentCurrency,
 			attempt: currentAttempt,
@@ -329,10 +440,9 @@ function createDemoTransport(
 				? { ...attempt, stage: "succeeded", remaining: "0" }
 				: attempt;
 		if (attempt.stage !== "awaiting_transfer") return attempt;
-		const network =
-			STABLECOIN_OPTION.type === "stablecoin"
-				? STABLECOIN_OPTION.networks.find(({ id }) => id === attempt.network)
-				: undefined;
+		const network = stablecoin.networks.find(
+			({ id }) => id === attempt.network,
+		);
 		const assetId = network?.assets.find(
 			({ symbol }) => symbol === attempt.asset,
 		)?.assetId;
@@ -426,7 +536,10 @@ function createDemoTransport(
 			if ("type" in input.selection && input.selection.type === "hosted") {
 				currentAttempt = {
 					type: "hosted",
-					id: "demo-attempt",
+					id:
+						input.selection.id === "demo-mobile_money"
+							? "mobile-attempt"
+							: "demo-attempt",
 					reference: null,
 					stage: "pending",
 				};
@@ -447,11 +560,8 @@ function createDemoTransport(
 			if ("type" in input.selection && input.selection.type === "stablecoin") {
 				const selected = input.selection;
 				const family =
-					STABLECOIN_OPTION.type === "stablecoin"
-						? (STABLECOIN_OPTION.networks.find(
-								({ id }) => id === selected.network,
-							)?.family ?? "evm")
-						: "evm";
+					stablecoin.networks.find(({ id }) => id === selected.network)
+						?.family ?? "evm";
 				const amount = invoice ? String(invoice.amount * 10_000) : "10354213";
 				const attempt: StablecoinAttemptView = {
 					type: "stablecoin",
@@ -554,6 +664,8 @@ export function createFixtureClient(
 			{
 				id: "demo",
 				async open(action) {
+					if (params.get("scenario") === "card-only")
+						await new Promise((resolve) => setTimeout(resolve, 1800));
 					opened = action.accessCode === "demo-session";
 				},
 			},
@@ -574,7 +686,12 @@ export function createFixtureClient(
 					};
 				const attempt = await transport.attempt(signal);
 				return opened && attempt?.type === "hosted"
-					? { ...attempt, stage: "succeeded", reference: "CARD-0042" }
+					? {
+							...attempt,
+							stage: "succeeded",
+							reference:
+								attempt.id === "mobile-attempt" ? "MOBILE-0042" : "CARD-0042",
+						}
 					: attempt;
 			},
 		},

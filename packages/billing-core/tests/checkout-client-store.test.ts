@@ -591,6 +591,44 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 		],
 	};
 
+	it("keeps hosted payment options usable when a server omits or sends incomplete branding", async () => {
+		const provider = {
+			id: "stripe",
+			name: "Stripe",
+			methods: [{ type: "card", name: "Card" }],
+		};
+		const option = {
+			type: "hosted",
+			currency: "USD",
+			label: "Card",
+			id: "one",
+		};
+		const client = createCheckoutClient({
+			apiURL: "https://shop.example.test/api/billing",
+			token: "cs_pub_tok123",
+			fetch: async () =>
+				Response.json({
+					currency: "USD",
+					options: [
+						{ ...option, provider },
+						{
+							...option,
+							id: "two",
+							provider: { ...provider, methods: [null] },
+						},
+						{ ...option, id: "three" },
+					],
+				}),
+		});
+		await vi.advanceTimersByTimeAsync(0);
+		expect(client.getSnapshot().options.value).toEqual([
+			{ ...option, provider },
+			{ ...option, id: "two" },
+			{ ...option, id: "three" },
+		]);
+		client.destroy();
+	});
+
 	it("calls only public buyer routes with credentials omit, ETag/304, Idempotency-Key, and updates totals on switch", async () => {
 		const requests: Array<{
 			url: string;
