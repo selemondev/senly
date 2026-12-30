@@ -72,7 +72,16 @@ export type SendOutcome = "recorded" | "rejected" | "unsent" | "mismatch";
 
 export interface IngestionRuntime {
 	readonly store: IngestionStore | LeasedIngestionStore;
+	forgetTransient?(key: string): void;
 	isClosing?(): boolean;
+	onClose?(release: () => void): void;
+	beginOperation?(): {
+		send(
+			event: MeterEvent,
+			settled?: (outcome: SendOutcome) => Promise<void>,
+		): boolean;
+		finish(): void;
+	};
 	reserveEvents(count: number): boolean;
 	reserveRecovery(count: number): number;
 	cancelEvents(reserved: number): void;
