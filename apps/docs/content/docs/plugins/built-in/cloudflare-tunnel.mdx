@@ -23,19 +23,19 @@ Limit the [Cloudflare API token](https://developers.cloudflare.com/fundamentals/
 Run **`init --tunnel`** to register the plugin in your billing file and add the Cloudflare variables to `.env`.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli init --tunnel
+npx @senlys/cli init --tunnel
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli init --tunnel
+pnpm dlx @senlys/cli init --tunnel
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli init --tunnel
+yarn dlx @senlys/cli init --tunnel
 ```
 
 ```bash tab="bun"
-bunx @senly/cli init --tunnel
+bunx @senlys/cli init --tunnel
 ```
 
 Set `hostname` on the `cloudflare()` entry in your billing file. If you register the plugin manually, add it to the `plugins` array. This example uses the [Daraja sandbox](/docs/payments/daraja) together with the [database and Redis clients](/docs/manual-setup#configure-the-database) from manual setup.
@@ -71,26 +71,26 @@ SENLY_TUNNEL_CLOUDFLARE_TOKEN=…
 Run **`cloudflare status`** to check that Studio and callbacks both use `https://studio.acme.dev`. Then deploy the Worker to your Cloudflare account.
 
 ```bash title="Terminal" tab="npm" tab-group="senly-pm"
-npx @senly/cli cloudflare status
-npx @senly/cli cloudflare deploy
+npx @senlys/cli cloudflare status
+npx @senlys/cli cloudflare deploy
 ```
 
 ```bash title="Terminal" tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli cloudflare status
-pnpm dlx @senly/cli cloudflare deploy
+pnpm dlx @senlys/cli cloudflare status
+pnpm dlx @senlys/cli cloudflare deploy
 ```
 
 ```bash title="Terminal" tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli cloudflare status
-yarn dlx @senly/cli cloudflare deploy
+yarn dlx @senlys/cli cloudflare status
+yarn dlx @senlys/cli cloudflare deploy
 ```
 
 ```bash title="Terminal" tab="bun" tab-group="senly-pm"
-bunx @senly/cli cloudflare status
-bunx @senly/cli cloudflare deploy
+bunx @senlys/cli cloudflare status
+bunx @senlys/cli cloudflare deploy
 ```
 
-Deploy again when you change the registered callback routes. To check the deployed Worker and its domain, run `npx @senly/cli cloudflare status --remote`.
+Deploy again when you change the registered callback routes. To check the deployed Worker and its domain, run `npx @senlys/cli cloudflare status --remote`.
 
 ## Startup and status
 
@@ -104,9 +104,9 @@ Tunnel connected: https://studio.acme.dev
 - In test mode, callback URLs use the tunnel hostname. For manual setup, copy the full URL from [provider status](/docs/cli/providers). Keep the `/scopes/` segment and the registration name. Senly sends the callback URL with each Daraja phone prompt.
 - In live mode, provider callbacks use the configured billing URL.
 - When `NODE_ENV` is `development`, `trustedIpHeaders` defaults to `["cf-connecting-ip"]`.
-- [**`npx @senly/cli listen`**](/docs/cli/listen) streams tunnel and payment events.
+- [**`npx @senlys/cli listen`**](/docs/cli/listen) streams tunnel and payment events.
 
-Run [`npx @senly/cli studio`](/docs/cli/studio) and open the pairing link in your terminal. In development, Studio loads over HTTPS and connects to your computer without asking you to sign in. To open Studio on localhost, run `npx @senly/cli studio --local`.
+Run [`npx @senlys/cli studio`](/docs/cli/studio) and open the pairing link in your terminal. In development, Studio loads over HTTPS and connects to your computer without asking you to sign in. To open Studio on localhost, run `npx @senlys/cli studio --local`.
 
 ## Deploy Studio to production
 
@@ -131,37 +131,37 @@ SENLY_CLOUDFLARE_STUDIO_RELAY_KEY=<generated-key>
 Deploy the Worker with your Cloudflare account ID and API token.
 
 ```bash title="Terminal" tab="npm" tab-group="senly-pm"
-npx @senly/cli cloudflare deploy --production
+npx @senlys/cli cloudflare deploy --production
 ```
 
 ```bash title="Terminal" tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli cloudflare deploy --production
+pnpm dlx @senlys/cli cloudflare deploy --production
 ```
 
 ```bash title="Terminal" tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli cloudflare deploy --production
+yarn dlx @senlys/cli cloudflare deploy --production
 ```
 
 ```bash title="Terminal" tab="bun" tab-group="senly-pm"
-bunx @senly/cli cloudflare deploy --production
+bunx @senlys/cli cloudflare deploy --production
 ```
 
 On a server with access to your database and Redis, start the Studio connector and leave it running.
 
 ```bash title="Terminal" tab="npm" tab-group="senly-pm"
-npx @senly/cli studio --production
+npx @senlys/cli studio --production
 ```
 
 ```bash title="Terminal" tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli studio --production
+pnpm dlx @senlys/cli studio --production
 ```
 
 ```bash title="Terminal" tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli studio --production
+yarn dlx @senlys/cli studio --production
 ```
 
 ```bash title="Terminal" tab="bun" tab-group="senly-pm"
-bunx @senly/cli studio --production
+bunx @senlys/cli studio --production
 ```
 
 Open `https://studio.acme.dev` and sign in with the owner email. Senly refuses development deployments on a production hostname.
@@ -186,11 +186,11 @@ The Worker rejects callback bodies larger than 65,536 bytes with `413`.
 
 ## Errors and limits
 
-| Condition           | Behavior                                                                                                                                                                                     |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Missing variables   | If a test provider needs the tunnel, startup fails. Check the variable names in the startup error.                                                                                           |
-| Missing permissions | The log names the specific permission the API token lacks (such as `Workers Scripts Write (account)`). You can also test token permissions with [`npx @senly/cli doctor`](/docs/cli/doctor). |
-| Production          | The development tunnel stays disabled. Studio requires owner sign-in and payment providers use your configured public billing URL.                                                           |
+| Condition           | Behavior                                                                                                                                                                                      |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Missing variables   | If a test provider needs the tunnel, startup fails. Check the variable names in the startup error.                                                                                            |
+| Missing permissions | The log names the specific permission the API token lacks (such as `Workers Scripts Write (account)`). You can also test token permissions with [`npx @senlys/cli doctor`](/docs/cli/doctor). |
+| Production          | The development tunnel stays disabled. Studio requires owner sign-in and payment providers use your configured public billing URL.                                                            |
 
 ## Next steps
 

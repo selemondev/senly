@@ -16,22 +16,22 @@ Set up Senly manually, one file at a time. The [quickstart](/docs) sets up the s
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senlys/core @senlys/redis bullmq pg ioredis better-auth
-npm install -D @senlys/schema @senly/studio
+npm install -D @senlys/schema @senlys/studio
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
 pnpm add @senlys/core @senlys/redis bullmq pg ioredis better-auth
-pnpm add -D @senlys/schema @senly/studio
+pnpm add -D @senlys/schema @senlys/studio
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
 yarn add @senlys/core @senlys/redis bullmq pg ioredis better-auth
-yarn add -D @senlys/schema @senly/studio
+yarn add -D @senlys/schema @senlys/studio
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
 bun add @senlys/core @senlys/redis bullmq pg ioredis better-auth
-bun add -d @senlys/schema @senly/studio
+bun add -d @senlys/schema @senlys/studio
 ```
 
 No `@senlys/*` package defines a `preinstall`, `install`, or `postinstall` script. The `npm` and `pnpm` commands work with `--ignore-scripts`, `yarn` works with `--mode=skip-build`, and Bun never executes dependency scripts without explicit trust.
@@ -45,7 +45,7 @@ Set up billing manually by choosing from the public Senly packages below. Any si
 | `@senlys/cli`       | Setup, migrations, diagnostics, and debugging from the terminal.                       |
 | `@senlys/mcp`       | Zero-secret Model Context Protocol server for AI editors and operational agents.       |
 | `@senlys/sandbox`   | Local payment simulator across Daraja, EVM, Solana, and Tron.                          |
-| `@senly/studio`     | Local Studio dashboard and its connector.                                              |
+| `@senlys/studio`    | Local Studio dashboard and its connector.                                              |
 | `@senlys/ingestion` | Usage metering collectors for LLM, storage, OpenTelemetry, hardware, and MQTT streams. |
 | `@senlys/react`     | React billing components.                                                              |
 | `@senlys/vue`       | Vue billing components.                                                                |
@@ -206,19 +206,19 @@ Call `billing` from your server code and redirect the buyer to the returned URL:
 To start Studio locally, set `NODE_ENV` to `development` or `dev`.
 
 ```bash tab="npm" tab-group="senly-pm"
-NODE_ENV=development npx @senly/studio ./src/billing.ts
+NODE_ENV=development npx @senlys/studio ./src/billing.ts
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-NODE_ENV=development pnpm dlx @senly/studio ./src/billing.ts
+NODE_ENV=development pnpm dlx @senlys/studio ./src/billing.ts
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-NODE_ENV=development yarn dlx @senly/studio ./src/billing.ts
+NODE_ENV=development yarn dlx @senlys/studio ./src/billing.ts
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-NODE_ENV=development bunx @senly/studio ./src/billing.ts
+NODE_ENV=development bunx @senlys/studio ./src/billing.ts
 ```
 
 Studio opens in your browser with customers, subscriptions, and checkouts loaded directly from your database.

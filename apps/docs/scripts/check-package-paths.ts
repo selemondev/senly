@@ -1,11 +1,13 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { OFFICIAL_PACKAGES } from "../../../packages/cli/src/core/official-packages.ts";
 import provider from "../../../packages/provider/package.json" with { type: "json" };
 import core from "../../../packages/senly/package.json" with { type: "json" };
 import snippets from "../tsconfig.snippets.json" with { type: "json" };
 
 const publishedTypes = new Map<string, string | undefined>();
+const publicPackages = new Set(OFFICIAL_PACKAGES);
 const failures = new Set<string>();
 const packages = [
 	["senly", core],
@@ -26,6 +28,12 @@ for (const [directory, manifest] of packages) {
 
 function checkReferences(file: string) {
 	const source = readFileSync(file, "utf8");
+	for (const [name] of source.matchAll(/@senly\/[\w-]+/g)) {
+		if (publicPackages.has(name))
+			failures.add(
+				`${file}: use ${name.replace("@senly/", "@senlys/")} instead of ${name}`,
+			);
+	}
 	const reference =
 		/@senlys?\/(?:core|provider)(?![\w-])(?:\/[\w-]+(?:\.[\w-]+)*)*/g;
 	for (const [name] of source.matchAll(reference)) {
@@ -37,11 +45,11 @@ function checkReferences(file: string) {
 for (const [directory] of packages)
 	checkReferences(`../../packages/${directory}/README.md`);
 
-for (const page of readdirSync("content/docs", {
-	recursive: true,
-	encoding: "utf8",
-}))
-	if (page.endsWith(".mdx")) checkReferences(resolve("content/docs", page));
+for (const file of globSync(
+	["content/docs/**/*.mdx", "snippets/**/*.{ts,tsx,js,jsx,svelte,vue,css}"],
+	{ exclude: ["**/node_modules/**"] },
+))
+	checkReferences(file);
 
 for (const [name, targets] of Object.entries(snippets.compilerOptions.paths)) {
 	if (!/^@senlys?\/(?:core|provider)(?:\/|$)/.test(name)) continue;
