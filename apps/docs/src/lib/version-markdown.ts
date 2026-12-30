@@ -1,8 +1,7 @@
 import type { AppContext, PressPlugin } from "fumapress";
 import { llmsPlugin } from "fumapress/plugins/llms.txt";
 
-import { renderMarkdown } from "./markdown-components";
-import { SITE_ORIGIN } from "./site";
+import { markdownPageLink, renderMarkdown } from "./markdown-components";
 import { docsVersion } from "./versions";
 
 export function versionMarkdown<C extends AppContext["$context"]>(
@@ -48,9 +47,9 @@ export function versionMarkdown<C extends AppContext["$context"]>(
 						.filter((page) => docsVersion(page.url) === version);
 				const index = async (root: boolean) => {
 					const links = (await pages()).map(({ data, url }) => {
-						const title = (data.title ?? url).replaceAll(/[[\]]/g, "\\$&");
+						const link = markdownPageLink(data.title ?? url, url);
 						const summary = data.description ? `: ${data.description}` : "";
-						return `- [${title}](${SITE_ORIGIN}${url}.md)${summary}`;
+						return `- ${link}${summary}`;
 					});
 					const intro = root
 						? guides["llms.txt"]

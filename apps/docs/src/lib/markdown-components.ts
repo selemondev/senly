@@ -4,6 +4,8 @@ import {
 	renderPlaceholder,
 } from "fumadocs-core/mdx-plugins/remark-llms.runtime";
 
+import { SITE_ORIGIN } from "./site";
+
 const omit = new Set([
 	"AgentOrderDemo",
 	"ArchitectureFlow",
@@ -60,4 +62,9 @@ export const processedMarkdown: LLMsOptions = {
 
 export function renderMarkdown(text: string) {
 	return renderPlaceholder(text, components);
+}
+
+export function markdownPageLink(title: string, url: string) {
+	const label = title.replaceAll(/[\\`[\]]/g, "\\$&");
+	return `[${label}](${SITE_ORIGIN}${url}.md)`;
 }
