@@ -68,8 +68,8 @@ payment credentials, deployment infrastructure, and revenue.
 
 ### Payments
 
-- **[Hosted checkout](https://senly.dev/docs/payments#paystack-checkout)** —
-  Accept card and mobile money payments through Paystack.
+- **[Hosted checkout](https://senly.dev/docs/payments/paystack)** —
+  Collect card and mobile money payments through Paystack hosted checkout.
 - **[Mobile money](https://senly.dev/docs/payments)** —
   Integrate M-PESA through Daraja using your own credentials.
 - **Stablecoins** — Accept USDC and USDT on EVM networks and Solana,

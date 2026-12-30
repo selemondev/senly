@@ -429,7 +429,7 @@ Limit [STK prompts](/docs/glossary#stk-prompt), set [payout](/docs/glossary#payo
 
 | Option                   | Default                          | Meaning                                                                                                                                |
 | ------------------------ | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `providers`              | `[]`                             | [Payment providers](/docs/payments#register-providers) by provider ID or registration name.                                            |
+| `providers`              | `[]`                             | Identifies [payment providers](/docs/payments#register-providers) by provider ID or registration name.                                 |
 | `mode`                   | `"test"`                         | Use `"test"` or `"live"` with `providers`. Each mode requires a separate database.                                                     |
 | `promptLimits`           | `5` / link, `3` / phone, `60`m   | Limits M-PESA STK pushes (`perPaymentLink` 1 to 20, `perPhone` 1 to 10, `windowMinutes` 10 to 1,440).                                  |
 | `payouts`                | No limits                        | M-PESA B2C `fee`, per-currency `maxAmount`, rolling 24-hour `dailyLimit`, and `authorize` hook. See [Payouts](/docs/payments/payouts). |

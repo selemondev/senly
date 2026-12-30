@@ -7,6 +7,8 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 Set up Senly manually, one file at a time. The [quickstart](/docs) sets up the same billing instance in two commands. You need a PostgreSQL database and a Redis URL before starting.
 
+## Billing server
+
 <Steps>
 <Step>
 
@@ -39,7 +41,7 @@ Set up billing manually by choosing from the public Senly packages below. Any si
 | Package             | Contents                                                                               |
 | ------------------- | -------------------------------------------------------------------------------------- |
 | `@senlys/core`      | Billing server, API routes, schema tools, and webhooks.                                |
-| `@senlys/provider`  | Payment providers for Daraja, Paystack, EVM, Solana and Tron.                          |
+| `@senlys/provider`  | Covers Daraja, Paystack, Stripe, Bachs, Flutterwave, EVM, Solana and Tron.             |
 | `@senlys/cli`       | Setup, migrations, diagnostics, and debugging from the terminal.                       |
 | `@senlys/mcp`       | Zero-secret Model Context Protocol server for AI editors and operational agents.       |
 | `@senlys/sandbox`   | Local payment simulator across Daraja, EVM, Solana, and Tron.                          |
@@ -267,9 +269,9 @@ The second argument accepts a Bun server, the `{ incoming }` object from `@hono/
 
 ## Mobile money variables
 
-[Install the provider package](/docs/payments#install-the-package) and register `providers: [daraja()]` for M-PESA or `providers: [paystack()]` for Paystack. Set the [required variables](/docs/payments#register-providers) on the server. Credentials alone do not register a provider.
+[Install the provider package](/docs/payments#install-the-package) and set the [required variables](/docs/payments#register-providers) on your server before you accept payments. When you want an M-PESA prompt on a customer's phone, [register Daraja](/docs/payments/daraja), and when you want hosted checkout, configure [Paystack](/docs/payments/paystack), [Stripe](/docs/payments/stripe), [Bachs](/docs/payments/bachs) or [Flutterwave](/docs/payments/flutterwave).
 
-For Paybill, enable [C2B callbacks and verification](/docs/payments#daraja-and-paybill) before registering the URLs.
+If you use Paybill, enable [C2B callbacks and verification](/docs/payments/daraja#paybill) before you register the URLs.
 
 Provider network variables use the upper-case network slug, as in `SENLY_<SLUG>_ASSETS`. Reserved suffixes include `URL`, `TUNNEL`, `TELEMETRY`, `STUDIO`, `RUNTIME`, `RELAY`, `VERSION`, `INTROSPECT`, `WEBHOOK`, `INTAKE`, `X402`, `STABLECOIN`, `WALLETCONNECT`, and `FX`.
 
@@ -356,7 +358,7 @@ bunx @dotenvx/dotenvx run -- bun src/server.ts
 
 ## Reference payments
 
-A [verified Paybill payment](/docs/payments#daraja-and-paybill) with an open invoice number applies to that invoice. The invoice currency must match the receipt currency. A smaller payment reduces the amount due only if the invoice allows that partial amount.
+When a [verified Paybill payment](/docs/payments/daraja#paybill) includes an open invoice number and its receipt currency matches the invoice currency, Senly applies the payment to that invoice. If the received amount is smaller than the balance, the payment reduces the amount due only when the invoice allows that partial amount.
 
 A customer account reference credits the customer balance. Overpayments, ambiguous references and payments for closed invoices stay in review. See [Customer balance](/docs/customer-balance#credit-an-unmatched-payment-to-a-customer) to resolve unmatched payments.
 

@@ -21,7 +21,16 @@ A checkout session moves through `CheckoutSessionStatus` values: `OPEN` to eithe
 
 ## Hosted checkout
 
-[Configure Paystack](/docs/payments#paystack-checkout) and create a session from the Senly price. Use a customer with an email address or pass `customer_email` for guest checkout. The Senly [Checkout component](/docs/ui#checkout) displays the available options. Card entry takes place on the Paystack page.
+By default, customers pick a payment method inside Senly before entering their payment details on the provider page. When `checkout.experience` is set to `"provider"`, customers select the payment method once on the provider page alongside their payment details, so they avoid choosing it twice.
+
+| Provider                                  | Channel                                                  |
+| ----------------------------------------- | -------------------------------------------------------- |
+| [Paystack](/docs/payments/paystack)       | `card`, `mobile_money`                                   |
+| [Stripe](/docs/payments/stripe)           | `card`                                                   |
+| [Bachs](/docs/payments/bachs)             | `card`, `bank_transfer`, `opay`, `mobile_money`          |
+| [Flutterwave](/docs/payments/flutterwave) | `card`, `bank_transfer`, `ussd`, `mpesa`, `mobile_money` |
+
+Start with [Register a provider](/docs/payments#register-providers) and create a session with a Senly price so the [Checkout component](/docs/ui#checkout) displays the payment options for your session currency. Paystack and Flutterwave require an email address, so when you use either provider, choose a customer with an email address or pass `customer_email` for guest checkout.
 
 For a custom checkout page on API version `2026-12-27`, use the public routes under `/api/billing/checkout/sessions/public/{token}`.
 

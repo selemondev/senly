@@ -1,0 +1,81 @@
+---
+title: Bachs
+description: "Receive card, bank transfer, OPay and mobile money payments from customers by connecting Bachs to Senly."
+---
+
+import { Step, Steps } from "fumadocs-ui/components/steps";
+
+[Bachs](https://bachs.io/) is a payments and billing platform for African businesses that sell online. You can use its checkout page to accept cards, bank transfers, OPay and mobile money while you manage your products, prices and invoices in Senly.
+
+When a customer selects **Bachs** in Senly, a payment page opens with the order total and the available payment methods. After the customer completes payment, Senly verifies the transaction with Bachs and records the payment method on the receipt.
+
+## Payment methods
+
+Senly checks which payment methods your Bachs account accepts for the order currency before showing checkout options. When your Bachs account accepts cards and bank transfers for NGN, a customer paying an NGN 1,000 order sees card and bank transfer options.
+
+| Channel         | Currencies                                  | Minimum                                          |
+| --------------- | ------------------------------------------- | ------------------------------------------------ |
+| `card`          | USD, NGN, GBP, EUR, CAD, AUD                | USD 1 for USD payments, NGN 100 for NGN payments |
+| `bank_transfer` | NGN                                         | NGN 100                                          |
+| `opay`          | NGN                                         | NGN 200                                          |
+| `mobile_money`  | GHS, KES, TZS, UGX, XAF, XOF, RWF, MWK, ZMW | Check your Bachs account                         |
+
+## Set up Bachs
+
+To run the NGN 1,000 test payment, create or open a Bachs sandbox account and [install the provider package](/docs/payments#install-the-package) on your billing server before configuring the provider.
+
+<Steps>
+<Step>
+
+### Offer Cards and Bank Transfers
+
+Register `bachs()` inside the `providers` array of `createSenly()`, reusing the [database and Redis clients](/docs/manual-setup#configure-the-database) configured during manual setup. In this example, replace `https://shop.example.com` with the public HTTPS address that points to your billing server.
+
+<include meta='twoslash title="src/billing.ts"'>
+	../../../snippets/bachs-checkout.ts
+</include>
+
+If you want Senly to display **Card** and **Bank transfer** as separate choices, remove the `checkout` option so Bachs opens the payment page for the method the customer picks.
+
+</Step>
+<Step>
+
+### Set the Test Credentials
+
+Copy the account ID and sandbox key from the same Bachs account, and wait to fill in the webhook secret until you add the endpoint in the next step.
+
+| Variable           | Value                                          |
+| ------------------ | ---------------------------------------------- |
+| `BACHS_ACCOUNT_ID` | The account ID from the Bachs Developer Portal |
+| `BACHS_API_KEY`    | The sandbox key that starts with `sk_sandbox_` |
+
+If you want customers to return to your app, point `BACHS_SUCCESS_URL` to the HTTPS page for completed checkouts and `BACHS_CANCEL_URL` to the HTTPS page for cancelled checkouts.
+
+</Step>
+<Step>
+
+### Connect the Webhook
+
+Open the Bachs Developer Portal and register the full `bachs / webhook` URL shown in [provider status](/docs/cli/providers#check-local-provider-status), keeping the `/scopes/` segment in the test URL intact.
+
+Subscribe to `checkout.completed` and `checkout.expired` for checkout updates, and enable `collection.succeeded`, `collection.failed` and `collection.underpaid` so Bachs delivers payment results. Copy the endpoint's `whsec_` signing secret into `BACHS_WEBHOOK_SECRET` on your billing server, then restart the server to load the secret.
+
+</Step>
+<Step>
+
+### Test a Payment
+
+Create a [checkout session](/docs/checkout#creating-a-checkout-session) for a one-time NGN 1,000 price, then open its checkout URL and select **Bachs** to see **Card** and **Bank transfer** on the Bachs page. If bank transfer is missing, verify that your Bachs account accepts NGN bank transfers and that the price is at least NGN 100.
+
+Pay with a card and open the order in [Studio](/docs/studio/payments) to confirm that the checkout session shows `COMPLETE` and the receipt lists `card` once Senly verifies the payment. Then open the payment intent and look under **Provider references** to locate the records in Bachs. The Bachs `payment_id` appears as Provider transaction ID for the transaction, and `checkout_id` appears as Provider reference for the checkout session.
+
+</Step>
+</Steps>
+
+## Refunds
+
+When Bachs returns `is_refundable: true` and settles this example card payment in NGN, Senly enables a [refund](/docs/payments/refunds#provider-setup) on the payment. Mobile money payments follow the same refund rule when Bachs returns that flag and settles them in their original currency.
+
+If the customer selected bank transfer for the order, Studio hides the refund option because Bachs does not support refunds for bank transfers or OPay.
+
+To receive status changes on refunds from Bachs, add `refund.created`, `refund.paid` and `refund.failed` to the events enabled in your Bachs webhook settings.

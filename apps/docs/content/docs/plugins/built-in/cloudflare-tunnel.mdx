@@ -36,7 +36,7 @@ yarn dlx @senlys/cli init --tunnel
 bunx @senlys/cli init --tunnel
 ```
 
-To add the plugin manually, pass `cloudflare()` to the `plugins` array. This example uses the [Daraja sandbox](/docs/payments#daraja-and-paybill) and the [database and Redis clients](/docs/manual-setup#configure-the-database) from manual setup.
+To register the plugin manually, pass `cloudflare()` inside the `plugins` array of your setup. This example uses the [Daraja sandbox](/docs/payments/daraja) together with the [database and Redis clients](/docs/manual-setup#configure-the-database) from manual setup.
 
 <include meta='twoslash title="src/billing.ts"'>
 	../../../../snippets/cloudflare-tunnel.ts
