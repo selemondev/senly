@@ -32,6 +32,7 @@ import {
 	startOnceSchemaServes,
 } from "../context/serving-gate";
 import { validateDiscountStacking } from "../discounts/stack";
+import { answerEmailWebhook } from "../emails/delivery";
 import type { ApiErrorEnvelope } from "../errors";
 import { configuredCallbacks } from "../payments/inbound/configured";
 import { resolvePromptLimits } from "../payments/phone-prompt-limit";
@@ -608,6 +609,14 @@ export const initSenly = <Options extends SenlyOptions>(
 					() => answerIntakeRequest(widenContext(ctx), boundedRequest),
 				);
 				if (notServing) return notServing;
+				if (ctx.options.email?.verifyWebhook) {
+					const response = await answerEmailWebhook(
+						ctx.options,
+						boundedRequest,
+						new URL(ctx.baseURL).pathname,
+					);
+					if (response) return response;
+				}
 				const routeServerOnly = isDevelopment()
 					? devApiAccess(
 							boundedRequest.headers.get("authorization"),

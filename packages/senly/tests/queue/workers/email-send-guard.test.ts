@@ -1,10 +1,19 @@
+import type { EmailAdapter, SendParams } from "@senly/email";
+import type { Job } from "bullmq";
 import { describe, expect, it } from "vitest";
 
 import {
 	sendEmailOnce,
 	UnconfirmedEmailDelivery,
 } from "@/core/queue/workers/email-send-guard";
+import {
+	emailSubmission,
+	type QueuedEmail,
+} from "@/core/queue/workers/email-submission";
+import type { PaymentContext } from "@/core/types/context";
+import type { EmailJobData } from "@/core/types/queues.interface";
 import type { RedisClient } from "@/core/types/redis";
+import { partialFake } from "@/test-support/partial-fake";
 
 class FakeRedis implements RedisClient {
 	values = new Map<string, unknown>();
@@ -92,7 +101,9 @@ describe("email job claim", () => {
 		const options = { redis, logger, jobId: "job-1" };
 
 		const first = await sendEmailOnce(options, () => mail.send("invoice"));
-		const second = await sendEmailOnce(options, () => mail.send("invoice"));
+		const second = await sendEmailOnce({ ...options, canReplay: true }, () =>
+			mail.send("invoice"),
+		);
 
 		expect(first).toBe("invoice");
 		expect(second).toBeUndefined();
@@ -115,6 +126,17 @@ describe("email job claim", () => {
 		).rejects.toThrow();
 		expect(mail.sent).toEqual(["renewal"]);
 	});
+
+	it("marks a recovered idempotent send as complete for subsequent workers", async () => {
+		const redis = new FakeRedis();
+		const mail = outbox();
+		const options = { redis, logger, jobId: "crashed", canReplay: true };
+		await redis.setIfAbsent(claimKey(options.jobId), "worker-token");
+		await sendEmailOnce(options, () => mail.send("invoice"));
+		await sendEmailOnce(options, () => mail.send("invoice"));
+		expect(mail.sent).toEqual(["invoice"]);
+	});
+
 	it("fails and sends nothing when another worker holds an unfinished claim", async () => {
 		const redis = new FakeRedis();
 		const mail = outbox();
@@ -177,3 +199,82 @@ describe("email job claim", () => {
 		expect(redis.values.size).toBe(0);
 	});
 });
+
+it.each(["renewal", "invoice"])(
+	"concurrent and recovered %s jobs reuse the first message and key",
+	async (kind) => {
+		const context = partialFake<PaymentContext>({
+			secret: "test-secret-for-receipt",
+			options: { redis: new FakeRedis() },
+		});
+		const reminder: EmailJobData = {
+			type: "invoice.payment_retry_upcoming",
+			customer_id: "cus_renewal",
+			delivery_id: "delivery-1",
+			to: "renewal@example.com",
+			data: {
+				invoice_id: "in_renewal",
+				invoice_number: "INV-042",
+				amount_due: 10000,
+				currency: "KES",
+				payment_link: null,
+				attempt: 2,
+				max_attempts: 4,
+				next_attempt_at: 1800000000,
+				time_zone: "Africa/Nairobi",
+				final_attempt: false,
+				auto_charge: false,
+			},
+		};
+		const invoice: EmailJobData = {
+			type: "invoice.finalized",
+			to: reminder.to,
+			customer_id: reminder.customer_id,
+			data: {
+				invoice_id: "in_original",
+				invoice_number: "INV-043",
+				amount_due: 10000,
+				currency: "KES",
+			},
+		};
+		const sent: Readonly<SendParams>[] = [];
+		const adapter: EmailAdapter = {
+			provider: "test",
+			supportsIdempotency: true,
+			async send(message) {
+				sent.push(message);
+				return { provider: "test", accepted: [reminder.to] };
+			},
+		};
+		const deliver = async (id: string) => {
+			const renewal = kind === "renewal";
+			const job = partialFake<Job<QueuedEmail>>({
+				id: renewal ? id : "same-job",
+				queueQualifiedName: "billing:email",
+				attemptsStarted: id === "recovered" ? 2 : 1,
+				data: renewal ? reminder : invoice,
+				updateData: async () => {},
+			});
+			const { prepare } = emailSubmission(
+				context,
+				adapter,
+				job,
+				renewal ? reminder : null,
+				async () => ({
+					subject: "Upcoming renewal",
+					text: id,
+					html: "<p>" + id + "</p>",
+				}),
+			);
+			const send = await prepare();
+			await send();
+		};
+		await Promise.all([deliver("worker-one"), deliver("worker-two")]);
+		await deliver("recovered");
+		expect(sent).toHaveLength(3);
+		if (kind === "renewal") expect(sent[0]?.idempotencyKey).toBe("delivery-1");
+		else expect(sent[0]?.idempotencyKey).toBeTruthy();
+		expect(sent[1]).toEqual(sent[0]);
+		expect(sent[2]).toEqual(sent[0]);
+	},
+);
