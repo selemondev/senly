@@ -225,7 +225,8 @@ const ActivityChart = ({
 					<XAxis
 						dataKey="start"
 						ticks={dayTicks}
-						interval={0}
+						interval="preserveStartEnd"
+						minTickGap={8}
 						tickLine={false}
 						axisLine={false}
 						tickMargin={6}

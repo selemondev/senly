@@ -4,6 +4,7 @@ import {
 	InputGroupButton,
 	InputGroupInput,
 } from "@senly/ui/react/input-group";
+import { Kbd } from "@senly/ui/react/kbd";
 import { Search, X } from "lucide-react";
 import type { ReactElement, RefObject } from "react";
 
@@ -16,6 +17,7 @@ export const ListSearch = ({
 	label,
 	identifier = false,
 	maxLength,
+	shortcut,
 }: {
 	box: SearchBox;
 	inputRef: RefObject<HTMLInputElement | null>;
@@ -23,6 +25,7 @@ export const ListSearch = ({
 	label: string;
 	identifier?: boolean;
 	maxLength?: number;
+	shortcut?: string;
 }): ReactElement => (
 	<InputGroup className="domain-search">
 		<InputGroupInput
@@ -30,6 +33,7 @@ export const ListSearch = ({
 			value={box.term}
 			placeholder={placeholder}
 			aria-label={label}
+			aria-keyshortcuts={shortcut}
 			autoComplete="off"
 			spellCheck={false}
 			translate={identifier ? "no" : undefined}
@@ -48,7 +52,17 @@ export const ListSearch = ({
 		<InputGroupAddon>
 			<Search aria-hidden="true" />
 		</InputGroupAddon>
-		{box.term === "" ? null : (
+		{box.term === "" ? (
+			shortcut ? (
+				<InputGroupAddon
+					align="inline-end"
+					className="studio-shortcut"
+					aria-hidden="true"
+				>
+					<Kbd>{shortcut}</Kbd>
+				</InputGroupAddon>
+			) : null
+		) : (
 			<InputGroupAddon align="inline-end">
 				<InputGroupButton
 					size="icon-xs"
