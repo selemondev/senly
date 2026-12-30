@@ -44,13 +44,15 @@ interface StoredRunsFile {
 	liveDiff: StoredRun;
 }
 
+const publicSchemaName = (source: string) =>
+	source.replaceAll("@senly/schema", "@senlys/schema");
+
 const shown = (source: string): string =>
-	source
+	publicSchemaName(source)
 		.split("\n")
 		.filter((line) => !line.trimStart().startsWith("//"))
 		.join("\n")
 		.replaceAll("\t", "  ")
-		.replaceAll("@senly/schema", "@senlys/schema")
 		.replaceAll('"./sample-schema"', '"./schema"')
 		.trimEnd();
 
@@ -58,9 +60,9 @@ function databaseSQL(dialect: Dialect, target: SchemaIR): string[] {
 	const session = requiredSessionSQL(dialect);
 	return [
 		...generateSQL({ dialect, schema: target }).sql,
-		...generateTriggers({ dialect, schema: target }).sql.filter(
-			(sql) => !session.includes(sql),
-		),
+		...generateTriggers({ dialect, schema: target })
+			.sql.filter((sql) => !session.includes(sql))
+			.map(publicSchemaName),
 	];
 }
 

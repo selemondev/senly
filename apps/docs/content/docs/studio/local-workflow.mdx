@@ -9,13 +9,13 @@ Studio connects directly to the same database and Redis instance as your local a
 
 Start your application, Studio, and the Senly CLI side by side during active development:
 
-| Terminal                      | Command or action                                                                                                   | Purpose                                                     |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| Terminal 1 (Your application) | Start your framework dev server with `NODE_ENV=development`.                                                        | Activates billing routes and test clocks.                   |
-| Terminal 2 (Studio)           | Start Studio with `NODE_ENV=development npx @senly/studio ./src/billing.ts` (or `pnpm dlx`, `yarn dlx`, or `bunx`). | Inspects records, advances test clocks, and browses tables. |
-| Terminal 3 (Senly CLI)        | [Trigger a simulated billing event](/docs/cli/trigger) or [stream local webhook events](/docs/cli/listen).          | Streams webhook events or generates test activity.          |
+| Terminal                      | Command or action                                                                                                    | Purpose                                                     |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Terminal 1 (Your application) | Start your framework dev server with `NODE_ENV=development`.                                                         | Activates billing routes and test clocks.                   |
+| Terminal 2 (Studio)           | Start Studio with `NODE_ENV=development npx @senlys/studio ./src/billing.ts` (or `pnpm dlx`, `yarn dlx`, or `bunx`). | Inspects records, advances test clocks, and browses tables. |
+| Terminal 3 (Senly CLI)        | [Trigger a simulated billing event](/docs/cli/trigger) or [stream local webhook events](/docs/cli/listen).           | Streams webhook events or generates test activity.          |
 
-To test local on-chain callbacks, start local development chains with `npx @senly/cli dev`. That command also pays open attempts automatically.
+To test local on-chain callbacks, start local development chains with `npx @senlys/cli dev`. That command also pays open attempts automatically.
 
 ## Command palette and shortcuts
 

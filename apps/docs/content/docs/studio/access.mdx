@@ -52,19 +52,19 @@ To connect to a different connector, click Forget pairing in the connection bann
 To inspect production-like snapshots locally without accidental edits, start Studio with `--read-only`:
 
 ```bash tab="npm" tab-group="senly-pm"
-NODE_ENV=development npx @senly/studio ./src/billing.ts --read-only
+NODE_ENV=development npx @senlys/studio ./src/billing.ts --read-only
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-NODE_ENV=development pnpm dlx @senly/studio ./src/billing.ts --read-only
+NODE_ENV=development pnpm dlx @senlys/studio ./src/billing.ts --read-only
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-NODE_ENV=development yarn dlx @senly/studio ./src/billing.ts --read-only
+NODE_ENV=development yarn dlx @senlys/studio ./src/billing.ts --read-only
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-NODE_ENV=development bunx @senly/studio ./src/billing.ts --read-only
+NODE_ENV=development bunx @senlys/studio ./src/billing.ts --read-only
 ```
 
 In read-only mode, Studio applies three restrictions:

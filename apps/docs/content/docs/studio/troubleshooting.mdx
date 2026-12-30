@@ -12,28 +12,28 @@ Use this reference to diagnose startup refusals, browser pairing failures, and r
 Without `--production`, Studio refuses to start unless `NODE_ENV` is `development` or `dev`. Start the connector with `NODE_ENV=development`:
 
 ```bash tab="npm" tab-group="senly-pm"
-NODE_ENV=development npx @senly/studio ./src/billing.ts
+NODE_ENV=development npx @senlys/studio ./src/billing.ts
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-NODE_ENV=development pnpm dlx @senly/studio ./src/billing.ts
+NODE_ENV=development pnpm dlx @senlys/studio ./src/billing.ts
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-NODE_ENV=development yarn dlx @senly/studio ./src/billing.ts
+NODE_ENV=development yarn dlx @senlys/studio ./src/billing.ts
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-NODE_ENV=development bunx @senly/studio ./src/billing.ts
+NODE_ENV=development bunx @senlys/studio ./src/billing.ts
 ```
 
 ### Billing module not found or invalid export
 
-If Studio reports `Instance module not found`, pass the explicit file path (`npx @senly/studio ./path/to/billing.ts` or `--instance ./path/to/billing.ts`). If the file exists, make sure that it exports a `createSenly` instance. That object has both `handler` and `options.database`.
+If Studio reports `Instance module not found`, pass the explicit file path (`npx @senlys/studio ./path/to/billing.ts` or `--instance ./path/to/billing.ts`). If the file exists, make sure that it exports a `createSenly` instance. That object has both `handler` and `options.database`.
 
 ### Missing `$context`
 
-If a page fails with `domain_unavailable` (`501`) or `no_context`, the exported Senly instance did not expose `$context` or failed during startup. Run `npx @senly/cli doctor` to inspect database connectivity, `SENLY_SECRET`, and migrations.
+If a page fails with `domain_unavailable` (`501`) or `no_context`, the exported Senly instance did not expose `$context` or failed during startup. Run `npx @senlys/cli doctor` to inspect database connectivity, `SENLY_SECRET`, and migrations.
 
 ### No free port in `4983` to `4993`
 
@@ -46,7 +46,7 @@ Studio binds a port in the `4983` to `4993` range. Earlier Studio instances or o
 | `401` (`unauthorized`) | Missing or expired `x-studio-token`.                                            | Tokens change on every connector restart. Open the new pairing URL in your terminal, or click Forget pairing and paste the latest link.                        |
 | `403` (`forbidden`)    | Browser `Origin` is not in the connector allowlist.                             | Open Studio from the exact pairing URL printed at startup.                                                                                                     |
 | `No connector at ...`  | The connector stopped, or the browser blocked local network access.             | Make sure that Senly Studio is active in your terminal. In Chrome or Chromium browsers, allow local network access when prompted, then click Retry connection. |
-| `protocol` mismatch    | Studio UI and the local Senly Studio connector use different protocol versions. | Update `@senly/studio` in your project, restart the connector, and open the new pairing URL.                                                                   |
+| `protocol` mismatch    | Studio UI and the local Senly Studio connector use different protocol versions. | Update `@senlys/studio` in your project, restart the connector, and open the new pairing URL.                                                                  |
 
 ## Read-only and SQL console errors
 
