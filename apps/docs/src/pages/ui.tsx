@@ -30,14 +30,6 @@ function screen(id: (typeof UI_SCREENS)[number]["id"]) {
 export default function UiPage() {
 	return (
 		<HomeLayout>
-			<title>{TITLE}</title>
-			<meta name="description" content={UI_HERO.lede} />
-			<meta property="og:title" content={TITLE} />
-			<meta property="og:description" content={UI_HERO.lede} />
-			<meta property="og:image:alt" content={TITLE} />
-			<meta name="twitter:title" content={TITLE} />
-			<meta name="twitter:description" content={UI_HERO.lede} />
-			<meta name="twitter:image:alt" content={TITLE} />
 			<UiHero />
 			<ScreenSection copy={screen("checkout")} demo={<CheckoutDemo />} />
 			<Band tone="inverse" notch="both">
@@ -59,6 +51,8 @@ export default function UiPage() {
 export const getConfig = async () => ({
 	render: "static" as const,
 	takumiOptions: {
+		title: TITLE,
+		description: UI_HERO.lede,
 		node: (
 			<OgImage
 				variant="ui"

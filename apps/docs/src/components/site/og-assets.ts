@@ -77,6 +77,7 @@ const FILE_LOGOS = {
 	redis: "public/logos/sidebar/redis.svg",
 	upstash: "public/logos/sidebar/upstash-icon.svg",
 	sendgrid: "public/logos/sidebar/sendgrid-icon.svg",
+	sendy: "public/logos/sendy.svg",
 	postmark: "public/logos/postmark.svg",
 	nodemailer: "public/logos/nodemailer.png",
 	mailersend: "public/logos/mailersend.svg",
@@ -139,6 +140,7 @@ const URL_BRAND_MAP = new Map<string, OgBrandBadge>([
 	["/docs/redis/ioredis", { src: "og-logo:redis", label: "ioredis" }],
 	["/docs/redis/upstash", { src: "og-logo:upstash", label: "Upstash" }],
 	["/docs/email/resend", { src: "og-logo:resend", label: "Resend" }],
+	["/docs/email/sendy", { src: "og-logo:sendy", label: "Sendy" }],
 	["/docs/email/sendgrid", { src: "og-logo:sendgrid", label: "SendGrid" }],
 	["/docs/email/postmark", { src: "og-logo:postmark", label: "Postmark" }],
 	[
