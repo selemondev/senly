@@ -159,6 +159,7 @@ export const registeredRefund = (
 	currency: string,
 	testClock: boolean,
 	flow?: string,
+	channel?: string | null,
 ) => {
 	const connected = ctx.paymentRegistry.configured;
 	const definition = definitions(ctx)[provider];
@@ -180,7 +181,9 @@ export const registeredRefund = (
 			: registeredChannels(ctx, provider);
 	for (const [id, method] of channels) {
 		if (
-			(method.network ?? id) !== network ||
+			(channel === undefined
+				? (method.network ?? id) !== network
+				: channel !== id) ||
 			method.flow === "PAYER_TRANSFER" ||
 			method.refundable === false ||
 			(flow !== undefined && flow !== method.flow) ||
@@ -194,7 +197,7 @@ export const registeredRefund = (
 		if (step && Number.isSafeInteger(step) && step > 0)
 			return {
 				mode: "provider" as const,
-				network,
+				network: method.network ?? id,
 				networkName: method.name,
 				partialRefunds: true,
 				externalReversal: false,

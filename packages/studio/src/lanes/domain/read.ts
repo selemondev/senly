@@ -1376,7 +1376,20 @@ export type DomainPaymentRegistry = PaymentErrorRegistry & {
 	};
 };
 
+type RefundChannels = ReadonlyMap<
+	string,
+	{
+		provider: string;
+		intentId: string;
+		channel: string;
+		refundable: boolean;
+	}
+>;
+
 export type DomainContext = {
+	readRefundChannels?: (
+		receiptIds: readonly string[],
+	) => Promise<RefundChannels>;
 	paymentRegistry: DomainPaymentRegistry;
 	adapter: {
 		count(data: {
@@ -2390,10 +2403,43 @@ const refundDescription = (
 
 const gcd = (a: bigint, b: bigint): bigint => (b === 0n ? a : gcd(b, a % b));
 
+const checkoutChannels = async (
+	ctx: DomainContext,
+	attempts: readonly (Partial<PaymentAttemptRow> | undefined)[],
+) => {
+	const ids = attempts.flatMap((attempt) =>
+		attempt?.receipt_id && paymentAttemptKind(attempt.flow ?? "") === "checkout"
+			? [attempt.receipt_id]
+			: [],
+	);
+	return ids.length ? ctx.readRefundChannels?.(ids) : undefined;
+};
+
+const refundChannel = (
+	channels: RefundChannels | undefined,
+	attempt: Partial<PaymentAttemptRow> | undefined,
+	existing = false,
+) => {
+	if (
+		!channels ||
+		!attempt ||
+		paymentAttemptKind(attempt.flow ?? "") !== "checkout"
+	)
+		return undefined;
+	const proof = attempt.receipt_id && channels.get(attempt.receipt_id);
+	return proof &&
+		proof.intentId === attempt.payment_intent_id &&
+		proof.provider === attempt.provider &&
+		(existing || proof.refundable)
+		? proof.channel
+		: null;
+};
+
 const refundTerms = (
 	ctx: DomainContext,
 	intent: SdkPaymentIntentFull,
 	settled: Partial<PaymentAttemptRow> | undefined,
+	channels: RefundChannels | undefined,
 ) => {
 	if (
 		intent.status !== "SUCCEEDED" ||
@@ -2413,6 +2459,7 @@ const refundTerms = (
 		intent.currency,
 		!!intent.test_clock_id,
 		settled.flow,
+		refundChannel(channels, settled),
 	);
 	if (registered !== undefined) {
 		if (
@@ -2463,14 +2510,19 @@ const refundTerms = (
 	} satisfies Omit<RefundTarget, "payer" | "refundable">;
 };
 
-const refundTargetOf = (
+const refundTargetOf = async (
 	ctx: DomainContext,
 	intent: SdkPaymentIntentFull,
 	settled: Partial<PaymentAttemptRow> | undefined,
 	refunds: readonly SdkRefund[],
 	receipt?: Partial<PaymentReceiptRow>,
-): RefundTarget | null => {
-	const terms = refundTerms(ctx, intent, settled);
+): Promise<RefundTarget | null> => {
+	const terms = refundTerms(
+		ctx,
+		intent,
+		settled,
+		await checkoutChannels(ctx, [settled]),
+	);
 	if (!terms || !settled) return null;
 	const payer =
 		receipt?.status === "SETTLED" &&
@@ -4382,7 +4434,7 @@ export const readPaymentIntentDetail = async (
 	const shownRefunds = [...refunds]
 		.sort((a, b) => b.created_at - a.created_at)
 		.slice(0, DETAIL_RELATED_LIMIT);
-	const refundTarget = refundTargetOf(
+	const refundTarget = await refundTargetOf(
 		ctx,
 		intent,
 		settledAttempt(attemptRows),
@@ -4468,7 +4520,7 @@ export const readRefundDetail = async (
 	// SAFETY: adapter.findMany without select returns complete refunds rows.
 	const row = found as RefundRow;
 	const customerId = `${CUSTOMER_ID_PREFIX}${row.customer_id}`;
-	const [names, events, callbackRows, approvalId, paidNetwork] =
+	const [names, events, callbackRows, approvalId, paidAttempt] =
 		await Promise.all([
 			readCustomerNames(ctx, [customerId]),
 			ctx.internalAdapter.listEvents(
@@ -4489,20 +4541,22 @@ export const readRefundDetail = async (
 			row.transfer_status === "awaiting_approval"
 				? pendingRefundApprovalId(ctx, refundId)
 				: null,
-			(row.network ?? null) === null &&
-			(row.transfer_status != null ||
-				hasConfiguredRefund(row.provider_metadata))
+			(row.network == null && row.transfer_status != null) ||
+			hasConfiguredRefund(row.provider_metadata)
 				? readIntentAttempts(ctx, row.payment_intent_id).then(
 						({ attemptRows }) => {
 							const settled = settledAttempt(attemptRows);
-							return settled?.provider === row.provider
-								? (settled.network ?? null)
-								: null;
+							return settled?.provider === row.provider ? settled : undefined;
 						},
 					)
-				: null,
+				: undefined,
 		]);
-	const network = row.network ?? paidNetwork;
+	const paidNetwork = row.network ?? paidAttempt?.network ?? null;
+	const channel = refundChannel(
+		await checkoutChannels(ctx, [paidAttempt]),
+		paidAttempt,
+		true,
+	);
 	const testClockId =
 		row.test_clock_id === null
 			? null
@@ -4515,10 +4569,13 @@ export const readRefundDetail = async (
 	const registered = registeredRefund(
 		ctx,
 		row.provider,
-		network,
+		paidNetwork,
 		row.currency,
 		!!testClockId,
+		paidAttempt?.flow,
+		channel,
 	);
+	const network = registered?.network ?? paidNetwork;
 	const supportedMode =
 		registered !== undefined
 			? registered &&
@@ -9567,6 +9624,7 @@ const paymentIntentListRows = async (
 				}),
 	]);
 	const byIntent = Map.groupBy(attempts, (row) => row.payment_intent_id);
+	const channels = await checkoutChannels(ctx, attempts);
 	return summaries.map((summary, index) => {
 		const intent = intents[index];
 		const settled = settledAttempt(
@@ -9574,7 +9632,8 @@ const paymentIntentListRows = async (
 		);
 		return {
 			...summary,
-			supportsRefunds: !!intent && refundTerms(ctx, intent, settled) !== null,
+			supportsRefunds:
+				!!intent && refundTerms(ctx, intent, settled, channels) !== null,
 		};
 	});
 };

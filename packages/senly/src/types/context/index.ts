@@ -3402,6 +3402,13 @@ export type InfoContext = {
 	version: string;
 };
 
+export type RefundChannel = {
+	provider: string;
+	intentId: string;
+	channel: string;
+	refundable: boolean;
+};
+
 export type PaymentContext<Options extends SenlyOptions = SenlyOptions> =
 	InfoContext & {
 		options: Options;
@@ -3414,6 +3421,9 @@ export type PaymentContext<Options extends SenlyOptions = SenlyOptions> =
 		logger: PublicLogger;
 		internalQueues?: InternalQueues;
 		paymentRegistry: ProviderRegistry;
+		readRefundChannels: (
+			receiptIds: readonly string[],
+		) => Promise<ReadonlyMap<string, RefundChannel>>;
 		networkDirectory: NetworkDirectory;
 		x402Facilitator: X402Facilitator | null;
 		/** Storage for FILE_DOWNLOADS benefit files. */
