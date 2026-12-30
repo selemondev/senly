@@ -16,3 +16,6 @@ src/pages.gen.ts
 /src/components/cli/media/generated-captures.json
 /content/docs/api/
 /content/docs/errors/
+/content/20??-??-??/
+/.versions/
+/public/docs-changes/

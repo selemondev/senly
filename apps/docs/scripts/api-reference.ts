@@ -63,7 +63,10 @@ interface OpenApiOperation {
 
 type OpenApiMethod = (typeof METHOD_ORDER)[number];
 type OpenApiPathItem = Partial<Record<OpenApiMethod, OpenApiOperation>>;
-type OpenApiComponentSchemas = Record<string, OpenApiSchema>;
+interface ReferenceComponents {
+	version: string;
+	schemas: Record<string, OpenApiSchema>;
+}
 
 interface PropertyRow {
 	name: string;
@@ -381,20 +384,20 @@ const schemaRefName = (
 
 const resolveSchema = (
 	schema: OpenApiSchema | null | undefined,
-	components: OpenApiComponentSchemas,
+	components: ReferenceComponents,
 	depth = 0,
 ): OpenApiSchema | null => {
 	if (!schema || depth > 6) return null;
 	const refName = schemaRefName(schema);
 	if (refName !== null) {
-		return resolveSchema(components[refName], components, depth + 1);
+		return resolveSchema(components.schemas[refName], components, depth + 1);
 	}
 	return schema;
 };
 
 const isSchemaNullable = (
 	schema: OpenApiSchema | null | undefined,
-	components: OpenApiComponentSchemas,
+	components: ReferenceComponents,
 	depth = 0,
 ): boolean => {
 	if (!schema || depth > 4) return false;
@@ -421,7 +424,7 @@ const isSchemaNullable = (
 
 const unwrapNonNullBranch = (
 	schema: OpenApiSchema | null | undefined,
-	components: OpenApiComponentSchemas,
+	components: ReferenceComponents,
 	depth = 0,
 ): OpenApiSchema | null => {
 	const resolved = resolveSchema(schema, components, depth);
@@ -441,7 +444,7 @@ const unwrapNonNullBranch = (
 
 const describeType = (
 	schema: OpenApiSchema | null | undefined,
-	components: OpenApiComponentSchemas,
+	components: ReferenceComponents,
 	depth = 0,
 ): string => {
 	if (!schema || depth > 5) return "unknown";
@@ -580,6 +583,7 @@ const NULLABLE_INACTIVE_FIELDS = new Set([
 
 const sampleStringForField = (
 	name: string,
+	version: string,
 	format?: string,
 	pattern?: string,
 	objectHint?: string,
@@ -591,10 +595,12 @@ const sampleStringForField = (
 	const key = name.toLowerCase();
 	if (format === "email" || key.includes("email")) return "elena@acme.test";
 	if (format === "date-time" || key === "timestamp")
-		return "2026-11-26T09:00:00Z";
+		return `${version}T09:00:00Z`;
 	if (format === "uri" || key.includes("url"))
 		return "https://hooks.example.com/senly";
-	if (key === "api_version") return "2026-11-26";
+	if (key === "api_version") return version;
+	if (pattern === "^[a-f0-9]{64}$")
+		return "7bcf065e7232a824df7ed4833dc735b266dee507f561c2de7456a828069bc73a";
 	if (key === "currency") return "USD";
 	if (key === "first_name") return "Elena";
 	if (key === "last_name") return "Brooks";
@@ -666,7 +672,7 @@ const sampleNumberForField = (name: string): number => {
 
 const synthesizeExample = (
 	schema: OpenApiSchema | null | undefined,
-	components: OpenApiComponentSchemas,
+	components: ReferenceComponents,
 	fieldName = "",
 	depth = 0,
 	onlyRequired = false,
@@ -724,6 +730,7 @@ const synthesizeExample = (
 	if (type === "string") {
 		return sampleStringForField(
 			fieldName,
+			components.version,
 			resolved.format,
 			resolved.pattern,
 			objectHint,
@@ -823,7 +830,7 @@ const formatPropertyDescription = (
 
 const extractSchemaProperties = (
 	schema: OpenApiSchema | null | undefined,
-	components: OpenApiComponentSchemas,
+	components: ReferenceComponents,
 	options: {
 		prefix?: string;
 		maxDepth?: number;
@@ -856,6 +863,12 @@ const extractSchemaProperties = (
 
 		let typeText = describeType(prop, components);
 		let desc = formatPropertyDescription(prop, propResolved);
+		if (name === "api_version") {
+			desc = desc.replace(
+				/e\.g\. '\d{4}-\d{2}-\d{2}'/,
+				`e.g. '${components.version}'`,
+			);
+		}
 
 		if (linked) {
 			typeText = linked.label;
@@ -971,6 +984,43 @@ const renderWebhookDataTable = (rows: PropertyRow[]): string[] => {
 	return lines;
 };
 
+const schemaVariants = (schema: OpenApiSchema): OpenApiSchema[] => {
+	const branches = schema.anyOf ?? schema.oneOf;
+	if (branches) return branches.flatMap(schemaVariants);
+	for (const name of schema.required ?? []) {
+		const alternatives = schema.properties?.[name]?.oneOf;
+		if (!alternatives?.every((choice) => choice.properties?.type?.const))
+			continue;
+		return alternatives.map((choice) => ({
+			...schema,
+			properties: { ...schema.properties, [name]: choice },
+		}));
+	}
+	return [schema];
+};
+
+const renderSchemaTables = (
+	schema: OpenApiSchema,
+	components: ReferenceComponents,
+	mode: "request" | "response",
+): string[] => {
+	const variants = schemaVariants(schema);
+	return variants.flatMap((variant) => {
+		const rows = extractSchemaProperties(variant, components, { maxDepth: 2 });
+		if (!rows.length) return [];
+		const discriminator = rows.findLast(
+			(row) =>
+				(row.name === "status" || row.name.endsWith(".type")) &&
+				row.type.startsWith('"'),
+		);
+		const label =
+			variants.length > 1 && discriminator
+				? [`\`${discriminator.name}: ${discriminator.type}\``, ""]
+				: [];
+		return ["", ...label, ...renderPropertyTable(rows, mode)];
+	});
+};
+
 const extractSuccessResponseSchema = (
 	responses: Record<string, OpenApiResponse>,
 ): { status: string; schema: OpenApiSchema } | null => {
@@ -985,7 +1035,7 @@ const extractSuccessResponseSchema = (
 
 const schemaIdentity = (
 	schema: OpenApiSchema | null | undefined,
-	components: OpenApiComponentSchemas,
+	components: ReferenceComponents,
 ): string | null => {
 	const ref = schemaRefName(schema);
 	if (ref !== null) return ref;
@@ -996,7 +1046,7 @@ const schemaIdentity = (
 
 const findPrimaryResourceSchema = (
 	endpoints: EndpointEntry[],
-	components: OpenApiComponentSchemas,
+	components: ReferenceComponents,
 ): { schema: OpenApiSchema; refName: string | null } | null => {
 	const retrieve = endpoints.find(
 		(e) =>
@@ -1051,16 +1101,30 @@ const findPrimaryResourceSchema = (
 
 const renderRequestExamples = (
 	entry: EndpointEntry,
-	components: OpenApiComponentSchemas,
+	components: ReferenceComponents,
 ): string => {
 	const upper = entry.method.toUpperCase();
 	const isWrite = upper === "POST" || upper === "PUT" || upper === "PATCH";
 	const displayPath = entry.path.replaceAll(/\{([^}]+)\}/g, ":$1");
 	const url = `http://localhost:3000/api/billing${displayPath}`;
 
-	const sampleBody = entry.requestBodySchema
-		? synthesizeExample(entry.requestBodySchema, components, "", 0, true)
-		: undefined;
+	const body = entry.requestBodySchema;
+	const hosted =
+		body &&
+		schemaVariants(body).find(
+			(variant) =>
+				variant.properties?.selection?.properties?.type?.const === "hosted",
+		);
+	const sampleBody =
+		entry.operationId === "payCheckoutSessionByToken" &&
+		body?.properties?.phone_number
+			? {
+					phone_number: sampleStringForField(
+						"phone_number",
+						components.version,
+					),
+				}
+			: synthesizeExample(hosted ?? body, components, "", 0, true);
 	const hasBody = sampleBody !== undefined;
 	const bodyJson = hasBody ? JSON.stringify(sampleBody, null, 2) : "";
 
@@ -1135,7 +1199,7 @@ const renderRequestExamples = (
 
 const renderEndpointSection = (
 	entry: EndpointEntry,
-	components: OpenApiComponentSchemas,
+	components: ReferenceComponents,
 	primaryObjectInfo: {
 		identity: string | null;
 		heading: string;
@@ -1154,11 +1218,7 @@ const renderEndpointSection = (
 		parts.push("", escapeMdxText(entry.description));
 	}
 
-	const pathAndQuery = entry.parameters.filter(
-		(param) => param.in === "path" || param.in === "query",
-	);
-
-	if (pathAndQuery.length > 0) {
+	if (entry.parameters.length > 0) {
 		parts.push(
 			"",
 			"### Parameters",
@@ -1166,7 +1226,7 @@ const renderEndpointSection = (
 			"| Name | In | Type | Required | Description |",
 			"| --- | --- | --- | --- | --- |",
 		);
-		for (const param of pathAndQuery) {
+		for (const param of entry.parameters) {
 			const name = param.name ?? "";
 			const location = param.in ?? "";
 			const type = describeType(param.schema, components);
@@ -1178,18 +1238,13 @@ const renderEndpointSection = (
 		}
 	}
 
-	const bodyFields = extractSchemaProperties(
-		entry.requestBodySchema,
-		components,
-		{ maxDepth: 2 },
-	);
-	if (bodyFields.length > 0) {
-		parts.push(
-			"",
-			"### Request body",
-			"",
-			...renderPropertyTable(bodyFields, "request"),
+	if (entry.requestBodySchema) {
+		const body = renderSchemaTables(
+			entry.requestBodySchema,
+			components,
+			"request",
 		);
+		if (body.length) parts.push("", "### Request body", ...body);
 	}
 
 	parts.push(
@@ -1199,9 +1254,10 @@ const renderEndpointSection = (
 		renderRequestExamples(entry, components),
 	);
 
-	const successRes = extractSuccessResponseSchema(entry.responses);
-	if (successRes) {
-		const resIdentity = schemaIdentity(successRes.schema, components);
+	for (const [status, response] of Object.entries(entry.responses)) {
+		const schema = response.content?.["application/json"]?.schema;
+		if (!status.startsWith("2") || !schema) continue;
+		const resIdentity = schemaIdentity(schema, components);
 		if (
 			primaryObjectInfo?.identity !== null &&
 			primaryObjectInfo !== null &&
@@ -1209,36 +1265,22 @@ const renderEndpointSection = (
 		) {
 			parts.push(
 				"",
-				`### Response (\`${successRes.status}\`)`,
+				`### Response (\`${status}\`)`,
 				"",
 				`Returns [${primaryObjectInfo.heading}](#${primaryObjectInfo.anchor}).`,
 			);
 		} else {
-			const resFields = extractSchemaProperties(successRes.schema, components, {
-				maxDepth: 2,
-			});
-			if (resFields.length > 0) {
-				parts.push(
-					"",
-					`### Response fields (\`${successRes.status}\`)`,
-					"",
-					...renderPropertyTable(resFields, "response"),
-				);
+			const fields = renderSchemaTables(schema, components, "response");
+			if (fields.length > 0) {
+				parts.push("", `### Response fields (\`${status}\`)`, ...fields);
 			}
 		}
 
-		const sampleRes = synthesizeExample(
-			successRes.schema,
-			components,
-			"",
-			0,
-			false,
-			24,
-		);
+		const sampleRes = synthesizeExample(schema, components, "", 0, false, 24);
 		if (sampleRes !== undefined) {
 			parts.push(
 				"",
-				`### Example response (\`${successRes.status}\`)`,
+				`### Example response (\`${status}\`)`,
 				"",
 				"```json",
 				JSON.stringify(sampleRes, null, 2),
@@ -1270,7 +1312,7 @@ const renderEndpointSection = (
 const renderTagPage = (
 	title: string,
 	endpoints: EndpointEntry[],
-	components: OpenApiComponentSchemas,
+	components: ReferenceComponents,
 	primaryObject: {
 		schema: OpenApiSchema;
 		refName: string | null;
@@ -1376,8 +1418,6 @@ const ENVELOPE_DESCRIPTIONS = {
 	id: "Prefixed event ID (`evt_...`), constant across every retry and replay of the event.",
 	object: 'Object discriminator (`"event"`).',
 	type: "Exact event type name such as `customer.created` or `invoice.paid`.",
-	api_version:
-		"API version that shaped the event payload (for example `2026-11-26`). Matches the `senly-version` header.",
 	created_at: "Unix timestamp in seconds when Senly recorded the event.",
 	timestamp: "ISO-8601 UTC timestamp string when Senly recorded the event.",
 	sequence:
@@ -1391,8 +1431,15 @@ const ENVELOPE_DESCRIPTIONS = {
 	data: 'Event payload object. Delivered on `event_shape: "snapshot"` endpoints and omitted on `event_shape: "thin"` endpoints when `object_type` and `object_id` are present.',
 } satisfies Record<string, string>;
 
-const describeEnvelopeField = (fieldName: string): string | undefined =>
-	Object.entries(ENVELOPE_DESCRIPTIONS).find(([key]) => key === fieldName)?.[1];
+const describeEnvelopeField = (
+	fieldName: string,
+	version: string,
+): string | undefined =>
+	fieldName === "api_version"
+		? `API version that shaped the event payload (for example \`${version}\`). Matches the \`senly-version\` header.`
+		: Object.entries(ENVELOPE_DESCRIPTIONS).find(
+				([key]) => key === fieldName,
+			)?.[1];
 
 interface WebhookEntry {
 	event: string;
@@ -1493,7 +1540,7 @@ const WEBHOOK_EVENT_DOMAINS = [
 const renderWebhookDomainPage = (
 	domain: (typeof WEBHOOK_EVENT_DOMAINS)[number],
 	domainGroups: Array<[string, WebhookEntry[]]>,
-	components: OpenApiComponentSchemas,
+	components: ReferenceComponents,
 	linkedSchemas: Map<string, ResourceObjectLink>,
 ): string => {
 	const eventCount = domainGroups.reduce(
@@ -1582,7 +1629,7 @@ const renderWebhookDomainPage = (
 
 const renderWebhookEventFiles = (
 	doc: OpenApiDocument,
-	components: OpenApiComponentSchemas,
+	components: ReferenceComponents,
 	linkedSchemas: Map<string, ResourceObjectLink>,
 ): ApiReferenceFile[] => {
 	// SAFETY: OpenAPI 3.1 webhooks map event names to PathItem-like objects with a post operation.
@@ -1643,7 +1690,7 @@ const renderWebhookEventFiles = (
 						? "**Required**"
 						: "Optional";
 			const desc =
-				describeEnvelopeField(fieldName) ??
+				describeEnvelopeField(fieldName, components.version) ??
 				escapeMdxText(prop.description ?? "");
 			envelopeRows.push(
 				`| \`${fieldName}\` | \`${escapeMdxCodeCell(type)}\` | ${required} | ${desc} |`,
@@ -1934,7 +1981,9 @@ const renderIndexPage = (
 
 type BuildOpenApiCtx = Parameters<typeof buildOpenApiDocument>[0]["ctx"];
 
-export const buildApiReference = async (): Promise<ApiReferenceFile[]> => {
+export const buildApiReference = async (
+	version?: string,
+): Promise<ApiReferenceFile[]> => {
 	const minimalOptions: Partial<BuildOpenApiCtx["options"]> = {
 		appName: "Senly",
 		baseURL: "https://app.example.com",
@@ -1951,13 +2000,17 @@ export const buildApiReference = async (): Promise<ApiReferenceFile[]> => {
 	const ctx = minimalCtx as BuildOpenApiCtx;
 	const doc = await buildOpenApiDocument({
 		ctx,
+		version,
 		serverUrl: "https://app.example.com/api/billing",
 	});
 
 	// SAFETY: buildOpenApiDocument emits OpenAPI 3.1 path items keyed by path template.
 	const docPaths = doc.paths as Record<string, OpenApiPathItem | undefined>;
-	// SAFETY: buildOpenApiDocument emits OpenAPI 3.1 schema definitions under components.schemas.
-	const componentSchemas = doc.components.schemas as OpenApiComponentSchemas;
+	const componentSchemas: ReferenceComponents = {
+		version: doc.info.version,
+		// SAFETY: buildOpenApiDocument emits OpenAPI 3.1 schema definitions under components.schemas.
+		schemas: doc.components.schemas as Record<string, OpenApiSchema>,
+	};
 
 	const byTag = new Map<string, EndpointEntry[]>();
 

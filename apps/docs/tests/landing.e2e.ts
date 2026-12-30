@@ -182,6 +182,81 @@ test("the Integrations menu opens the payment providers guide", async ({
 	).toBeVisible();
 });
 
+test("the payment providers guide supports keyboard access to the settings table", async ({
+	app,
+	browser,
+}) => {
+	await browser.setViewport({ width: 390, height: 844 });
+	await app.open("/docs/payments");
+	const settings = browser
+		.locator("#nd-page .fd-scroll-container:has(> table)")
+		.filter({ hasText: "Required variables" });
+	await settings.getByRole("link").first().focus();
+	await browser.keyboard.press("Shift+Tab");
+	await expect(settings).toBeFocused();
+	await settings.getByRole("link", "stripe", { exact: true }).press("Enter");
+	await expect(browser).toHaveURL("/docs/payments/stripe");
+	await expect(browser.locator("#nd-page")).toContainText(
+		"STRIPE_WEBHOOK_SECRET",
+	);
+});
+
+test("the payment providers guide links to each setup page", async ({
+	app,
+	browser,
+}) => {
+	for (const [name, setting] of [
+		["Daraja", "DARAJA_PASS_KEY"],
+		["Paystack", "PAYSTACK_INTEGRATION_ID"],
+		["Stripe", "STRIPE_ACCOUNT_ID"],
+		["Bachs", "BACHS_API_KEY"],
+		["Flutterwave", "FLUTTERWAVE_ACCOUNT_ID"],
+	] as const) {
+		await app.open("/docs/payments");
+		const article = browser.locator("#nd-page");
+		await expect(browser.locator('img[src*="paystack" i]')).toHaveCount(0);
+		await article
+			.getByRole("table")
+			.first()
+			.getByRole("link", name, { exact: true })
+			.tap();
+		await expect(browser).toHaveURL(`/docs/payments/${name.toLowerCase()}`);
+		const link = `#nd-sidebar a[href="/docs/payments/${name.toLowerCase()}"]`;
+		const icon = browser.locator(
+			`${link} ${name === "Paystack" ? "svg" : "img"}`,
+		);
+		await expect(icon).toBeVisible();
+		if (name === "Stripe") {
+			await expect(icon).toHaveAttribute("src", "/logos/stripe.svg");
+		}
+		await expect(article).toContainText(setting);
+		await expect(article).toContainText("Test a Payment");
+	}
+});
+
+test("the payment providers guide keeps the package choice for the adapter test", async ({
+	app,
+	browser,
+}) => {
+	await app.open("/docs/payments");
+	const article = browser.locator("#nd-page");
+	await article.getByRole("link", "create a custom payment provider").tap();
+	await expect(browser).toHaveURL("/docs/payments/custom-provider");
+	await article.getByRole("tab", "bun").first().tap();
+	await expect(article.getByRole("tabpanel", "bun").first()).toContainText(
+		"bun add @senlys/provider",
+	);
+	await expect(article.getByRole("tabpanel", "bun").last()).toContainText(
+		"bun src/check-demo.ts",
+	);
+	await article
+		.getByRole("link", "Provider API reference", { exact: true })
+		.first()
+		.tap();
+	await expect(browser).toHaveURL("/docs/payments/provider-api");
+	await expect(article).toContainText("collect.query(input, signal)");
+});
+
 test("the Docs menu opens the API reference", async ({
 	app,
 	screen,
@@ -375,4 +450,114 @@ test("the CLI terminal loads on approach and shows the selected command", async 
 	await expect(
 		browser.locator('#cli [aria-label="npx @senlys/cli doctor"]'),
 	).toBeVisible();
+});
+
+test("the API version follows the topic, saved choice and explicit links", async ({
+	app,
+	browser,
+	screen,
+}) => {
+	await app.open("/docs/checkout");
+	await screen
+		.getByRole("button", "API version 2026-12-27, change version")
+		.tap();
+	await screen.getByRole("menuitem", "2026-11-26 Supported").tap();
+	await expect(browser).toHaveURL("/docs/2026-11-26/checkout");
+	await expect(browser.locator("#nd-page")).not.toContainText(
+		"Hosted checkout",
+	);
+	await screen.getByRole("button", "Compare changes").tap();
+	await expect(browser.locator("[data-version-diff]")).toContainText(
+		"Hosted checkout",
+	);
+	await screen.getByRole("button", "Hide changes").tap();
+	await browser
+		.locator('#nd-page a[href="/docs/2026-11-26/catalog"]')
+		.first()
+		.tap();
+	await expect(browser).toHaveURL("/docs/2026-11-26/catalog");
+	await app.open("/docs/webhooks");
+	await expect(browser).toHaveURL("/docs/2026-11-26/webhooks");
+	await app.open("/docs/2026-12-27/checkout");
+	await expect(browser.locator("#hosted-checkout")).toBeVisible();
+	await expect(browser).toHaveURL("/docs/2026-12-27/checkout");
+});
+
+test("the API version menu handles a topic missing from an older release on mobile", async ({
+	app,
+	browser,
+	screen,
+}) => {
+	await browser.setViewport({ width: 390, height: 844 });
+	await app.open("/docs/2026-12-27/payments/stripe");
+	await screen
+		.getByRole("button", "API version 2026-12-27, change version")
+		.tap();
+	await screen.getByRole("menuitem", "2026-11-26 Quickstart").tap();
+	await expect(browser).toHaveURL("/docs/2026-11-26?unavailable=1");
+	await expect(browser.locator("[data-version-notice]")).toContainText(
+		"Page unavailable in this version.",
+	);
+	await expect(
+		screen.getByRole("heading", "Quickstart", { exact: true }),
+	).toBeVisible();
+});
+
+test("the API version limits search to its own guides", async ({
+	app,
+	browser,
+	screen,
+}) => {
+	await app.open("/docs/2026-11-26/catalog");
+	await screen
+		.getByRole("button", "Search documentation", { exact: false })
+		.tap();
+	await browser.locator("[data-senly-search] input").fill("Checkout Sessions");
+	await browser
+		.locator("[data-result]")
+		.filter({ hasText: "Checkout Sessions" })
+		.first()
+		.tap();
+	await expect(browser).toHaveURL("/docs/2026-11-26/checkout");
+	await screen
+		.getByRole("button", "Search documentation", { exact: false })
+		.tap();
+	await browser.locator("[data-senly-search] input").fill("Flutterwave");
+	await expect(browser.locator("[data-search-empty]")).toContainText(
+		"No results",
+	);
+	await app.open("/docs/2026-12-27/checkout");
+	await screen
+		.getByRole("button", "Search documentation", { exact: false })
+		.tap();
+	await browser.locator("[data-senly-search] input").fill("Flutterwave");
+	await browser
+		.locator("[data-result]")
+		.filter({ hasText: "Flutterwave" })
+		.first()
+		.tap();
+	await expect(browser).toHaveURL("/docs/2026-12-27/payments/flutterwave");
+});
+
+test("the API version scopes the Markdown directory and the full document", async ({
+	app,
+}) => {
+	const read = async (path: string) => {
+		const response = await fetch(new URL(path, app.baseUrl));
+		expect(response.status).toBe(200);
+		return response.text();
+	};
+	const directory = await read("/docs/2026-11-26/llms.txt");
+	expect(directory).toContain("/docs/2026-11-26/checkout.md");
+	expect(directory).not.toContain("/docs/2026-12-27/");
+	const archive = await read("/docs/2026-11-26/llms-full.txt");
+	expect(archive).toContain("/docs/2026-11-26/api/checkout-sessions");
+	expect(archive).not.toContain("2026-12-27");
+	expect(archive).not.toContain("selection.quote");
+	const latest = await read("/llms.txt");
+	expect(latest).toContain("/docs/2026-12-27/payments/stripe.md");
+	expect(latest).not.toContain("/docs/2026-11-26/");
+	expect(await read("/docs/2026-12-27/api/checkout-sessions.md")).toContain(
+		"selection.quote",
+	);
 });

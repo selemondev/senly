@@ -5,7 +5,7 @@ import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { pool, redis } from "./db";
 
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	appName: "Acme",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),

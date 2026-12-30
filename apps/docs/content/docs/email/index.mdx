@@ -55,7 +55,7 @@ import { createSenly, shared } from "@senlys/core";
 import { email } from "./email.ts";
 
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	email,
@@ -186,7 +186,7 @@ import { email } from "./email.ts";
 import { InvoicePaidEmail } from "./emails/invoice-paid";
 
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	email,
@@ -296,7 +296,7 @@ import { createSenly, shared } from "@senlys/core";
 import { email } from "./email.ts";
 
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	email,
@@ -419,7 +419,7 @@ import { render } from "mailemon";
 import InvoicePaid from "./emails/invoice-paid.svelte";
 
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	email,
