@@ -486,20 +486,90 @@ describe.skipIf(skip !== null)(
 			);
 		});
 
+		const charge = { amount: 1_000, currency: Currency.KES };
+		const completed = {
+			session: CheckoutSessionStatus.COMPLETE,
+			intent: PaymentIntentStatus.SUCCEEDED,
+			received: charge,
+			receipt: "SETTLED",
+			captures: 1,
+			refunds: [],
+		};
+		const refunded = {
+			...completed,
+			session: CheckoutSessionStatus.EXPIRED,
+			refunds: [{ ...charge, status: "PROCESSING" }],
+		};
+		const heldForReview = {
+			session: CheckoutSessionStatus.EXPIRED,
+			intent: PaymentIntentStatus.CANCELED,
+			received: { amount: 0, currency: Currency.KES },
+			receipt: "NEEDS_REVIEW",
+			captures: 0,
+			refunds: [],
+		};
+
+		const paymentOutcome = async (sessionId: string, intentId: string) => {
+			const intent = await kit.internalAdapter.findPaymentIntentById(intentId);
+			if (!intent) throw new Error("Missing checkout payment");
+			const { rows: receipts } = await kit.pool.query(
+				"select provider_transaction_id, amount, currency, status from payment_receipts where payment_intent_id = $1",
+				[intentId],
+			);
+			expect(receipts).toHaveLength(1);
+			expect(receipts[0]).toMatchObject({
+				...charge,
+				provider_transaction_id: `ws_CO_${intentId}`,
+			});
+			expect(
+				await countRows(
+					"select count(*) as n from customer_balance_transactions where customer_id = $1",
+					[stripPrefix(intent.customer_id)],
+				),
+			).toBe(0);
+			return {
+				session: await sessionStatus(sessionId),
+				intent: intent.status,
+				received: { amount: intent.amount_received, currency: intent.currency },
+				receipt: receipts[0].status,
+				captures: await countRows(
+					"select count(distinct entry_group_id) as n from ledger_entries where source_type = 'payment_intent' and source_id = $1",
+					[intentId],
+				),
+				refunds: (
+					await kit.pool.query(
+						"select amount, currency, status from refunds where payment_intent_id = $1",
+						[intentId],
+					)
+				).rows,
+			};
+		};
+
 		test("a late success on an expired session is refunded automatically", async () => {
 			const { sessionId, intentId } = await seedPaidSession(
 				PaymentIntentStatus.FAILED,
 			);
 			await expire(sessionId);
 			await callback(success(intentId));
-			expect(await intentStatus(intentId)).toBe(PaymentIntentStatus.SUCCEEDED);
-			expect(await sessionStatus(sessionId)).toBe(
-				CheckoutSessionStatus.EXPIRED,
-			);
-			expect(await refundsFor(intentId)).toBe(1);
+			expect(await paymentOutcome(sessionId, intentId)).toEqual(refunded);
 			await callback(success(intentId, `EVT_replay_${intentId}`));
 			await callback(success(intentId));
-			expect(await refundsFor(intentId)).toBe(1);
+			expect(await paymentOutcome(sessionId, intentId)).toEqual(refunded);
+		});
+
+		test("a success after a decline on an open checkout stays in review through expiry and replay", async () => {
+			const { sessionId, intentId } = await seedPaidSession(
+				PaymentIntentStatus.FAILED,
+			);
+			await callback(success(intentId));
+			expect(await paymentOutcome(sessionId, intentId)).toEqual({
+				...heldForReview,
+				session: CheckoutSessionStatus.OPEN,
+				intent: PaymentIntentStatus.FAILED,
+			});
+			await expire(sessionId);
+			await callback(success(intentId));
+			expect(await paymentOutcome(sessionId, intentId)).toEqual(heldForReview);
 		});
 
 		test("20 concurrent duplicate callbacks complete the session once", async () => {
@@ -534,7 +604,7 @@ describe.skipIf(skip !== null)(
 			expect(await refundsFor(intentId)).toBe(0);
 		});
 
-		test("seeded expire/success races always leave the customer whole", async () => {
+		test("seeded expiry and success races preserve one payment receipt and at most one refund", async () => {
 			const random = mulberry32(20261011);
 			for (let round = 0; round < 25; round += 1) {
 				const start =
@@ -544,26 +614,24 @@ describe.skipIf(skip !== null)(
 				const { sessionId, intentId } = await seedPaidSession(start);
 				const ops = [
 					() =>
-						(random() < 0.5
-							? expire(sessionId)
-							: sweepExpiredCheckoutSessions(context, dayAfter(), 100)
-						).catch(() => null),
-					() => callback(success(intentId)).catch(() => null),
+						random() < 0.5
+							? expire(sessionId).catch((error) => {
+									expect(apiErrorOf(error)?.statusCode).toBe(409);
+								})
+							: sweepExpiredCheckoutSessions(context, dayAfter(), 100),
+					() => callback(success(intentId)),
 				];
 				if (random() < 0.5) ops.reverse();
 				await Promise.all(ops.map((op) => op()));
-				await callback(success(intentId)).catch(() => null);
+				await callback(success(intentId));
 
-				const session = await sessionStatus(sessionId);
-				const intent = await intentStatus(intentId);
-				const refunds = await refundsFor(intentId);
-				expect(intent).toBe(PaymentIntentStatus.SUCCEEDED);
-				if (session === CheckoutSessionStatus.COMPLETE) {
-					expect(refunds).toBe(0);
-				} else {
-					expect(session).toBe(CheckoutSessionStatus.EXPIRED);
-					expect(refunds).toBe(1);
-				}
+				const expected =
+					start === PaymentIntentStatus.PROCESSING
+						? [completed]
+						: [refunded, heldForReview];
+				expect(expected).toContainEqual(
+					await paymentOutcome(sessionId, intentId),
+				);
 			}
 		});
 
