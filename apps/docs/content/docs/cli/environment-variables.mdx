@@ -62,14 +62,14 @@ Use `NO_COLOR` and `NO_MOTION` independently or together:
 
 ## Diagnostic checks
 
-| Variable                         | Used by                 | Purpose                                                                                         |
-| -------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------- |
-| `DARAJA_BUSINESS_SHORT_CODE`     | `doctor`                | Read by `doctor` to compare registered callback URLs in `paybillUrls`.                          |
-| `DARAJA_C2B_ENABLED`             | `paybill register-urls` | Set to `true` to enable Paybill validation and confirmation callbacks.                          |
-| `DARAJA_C2B_VERIFICATION`        | Billing server          | Set to `pull` for [Paybill verification and reconciliation](/docs/payments#daraja-and-paybill). |
-| `SENLY_WALLETCONNECT_PROJECT_ID` | `doctor`                | Read when `walletConnectProjectId` is not set in `createSenly`.                                 |
-| `SENLY_X402_FACILITATOR_URL`     | `init`, `doctor`        | Base URL probed for HTTPS (outside dev or test) and `/supported`.                               |
-| `SENLY_X402_FACILITATOR_TOKEN`   | `doctor`                | Optional bearer token tested for printable characters without spaces.                           |
+| Variable                         | Used by                 | Purpose                                                                                        |
+| -------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------- |
+| `DARAJA_BUSINESS_SHORT_CODE`     | `doctor`                | Read by `doctor` to compare registered callback URLs in `paybillUrls`.                         |
+| `DARAJA_C2B_ENABLED`             | `paybill register-urls` | Set to `true` to enable Paybill validation and confirmation callbacks.                         |
+| `DARAJA_C2B_VERIFICATION`        | Billing server          | Use `pull` to enable [Paybill verification and reconciliation](/docs/payments/daraja#paybill). |
+| `SENLY_WALLETCONNECT_PROJECT_ID` | `doctor`                | Read when `walletConnectProjectId` is not set in `createSenly`.                                |
+| `SENLY_X402_FACILITATOR_URL`     | `init`, `doctor`        | Base URL probed for HTTPS (outside dev or test) and `/supported`.                              |
+| `SENLY_X402_FACILITATOR_TOKEN`   | `doctor`                | Optional bearer token tested for printable characters without spaces.                          |
 
 ## Inspect loaded env files
 

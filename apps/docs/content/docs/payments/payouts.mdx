@@ -22,7 +22,7 @@ Payouts require an active payout provider (see [Payment Providers](/docs/payment
 
 For [Daraja](/docs/payments#register-providers), set `DARAJA_B2C_INITIATOR_NAME` and either `DARAJA_B2C_INITIATOR_PASSWORD` or `DARAJA_B2C_SECURITY_CREDENTIAL`. If the payout app uses separate consumer credentials, set both `DARAJA_B2C_CONSUMER_KEY` and `DARAJA_B2C_CONSUMER_SECRET`.
 
-The `payouts` option in `createSenly()` sets the fee, per-currency limits, and an authorization callback:
+Pass the `payouts` option to `createSenly()` to configure your fee, per-currency limits and authorization callback.
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senlys/core";

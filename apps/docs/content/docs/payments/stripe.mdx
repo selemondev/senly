@@ -1,0 +1,110 @@
+---
+title: Stripe
+description: "Take USD, EUR and GBP card payments through Stripe Checkout and mark orders paid after verifying each charge."
+---
+
+import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
+import { Step, Steps } from "fumadocs-ui/components/steps";
+
+[Stripe](https://docs.stripe.com/payments/checkout) is a payment processor that lets businesses accept card payments online. Senly uses Stripe Checkout, a payment page hosted by Stripe, so you can take card payments without building a form to collect card details.
+
+When a Senly price in USD, EUR or GBP falls within Stripe amount limits, you reuse it without creating a second product in Stripe. After a customer picks **Card**, Senly sends the order total to Stripe so the buyer sees one line item, and Senly verifies the resulting charge before marking the order paid.
+
+## Set up Stripe
+
+<Steps>
+<Step>
+
+### Install the Stripe SDK
+
+Install the Stripe SDK alongside `@senlys/provider` in your billing server project because the SDK is distributed as a separate dependency.
+
+```bash tab="npm" tab-group="senly-pm" title="Terminal"
+npm install @senlys/provider stripe@^23.4.0
+```
+
+```bash tab="pnpm" tab-group="senly-pm" title="Terminal"
+pnpm add @senlys/provider stripe@^23.4.0
+```
+
+```bash tab="yarn" tab-group="senly-pm" title="Terminal"
+yarn add @senlys/provider stripe@^23.4.0
+```
+
+```bash tab="bun" tab-group="senly-pm" title="Terminal"
+bun add @senlys/provider stripe@^23.4.0
+```
+
+</Step>
+<Step>
+
+### Register Stripe
+
+Add `stripe()` to the `providers` array in your billing configuration, importing the [database and Redis clients](/docs/manual-setup#configure-the-database) from `./db` as shown in the example.
+
+<include meta='twoslash title="src/billing.ts"'>
+	../../../snippets/stripe-checkout.ts
+</include>
+
+</Step>
+<Step>
+
+### Set the Test Credentials
+
+Set these variables on the server for the Stripe account that receives the test payment. Creating the webhook endpoint in the next step gives you the signing secret to fill in afterward.
+
+| Variable             | Value                                                  |
+| -------------------- | ------------------------------------------------------ |
+| `STRIPE_ACCOUNT_ID`  | The receiving Stripe account ID, starting with `acct_` |
+| `STRIPE_SECRET_KEY`  | A server key for test mode                             |
+| `STRIPE_SUCCESS_URL` | The HTTPS page to show after payment                   |
+| `STRIPE_CANCEL_URL`  | The HTTPS page to show after cancellation              |
+
+If you use a custom Stripe Checkout domain, configure `STRIPE_CHECKOUT_DOMAIN` with the hostname alone, such as `pay.example.com`.
+
+</Step>
+<Step>
+
+### Connect the Webhook
+
+Open the [provider status report](/docs/cli/providers#check-local-provider-status) and copy the full `stripe / webhook` URL with its `/scopes/` segment intact. In Stripe's test environment, register that exact URL as a webhook endpoint and select the [checkout and refund events](#webhook-events).
+
+Save the endpoint's signing secret as `STRIPE_WEBHOOK_SECRET` and restart your billing server so the new value takes effect. Whenever Stripe sends a payment update, Senly uses this secret to verify the signature on the incoming request.
+
+</Step>
+<Step>
+
+### Test a Payment
+
+Create a [checkout session](/docs/checkout#creating-a-checkout-session) for USD 20, select **Card** and complete payment with a Stripe test card. Save the Senly session ID before opening the Stripe page so you can check the result after Stripe redirects you back to `STRIPE_SUCCESS_URL`.
+
+<Accordions>
+<Accordion title="Create the USD 20 checkout and read its status">
+
+Open [Studio](/docs/studio/products#prices-and-pricing-models), create a one-time USD 20 price and copy the resulting `price_...` ID. In your checkout setup, point `checkout.base_url` at the app serving your checkout page and replace `/thanks` and `/cart` with your own return paths.
+
+<include meta='twoslash title="src/checkout.ts"'>
+	../../../snippets/provider-test-checkout.ts
+</include>
+
+On the server, pass the copied price ID to `await startCheckout(priceId, "order-42")`, open the returned `url` in a browser and store `id` for verification. Once Stripe redirects you back, run `await checkoutStatus(id)` on the server to inspect the updated session status.
+
+</Accordion>
+</Accordions>
+
+When Stripe delivers `checkout.session.completed` to your billing server, Senly fetches the Stripe session and checks the PaymentIntent along with its latest charge. For this order, the PaymentIntent must report `amount_received: 2000` in USD, and Senly saves the PaymentIntent ID as the transaction ID.
+
+After verifying the charge, Senly transitions the checkout session to `COMPLETE`. If the session still reads `OPEN` when the browser returns, inspect the webhook delivery in Stripe to confirm it used the full test URL and that `STRIPE_WEBHOOK_SECRET` came from that endpoint.
+
+</Step>
+</Steps>
+
+## Webhook events
+
+| Purpose                           | Stripe events                                                                       |
+| --------------------------------- | ----------------------------------------------------------------------------------- |
+| Checkout                          | `checkout.session.completed`, `checkout.session.expired`                            |
+| Delayed payment results           | `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` |
+| [Refunds](/docs/payments/refunds) | `refund.created`, `refund.updated`, `refund.failed`                                 |
+
+Stripe sends these payment events to Senly, and Senly sends separate fulfillment events to your application. To deliver orders automatically, configure a [webhook for your app](/docs/webhooks) and listen for `checkout_session.completed`.

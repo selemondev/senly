@@ -1,0 +1,156 @@
+---
+title: Create a custom payment provider
+description: "Create and verify a custom payment adapter that handles hosted checkout, signed webhooks, refunds and payouts with Senly."
+---
+
+import { Step, Steps } from "fumadocs-ui/components/steps";
+
+A payment adapter translates between Senly and your payment gateway for hosted checkout, where you provide `collect.send()` to start a payment and `collect.query()` to check whether the customer paid.
+
+This guide uses Node.js or Bun with a local sandbox to simulate a KES 1,500 card payment. You need a database and Redis only when you [register the provider](#register-the-provider) with a billing server.
+
+| Step                 | Senly sends                                        | The adapter returns                                         |
+| -------------------- | -------------------------------------------------- | ----------------------------------------------------------- |
+| Start the payment    | Order `order-42`, the customer email and KES 1,500 | A redirect URL and the gateway reference `sandbox-order-42` |
+| Check before payment | The order and gateway references                   | `pending`                                                   |
+| Check after payment  | The same two references                            | `succeeded` and the receipt for transaction `txn-42`        |
+
+Read the [Provider API reference](/docs/payments/provider-api) whenever you need the exact inputs, return values and errors for each adapter method.
+
+## Build the adapter
+
+<Steps>
+<Step>
+
+### Install the Package
+
+Inside a TypeScript project, create a `src` directory and install the provider package in the project root.
+
+```bash tab="npm" tab-group="senly-pm" title="Terminal"
+npm install @senlys/provider
+```
+
+```bash tab="pnpm" title="Terminal"
+pnpm add @senlys/provider
+```
+
+```bash tab="yarn" title="Terminal"
+yarn add @senlys/provider
+```
+
+```bash tab="bun" title="Terminal"
+bun add @senlys/provider
+```
+
+</Step>
+<Step>
+
+### Define the Payment Method
+
+Save the following code as `src/demo-provider.ts`, which imports the webhook that you will create in the next step.
+
+- Calling `definePaymentMethod()` instructs Senly to offer **Card** for KES prices, while the `HOSTED` flow redirects the customer to a checkout page.
+- Calling `definePaymentProvider()` returns a function named `demo`, and your application invokes `demo()` to register this provider.
+- When Senly connects, it loads the server settings and invokes `create()`, and the object you return provides the methods that Senly calls for that account.
+
+<include meta='twoslash title="src/demo-provider.ts"'>
+	../../../snippets/demo-provider.ts
+</include>
+
+Because the sandbox stores payments in memory and returns a sample URL, you can run the adapter test without opening that URL.
+
+</Step>
+<Step>
+
+### Verify the Webhook
+
+Save the code below as `src/demo-webhook.ts` for the test gateway, which signs the raw request body using HMAC-SHA256. A body such as `evt-42:sandbox-order-42` carries both the event ID and the gateway payment reference.
+
+<include meta='twoslash title="src/demo-webhook.ts"'>
+	../../../snippets/demo-webhook.ts
+</include>
+
+Because Senly runs `verify()` before `handle()`, returning `false` from `verify()` causes Senly to reject the event as `untrusted`. If a request has a valid signature and a malformed body, it receives an HTTP `400` response.
+
+When an event is valid, `attempt_hint` tells Senly which payment to check because only the gateway lookup can confirm payment. When you adapt this code, follow the signature format and verification steps from your gateway documentation.
+
+</Step>
+<Step>
+
+### Test the Payment
+
+Save the script below as `src/check-demo.ts` to call `connect()` directly and exercise the adapter without starting Senly. It passes the account and a temporary secret through `readEnv`, then calls `sandbox.confirm()` to simulate the customer completing payment.
+
+<include meta='twoslash title="src/check-demo.ts"'>
+	../../../snippets/check-demo.ts
+</include>
+
+Run the test script from your project root directory.
+
+```bash tab="npm" tab-group="senly-pm" title="Terminal"
+npx tsx src/check-demo.ts
+```
+
+```bash tab="pnpm" title="Terminal"
+pnpm dlx tsx src/check-demo.ts
+```
+
+```bash tab="yarn" title="Terminal"
+yarn dlx tsx src/check-demo.ts
+```
+
+```bash tab="bun" title="Terminal"
+bun src/check-demo.ts
+```
+
+When the test passes, it prints the following three lines.
+
+```text title="Terminal output"
+started sandbox-order-42
+pending
+succeeded txn-42
+```
+
+The first line indicates that the gateway accepted the request, and the last line indicates that the gateway holds a receipt. Along with those states, the test verifies the account, channel, amount and currency on that receipt.
+
+</Step>
+<Step>
+
+### Register the Provider
+
+For this step, reuse the [billing server and database clients](/docs/manual-setup#configure-the-database) from manual setup. In the server environment, set `DEMO_ACCOUNT_ID` to `shop_test` and set `DEMO_WEBHOOK_SECRET` to a private test secret.
+
+<include meta='twoslash title="src/billing.ts"'>
+	../../../snippets/demo-billing.ts
+</include>
+
+Replace `https://shop.example.com` with the public HTTPS origin of your billing server while keeping the `/scopes/` segment in the test URL. Then check [provider status](/docs/cli/providers#check-local-provider-status) to verify the `demo` registration, the `card` method and the full webhook URL.
+
+</Step>
+</Steps>
+
+## Connect a gateway
+
+Replace both `sandbox.collect` calls with requests to your gateway test API. Swap the `shop_test` check for logic confirming that the credentials belong to the configured account and mode, and implement [webhook verification](/docs/payments/provider-api#callbacks) using the rules from your gateway.
+
+### Start the payment
+
+Inside [`collect.send()`](/docs/payments/provider-api#start-a-payment), submit the order reference, amount, currency, payer and allowed channels while forwarding the abort signal to your HTTP client. If your gateway supports idempotency keys, reuse the same key whenever you retry the request.
+
+For example, [Paystack](/docs/payments/paystack#what-the-adapter-sends-and-receives) returns `data.reference` and `data.authorization_url`, which you map to `providerReference` and `nextAction.url`. If you lose the reply, return `{ type: "outcome_unknown" }` and look up the original order before retrying.
+
+### Check the receipt
+
+Inside [`collect.query()`](/docs/payments/provider-api#check-a-payment), query the payment with its gateway reference when present, or use the order reference if that reference is `null`. Populate the amount, currency, receiving account and transaction ID from the gateway response so you never hide a mismatch by copying values from the order.
+
+After a payment succeeds, run a second lookup to verify that both queries return an identical receipt. Inside your application, wait for the signed [`checkout_session.completed` event](/docs/webhooks) from Senly before delivering the order.
+
+## Refunds and payouts
+
+When your gateway supports [refunds or payouts](/docs/payments/provider-api#refunds-and-payouts), pass those methods to `createDemo()`. The example below adds a KES 500 refund for `txn-42` and a KES 250 payout to a phone number, accepting only those two requests and storing their receipts in memory.
+
+<include meta='twoslash title="src/demo-transfers.ts"'>
+	../../../snippets/demo-transfers.ts
+</include>
+
+To switch `src/billing.ts` to this version, import `{ demo }` from `"./demo-transfers"` and delete the `createDemo()` call. When you build a real adapter, return both the transaction ID and payment time directly from the gateway receipt.

@@ -1,0 +1,84 @@
+---
+title: Paystack
+description: "Collect card and mobile money payments from customers by connecting Paystack Checkout to Senly."
+---
+
+import { Step, Steps } from "fumadocs-ui/components/steps";
+
+[Paystack](https://paystack.com/docs/payments/accept-payments/) is a payment gateway that lets businesses in Africa accept payments online. Senly uses Paystack Checkout for card and mobile money payments, so customers enter their payment details on a page hosted by Paystack.
+
+You control whether customers select their payment method inside Senly or after moving to Paystack. For example, a shop in Kenya can list **Card** and **Mobile money** on its Senly checkout page, or show one **Paystack** option and let customers choose on the following page.
+
+## Payment methods
+
+The currency set on your price controls which payment methods Senly can present through Paystack. Prices in KES allow both card and mobile money payments, whereas prices in USD accept cards only.
+
+| Channel        | Currencies                   |
+| -------------- | ---------------------------- |
+| `card`         | NGN, GHS, KES, ZAR, USD, XOF |
+| `mobile_money` | GHS, KES, XOF                |
+
+## Set up Paystack
+
+After you [install the provider package](/docs/payments#install-the-package), pass the `providers` array shown below into [`createSenly()`](/docs/payments#register-providers) so Senly registers Paystack for checkout.
+
+<Steps>
+<Step>
+
+### Choose Where Customers Select a Method
+
+If you want Senly to display a single **Paystack** option, set `checkout.experience` to `"provider"` so Paystack shows every payment method available for both the price currency and your account.
+
+If you want Senly to list **Card** and **Mobile money** as separate options, remove the `checkout` option from the provider entry. If your business accepts only cards, configure the provider with `paystack({ channel: "card" })` to restrict checkout to card payments.
+
+<include meta='twoslash title="src/providers.ts"'>
+	../../../snippets/paystack-checkout.ts
+</include>
+
+</Step>
+<Step>
+
+### Set the Test Credentials
+
+Copy the test secret key and the integration ID from the same Paystack account so Senly can match each incoming payment back to the exact account that received it.
+
+| Variable                  | Value                                           |
+| ------------------------- | ----------------------------------------------- |
+| `PAYSTACK_SECRET_KEY`     | The test secret key that starts with `sk_test_` |
+| `PAYSTACK_INTEGRATION_ID` | The numeric integration ID for this account     |
+
+If you want Paystack to redirect customers back to your app after they finish paying, set `PAYSTACK_CALLBACK_URL` to the HTTPS address of your return page.
+
+</Step>
+<Step>
+
+### Connect the Webhook
+
+Paste the full `paystack / webhook` URL from [provider status](/docs/cli/providers#check-local-provider-status) into the webhook field under your Paystack test settings. Preserve the `/scopes/` segment inside that URL so every webhook event routes to the right test account.
+
+If Paystack issued you a separate signing secret, assign its `whsec_` value to `PAYSTACK_WEBHOOK_SECRET` on your server. Otherwise, leave that variable unset so Senly checks `x-paystack-signature` using your Paystack secret key.
+
+</Step>
+<Step>
+
+### Test a Payment
+
+Create a [checkout session](/docs/checkout#creating-a-checkout-session) for KES 1,500, select **Paystack** and supply an email address because Paystack requires one before opening the payment page. For guest buyers, supply `customer_email` when creating the session, and for returning customers, attach a saved customer record that already contains an email address.
+
+Complete the card payment on the Paystack page so Paystack emits `charge.success`, which prompts Senly to verify the transaction by its reference. In the verification response for this KES 1,500 order, confirm that you see `data.status: "success"`, an amount of `150000` and a currency of `KES`.
+
+If the response returns `status: true` alongside `data.status: "pending"`, Paystack answered the lookup while the payment is still pending. Wait until you receive the signed [`checkout_session.completed` event](/docs/webhooks) from Senly before you deliver the order.
+
+</Step>
+</Steps>
+
+## What the adapter sends and receives
+
+For the KES 1,500 checkout flow in this guide, the Paystack adapter relies on two [Provider API methods](/docs/payments/provider-api#start-a-payment).
+
+| Adapter method    | Request                                                                                                                                                       | Result                                                                                                                                 |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `collect.send()`  | [Initialize a transaction](https://paystack.com/docs/api/transaction/#initialize) with the reference, email, amount `"150000"`, currency `"KES"` and channels | Paystack returns the reference and `data.authorization_url`. Senly redirects the customer to that URL.                                 |
+| `collect.query()` | [Verify the transaction](https://paystack.com/docs/payments/verify-payments/) by reference                                                                    | The adapter checks `data.status`, the amount, currency and account. A successful receipt includes the transaction ID and payment time. |
+
+When you [refund the payment](/docs/payments/refunds), leave the [Paystack webhook](https://paystack.com/docs/payments/webhooks/) enabled so Senly can track the refund from the initial request through to the final result.

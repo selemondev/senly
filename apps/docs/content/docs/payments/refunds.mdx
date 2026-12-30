@@ -5,7 +5,7 @@ description: Issue full or partial refunds, process provider reversals or record
 
 A refund (`ref_...`) returns all or part of a succeeded [payment intent](/docs/concepts#4-checkout-sessions-payment-intents-and-invoices) (`pi_...`) to the buyer. For example, refunding `50000` minor units (KES 500.00) on a KES 2,000.00 payment creates a `PENDING` refund for that amount. Refunding `400` `USD` minor units (4.00 USDC) on a 16.00 USDC payment works the same way. Processing the refund returns the funds.
 
-Paystack refunds, mobile money reversals and merchant-sent stablecoin transfers settle asynchronously and cannot be reversed once settled. Splitting each refund into create and process gives your application a pause before money leaves the merchant's account. During that pause, your application can review, gate for approval, or cancel the refund. A full refund revokes one-time benefits automatically.
+After creating a refund, you can review, approve, or cancel it before processing begins. Once a refund settles, you cannot reverse it, and any full refund automatically revokes one-time benefits.
 
 Every refund amount uses an integer in minor units in the payment intent's ISO 4217 currency. `USD` covers `USDC` and `USDT` at one to one, and Senly never converts across currencies. Creating a refund requires an `Idempotency-Key` header (`400` `IDEMPOTENCY_KEY_REQUIRED`) that stays valid for 24 hours. See [Idempotency keys](/docs/logging-and-errors#idempotency-keys).
 
@@ -18,7 +18,17 @@ Every refund amount uses an integer in minor units in the payment intent's ISO 4
 
 ### Provider setup
 
-For Daraja reversals, set `DARAJA_INITIATOR_NAME` and either `DARAJA_INITIATOR_PASSWORD` or `DARAJA_SECURITY_CREDENTIAL` on the billing server. For Paystack, keep the [webhook URL](/docs/payments#paystack-checkout) active for refund notifications. Check the refund status in Senly before treating a refund as complete.
+Studio inspects the payment method recorded on the verified receipt before presenting refund actions. For example, even when Bachs offered both card and bank transfer at checkout, Studio displays the refund option only when the payment used an eligible card.
+
+| Provider                                  | Payment methods                                          | Refund rules                                                                                                              |
+| ----------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| [Stripe](/docs/payments/stripe)           | `card`                                                   | USD, EUR, GBP                                                                                                             |
+| [Bachs](/docs/payments/bachs)             | `card`, `mobile_money`                                   | Requires the settlement currency to match the payment currency, and Bachs must return `is_refundable: true`.              |
+| [Flutterwave](/docs/payments/flutterwave) | `card`, `bank_transfer`, `ussd`, `mpesa`, `mobile_money` | Minimum refund is NGN 100 for naira payments and KES 10 for Kenyan shilling payments, and card refunds require live mode. |
+
+When Flutterwave returns `completed`, wait for Senly to confirm the refund before treating it as finished. Senly transitions the refund to `SUCCEEDED` once Flutterwave confirms that the funds returned to the original payment method.
+
+To enable Daraja reversals, set `DARAJA_INITIATOR_NAME` along with either `DARAJA_INITIATOR_PASSWORD` or `DARAJA_SECURITY_CREDENTIAL` on your billing server. For Paystack, keep your [webhook URL](/docs/payments/paystack) active to receive refund notifications, and check the refund status inside Senly before treating any refund as complete.
 
 ## Create and process a refund
 

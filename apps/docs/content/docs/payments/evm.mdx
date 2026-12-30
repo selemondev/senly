@@ -1,21 +1,25 @@
 ---
 title: "EVM Chains"
-description: "Accept USDC and USDT on Ethereum, Base, Arbitrum, Optimism, and Polygon."
+description: "Receive USDC on Ethereum, Base, Arbitrum, Optimism, and Polygon, plus USDT on Ethereum, directly in your wallet."
 ---
 
-Senly accepts USDC on Ethereum, Base, Arbitrum, Optimism, and Polygon. Senly also accepts USDT on Ethereum. Payments settle directly in the merchant's wallet, and Senly stores no private key.
+The [Ethereum Virtual Machine](https://ethereum.org/en/developers/docs/evm/) (EVM) is the software that runs smart contracts on Ethereum and several other blockchains. Senly groups these networks under one provider so you can accept stablecoin payments on more than one network.
+
+On Ethereum, Base, Arbitrum, Optimism, and Polygon, buyers can pay with USDC, and on Ethereum they can also send USDT, both of which are stablecoins tied to the US dollar.
+
+For example, when a customer holds USDC on Base, they can select Base at checkout and transfer the funds directly to your wallet. Senly then verifies that transfer on Base using an RPC URL, the address your server uses to read transactions on the network.
 
 ## RPC verification
 
-Senly reads finalized EVM blocks. Development and production both allow one RPC URL. With one URL, retries still rely on one provider for both the transfer and its finality. In that setup, `senly doctor` reports a `STABLECOIN_VERIFY_SOURCE_UNSET` warning.
+Senly reads finalized EVM blocks, and both development and production permit one RPC URL. When you supply only one URL, retries still rely on that same provider for both the transfer and its finality, and `senly doctor` reports a `STABLECOIN_VERIFY_SOURCE_UNSET` warning.
 
-For production, set two URLs from different operators in the network's `_RPC_URLS` variable. With two or more sources, Senly requires two matching final observations. Extra URLs provide failover. Inspect who operates each endpoint because two URLs can still share infrastructure.
+For production use, add two URLs from separate operators to the `_RPC_URLS` variable for the network so Senly requires two matching final observations, and any extra URLs act as failover. Before relying on them as independent sources, check the provider documentation and hosting details for each endpoint to confirm that separate operators run distinct infrastructure, because two different URLs can share the same backend.
 
-If one source lags, scanning stops at the lower finalized block height. If two sources disagree on a block or transfer, Senly withholds final settlement. Senly also withholds final settlement when a second source cannot answer a lookup. To recover, inspect each endpoint's chain, finalized head, history, and rate limits. Restore the failing endpoint and run `senly doctor` again. Do not remove the second URL unless you accept a single-provider trust policy.
+When one source lags behind, scanning stops at the lower finalized block height. If two sources conflict on a block or transfer, or if a second source fails to answer a lookup, Senly withholds final settlement. To recover, inspect the chain, finalized head, history, and rate limits on every endpoint, restore the failing endpoint, and run `senly doctor` again. Keep the second URL configured unless you are ready to accept a single-provider trust policy.
 
 ## Networks
 
-[Register `providers: [evm()]`](/docs/payments#stablecoin-providers), install `viem` and set the address and RPC variables for each network.
+To turn on EVM networks, [register `providers: [evm()]`](/docs/payments#stablecoin-providers), install `viem`, and configure both the address and RPC variables for each network you accept.
 
 | Network          | Slug               | Chain ID   | Assets     | Mode |
 | ---------------- | ------------------ | ---------- | ---------- | ---- |
@@ -31,34 +35,34 @@ If one source lags, scanning stops at the lower finalized block height. If two s
 | Polygon Amoy     | `polygon_amoy`     | `80002`    | USDC       | Test |
 | Local EVM        | `evm_local`        | `31337`    | USDC       | Test |
 
-A live instance keeps every test network inactive with `test_network_on_live_instance`.
+On a live instance, Senly keeps every test network inactive and reports `test_network_on_live_instance`.
 
 ## Install
 
-The server requires `viem` 2.58 or later.
+Install `viem@^2.58.10` alongside the Senly provider package on your billing server before enabling the EVM provider.
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install viem
+npm install viem@^2.58.10
 ```
 
 ```bash tab="pnpm"
-pnpm add viem
+pnpm add viem@^2.58.10
 ```
 
 ```bash tab="yarn"
-yarn add viem
+yarn add viem@^2.58.10
 ```
 
 ```bash tab="bun"
-bun add viem
+bun add viem@^2.58.10
 ```
 
 ## Variables
 
-Variable names use the network slug in upper case, such as `SENLY_BASE_ADDRESS`.
+Write each environment variable name with the network slug in uppercase, following `SENLY_BASE_ADDRESS` for the Base network. In the Base template below, replace the placeholder by setting `SENLY_BASE_ADDRESS` to your own EIP-55 checksummed wallet address, and never use the local development wallet on mainnet.
 
 ```bash title=".env"
-SENLY_BASE_ADDRESS=0x70997970C51812dc3A010C7d01b50e0d17dc79C8
+SENLY_BASE_ADDRESS=<YOUR_CHECKSUMMED_BASE_ADDRESS>
 SENLY_BASE_RPC_URLS=https://base-mainnet.example-rpc.com/v2/KEY,https://base.other-rpc.example/KEY
 SENLY_BASE_ASSETS=USDC
 ```
@@ -70,7 +74,7 @@ SENLY_BASE_ASSETS=USDC
 | `SENLY_<SLUG>_ASSETS`         | No     | `USDC`, `USDT`, or both. Leave this variable unset to accept every asset the network supports.      |
 | `SENLY_<SLUG>_REFUND_SOURCES` | No     | Comma-separated extra checksummed addresses that send [recorded refunds](/docs/payments/refunds).   |
 
-Senly loads token contracts from its registry, so you do not set contract addresses in environment variables.
+Because Senly loads token contracts from its registry, you do not set contract addresses in your environment variables.
 
 | Network  | Asset | Contract                                     |
 | -------- | ----- | -------------------------------------------- |
@@ -94,7 +98,7 @@ Senly loads token contracts from its registry, so you do not set contract addres
 
 ## Local EVM
 
-`senly dev` starts `anvil` from [Foundry](https://book.getfoundry.sh/getting-started/installation) on chain `31337`, deploys a test USDC contract, and funds test buyers. The command prints the `.env` lines to uncomment.
+When you run `senly dev`, the command starts `anvil` from [Foundry](https://book.getfoundry.sh/getting-started/installation) on chain `31337`, deploys a test USDC contract, funds test buyers, and prints the `.env` lines you need to uncomment.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli dev --only evm
@@ -117,26 +121,26 @@ SENLY_EVM_LOCAL_ADDRESS=0x70997970C51812dc3A010C7d01b50e0d17dc79C8
 SENLY_EVM_LOCAL_RPC_URLS=http://127.0.0.1:8545
 ```
 
-`dev fund <address>` mints test USDC to an address. `dev pay <attempt>` sends the transfer for a `pat_…` attempt. See [`dev`](/docs/cli/dev).
+Use `dev fund <address>` to mint test USDC to an address, and use `dev pay <attempt>` to send the transfer for a `pat_…` attempt, as documented in the [`dev`](/docs/cli/dev) reference.
 
 ## Browser wallets
 
-By default, the buyer sends the amount manually. `evmWallets` lets the buyer approve the transfer in a browser wallet inside `Checkout`. Vue and Svelte use `@senlys/vue/wallets/evm` and `@senlys/svelte/wallets/evm`.
+By default, EVM buyers making manual transfers must send the exact token amount shown by `Checkout`, including any extra fractional digits used for matching. Configuring `evmWallets` lets them approve the transfer from a browser wallet inside `Checkout`, and Vue and Svelte applications use `@senlys/vue/wallets/evm` and `@senlys/svelte/wallets/evm` for the same wallet entry.
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @walletconnect/universal-provider
+npm install viem@^2.58.10 @walletconnect/universal-provider
 ```
 
 ```bash tab="pnpm"
-pnpm add @walletconnect/universal-provider
+pnpm add viem@^2.58.10 @walletconnect/universal-provider
 ```
 
 ```bash tab="yarn"
-yarn add @walletconnect/universal-provider
+yarn add viem@^2.58.10 @walletconnect/universal-provider
 ```
 
 ```bash tab="bun"
-bun add @walletconnect/universal-provider
+bun add viem@^2.58.10 @walletconnect/universal-provider
 ```
 
 ```tsx title="src/checkout-page.tsx"
@@ -151,15 +155,15 @@ export const CheckoutPage = ({ client }: { client: CheckoutClient }) => (
 );
 ```
 
-| Feature       | Behavior                                                                                                                                            |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Wallet list   | Shows the wallets the browser announces through EIP-6963, or `window.ethereum` as "Browser wallet".                                                 |
-| `provider`    | Pass an already-connected EIP-1193 provider (such as wagmi's) to replace the wallet list.                                                           |
-| WalletConnect | Optional. Its row appears only when the server sets `SENLY_WALLETCONNECT_PROJECT_ID` from a [Reown Dashboard](https://dashboard.reown.com) project. |
+| Feature       | Behavior                                                                                                                                                                                                                                                                                                               |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wallet list   | Shows the wallets the browser announces through EIP-6963, or `window.ethereum` as "Browser wallet".                                                                                                                                                                                                                    |
+| `provider`    | Pass an already-connected EIP-1193 provider (such as wagmi's) to replace the wallet list.                                                                                                                                                                                                                              |
+| WalletConnect | This wallet integration is optional, and its row appears only when the server finds a project ID by checking `walletConnectProjectId` first and falling back to `SENLY_WALLETCONNECT_PROJECT_ID`. The checkout origin must match the domain configured on that [Reown Dashboard](https://dashboard.reown.com) project. |
 
 ## Doctor checks
 
-[`doctor`](/docs/cli/doctor) inspects each active network:
+When you run [`doctor`](/docs/cli/doctor), the command checks each active network for the conditions listed below.
 
 | Code                                   | Meaning                                                 |
 | -------------------------------------- | ------------------------------------------------------- |
@@ -172,7 +176,7 @@ export const CheckoutPage = ({ client }: { client: CheckoutClient }) => (
 | `STABLECOIN_ADDRESS_BLACKLISTED`       | The token blocks the receiving address.                 |
 | `STABLECOIN_USDT_FEE_ENABLED`          | USDT charges a transfer fee.                            |
 
-When `STABLECOIN_TOKEN_PAUSED`, `STABLECOIN_ADDRESS_BLACKLISTED`, or `STABLECOIN_USDT_FEE_ENABLED` fails during settlement, Senly holds automatic settlement on that network and emits `payment_receipt.needs_review` instead of crediting an unspendable or fee-reduced transfer. Once the diagnostic passes, live attempts settle and held receipts wait for [`paymentReceipts.resolve`](/docs/customer-balance#resolve-an-unmatched-transfer).
+If `STABLECOIN_TOKEN_PAUSED`, `STABLECOIN_ADDRESS_BLACKLISTED`, or `STABLECOIN_USDT_FEE_ENABLED` fails during settlement, Senly holds automatic settlement for that network and emits `payment_receipt.needs_review` so it does not credit an unspendable or fee-reduced transfer. After the diagnostic passes again, live attempts resume settling and any held receipts stay waiting for [`paymentReceipts.resolve`](/docs/customer-balance#resolve-an-unmatched-transfer).
 
 ## Custody and compliance
 

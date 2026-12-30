@@ -1,6 +1,8 @@
 import type * as PageTree from "fumadocs-core/page-tree";
+import { CreditCard } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { topicPath } from "../../lib/versions";
 import { type Brand, BrandLogo } from "../site/brand-label";
 import { FolderName } from "./folder-name";
 import { FRAMEWORK_SIDEBAR_MARKS } from "./framework-picker";
@@ -39,6 +41,10 @@ const guideBrands = new Map<string, Brand>([
 	["/docs/ui/vue", "Vue"],
 	["/docs/ui/svelte", "Svelte"],
 	["/docs/ui/evm-wallet", "EVM"],
+	["/docs/payments/daraja", "Daraja"],
+	["/docs/payments/stripe", "Stripe"],
+	["/docs/payments/bachs", "Bachs"],
+	["/docs/payments/flutterwave", "Flutterwave"],
 	["/docs/payments/solana", "Solana"],
 	["/docs/payments/tron", "Tron"],
 	["/docs/payments/evm", "EVM"],
@@ -60,6 +66,9 @@ function tabNameOf(node: PageTree.Separator): string | undefined {
 
 function iconFor(url: string | undefined): ReactNode {
 	if (!url) return undefined;
+	url = topicPath(url);
+	if (url === "/docs/payments/paystack")
+		return <CreditCard aria-hidden="true" className="size-[1em] shrink-0" />;
 	const brand = guideBrands.get(url);
 	return brand ? <BrandLogo name={brand} /> : FRAMEWORK_SIDEBAR_MARKS.get(url);
 }
