@@ -1,7 +1,7 @@
 import { CodeWindow } from "@/components/landing/kit";
 import { snippets } from "@/lib/snippets";
 
-import { AgentPrompt } from "./agent-prompt";
+import { AgentPrompt, EvaluationPrompt } from "./agent-prompt";
 import { HeroBackdrop, HeroCorners } from "./hero-backdrop";
 import { HeroEnd } from "./hero-end";
 
@@ -15,8 +15,9 @@ export function Hero() {
 			className="relative isolate -mt-6 ml-[calc(50%-50cqw)] w-[100cqw] overflow-hidden pb-12 sm:pb-20"
 		>
 			<HeroBackdrop />
-			<div className="relative isolate overflow-hidden px-5 pt-16 pb-12 sm:px-10 sm:pt-24 sm:pb-16 lg:pt-28">
+			<div className="relative isolate overflow-hidden px-5 pt-10 pb-12 sm:px-10 sm:pt-12 sm:pb-16 lg:pt-16">
 				<div className="mx-auto flex flex-col items-center gap-8 text-center">
+					<EvaluationPrompt />
 					<div className="relative flex flex-col items-center gap-5">
 						<HeroCorners />
 						<h1

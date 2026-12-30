@@ -82,6 +82,7 @@ import { SenlySearchDialog } from "./src/components/site/search-dialog";
 import { FullSearchTrigger } from "./src/components/site/search-trigger";
 import { siGithubPath } from "./src/lib/brand-paths";
 import { isInlineCommand, senlyCommandInText } from "./src/lib/inline-command";
+import { processedMarkdown } from "./src/lib/markdown-components";
 import { documentation, publicPage, PageHead } from "./src/lib/seo";
 import { GITHUB_URL, SITE_NAME, SITE_ORIGIN } from "./src/lib/site";
 import {
@@ -351,7 +352,7 @@ const docs = defineDocs({
 		schema: pageSchema,
 		lastModified: true,
 		postprocess: {
-			includeProcessedMarkdown: true,
+			includeProcessedMarkdown: processedMarkdown,
 		},
 		mdxOptions: applyMdxPreset({
 			remarkPlugins: [remarkDropIncludePath],
@@ -630,7 +631,12 @@ export default defineConfig({
 						return { loc: this.absoluteUrl(page.url) };
 					},
 				}),
-		versionMarkdown(versions),
+		versionMarkdown(
+			versions,
+			z
+				.record(z.string(), z.string())
+				.parse(JSON.parse(readFileSync(".versions/guides.json", "utf8"))),
+		),
 		rssPlugin(),
 		rssPlugin({
 			path: "/changelog.xml",

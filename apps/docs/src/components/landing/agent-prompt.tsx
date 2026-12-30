@@ -36,6 +36,7 @@ import {
 	billingPrompt,
 	billingRequest,
 	billingSteps,
+	evaluationPrompt,
 	type PromptStep,
 	promptCommandBlocks,
 } from "./billing-prompt";
@@ -95,7 +96,7 @@ const AGENT_MARKS: readonly {
 
 function AgentMarks({ compact = false }: { compact?: boolean }) {
 	return (
-		<div
+		<span
 			className={
 				compact
 					? "agent-prompt__marks agent-prompt__marks--compact"
@@ -119,6 +120,56 @@ function AgentMarks({ compact = false }: { compact?: boolean }) {
 					alt=""
 				/>
 			</span>
+		</span>
+	);
+}
+
+export function EvaluationPrompt() {
+	const [state, copy] = useCopyState({ persistFailure: true });
+	const copied = state === "copied";
+
+	return (
+		<div className="flex w-full max-w-xl flex-col items-center gap-3">
+			<div className="evaluation-prompt">
+				<Button
+					id="evaluation-prompt"
+					disabled={state === "initializing"}
+					className="min-h-11 scroll-mt-24"
+					variant="outline"
+					size="lg"
+					title="Copy the evaluation prompt"
+					onClick={() => copy(evaluationPrompt)}
+				>
+					<AgentMarks compact />
+					Ask your agent about Senly
+					<span className="agent-prompt__swap" data-icon="inline-end">
+						<span aria-hidden={copied}>
+							<Copy aria-hidden="true" />
+						</span>
+						<span className="agent-prompt__success" aria-hidden={!copied}>
+							<Check strokeWidth={2.5} aria-hidden="true" />
+						</span>
+					</span>
+				</Button>
+			</div>
+			<span role="status" className="sr-only">
+				{copied ? "Prompt copied" : ""}
+			</span>
+			{state === "failed" && (
+				<>
+					<p role="alert">
+						Clipboard access failed. Select and copy the prompt below.
+					</p>
+					<Textarea
+						aria-label="Evaluation prompt"
+						readOnly
+						rows={6}
+						spellCheck={false}
+						value={evaluationPrompt}
+						onFocus={(event) => event.currentTarget.select()}
+					/>
+				</>
+			)}
 		</div>
 	);
 }
@@ -419,7 +470,11 @@ export function AgentPrompt() {
 
 	const copyButton = (
 		<div className="agent-prompt__action" data-copied={copied}>
-			<Button size="lg" onClick={() => copy(billingPrompt())}>
+			<Button
+				size="lg"
+				disabled={state === "initializing"}
+				onClick={() => copy(billingPrompt())}
+			>
 				<span className="agent-prompt__swap">
 					<span aria-hidden={copied}>
 						<Copy aria-hidden="true" /> Copy prompt
@@ -447,6 +502,7 @@ export function AgentPrompt() {
 					<div className="agent-prompt__request">
 						<span className="agent-prompt__sentence">{billingRequest}</span>
 						<DialogTrigger
+							disabled={state === "initializing"}
 							render={
 								<Button
 									variant="ghost"

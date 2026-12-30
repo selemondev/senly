@@ -555,6 +555,36 @@ test("the API version limits search to its own guides", async ({
 	await expect(browser).toHaveURL("/docs/2026-12-27/payments/flutterwave");
 });
 
+test("the public evaluation directory serves raw text without credentials", async ({
+	app,
+}) => {
+	for (const path of [
+		"/llms.txt",
+		"/llms-full.txt",
+		"/evaluate.md",
+		"/capabilities.md",
+		"/architecture.md",
+		"/integrate.md",
+		"/quickstart.md",
+		"/sandbox.md",
+		"/migrate.md",
+		"/SKILL.md",
+	]) {
+		const response = await fetch(new URL(path, app.baseUrl), {
+			redirect: "error",
+		});
+		expect(response.status).toBe(200);
+		expect(response.headers.get("content-type") ?? "").toMatch(
+			/^text\/(markdown|plain)/,
+		);
+		expect(
+			(await response.text()).startsWith(
+				path === "/SKILL.md" ? "---\nname: senly" : "# ",
+			),
+		).toBe(true);
+	}
+});
+
 test("the API version scopes the Markdown directory and the full document", async ({
 	app,
 }) => {
