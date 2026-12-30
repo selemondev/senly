@@ -23,8 +23,8 @@ const WALLET_LIBRARIES = new RegExp(
 	`^(${OPTIONAL_PEERS.map((name) => name.replace("/", "\\/")).join("|")})(\\/|$)`,
 );
 const WALLET_SUBPATHS = /^@senly\/billing-core\/wallets\//;
-const SPECIFIER =
-	/(?:import|export)\s+(?:type\s+)?(?:[^'"`;]*?\s+from\s+)?["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
+const typescript = new Bun.Transpiler({ loader: "ts" });
+const tsx = new Bun.Transpiler({ loader: "tsx" });
 const SOURCE_SUFFIXES = ["", ".ts", ".tsx", ".svelte", ".vue", "/index.ts"];
 
 type Manifest = {
@@ -57,6 +57,16 @@ function sourceFile(from: string, specifier: string): string | null {
 	return null;
 }
 
+function runtimeImports(file: string) {
+	const source = readFileSync(file, "utf8");
+	if (file.endsWith(".tsx")) return tsx.scanImports(source);
+	if (!/\.(vue|svelte)$/.test(file)) return typescript.scanImports(source);
+	const scripts = source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g);
+	return Array.from(scripts).flatMap(([, script]) =>
+		typescript.scanImports(script!),
+	);
+}
+
 function bareImports(entry: string): Map<string, string> {
 	const found = new Map<string, string>();
 	const seen = new Set<string>();
@@ -65,10 +75,7 @@ function bareImports(entry: string): Map<string, string> {
 		const file = queue.pop();
 		if (file === undefined || seen.has(file)) continue;
 		seen.add(file);
-		const source = readFileSync(file, "utf8");
-		for (const match of source.matchAll(SPECIFIER)) {
-			const specifier = match[1] ?? match[2];
-			if (specifier === undefined) continue;
+		for (const { path: specifier } of runtimeImports(file)) {
 			if (specifier.startsWith(".")) {
 				const next = sourceFile(file, specifier);
 				if (next !== null && !/\.(css|svg|json)$/.test(next)) queue.push(next);
