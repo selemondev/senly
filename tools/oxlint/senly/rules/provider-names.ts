@@ -15,7 +15,12 @@ export const DARAJA_TERMS = [
 	"resultcode",
 ] as const;
 
-export const PAYSTACK_TERMS = ["paystack"] as const;
+const HOSTED_PROVIDERS = [
+	"bachs",
+	"flutterwave",
+	"paystack",
+	"stripe",
+] as const;
 
 export const CHAIN_TERMS = [
 	"evm",
@@ -40,7 +45,11 @@ export const CHAIN_TERMS = [
 
 export const STUDIO_PROVIDER_TERMS = ["safaricom"] as const;
 
-export type TermList = "daraja" | "paystack" | "chain" | "studio";
+export type TermList =
+	| "daraja"
+	| (typeof HOSTED_PROVIDERS)[number]
+	| "chain"
+	| "studio";
 
 export interface TermHit {
 	list: TermList;
@@ -75,7 +84,7 @@ const LOCKED_PATHS = [
 const TERMS = new Map<string, { list: TermList; term: string }>(
 	[
 		...DARAJA_TERMS.map((term) => ["daraja", term] as const),
-		...PAYSTACK_TERMS.map((term) => ["paystack", term] as const),
+		...HOSTED_PROVIDERS.map((term) => [term, term] as const),
 		...CHAIN_TERMS.map((term) => ["chain", term] as const),
 		...STUDIO_PROVIDER_TERMS.map((term) => ["studio", term] as const),
 	].map(([list, term]) => {
@@ -86,7 +95,12 @@ const TERMS = new Map<string, { list: TermList; term: string }>(
 
 const LONGEST_TERM = Math.max(...[...TERMS.keys()].map((key) => key.length));
 
-const PREFIX_TERMS = ["stk", "daraja", "mpesa", ...PAYSTACK_TERMS];
+const PREFIX_TERMS = [
+	"stk",
+	"daraja",
+	"mpesa",
+	...HOSTED_PROVIDERS.filter((term) => term !== "stripe"),
+];
 
 const termFor = (joined: string) => {
 	const exact = TERMS.get(joined === "resultcodes" ? "resultcode" : joined);

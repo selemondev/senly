@@ -16,7 +16,7 @@ import type { RateLimitCategory, RateLimitConfig, RedisClient } from "./redis";
 import type { StorageAdapter } from "./storage";
 
 export type SenlyOptions = {
-	/** Register providers by ID with `[bachs()]` or give each account a stable name. */
+	/** Register providers by ID in an array or give each account a stable name. */
 	providers?: ProviderRegistrations;
 	/** Use test or live credentials for registered providers. Defaults to test. */
 	mode?: ProviderMode;
