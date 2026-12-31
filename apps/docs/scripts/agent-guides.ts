@@ -6,29 +6,37 @@ import {
 } from "../../../tools/release/packages";
 
 export function agentGuides(current: string) {
-	const read = (file: string) =>
-		readFileSync(`guides/${file}`, "utf8").replaceAll("{{api}}", current);
 	const packages = new Map(
 		publishablePackages().map(({ manifest }) => [
 			publicScope(manifest.name ?? ""),
 			manifest.version,
 		]),
 	);
+	const versionOf = (name: string) => {
+		const version = packages.get(name);
+		if (!version) throw new Error(`Unknown package ${name}`);
+		return version;
+	};
+	const read = (file: string) =>
+		readFileSync(`guides/${file}`, "utf8")
+			.replaceAll("{{api}}", current)
+			.replaceAll(
+				/(@senlys\/[\w-]+)@\{\{version\}\}/g,
+				(_, name: string) => `${name}@${versionOf(name)}`,
+			);
+	const missing = new Set(packages.keys());
 	const summaries: string[] = [];
 	const matrix = read("capabilities.md").replace(
 		/^\| `(@senlys\/[\w-]+)` +\| ([^|]+)\|/gm,
 		(row, name: string, role: string) => {
-			const version = packages.get(name);
-			if (!version) throw new Error(`Unknown or repeated package ${name}`);
-			packages.delete(name);
+			const version = versionOf(name);
+			if (!missing.delete(name)) throw new Error(`Repeated package ${name}`);
 			summaries.push(`- \`${name}\` ${role.trim()}`);
 			return row.replace(`\`${name}\``, `\`${name}\` ${version}`);
 		},
 	);
-	if (packages.size)
-		throw new Error(
-			`Missing capabilities for ${[...packages.keys()].join(", ")}`,
-		);
+	if (missing.size)
+		throw new Error(`Missing capabilities for ${[...missing].join(", ")}`);
 
 	return {
 		"llms.txt": read("llms.txt").replace("{{packages}}", summaries.join("\n")),

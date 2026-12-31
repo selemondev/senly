@@ -2,12 +2,12 @@
 
 Ask before installing packages, writing a file or starting an experiment. Use a disposable directory with Node.js 24+ and no live environment files. Keep wallets, provider keys, cloud accounts, tunnels and production services out of the process. Allow dependency installation only as approved. Block external network access during the test.
 
-| Manager | Install the local simulator                      |
-| ------- | ------------------------------------------------ |
-| npm     | `npm install --save-exact @senlys/sandbox@0.2.1` |
-| pnpm    | `pnpm add --save-exact @senlys/sandbox@0.2.1`    |
-| Yarn    | `yarn add --exact @senlys/sandbox@0.2.1`         |
-| Bun     | `bun add --exact @senlys/sandbox@0.2.1`          |
+| Manager | Install the local simulator                            |
+| ------- | ------------------------------------------------------ |
+| npm     | `npm install --save-exact @senlys/sandbox@{{version}}` |
+| pnpm    | `pnpm add --save-exact @senlys/sandbox@{{version}}`    |
+| Yarn    | `yarn add --exact @senlys/sandbox@{{version}}`         |
+| Bun     | `bun add --exact @senlys/sandbox@{{version}}`          |
 
 Save `sandbox.mjs` and run `node sandbox.mjs`. The request goes directly to the in-memory handler. The delivery function intercepts callbacks instead of sending HTTP requests.
 

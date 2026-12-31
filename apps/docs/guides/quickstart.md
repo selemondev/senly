@@ -2,12 +2,12 @@
 
 Get approval for the installation and the example file first. In an empty directory or an existing application, use Node.js 24+ and the project's package manager. This standalone receiver needs no database, Redis, provider account or server. It checks a signed request and rejects the same signature on a changed payload.
 
-| Manager | Install one published package                     |
-| ------- | ------------------------------------------------- |
-| npm     | `npm install --save-exact @senlys/webhooks@0.2.1` |
-| pnpm    | `pnpm add --save-exact @senlys/webhooks@0.2.1`    |
-| Yarn    | `yarn add --exact @senlys/webhooks@0.2.1`         |
-| Bun     | `bun add --exact @senlys/webhooks@0.2.1`          |
+| Manager | Install one published package                           |
+| ------- | ------------------------------------------------------- |
+| npm     | `npm install --save-exact @senlys/webhooks@{{version}}` |
+| pnpm    | `pnpm add --save-exact @senlys/webhooks@{{version}}`    |
+| Yarn    | `yarn add --exact @senlys/webhooks@{{version}}`         |
+| Bun     | `bun add --exact @senlys/webhooks@{{version}}`          |
 
 Save this file as `verify.mjs`. It uses a fresh signing key for this process only.
 
