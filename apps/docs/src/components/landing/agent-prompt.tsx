@@ -36,7 +36,7 @@ import {
 	billingPrompt,
 	billingRequest,
 	billingSteps,
-	evaluationPrompt,
+	explorationPrompt,
 	type PromptStep,
 	promptCommandBlocks,
 } from "./billing-prompt";
@@ -137,8 +137,8 @@ export function EvaluationPrompt() {
 					className="min-h-11 scroll-mt-24"
 					variant="outline"
 					size="lg"
-					title="Copy the evaluation prompt"
-					onClick={() => copy(evaluationPrompt)}
+					title="Copy the prompt about Senly"
+					onClick={() => copy(explorationPrompt)}
 				>
 					<AgentMarks compact />
 					Ask your agent about Senly
@@ -161,11 +161,11 @@ export function EvaluationPrompt() {
 						Clipboard access failed. Select and copy the prompt below.
 					</p>
 					<Textarea
-						aria-label="Evaluation prompt"
+						aria-label="Prompt about Senly"
 						readOnly
 						rows={6}
 						spellCheck={false}
-						value={evaluationPrompt}
+						value={explorationPrompt}
 						onFocus={(event) => event.currentTarget.select()}
 					/>
 				</>
