@@ -51,6 +51,7 @@ function tree(host: HTMLElement) {
 	}
 	const dom = domTree(copy, {
 		ignoreSelectors: [".senly-switch", 'input[type="checkbox"]'],
+		ignoreAttributesOn: { "[data-slot='toggle']": ["id"] },
 	});
 	return { dom, text: copy.textContent };
 }
@@ -296,10 +297,29 @@ describe("UsageAlerts behaviour", () => {
 		);
 	});
 
+	it("keeps an old SMS choice available until its removal is saved", async () => {
+		const onSave = vi.fn();
+		render(UsageAlerts, {
+			meters,
+			defaultValue: { rules: {}, channels: ["sms", "email"] },
+			onSave,
+		});
+		const user = userEvent.setup();
+		const sms = screen.getByRole("button", { name: "SMS" });
+		await user.click(sms);
+		expect(sms.getAttribute("aria-pressed")).toBe("false");
+		await user.click(button(document.body, "Save"));
+		expect(onSave).toHaveBeenCalledWith({ rules: {}, channels: ["email"] });
+		await vi.waitFor(() =>
+			expect(screen.queryByRole("button", { name: "SMS" })).toBeNull(),
+		);
+	});
+
 	it("toggles channels and warns when none is chosen", async () => {
 		const onChange = vi.fn();
 		render(UsageAlerts, {
 			meters,
+			channels: ["sms", "email"],
 			defaultValue: saved,
 			onChange,
 			onSave: () => {},
@@ -310,6 +330,8 @@ describe("UsageAlerts behaviour", () => {
 		await user.click(email);
 		expect(onChange).toHaveBeenLastCalledWith({ ...saved, channels: [] });
 		const warning = screen.getByText("Choose at least one channel.");
+		const channels = screen.getByRole("group", { name: "Notify by" });
+		expect(channels.getAttribute("aria-describedby")).toBe(warning.id);
 		const save = button(document.body, "Save");
 		expect(save.getAttribute("aria-describedby")).toBe(warning.id);
 		expect(save.getAttribute("aria-disabled")).toBe("true");
@@ -317,6 +339,7 @@ describe("UsageAlerts behaviour", () => {
 		await user.click(screen.getByRole("button", { name: "SMS" }));
 		expect(onChange).toHaveBeenLastCalledWith({ ...saved, channels: ["sms"] });
 		expect(screen.queryByText("Choose at least one channel.")).toBeNull();
+		expect(channels.hasAttribute("aria-describedby")).toBe(false);
 	});
 
 	it("saves the value, then treats it as clean", async () => {
@@ -414,6 +437,7 @@ describe("UsageAlerts value binding", () => {
 		let bound: UsageAlertsValue | undefined = saved;
 		render(UsageAlerts, {
 			meters,
+			channels: ["sms", "email"],
 			get value() {
 				return bound;
 			},
@@ -432,6 +456,7 @@ describe("UsageAlerts value binding", () => {
 		const { rerender } = render(UsageAlerts, {
 			meters,
 			value: saved,
+			channels: ["email", "telegram"],
 			onChange,
 			onSave: () => {},
 		});
@@ -439,9 +464,16 @@ describe("UsageAlerts value binding", () => {
 
 		await user.click(within(document.body, "API calls", "100%"));
 		await rerender({ value: onChange.mock.lastCall![0] });
+		const telegram = screen.getByRole("button", { name: "Telegram" });
+		await user.click(telegram);
+		expect(onChange.mock.lastCall![0].channels).toEqual(["email", "telegram"]);
+		await rerender({ value: onChange.mock.lastCall![0] });
+		expect(telegram.getAttribute("aria-pressed")).toBe("true");
 		expect(screen.getAllByRole("status").at(-1)!.textContent?.trim()).toBe(
 			"Unsaved changes",
 		);
+		await rerender({ value: saved });
+		expect(telegram.getAttribute("aria-pressed")).toBe("false");
 	});
 
 	it("takes a value the host replaces as the new clean state", async () => {

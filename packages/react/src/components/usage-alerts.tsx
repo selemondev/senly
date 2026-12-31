@@ -1,10 +1,10 @@
 "use client";
 
 import {
+	activeUsageAlertErrors,
 	DEFAULT_USAGE_ALERT_CHANNELS,
 	DEFAULT_USAGE_ALERT_PRESETS,
 	defaultUsageAlertsLabels,
-	EMPTY_USAGE_ALERT_RULE,
 	emitUsageAlertsValue,
 	EMPTY_USAGE_ALERTS_VALUE,
 	fill,
@@ -12,7 +12,6 @@ import {
 	limitedUsageMeters,
 	parseUsageAlertCustom,
 	receiveUsageAlertsValue,
-	serializeUsageAlerts,
 	startUsageAlertsValueSync,
 	toggleUsageAlertChannel,
 	toggleUsageAlertThreshold,
@@ -21,6 +20,8 @@ import {
 	usageAlertMeterView,
 	type UsageAlertRule,
 	type UsageAlertsLabels,
+	usageAlertRuleFor,
+	usageAlertsFormState,
 	usageAlertsSaveMachine,
 	usageAlertStopNote,
 	usageAlertsStatusText,
@@ -34,8 +35,9 @@ import {
 import { cn } from "@senly/ui/react";
 import { Button } from "@senly/ui/react/button";
 import { Switch } from "@senly/ui/react/switch";
+import { Toggle } from "@senly/ui/react/toggle";
 import type { ChangeEvent, ReactNode } from "react";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { useMachineActor } from "./internal/machine-actor";
 
@@ -58,7 +60,7 @@ export type UsageAlertsProps = {
 	allowCustom?: boolean;
 	allowStopAtLimit?: boolean;
 	/** Channels offered; pass an empty array to hide the choice. */
-	channels?: UsageAlertChannel[];
+	channels?: readonly UsageAlertChannel[];
 	formatNumber?: (n: number) => string;
 	labels?: Partial<UsageAlertsLabels>;
 	className?: string;
@@ -95,7 +97,6 @@ export function UsageAlerts({
 			setBaseline((prev) => (prev === savedFrom ? saved : prev));
 		},
 	);
-	const status = saveSnapshot.value;
 	const [invalid, setInvalid] = useState<ReadonlySet<string>>(new Set());
 	const [resetKey, setResetKey] = useState(0);
 	const [valueSync, setValueSync] = useState(() =>
@@ -111,13 +112,25 @@ export function UsageAlerts({
 		}
 	}
 
+	useEffect(() => {
+		if (resetKey) sendSave({ type: "CANCEL" });
+	}, [resetKey, sendSave]);
+
 	const limited = limitedUsageMeters(meters);
-	const dirty =
-		serializeUsageAlerts(current) !== serializeUsageAlerts(baseline);
-	const showChannels = channels.length > 0 && limited.length > 0;
-	const missingChannel = showChannels && current.channels.length === 0;
-	const canSave =
-		dirty && status !== "saving" && !missingChannel && invalid.size === 0;
+	const activeErrors = activeUsageAlertErrors(invalid, limited, allowCustom);
+	if (!valueChange?.resetTo && activeErrors !== invalid)
+		setInvalid(activeErrors);
+	const { visibleChannels, missingChannel, dirty, status, canSave } =
+		usageAlertsFormState({
+			current,
+			baseline,
+			channels,
+			labels: copy,
+			hasMeters: limited.length > 0,
+			hasSave: !!onSave,
+			invalid: invalid.size > 0,
+			status: saveSnapshot.value,
+		});
 
 	const commit = (change: UsageAlertsValue) => {
 		const next = withoutEmptyUsageAlertRules(change);
@@ -128,7 +141,7 @@ export function UsageAlerts({
 	};
 
 	const updateRule = (id: string, patch: Partial<UsageAlertRule>) => {
-		const rule = current.rules[id] ?? EMPTY_USAGE_ALERT_RULE;
+		const rule = usageAlertRuleFor(current, id);
 		commit({
 			...current,
 			rules: { ...current.rules, [id]: { ...rule, ...patch } },
@@ -186,7 +199,7 @@ export function UsageAlerts({
 						{copy.description}
 					</p>
 				</div>
-				{showChannels ? (
+				{visibleChannels.length > 0 ? (
 					<div className="senly-usage-alerts__channels">
 						<span
 							id={channelsId}
@@ -197,15 +210,17 @@ export function UsageAlerts({
 						<div
 							role="group"
 							aria-labelledby={channelsId}
+							aria-describedby={missingChannel ? noChannelId : undefined}
 							className="senly-usage-alerts__chips"
 						>
-							{channels.map((channel) => (
+							{visibleChannels.map(({ channel, label, pressed }) => (
 								<Chip
 									key={channel}
-									pressed={current.channels.includes(channel)}
+									pressed={pressed}
+									title={label}
 									onToggle={() => toggleChannel(channel)}
 								>
-									{copy[channel]}
+									{label}
 								</Chip>
 							))}
 						</div>
@@ -228,9 +243,9 @@ export function UsageAlerts({
 				<ul className="senly-usage-alerts__list">
 					{limited.map((meter) => (
 						<AlertRow
-							key={`${meter.id}:${resetKey}`}
+							key={`${meter.id}:${resetKey}:${allowCustom}`}
 							meter={meter}
-							rule={current.rules[meter.id] ?? EMPTY_USAGE_ALERT_RULE}
+							rule={usageAlertRuleFor(current, meter.id)}
 							presets={presets}
 							allowCustom={allowCustom}
 							allowStopAtLimit={allowStopAtLimit}
@@ -270,7 +285,7 @@ export function UsageAlerts({
 							disabled={!canSave}
 							aria-describedby={missingChannel ? noChannelId : undefined}
 							focusableWhenDisabled
-							aria-busy={status === "saving" || undefined}
+							pending={status === "saving"}
 							onClick={save}
 						>
 							{copy.save}
@@ -284,6 +299,7 @@ export function UsageAlerts({
 
 function Chip({
 	pressed,
+	title,
 	onToggle,
 	tone,
 	reached,
@@ -291,6 +307,7 @@ function Chip({
 	children,
 }: {
 	pressed: boolean;
+	title?: string;
 	onToggle: () => void;
 	tone?: UsageTone;
 	reached?: boolean;
@@ -298,12 +315,13 @@ function Chip({
 	children: ReactNode;
 }) {
 	return (
-		<button
-			type="button"
-			aria-pressed={pressed}
+		<Toggle
+			size="sm"
+			pressed={pressed}
+			title={title}
 			className="senly-usage-alerts__chip"
 			data-tone={reached ? tone : undefined}
-			onClick={onToggle}
+			onPressedChange={onToggle}
 		>
 			<CheckIcon />
 			<span>{children}</span>
@@ -313,7 +331,7 @@ function Chip({
 					<span className="senly-usage-alerts__sr-only">, {reachedLabel}</span>
 				</>
 			) : null}
-		</button>
+		</Toggle>
 	);
 }
 

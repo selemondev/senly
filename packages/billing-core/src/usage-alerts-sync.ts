@@ -40,7 +40,7 @@ export function receiveUsageAlertsValue(
 	return {
 		sync: {
 			hostKey,
-			emittedKey: hostKey === undefined ? undefined : sync.emittedKey,
+			emittedKey: undefined,
 		},
 		resetTo: hostKey === sync.emittedKey ? undefined : value,
 	};

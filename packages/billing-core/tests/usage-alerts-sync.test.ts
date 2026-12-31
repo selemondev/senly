@@ -103,3 +103,14 @@ describe("UsageAlerts value sync", () => {
 		expect(receive(emitted, edited).resetTo).toBeUndefined();
 	});
 });
+
+it("recognizes an echo only once, even if another customer has identical channels", () => {
+	const emitted = emitUsageAlertsValue(
+		startUsageAlertsValueSync(other),
+		loaded,
+	);
+	const echoed = receive(emitted, loaded);
+	expect(echoed.resetTo).toBeUndefined();
+	const switched = receive(echoed.sync, other);
+	expect(receive(switched.sync, loaded).resetTo).toBe(loaded);
+});
