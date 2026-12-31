@@ -1,139 +1,49 @@
-import { Currency, PaymentIntentStatus } from "@senly/shared";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
-import type { PaymentContext } from "@/core/types/context";
-import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
-import { DEFAULT_VERSION } from "@/core/utils/version";
-import { partialFake } from "@/test-support/partial-fake";
-import type { TestDatabase } from "@/test-support/pg-harness";
+import { integrationUnavailableReason } from "@/test-support/pg-harness";
+
 import {
-	createTestDatabase,
-	integrationUnavailableReason,
-} from "@/test-support/pg-harness";
+	callbackFixture,
+	expectNoCapture,
+	requestPrompt,
+} from "./attempt-dual-write/callback-fixture";
+import { stkCallbackBody } from "./attempt-dual-write/stk-harness";
 
-const skip = integrationUnavailableReason();
-
-describe.skipIf(skip !== null)(
-	"STK callback amount mismatch is not settled (F2, real Postgres)",
+describe.skipIf(integrationUnavailableReason() !== null)(
+	"STK callback amount mismatch",
 	() => {
-		let database: TestDatabase;
-		const warnings: string[] = [];
-
-		const context = partialFake<PaymentContext>({
-			logger: {
-				warn: (message: string) => {
-					warnings.push(message);
-				},
-				info: () => {},
-				error: () => {},
+		const merchant = callbackFixture();
+		it.each([1499, 1501])(
+			"holds a KES %i callback for review against a KES 1500 prompt",
+			async (amount) => {
+				const h = merchant();
+				const phone = "+254700000000";
+				const reference = "ws_CO_amount_" + amount;
+				const id = await requestPrompt(h, phone, reference);
+				const body = stkCallbackBody(reference, 0, phone, "TKAMNT" + amount);
+				body.Body.stkCallback.CallbackMetadata!.Item.find(
+					(item) => item.Name === "Amount",
+				)!.Value = amount;
+				await h.deliverStkCallback(body);
+				expect(await h.intentOf(id)).toMatchObject({
+					status: "PROCESSING",
+					currency: "KES",
+					amount: 150000,
+				});
+				expect(await h.attemptsOf(id)).toMatchObject([
+					{
+						status: "PENDING",
+						receipt_id: null,
+						reconciliation_required_at: expect.any(Date),
+					},
+				]);
+				await expectNoCapture(h, id);
+				expect(
+					await h.db.select("provider_event_records", {
+						event_type: "provider.payment",
+					}),
+				).toEqual([]);
 			},
-		});
-
-		beforeAll(async () => {
-			database = await createTestDatabase();
-		}, 120_000);
-		afterAll(async () => {
-			await database?.teardown();
-		});
-		beforeEach(async () => {
-			warnings.length = 0;
-			await database.reset();
-		});
-
-		const seedProcessingIntent = async (amount: number) => {
-			const customer = await database.internalAdapter.createCustomer({
-				email: `payer-${Date.now()}@example.com`,
-				first_name: "Ada",
-				last_name: "Lovelace",
-				phone_number: "+254700000000",
-			});
-			const intent = await database.internalAdapter.createPaymentIntent({
-				amount,
-				currency: Currency.KES,
-				phone_number: "+254700000000",
-				customer_id: customer.id,
-				provider: "DARAJA",
-			});
-			const processing =
-				await database.internalAdapter.updatePaymentIntentStatusIfCurrent(
-					intent.id,
-					[PaymentIntentStatus.REQUIRES_CONFIRMATION],
-					{ status: PaymentIntentStatus.PROCESSING },
-				);
-			expect(processing, "intent should move to PROCESSING").toBeTruthy();
-			return intent;
-		};
-
-		const callbackFor = (
-			intentId: string,
-			reportedAmount: number,
-		): PaymentCallbackJobData => ({
-			provider: "DARAJA",
-			provider_account_id: "600000",
-			payment_intent_id: intentId,
-			provider_transaction_id: "ws_CO_mismatch",
-			provider_event_id: "EVT_MISMATCH",
-			provider_event_payload_hash: "hash_mismatch",
-			result_code: 0,
-			result_description: "The service request is processed successfully.",
-			amount: reportedAmount,
-		});
-
-		const rowCount = async (table: string): Promise<number> => {
-			const { rows } = await database.pool.query<{ count: string }>(
-				`select count(*)::text as count from ${table}`,
-			);
-			return Number(rows[0]?.count ?? "0");
-		};
-
-		it("refuses to settle when the reported amount is less than requested", async () => {
-			const intent = await seedProcessingIntent(1500);
-
-			await handlePaymentCallbackDurable(
-				callbackFor(intent.id, 50),
-				context,
-				database.internalAdapter,
-				database.adapter,
-				DEFAULT_VERSION,
-			);
-
-			const after = await database.internalAdapter.findPaymentIntentById(
-				intent.id,
-			);
-			expect(after?.status, "intent must stay non-terminal").toBe(
-				PaymentIntentStatus.PROCESSING,
-			);
-			expect(
-				await rowCount("ledger_entries"),
-				"no money may be posted on a mismatch",
-			).toBe(0);
-			expect(
-				await rowCount("provider_event_records"),
-				"no settlement event recorded",
-			).toBe(0);
-			expect(
-				warnings.length,
-				"the mismatch must be logged for review",
-			).toBeGreaterThanOrEqual(1);
-		});
-
-		it("refuses to settle an overpayment as well", async () => {
-			const intent = await seedProcessingIntent(1500);
-
-			await handlePaymentCallbackDurable(
-				callbackFor(intent.id, 1501),
-				context,
-				database.internalAdapter,
-				database.adapter,
-				DEFAULT_VERSION,
-			);
-
-			const after = await database.internalAdapter.findPaymentIntentById(
-				intent.id,
-			);
-			expect(after?.status).toBe(PaymentIntentStatus.PROCESSING);
-			expect(await rowCount("ledger_entries")).toBe(0);
-		});
+		);
 	},
 );

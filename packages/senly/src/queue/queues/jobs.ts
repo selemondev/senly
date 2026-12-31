@@ -10,16 +10,12 @@ import {
 	NETWORK_CHECK_HEALTHY_EVERY_MS,
 	RECEIPT_RECHECK_AFTER_MS,
 } from "@/core/payments/observe/thresholds";
-import { hashProviderPayload } from "@/core/providers/provider-events";
 import type { WebhookDeliveryResponse } from "@/core/schemas";
 import type {
 	AttemptCheckJobData,
 	AttemptExpireJobData,
 	AttemptRemainderJobData,
 	AttemptSendJobData,
-	C2BConfirmationVerificationJobData,
-	C2BHeldConfirmationJobData,
-	C2BTransactionStatusVerificationJobData,
 	EmailJobData,
 	InternalQueues,
 	InvoiceAutoChargeJobData,
@@ -29,24 +25,14 @@ import type {
 	MeterUsageRebuildJobData,
 	NetworkCheckJobData,
 	ObserveJobData,
-	PaymentCallbackJobData,
-	PaymentInitiationJobData,
 	PaymentJobData,
-	PaymentStatusCheckJobData,
 	PayoutCheckJobData,
-	PayoutInitiationJobData,
-	PayoutResultJobData,
 	PayoutSendJobData,
-	PayoutStatusCheckJobData,
 	ReceiptRecheckJobData,
 	ReceiptVerifyJobData,
 	RefundCheckJobData,
 	RefundInitiationJobData,
-	RefundResultJobData,
-	RefundReversalStatusCheckJobData,
 	RefundSendJobData,
-	StkPromptChargeCheckJobData,
-	StkReceiptVerificationJobData,
 	SubscriptionCancelJobData,
 	SubscriptionDunningJobData,
 	SubscriptionDunningReminderJobData,
@@ -80,6 +66,7 @@ const releaseJobId = async (
 	) {
 		await queue.remove(jobId);
 	}
+	return state;
 };
 
 export const enqueueWebhookDelivery = async (
@@ -144,60 +131,10 @@ export const enqueueWebhookReconciliation = async (
 	);
 };
 
-export const enqueuePaymentInitiation = async (
-	queues: InternalQueues,
-	data: PaymentInitiationJobData,
-	opts?: JobsOptions,
-) => {
-	const jobData: PaymentJobData = { type: "payment_initiation", data };
-	return queues.payment.add(`payment:initiate:${data.provider}`, jobData, {
-		jobId: data.initiation_attempt
-			? `pay-init-${data.payment_intent_id}-${data.initiation_attempt}`
-			: `pay-init-${data.payment_intent_id}`,
-		...opts,
-	});
-};
-
-export const enqueuePaymentCallback = async (
-	queues: InternalQueues,
-	data: PaymentCallbackJobData,
-	opts?: JobsOptions,
-) => {
-	const jobData: PaymentJobData = { type: "callback", data };
-	return queues.payment.add(`payment:callback:${data.provider}`, jobData, {
-		priority: 1,
-		...queuedOnce(`cb-${data.provider_event_id}`, opts),
-	});
-};
-
-export const enqueuePaymentStatusCheck = async (
-	queues: InternalQueues,
-	data: PaymentStatusCheckJobData,
-	opts?: JobsOptions,
-) => {
-	const jobData: PaymentJobData = { type: "status_check", data };
-	return queues.payment.add(`payment:status_check:${data.provider}`, jobData, {
-		jobId: `sc-${data.payment_intent_id}-${realClock.now().getTime()}`,
-		...opts,
-	});
-};
-
 export const refundInitiationJobId = (refundId: string, attempt = 1) =>
 	attempt > 1
 		? `refund-init-${refundId}-${attempt}`
 		: `refund-init-${refundId}`;
-
-export const enqueueRefundInitiation = async (
-	queues: InternalQueues,
-	data: RefundInitiationJobData,
-	opts?: JobsOptions,
-) => {
-	const jobData: PaymentJobData = { type: "refund_initiation", data };
-	return queues.payment.add(`refund:initiate:${data.provider}`, jobData, {
-		jobId: refundInitiationJobId(data.refund_id),
-		...opts,
-	});
-};
 
 export const requeueRefundInitiation = async (
 	queues: InternalQueues,
@@ -245,170 +182,13 @@ export const wakeRefundReceiptLookup = async (
 	await requeueRefundReceiptLookup(queues, data, lookupAttempt);
 };
 
-export const refundStatusResultJobId = (
-	providerEventId: string,
-	queryOriginatorConversationId: string,
-) =>
-	`refund-result-${hashProviderPayload({
-		provider_event_id: providerEventId,
-		originator_conversation_id: queryOriginatorConversationId,
-	})}`;
-
-export const enqueueRefundResult = async (
-	queues: InternalQueues,
-	data: RefundResultJobData,
-	opts?: JobsOptions,
-) => {
-	const jobData: PaymentJobData = { type: "refund_result", data };
-	return queues.payment.add(`refund:result:${data.provider}`, jobData, {
-		priority: 1,
-		...queuedOnce(`refund-result-${data.provider_event_id}`, opts),
-	});
-};
-
-const REFUND_REVERSAL_STATUS_CHECK_THROTTLE_MS = 5 * 60_000;
-
-export const enqueueRefundReversalStatusCheck = async (
-	queues: InternalQueues,
-	data: RefundReversalStatusCheckJobData,
-) => {
-	const jobData: PaymentJobData = {
-		type: "refund_reversal_status_check",
-		data,
-	};
-	return queues.payment.add("refund:reversal_status_check", jobData, {
-		deduplication: {
-			id: `refund-tsq-${data.refund_id}`,
-			ttl: REFUND_REVERSAL_STATUS_CHECK_THROTTLE_MS,
-		},
-	});
-};
-
-export const payoutInitiationJobId = (payoutId: string) =>
-	`payout-init-${payoutId}`;
-
-export const enqueuePayoutInitiation = async (
-	queues: InternalQueues,
-	data: PayoutInitiationJobData,
-	opts?: JobsOptions,
-) => {
-	const jobData: PaymentJobData = { type: "payout_initiation", data };
-	return queues.payment.add(`payout:initiate:${data.provider}`, jobData, {
-		jobId: payoutInitiationJobId(data.payout_id),
-		...opts,
-	});
-};
-
 export const requeuePayoutInitiation = async (
 	queues: InternalQueues,
-	data: PayoutInitiationJobData,
+	data: PayoutSendJobData,
 ) => {
 	const jobId = payoutSendJobId(data.payout_id);
 	await releaseJobId(queues.payment, jobId, { replaceDelayed: false });
 	return enqueuePayoutSendJob(queues, { payout_id: data.payout_id });
-};
-
-export const payoutStatusResultJobId = (
-	providerEventId: string,
-	queryOriginatorConversationId: string,
-) =>
-	`payout-result-${hashProviderPayload({
-		provider_event_id: providerEventId,
-		originator_conversation_id: queryOriginatorConversationId,
-	})}`;
-
-export const enqueuePayoutResult = async (
-	queues: InternalQueues,
-	data: PayoutResultJobData,
-	opts?: JobsOptions,
-) => {
-	const jobData: PaymentJobData = { type: "payout_result", data };
-	return queues.payment.add(`payout:result:${data.provider}`, jobData, {
-		priority: 1,
-		...queuedOnce(`payout-result-${data.provider_event_id}`, opts),
-	});
-};
-
-const PAYOUT_STATUS_CHECK_THROTTLE_MS = 5 * 60_000;
-
-export const enqueuePayoutStatusCheck = async (
-	queues: InternalQueues,
-	data: PayoutStatusCheckJobData,
-) => {
-	const jobData: PaymentJobData = { type: "payout_status_check", data };
-	return queues.payment.add("payout:status_check", jobData, {
-		deduplication: {
-			id: `payout-tsq-${data.payout_id}`,
-			ttl: PAYOUT_STATUS_CHECK_THROTTLE_MS,
-		},
-	});
-};
-
-export const enqueueC2BConfirmationVerification = async (
-	queues: InternalQueues,
-	data: C2BConfirmationVerificationJobData,
-	opts?: JobsOptions,
-) => {
-	const jobData: PaymentJobData = {
-		type: "c2b_confirmation_verification",
-		data,
-	};
-	return queues.payment.add("payment:c2b_verify:DARAJA", jobData, {
-		jobId: `c2b-verify-${data.transaction_id}-${data.attempt}`,
-		...opts,
-	});
-};
-
-export const enqueueC2BTransactionStatusVerification = async (
-	queues: InternalQueues,
-	data: C2BTransactionStatusVerificationJobData,
-	opts?: JobsOptions,
-) => {
-	const jobData: PaymentJobData = {
-		type: "c2b_transaction_status_verification",
-		data,
-	};
-	return queues.payment.add("payment:c2b_status_verify:DARAJA", jobData, {
-		jobId: `c2b-status-verify-${data.transaction_id}-${data.attempt}${data.retry ? `-u${data.checks?.unavailable_checks ?? 0}` : ""}`,
-		...opts,
-	});
-};
-
-export const HELD_C2B_RECHECK_MS = 5 * 60_000;
-
-export const enqueueHeldC2BConfirmation = async (
-	queues: InternalQueues,
-	data: C2BHeldConfirmationJobData,
-) => {
-	const jobData: PaymentJobData = { type: "c2b_held_confirmation", data };
-	return queues.payment.add("payment:c2b_held:DARAJA", jobData, {
-		jobId: `c2b-held-${data.transaction_id}`,
-		delay: HELD_C2B_RECHECK_MS,
-	});
-};
-
-export const enqueueStkReceiptVerification = async (
-	queues: InternalQueues,
-	data: StkReceiptVerificationJobData,
-	opts?: JobsOptions,
-) => {
-	const jobData: PaymentJobData = { type: "stk_receipt_verification", data };
-	return queues.payment.add("payment:stk_receipt_verify:DARAJA", jobData, {
-		jobId: `stk-receipt-verify-${data.callback.payment_intent_id}-${data.callback.provider_receipt_number}-${data.attempt}`,
-		...opts,
-	});
-};
-
-export const enqueueStkPromptChargeCheck = async (
-	queues: InternalQueues,
-	data: StkPromptChargeCheckJobData,
-	opts?: JobsOptions,
-) => {
-	const jobData: PaymentJobData = { type: "stk_prompt_charge_check", data };
-	return queues.payment.add("payment:stk_prompt_charge_check:DARAJA", jobData, {
-		jobId: `stk-prompt-charge-check-${stripPrefix(data.payment_intent_id)}-${data.checkout_request_id}-${data.attempt}`,
-		...opts,
-	});
 };
 
 export const enqueueInvoiceFinalize = async (
@@ -701,15 +481,6 @@ export const scheduleDunningReminder = async (
 	});
 };
 
-export const schedulePaymentStatusCheck = async (
-	queues: InternalQueues,
-	data: PaymentStatusCheckJobData,
-	delayMs: number = 30_000,
-) => {
-	if (onTestClock()) return null;
-	return enqueuePaymentStatusCheck(queues, data, { delay: delayMs });
-};
-
 const toJobSlug = (value: string): string =>
 	value
 		.toLowerCase()
@@ -949,10 +720,12 @@ export const enqueueRefundSendJob = async (
 export const enqueueRefundCheckJob = async (
 	queues: InternalQueues,
 	data: RefundCheckJobData,
-	opts?: JobsOptions,
+	options?: JobsOptions & { replaceDelayed?: boolean; callbackId?: string },
 ) => {
-	const jobId = refundCheckJobId(data.refund_id);
-	await releaseJobId(queues.payment, jobId, { replaceDelayed: true });
+	const { replaceDelayed = true, callbackId, ...opts } = options ?? {};
+	const key = refundCheckJobId(data.refund_id);
+	const state = await releaseJobId(queues.payment, key, { replaceDelayed });
+	const jobId = state === "active" && callbackId ? key + "-" + callbackId : key;
 	const jobData: PaymentJobData = { type: "refund_check", data };
 	return queues.payment.add("payment:refund_check", jobData, {
 		jobId,

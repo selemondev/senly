@@ -1,31 +1,37 @@
-import { createSenly } from "@senly/core";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
-import { Redis } from "ioredis";
+import { daraja } from "@senly/provider/daraja";
+import { simulator } from "@senly/provider/testing";
 
-import { REDIS_URL } from "./containers";
-import { pool } from "./database";
-import { DEFAULT_SIGNING_SECRET } from "./signing";
+import { createFixtureSenly } from "./create-senly";
 
-process.env.NODE_ENV ??= "development";
-process.env.SENLY_SECRET ??=
-	process.env.SENLY_FIXTURE_SECRET ?? DEFAULT_SIGNING_SECRET;
+export const senly = createFixtureSenly([simulator(daraja())]);
 
-const readingSchemaOnly = process.env.SENLY_INTROSPECT === "1";
-
-export const senly = createSenly({
-	version: "2026-11-26",
-	appName: "Acme Payments",
-	testClocks: true,
-	baseURL: process.env.SENLY_BASE_URL ?? "http://127.0.0.1:3000",
-	database: pool,
-	redis: ioRedisAdapter({
-		client: new Redis(process.env.REDIS_URL ?? REDIS_URL),
-	}),
-	email: {
-		async send(params) {
-			return { provider: "studio-fixture", accepted: [params.to].flat() };
-		},
-	},
-});
-
-if (!readingSchemaOnly) await senly.$context;
+if (process.env.SENLY_INTROSPECT !== "1") {
+	const context = await senly.$context;
+	if (process.env.SENLY_STUDIO === "1") {
+		Object.assign(context, {
+			async emailDeliveries(invoiceId: string) {
+				if (invoiceId !== "in_019b76a3-b980-7051-9de9-6fc03c3390e8") return [];
+				return [
+					{
+						type: "invoice.paid",
+						provider: "sendy",
+						id: "72382",
+						submittedAt: 1767225753,
+						status: "bounced",
+						detail: "Mailbox not found",
+						deliveryAt: 1767225755,
+					},
+					{
+						type: "invoice.finalized",
+						provider: "sendy",
+						id: "72381",
+						submittedAt: 1767222002,
+						status: "delivered",
+						detail: null,
+						deliveryAt: 1767222008,
+					},
+				];
+			},
+		});
+	}
+}

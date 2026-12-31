@@ -5,11 +5,7 @@ import * as z from "zod";
 import {
 	callbackReceivedAt,
 	replayedCallbackSourceIp,
-} from "@/core/providers/daraja/callback-replay";
-import {
-	isSimulatorRequest,
-	SIMULATOR_SOURCE_IP,
-} from "@/core/providers/daraja/simulator/deliver";
+} from "@/core/payments/inbound/callback-replay";
 import {
 	isDevelopmentEnvironment,
 	providerEnvironment,
@@ -143,7 +139,6 @@ export const getCallbackSourceIp = (
 	options?: TrustedIpOptions,
 ): string | null => {
 	if (!request) return null;
-	if (isSimulatorRequest(request)) return SIMULATOR_SOURCE_IP;
 	return (
 		replayedCallbackSourceIp(request) ??
 		getTrustedRequestIp(request.headers, options) ??

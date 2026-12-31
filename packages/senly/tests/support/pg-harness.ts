@@ -9,13 +9,18 @@ import { Pool, types as pgTypes } from "pg";
 import type { QueryResult, QueryResultRow } from "pg";
 
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
-import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
+import {
+	createInternalAdapter,
+	type InternalAdapterOptions,
+} from "@/core/db/adapters/internal-adapter";
 import { SENLY_SCHEMA_VERSION, senlySchema } from "@/core/db/schema";
 import * as schema from "@/core/generated/drizzle/pg/schema";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
+import { type ApiVersion, DEFAULT_VERSION } from "@/core/utils/version";
 
+import { databasePaymentRegistry } from "./database-payment-registry";
 import { ensureSharedServer, isDockerAvailable } from "./docker-container";
 import { partialFake } from "./partial-fake";
 
@@ -235,7 +240,7 @@ interface ResetCatalog {
 const loadResetCatalog = async (pool: Pool): Promise<ResetCatalog> => {
 	const [tables, triggers, sequences] = await Promise.all([
 		pool.query<{ name: string }>(
-			"select tablename as name from pg_tables where schemaname = 'public' and tablename not in ('senly_migrations', 'senly_tables')",
+			"select tablename as name from pg_tables where schemaname = 'public' and tablename not in ('senly_migrations', 'senly_tables', 'currencies')",
 		),
 		pool.query<ReplicaTrigger & { table_name: string }>(
 			`select c.relname as table_name, t.tgname as name,
@@ -280,7 +285,10 @@ const loadResetCatalog = async (pool: Pool): Promise<ResetCatalog> => {
 	};
 };
 
-export const createTestDatabase = async (): Promise<TestDatabase> => {
+export const createTestDatabase = async (
+	version: ApiVersion = DEFAULT_VERSION,
+	paymentRegistry: InternalAdapterOptions["paymentRegistry"] = databasePaymentRegistry(),
+): Promise<TestDatabase> => {
 	const { connectionString, release } = await provisionPostgresDatabase(
 		"senly_test",
 		schemaStatements(),
@@ -305,10 +313,12 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
 			schema,
 			transaction: true,
 		});
-		const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
+		const options = partialFake<SenlyOptions>({ version });
 		// SAFETY: drizzleAdapter's factory returns the DBAdapter its options describe.
 		const adapter = adapterFactory(options) as DBAdapter<SenlyOptions>;
 		const internalAdapter = createInternalAdapter(adapter, {
+			apiVersion: version,
+			paymentRegistry,
 			instanceSecret: "pg-harness-instance-secret-0123456789abcdef",
 		});
 

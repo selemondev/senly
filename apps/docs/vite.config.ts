@@ -7,6 +7,30 @@ import { fumadocsMdx } from "fumadocs-mdx/vite";
 import press from "fumapress/vite";
 import { defineConfig, type Plugin } from "vite";
 
+function staticDocsCache(): Plugin {
+	return {
+		name: "senly:static-docs-cache",
+		apply: "build",
+		transform(source, id) {
+			if (
+				!id.endsWith("/waku/dist/router/define-router-utils/build-handler.js")
+			)
+				return null;
+			// The static site trades Waku's extra server cache for staying below V8's string limit.
+			const code = source.replace(
+				/createElementCache\(\(cacheId, serialized\)=>\{\s*serializedCachedElements\.set\(cacheId, serialized\);\s*\}\)/,
+				"createElementCache()",
+			);
+			if (code === source)
+				throw new Error("Check the static page cache after the Waku upgrade.");
+			return {
+				code: code.replace("createTaskRunner(500)", "createTaskRunner(32)"),
+				map: null,
+			};
+		},
+	};
+}
+
 function docsRedirects(): Plugin {
 	const file = fileURLToPath(new URL("./public/_redirects", import.meta.url));
 	return {
@@ -129,6 +153,7 @@ export default defineConfig({
 		},
 	},
 	plugins: [
+		staticDocsCache(),
 		docsRedirects(),
 		lucideDirectImports(),
 		press(),

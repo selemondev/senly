@@ -17,10 +17,12 @@
   "dependencies": {
     "@senly/billing-core": "workspace:*",
     "@senly/core": "workspace:*",
+    "@senly/provider": "workspace:*",
     "@senly/redis": "workspace:*",
     "bullmq": "^6.7.0",
     "ioredis": "^6.0.0",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "viem": "2.58.15"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

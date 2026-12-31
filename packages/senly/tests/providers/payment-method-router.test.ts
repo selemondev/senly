@@ -10,7 +10,10 @@ import type {
 	ProviderNetwork,
 	ProviderNetworkBase,
 } from "@/core/payments/contract";
-import { refuseAmountOffStep } from "@/core/payments/money-scale";
+import {
+	refuseAmountOffStep,
+	refuseUnchargeableAmount,
+} from "@/core/payments/money-scale";
 import type {
 	PaymentMethodRouter,
 	PaymentSelection,
@@ -76,7 +79,7 @@ const callback = (path: string): InboundRoute => ({
 	method: "POST",
 	path,
 	network: "mpesa",
-	handle: async () => ({ kind: "ignored", reason: "duplicate" }),
+	handle: async () => ({ type: "ignored", reason: "duplicate" }),
 });
 
 const unusedPort = (): never => {
@@ -350,6 +353,29 @@ describe("payment-method router", () => {
 		);
 	}
 
+	test("a configured phone network routes and stores local and international spellings as the same payer", async () => {
+		const registry = await createDarajaRegistry();
+		try {
+			const router = registry.router();
+			const route = (phone: string) =>
+				router.route(select("mobile_money", "mpesa", null, phone), {
+					currency: "KES",
+					testClock: false,
+				});
+			for (const value of ["0708374149", "254708374149", "+254708374149"]) {
+				expect(route(value).payer).toBe("+254708374149");
+				expect(router.storedPayer("mpesa", { type: "phone", value })).toBe(
+					"+254708374149",
+				);
+			}
+			expect(() => route("123")).toThrow(
+				expect.objectContaining({ errorCode: "PAYMENT_PAYER_INVALID" }),
+			);
+		} finally {
+			registry.shutdown();
+		}
+	});
+
 	test("route reads no clock and returns the same route for the same selection", () => {
 		const router = registries[4]();
 		const now = vi.spyOn(Date, "now");
@@ -428,9 +454,9 @@ describe("payment-method router", () => {
 		expect(router.byNetwork("airtel")).toBeNull();
 	});
 
-	test("options for a KES scope with M-PESA active equals today's list, and a currency with no asset adds none", () => {
+	test("options for a KES scope with M-PESA active equals today's list, and a currency with no asset adds none", async () => {
 		expect(
-			createDarajaRegistry().router().options({
+			(await createDarajaRegistry()).router().options({
 				currency: "KES",
 				alternateCurrencies: [],
 				testClock: false,
@@ -438,7 +464,7 @@ describe("payment-method router", () => {
 		).toEqual([
 			{
 				type: "mobile_money",
-				provider: "DARAJA",
+				provider: "daraja",
 				network: "mpesa",
 				name: "M-PESA",
 				asset: "KES",
@@ -471,6 +497,25 @@ describe("payment-method router", () => {
 	test("amountRules returns the finest step of the currency's assets and no other field", () => {
 		expect(registries[1]().amountRules("KES")).toEqual({ step: 100 });
 		expect(registries[4]().amountRules("KES")).toEqual({ step: 1 });
+	});
+
+	test("advertises only exact minor-unit steps when the provider uses finer units", () => {
+		const finer = asset("KWD", { decimals: 4, step: 6n, min: 6n, max: null });
+		const router = routerOf(
+			adapter("example", [network("example", "PUSH_PROMPT", [finer])]),
+		);
+		expect(router.amountRules("KWD")).toEqual({ step: 3 });
+		expect(router.amountRulesForProvider("example", "KWD")).toEqual({
+			step: 3,
+			min: 1,
+			max: null,
+		});
+		expect(() => refuseUnchargeableAmount(1, finer)).toThrow(
+			expect.objectContaining({
+				context: { param: "amount", amount: 1, step: 3, minimum: 1 },
+			}),
+		);
+		expect(() => refuseUnchargeableAmount(3, finer)).not.toThrow();
 	});
 
 	test("amountRulesForProvider keeps each provider's own step, min and max alongside finer assets", () => {
@@ -642,4 +687,94 @@ describe("resolveConfirm", () => {
 		);
 		expect(reader.listPaymentAttemptsForIntent).toHaveBeenCalledTimes(1);
 	});
+});
+
+describe("clock provider isolation", () => {
+	const clock = { testClock: true };
+	const quote = { currency: "KES", alternateCurrencies: [], ...clock };
+	const selection = select("stablecoin", "base", "ckes-base", null);
+	test("clock selection, routes and callbacks do not fall back to active or retired adapters", () => {
+		const registry = new ProviderRegistry()
+			.register(base)
+			.register(mpesa)
+			.registerRetired(
+				adapter(
+					"old",
+					[network("mpesa", "PUSH_PROMPT", [asset("KES")])],
+					[callback("/old")],
+				),
+			);
+		const router = registry.router();
+		expect(router.options(quote)).toEqual([]);
+		expect(() => router.route(selection, quote)).toThrow(
+			expect.objectContaining({ errorCode: "PAYMENT_METHOD_INACTIVE" }),
+		);
+		expect(router.byNetwork("base", clock)).toBeNull();
+		for (const path of ["/mpesa/callback", "/old"]) {
+			expect(router.byInboundPath("POST", path, clock)).toBeNull();
+			expect(router.byInboundPath("POST", path)).not.toBeNull();
+		}
+		expect(
+			router.route(selection, { currency: "KES", testClock: false }).adapter,
+		).toBe(base);
+	});
+	test("the same chain and registration have separate accounts, methods and limits on a clock", () => {
+		const simulated = adapter(base.id, [
+			{
+				...network("base", "PAYER_TRANSFER", [
+					asset("KES", { id: "ckes-base", step: 100n, min: 100n }),
+				]),
+				accounts: ["simulation"],
+			},
+		]);
+		const registry = new ProviderRegistry()
+			.register(base)
+			.registerTwin(simulated);
+		const router = registry.router();
+		expect(registry.adapter(base.id, "clock_1")).toBe(simulated);
+		expect(registry.networkAccount(base.id, "base", "clock_1")).toBe(
+			"simulation",
+		);
+		expect(router.byNetwork("base", clock)?.adapter).toBe(simulated);
+		expect(router.options(quote)).toHaveLength(1);
+		const chosen = router.route(selection, quote);
+		expect(chosen.adapter).toBe(simulated);
+		expect(chosen.simulated).toBe(true);
+		expect(chosen.network.accounts).toEqual(["simulation"]);
+		expect(chosen.asset.step).toBe(100n);
+		expect(router.amountRulesForProvider(base.id, "KES", clock)?.step).toBe(
+			100,
+		);
+		expect(router.amountRulesForProvider(base.id, "KES")?.step).toBe(1);
+		expect(router.options({ ...quote, testClock: false })).toHaveLength(2);
+		expect(router.byStream(base.id, "base")).toBe(base);
+		expect(router.byNetwork("base")?.adapter).toBe(base);
+		expect(registry.adapter(base.id)).toBe(base);
+		expect(
+			router.route(selection, { ...quote, testClock: false }).simulated,
+		).toBe(false);
+	});
+});
+
+test("a clock's payment limits do not change the merchant's payable amounts", () => {
+	const twin = adapter("mpesa-co", [
+		network("mpesa", "PUSH_PROMPT", [asset("KES", { step: 1n, min: 1n })]),
+	]);
+	const router = new ProviderRegistry()
+		.register(mpesa)
+		.registerTwin(twin)
+		.router();
+	expect(router.amountRules("KES")).toEqual({ step: 100 });
+	expect(router.amountRules("KES", { testClock: true })).toEqual({ step: 1 });
+	expect(router.amountRulesForProvider(mpesa.id, "KES")?.step).toBe(100);
+	expect(
+		router.amountRulesForProvider(mpesa.id, "KES", { testClock: true })?.step,
+	).toBe(1);
+});
+test("two clock providers cannot silently compete for one network", () => {
+	const registry = new ProviderRegistry().registerTwin(mpesa);
+	const duplicate = adapter("another", mpesa.describe().networks);
+	expect(() => registry.registerTwin(duplicate)).toThrow(
+		expect.objectContaining({ code: "NETWORK_ID_DUPLICATE" }),
+	);
 });

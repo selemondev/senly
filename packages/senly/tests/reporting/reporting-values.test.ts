@@ -204,3 +204,12 @@ describe("reporting value validation", () => {
 		);
 	});
 });
+
+it("uses the pinned currency table for merchant reporting values", () => {
+	expect(parseReportingValue(validInput({ currency: "XAD" })).currency).toBe(
+		"XAD",
+	);
+	expectValidationError(() =>
+		parseReportingValue(validInput({ currency: "CNH" })),
+	);
+});

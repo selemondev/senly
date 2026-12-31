@@ -9,8 +9,13 @@ import { describe, expect, it } from "vitest";
 
 import { init } from "@/core/context/init";
 import { withBullmqImporter } from "@/core/queue/bullmq";
+import type { SenlyOptions } from "@/core/types/init";
 import type { StorageAdapter } from "@/core/types/storage";
+import { partialFake } from "@/test-support/partial-fake";
 
+const options = partialFake<SenlyOptions>({
+	redis: { getRawClient: () => null },
+});
 const NO_ENVIRONMENT = Object.freeze(Object.create(null));
 
 describe("init without optional packages", () => {
@@ -31,8 +36,7 @@ describe("init without optional packages", () => {
 			let caught: Error | null = null;
 			try {
 				await withBullmqImporter(isolated.load, () =>
-					// SAFETY: init fails in loadBullmq before reading options.
-					init({} as never, NO_ENVIRONMENT),
+					init(options, NO_ENVIRONMENT),
 				);
 			} catch (error) {
 				if (error instanceof Error) caught = error;
@@ -68,8 +72,7 @@ describe("init without optional packages", () => {
 			},
 		};
 
-		// SAFETY: init rejects in storage.preload before reading other options.
-		await expect(init({ storage } as never, NO_ENVIRONMENT)).rejects.toBe(
+		await expect(init({ ...options, storage }, NO_ENVIRONMENT)).rejects.toBe(
 			failure,
 		);
 	});

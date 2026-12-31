@@ -2,6 +2,7 @@ import { setDefaultTimeout } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
+import { createEvmTwin, findEvmNetworkById } from "@senly/provider/stablecoins";
 import {
 	CollectionMethod,
 	Currency,
@@ -32,10 +33,6 @@ import { paymentCapturedPosting, postLedgerGroup } from "@/core/ledger";
 import type { PaymentProviderAdapter } from "@/core/payments/contract";
 import { ledgerNetwork } from "@/core/payments/ledger-network";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
-import {
-	createEvmTwin,
-	findEvmNetworkById,
-} from "@/core/providers/stablecoins";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
@@ -154,7 +151,10 @@ describe.skipIf(skip !== null)(
 			await kit.reset();
 		});
 
-		const seedPaidUsdcIntent = async (amount: number) => {
+		const seedPaidUsdcIntent = async (
+			amount: number,
+			flow: "PAYER_TRANSFER" | "UNSOLICITED" = "PAYER_TRANSFER",
+		) => {
 			const usdc = findEvmNetworkById("base")?.assets[0];
 			if (usdc === undefined) throw new Error("the registry has no Base USDC");
 			const customer = await kit.internalAdapter.createCustomer({
@@ -172,7 +172,7 @@ describe.skipIf(skip !== null)(
 				provider: "EVM",
 				network: "base",
 				account: PAYER,
-				flow: "PAYER_TRANSFER",
+				flow,
 				amount,
 				currency: Currency.USD,
 				asset_id: usdc.id,
@@ -329,18 +329,28 @@ describe.skipIf(skip !== null)(
 		});
 
 		test.each([
-			["an unregistered chain adapter", () => new ProviderRegistry()],
 			[
+				"PAYER_TRANSFER",
+				"an unregistered chain adapter",
+				() => new ProviderRegistry(),
+			],
+			[
+				"UNSOLICITED",
+				"an unregistered chain adapter",
+				() => new ProviderRegistry(),
+			],
+			[
+				"PAYER_TRANSFER",
 				"a chain adapter that does not record refunds",
 				() =>
 					new ProviderRegistry().register(
 						withoutRecordedRefunds(createEvmTwin()),
 					),
 			],
-		])(
-			"refuses a reversal of a chain-paid intent with PAYMENT_CAPABILITY_UNSUPPORTED for %s",
-			async (_label, registry) => {
-				const { intent, receipt } = await seedPaidUsdcIntent(775);
+		] as const)(
+			"refuses a reversal of a %s payment with PAYMENT_CAPABILITY_UNSUPPORTED for %s",
+			async (flow, _label, registry) => {
+				const { intent, receipt } = await seedPaidUsdcIntent(775, flow);
 				await flagMissing(receipt.id);
 
 				const refused = await reverse(

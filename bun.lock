@@ -178,10 +178,12 @@
       "dependencies": {
         "@senly/billing-core": "workspace:*",
         "@senly/core": "workspace:*",
+        "@senly/provider": "workspace:*",
         "@senly/redis": "workspace:*",
         "bullmq": "^6.7.0",
         "ioredis": "^6.0.0",
         "pg": "^8.23.1",
+        "viem": "2.58.15",
       },
       "devDependencies": {
         "@types/node": "^26.6.6",
@@ -229,6 +231,7 @@
       "dependencies": {
         "@senly/shared": "workspace:*",
         "xstate": "^5.33.3",
+        "zod": "^4.6.7",
       },
       "devDependencies": {
         "@solana-mobile/wallet-standard-mobile": "0.7.1",
@@ -263,14 +266,16 @@
     },
     "packages/cli": {
       "name": "@senly/cli",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "bin": {
         "senly": "./dist/cli.js",
       },
       "dependencies": {
         "@clack/prompts": "^1.8.1",
+        "@noble/hashes": "^2.4.0",
         "@senly/core": "workspace:*",
         "@senly/machines": "workspace:*",
+        "@senly/provider": "workspace:*",
         "@senly/schema": "workspace:*",
         "@senly/shared": "workspace:*",
         "@senly/telemetry": "workspace:*",
@@ -279,7 +284,9 @@
         "@solana/kit": "^8.6.0",
         "cross-spawn": "^7.1.2",
         "jiti": "^2.7.0",
+        "jose": "^6.2.12",
         "jsonc-parser": "^3.3.1",
+        "zod": "^4.6.7",
       },
       "devDependencies": {
         "@dotenvx/dotenvx": "^2.38.0",
@@ -297,7 +304,7 @@
     },
     "packages/email": {
       "name": "@senly/email",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "devDependencies": {
         "@aws-sdk/client-sesv2": "^3.1162.0",
         "@sendgrid/mail": "^8.1.6",
@@ -342,7 +349,7 @@
     },
     "packages/ingestion": {
       "name": "@senly/ingestion",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "devDependencies": {
         "@anthropic-ai/sdk": "^1.17.0",
         "@aws-sdk/client-s3": "^3.1162.0",
@@ -365,7 +372,7 @@
     },
     "packages/logger": {
       "name": "@senly/logger",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "dependencies": {
         "@senly/std-env": "workspace:*",
         "evlog": "^2.35.1",
@@ -390,13 +397,14 @@
     },
     "packages/mcp": {
       "name": "@senly/mcp",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "bin": {
         "senly-mcp": "./dist/cli.js",
       },
       "dependencies": {
         "@modelcontextprotocol/sdk": "^1.27.1",
         "@senly/errors": "workspace:*",
+        "@senly/provider": "workspace:*",
         "zod": "^4.6.7",
       },
       "devDependencies": {
@@ -406,7 +414,7 @@
     },
     "packages/nuxt": {
       "name": "@senly/nuxt",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "dependencies": {
         "@nuxt/kit": "^4.7.1",
         "@senly/core": "workspace:*",
@@ -422,6 +430,7 @@
       "devDependencies": {
         "@nuxt/module-builder": "^1.0.4",
         "@nuxt/schema": "^4.7.1",
+        "@senly/provider": "workspace:*",
         "@types/pg": "^8.23.1",
         "nitro": "3.0.261221-rc",
         "nitropack": "^2.14.0",
@@ -436,9 +445,42 @@
         "nuxt": "^4.7.0",
       },
     },
+    "packages/provider": {
+      "name": "@senly/provider",
+      "version": "0.3.0",
+      "dependencies": {
+        "@senly/errors": "workspace:*",
+        "@senly/logger": "workspace:*",
+        "@senly/shared": "workspace:*",
+        "@senly/std-env": "workspace:*",
+        "better-call": "1.4.5",
+        "xstate": "^5.33.3",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@solana-program/token": "0.18.0",
+        "@solana/kit": "8.6.0",
+        "@types/bun": "^1.5.0",
+        "stripe": "23.4.0",
+        "typescript": "7.0.2",
+        "viem": "2.58.15",
+      },
+      "peerDependencies": {
+        "@solana-program/token": "^0.18.0",
+        "@solana/kit": "^8.6.0",
+        "stripe": "^23.4.0",
+        "viem": "^2.58.10",
+      },
+      "optionalPeers": [
+        "@solana-program/token",
+        "@solana/kit",
+        "stripe",
+        "viem",
+      ],
+    },
     "packages/react": {
       "name": "@senly/react",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "dependencies": {
         "@base-ui/react": "^1.9.0",
         "@fontsource-variable/inter": "^5.3.0",
@@ -481,7 +523,7 @@
     },
     "packages/redis": {
       "name": "@senly/redis",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "devDependencies": {
         "@types/bun": "^1.5.0",
         "typescript": "7.0.2",
@@ -489,7 +531,7 @@
     },
     "packages/sandbox": {
       "name": "@senly/sandbox",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "bin": {
         "senly-sandbox": "./dist/bin.js",
       },
@@ -503,7 +545,7 @@
     },
     "packages/schema": {
       "name": "@senly/schema",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "devDependencies": {
         "@electric-sql/pglite": "^0.5.15",
         "@types/bun": "^1.5.0",
@@ -516,13 +558,14 @@
     },
     "packages/senly": {
       "name": "@senly/core",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "dependencies": {
         "@better-fetch/fetch": "^1.3.3",
         "@senly/email": "workspace:*",
         "@senly/errors": "workspace:*",
         "@senly/logger": "workspace:*",
         "@senly/machines": "workspace:*",
+        "@senly/provider": "workspace:*",
         "@senly/redis": "workspace:*",
         "@senly/schema": "workspace:*",
         "@senly/shared": "workspace:*",
@@ -568,25 +611,19 @@
         "@aws-sdk/client-s3": "^3.1162.0",
         "@aws-sdk/s3-request-presigner": "^3.1162.0",
         "@opentelemetry/api": "^1.9.0",
-        "@solana-program/token": "^0.18.0",
-        "@solana/kit": "^8.6.0",
         "bullmq": "^6.7.0",
         "ioredis": "^6.2.0",
         "mysql2": "^3.25.0",
         "pg": "^8.23.1",
-        "viem": "^2.58.10",
       },
       "optionalPeers": [
         "@aws-sdk/client-s3",
         "@aws-sdk/s3-request-presigner",
         "@opentelemetry/api",
-        "@solana-program/token",
-        "@solana/kit",
         "bullmq",
         "ioredis",
         "mysql2",
         "pg",
-        "viem",
       ],
     },
     "packages/shared": {
@@ -607,7 +644,7 @@
     },
     "packages/studio": {
       "name": "@senly/studio",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "bin": {
         "studio": "./dist/cli.js",
       },
@@ -632,6 +669,7 @@
         "@lezer/common": "^1.5.5",
         "@lezer/highlight": "^1.2.5",
         "@senly/billing-core": "workspace:*",
+        "@senly/provider": "workspace:*",
         "@senly/redis": "workspace:*",
         "@senly/ui": "workspace:*",
         "@tanstack/react-hotkeys": "^0.26.0",
@@ -708,7 +746,7 @@
     },
     "packages/svelte": {
       "name": "@senly/svelte",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "dependencies": {
         "@fontsource-variable/inter": "^5.3.0",
         "@internationalized/date": "^3.12.4",
@@ -772,7 +810,7 @@
     },
     "packages/ui": {
       "name": "@senly/ui",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "dependencies": {
         "@fontsource-variable/inter": "^5.3.0",
         "class-variance-authority": "^0.7.1",
@@ -854,7 +892,7 @@
     },
     "packages/vue": {
       "name": "@senly/vue",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "dependencies": {
         "@fontsource-variable/inter": "^5.3.0",
         "@senly/billing-core": "workspace:*",
@@ -901,7 +939,7 @@
     },
     "packages/webhooks": {
       "name": "@senly/webhooks",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "dependencies": {
         "@senly/errors": "workspace:*",
         "@senly/shared": "workspace:*",
@@ -1943,6 +1981,8 @@
     "@senly/mcp": ["@senly/mcp@workspace:packages/mcp"],
 
     "@senly/nuxt": ["@senly/nuxt@workspace:packages/nuxt"],
+
+    "@senly/provider": ["@senly/provider@workspace:packages/provider"],
 
     "@senly/react": ["@senly/react@workspace:packages/react"],
 
@@ -3874,7 +3914,7 @@
 
     "node-fetch-native": ["node-fetch-native@1.6.7", "", {}, "sha512-g9yhqoedzIUm0nTnTqAQvueMPVOuIY16bqgAJJC8XOOubYFNwz6IER9qs0Gq2Xd0+CecCKFjtdDTMA4u4xG06Q=="],
 
-    "node-forge": ["node-forge@1.4.5", "", {}, "sha512-z5BfO63F15VDXH2JaidFCClCyILPNIKoy1IewBTLXecAmQGNsSGbepQR+jOpam3QXvs94vj1VP6j6i4QtOojmA=="],
+    "node-forge": ["node-forge@1.6.0", "", {}, "sha512-MB+160A8MGJsG0/G+C7SGrCWEsgVwEjEREP5IVhzAQjXZjOkxAffAI3PkS7ZzWgwR3goxvSmh+AC7udl/1T0dA=="],
 
     "node-gyp-build": ["node-gyp-build@4.8.4", "", { "bin": { "node-gyp-build": "bin.js", "node-gyp-build-optional": "optional.js", "node-gyp-build-test": "build-test.js" } }, "sha512-LA4ZjwlnUblHVgq0oBF3Jl/6h/Nvs5fzBLwdEF4nuxnFdsfajde4WfxtJr3CaiH+F6ewcIB/q4jQ4UzPyid+CQ=="],
 
@@ -4427,6 +4467,8 @@
     "strip-json-comments": ["strip-json-comments@5.0.3", "", {}, "sha512-1tB5mhVo7U+ETBKNf92xT4hrQa3pm0MZ0PQvuDnWgAAGHDsfp4lPSpiS6psrSiet87wyGPh9ft6wmhOMQ0hDiw=="],
 
     "strip-literal": ["strip-literal@4.0.0", "", { "dependencies": { "js-tokens": "^10.0.0" } }, "sha512-PaqAvfUZKBwc/SLmNZtHmzK+v19Z4O4eS3cKPeGvbIv/U3pnyEq4Tuw3/4v/FwfM8VQaEawsyCcOQ0P+kpwWWw=="],
+
+    "stripe": ["stripe@23.4.0", "", { "peerDependencies": { "@types/node": ">=20" }, "optionalPeers": ["@types/node"] }, "sha512-9TCSxe0M1pQheiq1CwF0at7AOLZn3FWQma5KOk3k239jNZRMbknTsMeNPQO2xCxXEzDAoYn9LNznScfroZq91A=="],
 
     "strtok3": ["strtok3@10.8.0", "", { "dependencies": { "@tokenizer/token": "^0.3.0" } }, "sha512-e6bW3fD6V01DPmcbLfNtn0cjsiHvTKS/hivgbzqYMfHb/nLes4QQ0H5QBxlkPQayF4xv08AvlSgptGwN86Eemw=="],
 

@@ -15,6 +15,7 @@ import type {
 	CustomerResponse,
 	EventResponse,
 } from "@/core/schemas";
+import { parsePublishedCurrency } from "@/core/schemas/versions/2026-12-27/api/published-currency";
 import { assertTestClocksEnabled } from "@/core/test-clocks/limits";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
@@ -131,7 +132,7 @@ export const createCheckoutSessionRecord = async (
 					success_url: input.success_url,
 					cancel_url: input.cancel_url,
 					line_items: input.line_items,
-					currency: input.currency,
+					currency: parsePublishedCurrency(input.currency),
 					payment_method_id: input.payment_method_id,
 					metadata: input.metadata,
 					checkout: input.checkout,

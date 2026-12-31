@@ -64,6 +64,7 @@ import type { Handshake } from "../lib/connector";
 import { createDomainClient } from "../lib/domain-client";
 import { explainDomainError, toastDomainError } from "../lib/domain-errors";
 import { useJobsAvailable } from "../lib/jobs-queries";
+import { usesCloudflareAccess, signOut } from "../lib/pairing";
 import { RAIL_OPEN_KEY, usePersistedFlag } from "../lib/persisted-flag";
 import { useHandshake, useTestClocksEnabled } from "../lib/queries";
 import { useTheme } from "../lib/theme";
@@ -92,6 +93,7 @@ import {
 	routableNavItems,
 } from "./nav";
 import type { NavGroup, NavIconHandle, NavItem } from "./nav";
+import { PaymentProvidersDialog } from "./payment-providers";
 import { PersonalizationDialog } from "./personalization";
 import { ReportIssueDialog } from "./report-issue";
 import { useSession } from "./session";
@@ -385,6 +387,7 @@ const SettingsMenu = ({
 	gearRef,
 	handshake,
 	status,
+	onOpenProviders,
 	onOpenPersonalization,
 	onOpenReport,
 	onCheckConnection,
@@ -392,6 +395,7 @@ const SettingsMenu = ({
 }: {
 	handshake: Handshake;
 	status: ConnectionCheck | null;
+	onOpenProviders: () => void;
 	onOpenPersonalization: () => void;
 	onOpenReport: () => void;
 	onCheckConnection: () => Promise<Error | null>;
@@ -420,6 +424,14 @@ const SettingsMenu = ({
 					onOpen={() => {
 						setOpen(false);
 						onOpenPersonalization();
+					}}
+				/>
+				<SettingLinkRow
+					label="Payment providers"
+					description="Activation, channels and payout limits"
+					onOpen={() => {
+						setOpen(false);
+						onOpenProviders();
 					}}
 				/>
 				<SettingLinkRow
@@ -462,18 +474,23 @@ const SettingsMenu = ({
 							}
 						/>
 						<SettingRow
-							label="Pairing"
-							description="Disconnects Studio from this connector"
+							label={usesCloudflareAccess() ? "Cloudflare Access" : "Pairing"}
+							description={
+								usesCloudflareAccess()
+									? "Ends this Studio session"
+									: "Disconnects Studio from this connector"
+							}
 							control={
 								<Button
 									variant="outline"
 									size="xs"
 									onClick={() => {
 										setOpen(false);
-										onUnpair();
+										if (usesCloudflareAccess()) signOut();
+										else onUnpair();
 									}}
 								>
-									Forget pairing
+									{usesCloudflareAccess() ? "Sign out" : "Forget pairing"}
 								</Button>
 							}
 						/>
@@ -509,6 +526,7 @@ const ConnectedShell = ({
 	);
 	const jobsOn = useJobsAvailable() !== false;
 	const [paletteOpen, setPaletteOpen] = useState(false);
+	const [providersOpen, setProvidersOpen] = useState(false);
 	const [personalizationOpen, setPersonalizationOpen] = useState(false);
 	const [reportOpen, setReportOpen] = useState(false);
 	const [confirmingUnpair, setConfirmingUnpair] = useState(false);
@@ -569,10 +587,12 @@ const ConnectedShell = ({
 	}, [location.pathname]);
 
 	const referenceHref =
-		SAME_ORIGIN_REFERENCE_URL ??
-		(import.meta.env.DEV
-			? `${session.client.target}/reference/#token=${session.pairing.token}&port=${session.pairing.port}`
-			: `${window.location.origin}/reference/#token=${session.pairing.token}&port=${session.pairing.port}`);
+		session.pairing.port === null
+			? "/reference/"
+			: (SAME_ORIGIN_REFERENCE_URL ??
+				(import.meta.env.DEV
+					? `${session.client.target}/reference/#token=${session.pairing.token}&port=${session.pairing.port}`
+					: `${window.location.origin}/reference/#token=${session.pairing.token}&port=${session.pairing.port}`));
 
 	const requestUnpair = useCallback(() => {
 		const focused = document.activeElement;
@@ -628,10 +648,10 @@ const ConnectedShell = ({
 				},
 				{
 					id: "connector.unpair",
-					label: "Forget pairing…",
+					label: usesCloudflareAccess() ? "Sign out" : "Forget pairing…",
 					group: "Studio",
 					keywords: ["token", "re-pair", "sign out"],
-					run: requestUnpair,
+					run: usesCloudflareAccess() ? signOut : requestUnpair,
 				},
 			);
 		}
@@ -797,6 +817,11 @@ const ConnectedShell = ({
 						setDrawerOpen(false);
 						setPersonalizationOpen(true);
 					}}
+					onOpenProviders={() => {
+						if (compact) drawerExit.current = "dialog";
+						setDrawerOpen(false);
+						setProvidersOpen(true);
+					}}
 					onOpenReport={() => {
 						if (compact) drawerExit.current = "dialog";
 						setDrawerOpen(false);
@@ -883,6 +908,11 @@ const ConnectedShell = ({
 				onOpenChange={setPersonalizationOpen}
 				preference={themePreference}
 				onSelectTheme={onSelectTheme}
+				finalFocus={compact ? triggerRef : gearRef}
+			/>
+			<PaymentProvidersDialog
+				open={providersOpen}
+				onOpenChange={setProvidersOpen}
 				finalFocus={compact ? triggerRef : gearRef}
 			/>
 			<ReportIssueDialog

@@ -67,3 +67,14 @@ body {
 	width: 100%;
 	min-width: 0;
 }
+
+.fixture-shell:not(:has(.fixture-nav)) {
+	min-height: 100svh;
+	padding-block: 16px;
+	display: grid;
+	align-items: center;
+}
+
+.fixture-shell:not(:has(.fixture-nav)) .fixture-stage > * {
+	margin-inline: auto;
+}

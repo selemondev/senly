@@ -175,7 +175,7 @@ export const deleteTestClockInTransaction = async (
 	writer: VoidInvoiceWriter,
 ): Promise<TestClockDeletion> => {
 	const { internalAdapter } = context;
-	const { findMany } = getAdapterOperations(context.adapter);
+	const { findMany, findAll } = getAdapterOperations(context.adapter);
 	const onClock = { field: "test_clock_id", value: stripPrefix(clock.id) };
 	const page = {
 		limit: PAGE,
@@ -212,7 +212,7 @@ export const deleteTestClockInTransaction = async (
 		});
 	}
 	const unansweredRefunds = new Map<string, string>();
-	for (const row of await findMany("refunds", [
+	for (const row of await findAll("refunds", [
 		onClock,
 		{ field: "status", value: RefundStatus.PROCESSING },
 	])) {
@@ -232,7 +232,7 @@ export const deleteTestClockInTransaction = async (
 		});
 	}
 	const unansweredPayouts = new Map<string, string>();
-	for (const row of await findMany("payouts", [
+	for (const row of await findAll("payouts", [
 		onClock,
 		{ field: "status", value: PayoutStatus.PROCESSING },
 	])) {

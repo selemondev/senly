@@ -278,7 +278,7 @@ describe("test clock errors", () => {
 			"TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK",
 			400,
 			{ test_clock_id: "clock_1", account: "ACC-1", customer_id: "cus_2" },
-			"This paybill account belongs to a customer outside this clock. Use an account on this clock, or an unknown account to test unmatched payments.",
+			"This payment account belongs to a customer outside this clock. Use an account on this clock, or an unknown account to test unmatched payments.",
 		],
 		[
 			"TestClockAdvanceFailedError",

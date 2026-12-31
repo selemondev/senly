@@ -87,19 +87,19 @@ describe.skipIf(skip !== null)(
 					: null;
 			};
 			const pushed = await app.waitFor(intentOf, (intent) =>
-				Boolean(intent?.latest_attempt),
+				Boolean(
+					intent?.latest_attempt && intent.latest_attempt.status !== "STARTED",
+				),
 			);
 			expect(pushed?.test_clock_id).toBe(clock.id);
-			expect(pushed?.status).not.toBe(PaymentIntentStatus.FAILED);
+			expect(pushed?.status).toBe(PaymentIntentStatus.PROCESSING);
+			expect(pushed?.latest_attempt?.status).toBe("PENDING");
 
 			await app.advance(clock.id, new Date(START.getTime() + 4 * MINUTE_MS));
 			expect((await intentOf())?.status).toBe(pushed?.status);
 			expect(await app.events(EventsEnum.PAYMENT_INTENT_FAILED)).toEqual([]);
 
-			await app.advance(
-				clock.id,
-				new Date(START.getTime() + 5 * MINUTE_MS + 1_000),
-			);
+			await app.advance(clock.id, new Date(START.getTime() + 5 * MINUTE_MS));
 			const failed = await intentOf();
 			expect(failed).toMatchObject({
 				id: pushed?.id,
@@ -126,6 +126,7 @@ describe.skipIf(skip !== null)(
 					},
 				},
 			});
+			await app.advance(clock.id, new Date(START.getTime() + 10 * MINUTE_MS));
 			const failedEvents = await app.events(EventsEnum.PAYMENT_INTENT_FAILED);
 			expect(failedEvents[0]?.data.error).toEqual(
 				failed?.latest_attempt?.last_error,

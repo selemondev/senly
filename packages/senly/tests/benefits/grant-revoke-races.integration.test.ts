@@ -8,7 +8,6 @@ import {
 	PaymentIntentStatus,
 	Price,
 	Product,
-	RefundStatus,
 	SubscriptionStatus,
 	UsageAggregation,
 } from "@senly/shared";
@@ -33,7 +32,6 @@ import { stripPrefix } from "@/core/db/utils";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
 import { handleBenefitFulfillmentSweep } from "@/core/queue/workers/benefit-fulfillment";
-import { handleRefundResult } from "@/core/queue/workers/refunds";
 import {
 	meterCreateSchema,
 	priceCreateSchema,
@@ -42,7 +40,10 @@ import {
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import { KES_MPESA } from "@/test-support/ledger-network";
+import {
+	refundNetwork,
+	refundFixture,
+} from "@/test-support/configured-refunds";
 import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -52,18 +53,25 @@ import {
 
 const skip = integrationUnavailableReason();
 const AMOUNT = 10_000;
-const PROVIDER = "DARAJA";
+const PROVIDER = refundNetwork.provider;
 
 describe.skipIf(skip !== null)(
 	"benefit grant and revoke races (real PostgreSQL)",
 	() => {
 		let kit: TestDatabase;
+		let fixture: Awaited<ReturnType<typeof refundFixture>>;
 		let context: PaymentContext;
 		let seq = 0;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			fixture = await refundFixture();
+			kit = await createTestDatabase(
+				DEFAULT_VERSION,
+				() => fixture.paymentRegistry,
+			);
 			context = partialFake<PaymentContext>({
+				secret: fixture.secret,
+				paymentRegistry: fixture.paymentRegistry,
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -83,6 +91,7 @@ describe.skipIf(skip !== null)(
 		}, 120_000);
 
 		afterAll(async () => {
+			await fixture?.close();
 			await kit?.teardown();
 		});
 
@@ -116,7 +125,8 @@ describe.skipIf(skip !== null)(
 				await postLedgerGroup(
 					kit.adapter,
 					paymentCapturedPosting({
-						...KES_MPESA,
+						currency: Currency.KES,
+						network: refundNetwork,
 						amount: AMOUNT,
 						tax: 0,
 						sourceId: intent.id,
@@ -294,33 +304,12 @@ describe.skipIf(skip !== null)(
 			amount: number,
 		) => {
 			seq += 1;
-			const refund = await kit.internalAdapter.createRefund({
+			const refund = await fixture.send(context, {
 				payment_intent_id: paymentIntentId,
 				customer_id: customerId,
 				amount,
-				currency: Currency.KES,
-				provider: PROVIDER,
 			});
-			await kit.internalAdapter.updateRefundStatusIfCurrent(
-				refund.id,
-				[RefundStatus.PENDING],
-				{ status: RefundStatus.PROCESSING },
-			);
-			await handleRefundResult(
-				{
-					refund_id: refund.id,
-					provider: PROVIDER,
-					provider_account_id: "600000",
-					provider_event_id: `race-reversal-${Date.now()}-${seq}`,
-					provider_event_payload_hash: `race-hash-${seq}`,
-					result_code: 0,
-					result_description: "Reversal accepted",
-				},
-				context,
-				kit.internalAdapter,
-				kit.adapter,
-				DEFAULT_VERSION,
-			);
+			await fixture.check(context, refund.id);
 		};
 
 		test("a purchase grant replayed after a full refund grants nothing again", async () => {
@@ -381,37 +370,14 @@ describe.skipIf(skip !== null)(
 				benefitIds: [credits.id],
 				paymentIntentId: intent.id,
 			});
-			const refund = await kit.internalAdapter.createRefund({
+			const refund = await fixture.send(context, {
 				payment_intent_id: intent.id,
 				customer_id: customer.id,
 				amount: AMOUNT,
-				currency: Currency.KES,
-				provider: PROVIDER,
 			});
-			await kit.internalAdapter.updateRefundStatusIfCurrent(
-				refund.id,
-				[RefundStatus.PENDING],
-				{ status: RefundStatus.PROCESSING },
-			);
 
 			await Promise.allSettled(
-				Array.from({ length: 12 }, () =>
-					handleRefundResult(
-						{
-							refund_id: refund.id,
-							provider: PROVIDER,
-							provider_account_id: "600000",
-							provider_event_id: `credits-reversal-${refund.id}`,
-							provider_event_payload_hash: `credits-hash-${refund.id}`,
-							result_code: 0,
-							result_description: "Reversal accepted",
-						},
-						context,
-						kit.internalAdapter,
-						kit.adapter,
-						DEFAULT_VERSION,
-					),
-				),
+				Array.from({ length: 12 }, () => fixture.check(context, refund.id)),
 			);
 
 			expect(await spendableCredits(customer.id)).toBe(0);
@@ -828,34 +794,12 @@ describe.skipIf(skip !== null)(
 			intentId: string,
 			resultContext: PaymentContext = context,
 		) => {
-			const refund = await kit.internalAdapter.createRefund({
+			const refund = await fixture.send(context, {
 				payment_intent_id: intentId,
 				customer_id: customerId,
 				amount: AMOUNT,
-				currency: Currency.KES,
-				provider: PROVIDER,
 			});
-			await kit.internalAdapter.updateRefundStatusIfCurrent(
-				refund.id,
-				[RefundStatus.PENDING],
-				{ status: RefundStatus.PROCESSING },
-			);
-			return () =>
-				handleRefundResult(
-					{
-						refund_id: refund.id,
-						provider: PROVIDER,
-						provider_account_id: "600000",
-						provider_event_id: `retry-reversal-${refund.id}`,
-						provider_event_payload_hash: `retry-hash-${refund.id}`,
-						result_code: 0,
-						result_description: "Reversal accepted",
-					},
-					resultContext,
-					kit.internalAdapter,
-					kit.adapter,
-					DEFAULT_VERSION,
-				);
+			return () => fixture.check(resultContext, refund.id);
 		};
 
 		const grantPurchase = async () => {

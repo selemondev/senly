@@ -1,6 +1,6 @@
 {
   "name": "@senly/logger",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Structured runtime logging with enrichment, redaction, sampling, and event streams for Senly.",
   "keywords": [
     "logger",
@@ -30,6 +30,7 @@
     "src/enrichers.ts",
     "src/logger.ts",
     "src/redact.ts",
+    "src/redaction-keys.ts",
     "src/sampling.ts",
     "src/stream.ts",
     "README.md",
@@ -86,6 +87,15 @@
       "import": "./dist/redact.js",
       "default": "./dist/redact.js"
     },
+    "./redaction-keys": {
+      "dev-source": {
+        "types": "./src/redaction-keys.ts",
+        "default": "./dist/redaction-keys.js"
+      },
+      "types": "./dist/redaction-keys.d.ts",
+      "import": "./dist/redaction-keys.js",
+      "default": "./dist/redaction-keys.js"
+    },
     "./runtime": {
       "dev-source": {
         "types": "./src/logger.ts",
@@ -121,7 +131,7 @@
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
-    "build:js": "bun build ./src/drains.ts ./src/enrichers.ts ./src/fields.ts ./src/logger.ts ./src/redact.ts ./src/sampling.ts ./src/stream.ts --outdir ./dist --target node --define process.env.NODE_ENV=process.env.NODE_ENV --format esm --splitting --sourcemap=linked --packages external && bun -e 'const transpiler = new Bun.Transpiler({ loader: \"ts\", target: \"node\" }); const source = await Bun.file(\"./src/index.ts\").text(); await Bun.write(\"./dist/index.js\", transpiler.transformSync(source));'",
+    "build:js": "bun build ./src/drains.ts ./src/enrichers.ts ./src/fields.ts ./src/logger.ts ./src/redact.ts ./src/redaction-keys.ts ./src/sampling.ts ./src/stream.ts --outdir ./dist --target node --define process.env.NODE_ENV=process.env.NODE_ENV --format esm --splitting --sourcemap=linked --packages external && bun -e 'const transpiler = new Bun.Transpiler({ loader: \"ts\", target: \"node\" }); const source = await Bun.file(\"./src/index.ts\").text(); await Bun.write(\"./dist/index.js\", transpiler.transformSync(source));'",
     "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "lint": "oxlint .",
     "check:fast": "bun check --no-script --incremental --project tsconfig.json",

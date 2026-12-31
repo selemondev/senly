@@ -34,10 +34,9 @@ import { Textarea } from "@senly/ui/react/textarea";
 import { toast } from "@senly/ui/react/toast";
 import { useNavigate } from "@tanstack/react-router";
 import { Plus, Shuffle, X } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement, Ref } from "react";
 
-import { publishedCurrencySchema } from "../../../../src/lanes/domain/contract";
 import type {
 	DiscountDuration,
 	DiscountFull,
@@ -55,13 +54,14 @@ import { SheetError } from "../../components/sheet-error";
 import { useAddedRowFocus } from "../../components/use-added-row-focus";
 import { useWriteDialog } from "../../components/use-write-dialog";
 import { WriteForm } from "../../components/write-form";
+import { amountExample, INTEGER_MAX } from "../../lib/money-input";
 import { keepNumberText } from "../../lib/number-text";
 import {
 	useCreateDiscount,
 	useDeleteDiscount,
-	useProviderReport,
 	useUpdateDiscount,
 } from "../../lib/queries";
+import { useBillingCurrencies } from "../../lib/use-billing-currencies";
 import { useDomainClient } from "../customers/client";
 import {
 	ConfirmDeleteDialog,
@@ -71,7 +71,6 @@ import {
 import type { ForgetRowError } from "../customers/write";
 import { nextRowId } from "../customers/write-form";
 import { StepperField } from "../invoices/write";
-import { INTEGER_MAX } from "../prices/price-form";
 import {
 	createFormDirty,
 	deleteConfirmationTarget,
@@ -332,7 +331,7 @@ const CreateFields = ({
 }): ReactElement => {
 	const percentage = values.type === "PERCENTAGE";
 	const firstAmount = useAddedRowFocus(values.currencyOptions.length);
-	const available = publishedCurrencySchema.options.filter(
+	const available = currencies.filter(
 		(code) =>
 			code !== values.currency &&
 			!values.currencyOptions.some((row) => row.currency === code),
@@ -449,7 +448,7 @@ const CreateFields = ({
 						}
 						inputMode="decimal"
 						required
-						placeholder={percentage ? "20" : "0.00"}
+						placeholder={percentage ? "20" : amountExample(0, values.currency)}
 						value={values.value}
 						error={errors.value}
 						disabled={disabled}
@@ -527,7 +526,7 @@ const CreateFields = ({
 									label={`Amount off${suffix}`}
 									required
 									inputMode="decimal"
-									placeholder="0.00"
+									placeholder={amountExample(0, row.currency)}
 									value={row.amountOff}
 									error={rowErrors?.amountOff}
 									disabled={disabled}
@@ -796,12 +795,7 @@ export const DiscountCreateSheet = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const navigate = useNavigate();
-	const report = useProviderReport(client);
-	const currencies = useMemo(
-		() => [...(report.data?.currencies ?? [])].sort(),
-		[report.data],
-	);
-	const defaultCurrency = currencies[0] ?? "";
+	const { currencies, defaultCurrency } = useBillingCurrencies(client);
 	const create = useCreateDiscount(client, open ? "inline" : "toast");
 	const [values, setValues] = useState<DiscountFormValues>(() =>
 		emptyDiscountForm(defaultCurrency),
@@ -863,9 +857,7 @@ export const DiscountCreateSheet = ({
 					<div className="customer-sheet__body" ref={body}>
 						<CreateFields
 							values={effectiveValues}
-							currencies={
-								currencies.length ? currencies : publishedCurrencySchema.options
-							}
+							currencies={currencies}
 							errors={
 								codeRefusal === undefined
 									? errors

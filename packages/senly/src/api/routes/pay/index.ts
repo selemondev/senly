@@ -10,7 +10,6 @@ import {
 	AuditActor,
 	EventsEnum,
 	InvoiceStatus,
-	toKenyanPhoneNumber,
 } from "@senly/shared";
 import * as z from "zod";
 
@@ -46,15 +45,18 @@ import {
 import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
 import { filterBuyerPaymentOptions } from "@/core/payments/observe/network-availability";
 import { paymentLines } from "@/core/payments/payment-line";
+import { normalizePromptPhone } from "@/core/payments/phone";
+import { consumePhonePromptAllowance } from "@/core/payments/phone-prompt-limit";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
-import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
+import { storedPhone } from "@/core/payments/stored-phone";
+import { promptProvider } from "@/core/providers/catalog";
+import type { Catalog } from "@/core/providers/types";
 import { scheduleAttemptExpireJob } from "@/core/queue/queues/jobs";
 import type {
 	BuyerReportTransactionRequest,
 	InvoiceResponse,
 } from "@/core/schemas";
 import { buyerReportTransactionRequestSchema } from "@/core/schemas";
-import { PUBLISHED_PROVIDER } from "@/core/schemas/versions/2026-11-26/api/published-provider";
 import { payerHash } from "@/core/security/instance-key";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { RateLimiters } from "@/core/types/redis";
@@ -366,7 +368,7 @@ const renewalPhone = async (ctx: PayRouteContext, invoice: InvoiceResponse) => {
 		method.payer?.type !== "phone"
 	)
 		return null;
-	const phone = toKenyanPhoneNumber(method.payer.value);
+	const phone = normalizePromptPhone(method.payer.value, invoice.currency);
 	if (!phone) return null;
 	return {
 		id:
@@ -606,15 +608,23 @@ export const reportPaymentTransactionByToken = (rateLimiter: RateLimiters) =>
 		},
 	);
 
-const legacyPhoneInputSchema = z.string();
+const phoneInputSchema = z.string();
 
 const parseBuyerPaymentMethod = (
 	body: BuyerPayRequestBody | undefined,
+	currency: string,
+	catalog: Catalog,
+	testClockId: string | null,
 ): WirePaymentMethod => {
 	const explicit = parseExplicitBuyerPaymentMethod(body);
 	if (explicit !== null) return explicit;
-	const phone = requirePaymentPhoneNumber({ phone_number: body?.phone_number });
-	return { provider: PUBLISHED_PROVIDER, phone };
+	const phone = requirePaymentPhoneNumber(
+		{ phone_number: body?.phone_number },
+		currency,
+		catalog,
+		testClockId,
+	);
+	return { provider: promptProvider(currency, catalog, testClockId), phone };
 };
 
 export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
@@ -707,8 +717,13 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const paymentMethod = parseBuyerPaymentMethod(ctx.body);
 			const invoice = await requirePayableInvoiceByToken(ctx, ctx.params.token);
+			const paymentMethod = parseBuyerPaymentMethod(
+				ctx.body,
+				invoice.currency,
+				ctx.context.paymentRegistry.catalog,
+				invoice.test_clock_id,
+			);
 			const outcome = await runWithOptionalBuyerIdempotency(
 				ctx,
 				{
@@ -745,7 +760,7 @@ const normalizeStoredPhone = (
 	route: Awaited<ReturnType<typeof resolveConfirm>>,
 ): string | null =>
 	route.network.payer.type === "phone" && route.payer !== null
-		? (toKenyanPhoneNumber(route.payer) ?? route.payer)
+		? (storedPhone(route.payer) ?? route.payer)
 		: null;
 
 const routeNextActionType = (
@@ -766,10 +781,17 @@ export const startInvoiceTokenPayment = async (
 		audit?: { actor_id: string; metadata: Metadata };
 	},
 ) => {
-	const legacyPhone = legacyPhoneInputSchema.safeParse(paymentMethodInput);
-	// SAFETY: legacyPhoneInputSchema.safeParse handles every string input, leaving only WirePaymentMethod.
-	const paymentMethod: WirePaymentMethod = legacyPhone.success
-		? { provider: PUBLISHED_PROVIDER, phone: legacyPhone.data }
+	const phoneInput = phoneInputSchema.safeParse(paymentMethodInput);
+	// SAFETY: phoneInputSchema.safeParse handles every string input, leaving only WirePaymentMethod.
+	const paymentMethod: WirePaymentMethod = phoneInput.success
+		? {
+				provider: promptProvider(
+					invoice.currency,
+					ctx.context.paymentRegistry.catalog,
+					invoice.test_clock_id,
+				),
+				phone: phoneInput.data,
+			}
 		: (paymentMethodInput as WirePaymentMethod);
 
 	if (invoice.amount_due <= 0) {
@@ -1120,7 +1142,7 @@ export const startInvoiceTokenPayment = async (
 			{
 				beforeEnqueue: attempt.promptPhone
 					? () =>
-							consumeStkPromptAllowance(ctx.context, {
+							consumePhonePromptAllowance(ctx.context, {
 								paymentLinkId: invoice.id,
 								phoneNumber: attempt.promptPhone!,
 								testClockId: invoice.test_clock_id,

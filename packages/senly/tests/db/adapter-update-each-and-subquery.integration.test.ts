@@ -136,7 +136,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 
 			it("filters by an in or not_in subquery on another select", async () => {
 				const adapter = adapterOf();
-				const { findMany } = getAdapterOperations(adapter);
+				const { findAll } = getAdapterOperations(adapter);
 				const { tag, ids } = await seedCustomers(adapter);
 				const named = {
 					model: "customers" as const,
@@ -147,10 +147,10 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 					],
 				};
 
-				const inside = await findMany("customers", [
+				const inside = await findAll("customers", [
 					{ field: "id", value: named, operator: "in" },
 				]);
-				const outside = await findMany(
+				const outside = await findAll(
 					"customers",
 					[
 						{ field: "id", value: ids, operator: "in" },

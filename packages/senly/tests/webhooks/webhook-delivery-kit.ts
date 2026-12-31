@@ -19,7 +19,6 @@ import { enqueueWebhookDeliveriesForEvent } from "@/core/api/utils/dispatch-webh
 import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import type { JsonRecordValue } from "@/core/db/adapters/internal/adapter-types";
 import { stripPrefix } from "@/core/db/utils";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import * as webhookRequest from "@/core/queue/workers/webhook-request";
 import type { WorkerInstances } from "@/core/queue/workers/worker.config";
 import { createWorkers } from "@/core/queue/workers/worker.config";
@@ -29,13 +28,16 @@ import type {
 	InternalQueues,
 	PaymentCallbackJobData,
 } from "@/core/types/queues.interface";
-import { DEFAULT_VERSION } from "@/core/utils/version";
-import { createTestDarajaAdapter } from "@/test-support/daraja";
+import { type ApiVersion, DEFAULT_VERSION } from "@/core/utils/version";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import { isDockerAvailable } from "@/test-support/docker-container";
 import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import { INVOICE_PAID_DATA } from "@/test-support/event-data";
 import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
+
+export const { settleConfiguredPrompt: settleCallback, settlementRegistry } =
+	await createSettlementFixture();
 
 export interface ReceivedRequest {
 	path: string;
@@ -146,10 +148,13 @@ export const waitFor = async <T>(
 	}
 };
 
-export const workerContext = (database: TestDatabase): PaymentContext =>
+export const workerContext = (
+	database: TestDatabase,
+	version: ApiVersion = DEFAULT_VERSION,
+): PaymentContext =>
 	partialFake<PaymentContext>({
-		options: { version: DEFAULT_VERSION },
-		version: DEFAULT_VERSION,
+		options: { version },
+		version,
 		adapter: database.adapter,
 		internalAdapter: database.internalAdapter,
 		runtimeEvents: { emit: <T>(value: T) => value },
@@ -163,6 +168,7 @@ export const workerContext = (database: TestDatabase): PaymentContext =>
 	});
 
 export const startWorkers = async (options: {
+	apiVersion?: ApiVersion;
 	database: TestDatabase;
 	connection: ConnectionOptions;
 	prefix: string;
@@ -170,16 +176,16 @@ export const startWorkers = async (options: {
 	internalAdapter?: InternalAdapter;
 }): Promise<WorkerInstances> => {
 	const workers = createWorkers({
-		context: workerContext(options.database),
+		context: workerContext(options.database, options.apiVersion),
 		connection: options.connection,
 		prefix: options.prefix,
 		adapter: options.database.adapter,
 		internalAdapter:
 			options.internalAdapter ?? options.database.internalAdapter,
-		darajaAdapter: createTestDarajaAdapter({}),
+
 		breakers: createProviderCircuitBreakers(),
 		queues: options.queues,
-		apiVersion: DEFAULT_VERSION,
+		apiVersion: options.apiVersion ?? DEFAULT_VERSION,
 		webhookSecret: "test_webhook_secret",
 	});
 	await workers.webhook.waitUntilReady();
@@ -390,7 +396,7 @@ export const seedPayableInvoice = async (
 		currency: Currency.KES,
 		phone_number: customer.phone_number ?? "+254700000000",
 		customer_id: customer.id,
-		provider: "DARAJA",
+		provider: "daraja",
 		invoice_id: invoiceId,
 	});
 	const intentId = stripPrefix(intent.id);
@@ -406,7 +412,7 @@ export const seedPayableInvoice = async (
 		invoiceId,
 		intentId,
 		job: {
-			provider: "DARAJA",
+			provider: "daraja",
 			provider_account_id: "600000",
 			payment_intent_id: intentId,
 			provider_transaction_id: `ws_CO_${intentId}`,
@@ -429,19 +435,6 @@ export const callbackContext = (
 	tunnelURL: "",
 	internalQueues: queues,
 });
-
-export const settleCallback = (
-	database: TestDatabase,
-	context: PaymentContext,
-	job: PaymentCallbackJobData,
-) =>
-	handlePaymentCallbackDurable(
-		job,
-		context,
-		database.internalAdapter,
-		database.adapter,
-		DEFAULT_VERSION,
-	);
 
 export const invoiceRow = async (database: TestDatabase, invoiceId: string) => {
 	const { rows } = await database.pool.query<{

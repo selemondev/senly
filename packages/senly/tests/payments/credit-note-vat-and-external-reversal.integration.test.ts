@@ -7,22 +7,15 @@ import {
 	EventsEnum,
 	LedgerAccount,
 	LedgerDirection,
-	PaymentIntentStatus,
 	Price,
 	Product,
 	TaxBehavior,
-	Transaction,
-	TransactionStatus,
 } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { resolveCreditNoteAmounts } from "@/core/credit-notes/credit-note-amounts";
 import { createCreditNote } from "@/core/credit-notes/credit-notes";
-import {
-	BALANCE_FUNDING_INTENT_KIND,
-	creditBalance,
-	debitBalance,
-} from "@/core/customer-balance";
+import { debitBalance } from "@/core/customer-balance";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
@@ -137,6 +130,7 @@ describe.skipIf(unavailable !== null)(
 
 		it("caps CUSTOMER_BALANCE credit note VAT after a direct refund on a cash-VAT mixed taxable/exempt invoice so VAT_PAYABLE never goes negative", async () => {
 			const cashAdapter = createInternalAdapter(app.database.adapter, {
+				paymentRegistry: () => app.context.paymentRegistry,
 				vatBasis: "cash",
 			});
 			const { customer, phone } = await createCustomer();
@@ -248,7 +242,7 @@ describe.skipIf(unavailable !== null)(
 			);
 			for (let i = 0; i < 3; i += 1) {
 				await recordExternalReversal(
-					app.database.internalAdapter,
+					app.context.internalAdapter,
 					app.database.adapter,
 					{
 						paymentIntentId: pi.id,
@@ -344,65 +338,45 @@ describe.skipIf(unavailable !== null)(
 		});
 
 		it("flags spent balance-funding external reversal for operator review and emits REFUND_REVIEW_REQUIRED", async () => {
-			const { customer } = await createCustomer();
-			const topUp = await app.database.internalAdapter.createPaymentIntent({
-				amount: 10_000,
-				currency: Currency.KES,
-				customer_id: customer.id,
-				provider: "DARAJA",
-				metadata: { kind: BALANCE_FUNDING_INTENT_KIND },
+			const { clock, customer, phone } = await createCustomer();
+			const store = app.context.internalAdapter;
+			const owner = await store.findCustomerById(customer.id);
+			if (!owner?.account_reference)
+				throw new Error("The customer has no account reference.");
+			const transfer = await app.senly.testClocks.simulateTransfer({
+				id: clock.id,
+				network: "mpesa",
+				account: owner.account_reference,
+				amount: 10000,
+				payer: phone,
 			});
-			await app.database.internalAdapter.updatePaymentIntentStatusIfCurrent(
-				topUp.id,
-				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
-				{
-					status: PaymentIntentStatus.SUCCEEDED,
-					provider_transaction_id: `TOPUP_${seq}`,
-					completed_at: new Date("2030-05-01T00:00:00.000Z"),
-				},
+			expect(transfer).toMatchObject({ accepted: true, matched: false });
+			const receipt = await store.findPaymentReceiptByProviderTransactionId(
+				"mobile",
+				"mpesa",
+				transfer.trans_id,
 			);
-			await app.database.internalAdapter.createTransaction({
-				currency: Currency.KES,
-				customer_id: customer.id,
-				payment_intent_id: topUp.id,
-				amount: 10_000,
-				type: Transaction.PAYMENT,
-				status: TransactionStatus.COMPLETED,
-				provider: "DARAJA",
-				provider_reference: `TOPUP_REF_${seq}`,
-			});
-			await creditBalance(
-				app.database.internalAdapter,
-				app.database.adapter,
-				{
-					customerId: customer.id,
-					type: "PAYMENT_RECEIPT",
-					amount: 10_000,
-					currency: Currency.KES,
-					paymentIntentId: topUp.id,
-					fundedByProvider: { provider: "DARAJA", name: "mpesa:ke" },
-					idempotencyKey: `topup:${topUp.id}`,
-				},
-				writer,
-			);
+			if (!receipt?.payment_intent_id)
+				throw new Error("The payment has no funding intent.");
+			const intentId = receipt.payment_intent_id;
 			await debitBalance(
-				app.database.internalAdapter,
+				store,
 				app.database.adapter,
 				{
 					customerId: customer.id,
 					type: "ADJUSTMENT",
 					amount: 7_000,
 					currency: Currency.KES,
-					idempotencyKey: `spend:${topUp.id}`,
+					idempotencyKey: `spend:${intentId}`,
 				},
 				writer,
 			);
 
 			const reversal = await recordExternalReversal(
-				app.database.internalAdapter,
+				store,
 				app.database.adapter,
 				{
-					paymentIntentId: topUp.id,
+					paymentIntentId: intentId,
 					providerReference: `REV_BAL_${seq}`,
 				},
 				writer,
@@ -413,6 +387,8 @@ describe.skipIf(unavailable !== null)(
 			expect(reversal.events.map((event) => event.type)).toContain(
 				EventsEnum.REFUND_REVIEW_REQUIRED,
 			);
+			expect(await app.ledgerViolations()).toEqual([]);
+			expect(app.safaricomCalls()).toEqual([]);
 		});
 
 		it("serializes concurrent createCreditNote and recordExternalReversal on a 2-PI invoice without exceeding paid total", async () => {
@@ -450,7 +426,7 @@ describe.skipIf(unavailable !== null)(
 
 			const [cnResult, revResult] = await Promise.allSettled([
 				createCreditNote(
-					app.database.internalAdapter,
+					app.context.internalAdapter,
 					app.database.adapter,
 					{
 						invoice_id: finalized.id,
@@ -461,7 +437,7 @@ describe.skipIf(unavailable !== null)(
 					writer,
 				),
 				recordExternalReversal(
-					app.database.internalAdapter,
+					app.context.internalAdapter,
 					app.database.adapter,
 					{
 						paymentIntentId: pi2.id,
@@ -515,7 +491,7 @@ describe.skipIf(unavailable !== null)(
 			await post(`/invoices/${finalized.id}/void`, {});
 
 			const errCode = await recordExternalReversal(
-				app.database.internalAdapter,
+				app.context.internalAdapter,
 				app.database.adapter,
 				{
 					paymentIntentId: pi.id,

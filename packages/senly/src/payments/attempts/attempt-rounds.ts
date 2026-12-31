@@ -1,9 +1,10 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 import { ApiError } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
 import type { PaymentAttemptEvent } from "@senly/machines/payment_attempt/payment_attempt.machine";
-import { PaymentIntentStatus } from "@senly/shared";
+import { isAmountMatchKey } from "@senly/provider";
+import { currencyExponent, PaymentIntentStatus } from "@senly/shared";
 import * as z from "zod";
 
 import { runWithTransaction } from "@/core/context";
@@ -19,8 +20,8 @@ import type {
 	NextActionBody,
 	ProviderTiming,
 } from "@/core/payments/contract";
-import { isAmountMatchKey } from "@/core/payments/match-keys";
 import type { ProviderRegistry } from "@/core/payments/provider-registry";
+import { promptProvider, currentCatalog } from "@/core/providers/catalog";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type {
 	InternalAdapter,
@@ -34,6 +35,10 @@ import type { DBAdapter } from "@/core/types/db/adapter";
 import type { DbPaymentReceipt } from "@/core/types/db/schema/db";
 
 import {
+	closedChargeSchedule,
+	isConfiguredCharge,
+} from "./intent-provider-state";
+import {
 	allocateReservationOffset,
 	isReservationGroupCrowded,
 	summarizeGroupOffsets,
@@ -42,14 +47,16 @@ import { movePaymentAttempt } from "./status";
 import {
 	promptWindowMs,
 	stablecoinWindowConfig,
-	stkPromptTiming,
+	promptTiming,
 	transferWindowMs,
 } from "./windows";
 
 export type AttemptStores = {
 	adapter: DBAdapter;
 	internalAdapter: InternalAdapter;
-	paymentRegistry?: Pick<ProviderRegistry, "timing" | "router"> | undefined;
+	paymentRegistry?:
+		| Pick<ProviderRegistry, "timing" | "router" | "catalog">
+		| undefined;
 	promptTiming?:
 		| ((
 				provider: string,
@@ -62,10 +69,12 @@ export type AttemptStores = {
 };
 
 export type AttemptWriteStores = AttemptStores & {
-	paymentRegistry: Pick<ProviderRegistry, "timing" | "router"> | undefined;
+	paymentRegistry:
+		| Pick<ProviderRegistry, "timing" | "router" | "catalog">
+		| undefined;
 };
 
-export type StkAttemptIntent = {
+export type PromptAttemptIntent = {
 	id: string;
 	status: string;
 	amount: number;
@@ -129,15 +138,16 @@ const attemptRawSchema = z
 const rawOf = (attempt: Pick<PaymentAttemptRecord, "raw"> | undefined) =>
 	recordSchema.parse(attempt?.raw);
 
-export const stkAttemptReference = (
+export const promptAttemptReference = (
 	attempt: Pick<PaymentAttemptRecord, "provider_reference" | "raw">,
 ) =>
 	attempt.provider_reference ??
 	attemptRawSchema.parse(attempt.raw)[HELD_REFERENCE] ??
 	null;
 
-export const stkRoundOf = (attempt: Pick<PaymentAttemptRecord, "id" | "raw">) =>
-	attemptRawSchema.parse(attempt.raw).initiation_attempt ?? attempt.id;
+export const promptRoundOf = (
+	attempt: Pick<PaymentAttemptRecord, "id" | "raw">,
+) => attemptRawSchema.parse(attempt.raw).initiation_attempt ?? attempt.id;
 
 const keyRaw = (key: string | undefined): AttemptRaw =>
 	key === undefined ? {} : { initiation_attempt: key };
@@ -154,7 +164,7 @@ export type AttemptRoundReader = Pick<
 	| "findPaymentIntentLatestAttemptId"
 >;
 
-export type StkSendPhase =
+export type PromptSendPhase =
 	| "not_sent"
 	| "sent_without_prompt"
 	| "outcome_unknown"
@@ -189,7 +199,9 @@ export const readAttemptRound = async (
 };
 
 export const currentPromptRound = (round: AttemptRound) =>
-	round.latest?.flow === "PUSH_PROMPT" ? stkRoundOf(round.latest) : undefined;
+	round.latest?.flow === "PUSH_PROMPT"
+		? promptRoundOf(round.latest)
+		: undefined;
 
 const forKey = (
 	attempts: readonly PaymentAttemptRecord[],
@@ -199,24 +211,24 @@ const forKey = (
 		? undefined
 		: attempts.findLast(
 				(attempt) =>
-					attempt.flow === "PUSH_PROMPT" && stkRoundOf(attempt) === key,
+					attempt.flow === "PUSH_PROMPT" && promptRoundOf(attempt) === key,
 			);
 
-export const stkSendPhase = (
+export const promptSendPhase = (
 	round: AttemptRound,
 	key: string | undefined,
-): StkSendPhase => {
+): PromptSendPhase => {
 	const attempt =
 		key !== undefined && currentPromptRound(round) === key
 			? forKey(round.attempts, key)
 			: undefined;
 	if (!attempt) return "superseded";
-	if (stkAttemptReference(attempt) !== null) return "prompt_stored";
+	if (promptAttemptReference(attempt) !== null) return "prompt_stored";
 	if (attempt.status === "OUTCOME_UNKNOWN") return "outcome_unknown";
 	return attempt.sent_at === null ? "not_sent" : "sent_without_prompt";
 };
 
-export const currentStkAttempt = (round: AttemptRound) =>
+export const currentPromptAttempt = (round: AttemptRound) =>
 	forKey(round.attempts, currentPromptRound(round));
 
 export const hasPromptSendClaim = async (
@@ -224,22 +236,22 @@ export const hasPromptSendClaim = async (
 	intentId: string,
 ) => {
 	const round = await readAttemptRound(reader, intentId, { lock: true });
-	const phase = stkSendPhase(round, currentPromptRound(round));
+	const phase = promptSendPhase(round, currentPromptRound(round));
 	return phase !== "not_sent" && phase !== "superseded";
 };
 
-export const awaitsUnrecordedStkPrompt = (round: AttemptRound) => {
+export const awaitsUnrecordedPrompt = (round: AttemptRound) => {
 	const key = currentPromptRound(round);
 	const latest = forKey(round.attempts, key);
 	return (
 		latest !== undefined &&
-		stkAttemptReference(latest) === null &&
+		promptAttemptReference(latest) === null &&
 		round.attempts.some(
 			(attempt) =>
 				attempt.flow === "PUSH_PROMPT" &&
-				stkRoundOf(attempt) === key &&
+				promptRoundOf(attempt) === key &&
 				attempt.sent_at !== null &&
-				stkAttemptReference(attempt) === null,
+				promptAttemptReference(attempt) === null,
 		)
 	);
 };
@@ -253,7 +265,7 @@ export const isUnsentPaymentIntent = async (
 	if (
 		round.latest &&
 		isLivePaymentAttempt(round.latest) &&
-		stkAttemptReference(round.latest) !== null
+		promptAttemptReference(round.latest) !== null
 	) {
 		return false;
 	}
@@ -261,11 +273,11 @@ export const isUnsentPaymentIntent = async (
 		(attempt) =>
 			isLivePaymentAttempt(attempt) &&
 			attempt.flow === "PUSH_PROMPT" &&
-			(attempt.sent_at !== null || stkAttemptReference(attempt) !== null),
+			(attempt.sent_at !== null || promptAttemptReference(attempt) !== null),
 	);
 };
 
-export const stkNotBefore = (
+export const promptNotBefore = (
 	attempt: Pick<PaymentAttemptRecord, "raw"> | undefined,
 ) => {
 	const notBefore = Date.parse(
@@ -279,7 +291,7 @@ export const latestPromptAt = (
 	attempt: Pick<PaymentAttemptRecord, "raw" | "sent_at"> | undefined,
 ) =>
 	Math.max(
-		stkNotBefore(attempt)?.getTime() ?? 0,
+		promptNotBefore(attempt)?.getTime() ?? 0,
 		attempt?.sent_at?.getTime() ?? 0,
 		// Rounding updated_at up a second can space a prompt a second longer, never shorter.
 		((intent.updated_at ?? 0) + 1) * 1000,
@@ -290,7 +302,7 @@ const checkoutRequestSchema = z.object({
 });
 
 const resultFields = (
-	intent: Pick<StkAttemptIntent, "provider_metadata">,
+	intent: Pick<PromptAttemptIntent, "provider_metadata">,
 	explicit?: PaymentAttemptRecord["raw"],
 ) => {
 	const metadata = recordSchema.parse(explicit ?? intent.provider_metadata);
@@ -334,12 +346,12 @@ const closeLive = async (
 	stores: AttemptStores,
 	attempts: readonly PaymentAttemptRecord[],
 	event: PaymentAttemptEvent,
-	change: AttemptChange = {},
+	change?: (attempt: PaymentAttemptRecord) => AttemptChange,
 	except?: PaymentAttemptRecord,
 ) => {
 	for (const attempt of attempts) {
 		if (attempt.id !== except?.id && isLivePaymentAttempt(attempt)) {
-			await movePaymentAttempt(stores, attempt, event, change);
+			await movePaymentAttempt(stores, attempt, event, change?.(attempt));
 		}
 	}
 };
@@ -349,7 +361,7 @@ const naming = async (
 	intentId: string,
 	reference: string,
 	raw: AttemptRaw,
-	provider = "DARAJA",
+	provider: string,
 ): Promise<AttemptChange> => {
 	const holder =
 		await stores.internalAdapter.findPaymentAttemptByProviderReference(
@@ -362,11 +374,78 @@ const naming = async (
 		: { raw: { ...raw, [HELD_REFERENCE]: reference } };
 };
 
+const inactivePaymentMethod = z.object({
+	code: z.literal("payment_method_inactive"),
+});
+
+type AttemptFields = Partial<PaymentAttemptInsert> & {
+	status: PaymentAttemptStatus;
+};
+
+function intentPromptProvider(
+	stores: AttemptWriteStores,
+	intent: PromptAttemptIntent,
+) {
+	return (
+		intent.provider ??
+		promptProvider(
+			intent.currency,
+			stores.paymentRegistry?.catalog,
+			intent.test_clock_id ?? null,
+		)
+	);
+}
+
+function promptNetwork(
+	stores: AttemptWriteStores,
+	provider: string,
+	currency: string,
+	testClockId: string | null,
+	fields: AttemptFields,
+) {
+	const router = stores.paymentRegistry?.router();
+	const active = router
+		? router
+				.options({
+					currency,
+					alternateCurrencies: [],
+					testClock: testClockId !== null,
+				})
+				.filter(
+					(option) =>
+						option.provider === provider && option.flow === "PUSH_PROMPT",
+				)
+				.map((option) => option.network)
+		: [];
+	const refused =
+		fields.status === "FAILED" &&
+		inactivePaymentMethod.safeParse(fields.last_error).success;
+	const networks =
+		!router || (refused && active.length === 0)
+			? (stores.paymentRegistry?.catalog ?? currentCatalog())
+					.find((entry) => entry.adapterId === provider)
+					?.networks.filter(
+						(network) =>
+							network.flow === "PUSH_PROMPT" &&
+							network.assets.some((asset) => asset.unit === currency),
+					)
+					.map((network) => network.id)
+			: active;
+	const [selected, other] = new Set(networks);
+	if (!selected || other)
+		throw new ApiError(
+			"A phone payment requires one active network for this provider and currency.",
+			"PAYMENT_METHOD_INACTIVE",
+			409,
+		);
+	return selected;
+}
+
 const create = async (
 	stores: AttemptWriteStores,
-	intent: StkAttemptIntent,
+	intent: PromptAttemptIntent,
 	attempts: readonly PaymentAttemptRecord[],
-	fields: Partial<PaymentAttemptInsert> & { status: PaymentAttemptStatus },
+	fields: AttemptFields,
 	latest = true,
 	crowded = false,
 ) => {
@@ -375,12 +454,12 @@ const create = async (
 	const previous = latest
 		? null
 		: await stores.internalAdapter.findPaymentIntentLatestAttemptId(intentId);
-	const provider = fields.provider ?? intent.provider ?? "DARAJA";
+	const provider = fields.provider ?? intentPromptProvider(stores, intent);
 	const testClockId = intent.test_clock_id ?? null;
 	const timing =
 		stores.paymentRegistry?.timing(provider, testClockId) ??
 		stores.promptTiming?.(provider, testClockId) ??
-		stkPromptTiming();
+		promptTiming();
 	const transferNetwork =
 		flow === "PAYER_TRANSFER" && fields.network !== undefined
 			? stores.paymentRegistry
@@ -404,7 +483,9 @@ const create = async (
 							: undefined,
 					)
 				: null;
-	const network = fields.network ?? "mpesa";
+	const network =
+		fields.network ??
+		promptNetwork(stores, provider, intent.currency, testClockId, fields);
 	const givenPayer =
 		fields.payer_identifier !== undefined
 			? fields.payer_identifier
@@ -441,13 +522,13 @@ const create = async (
 					.byNetwork(network, { testClock: testClockId !== null })?.network
 					.accounts[0] ?? "",
 			flow,
-			reference: intentId,
+			reference: flow === "PUSH_PROMPT" ? randomUUID() : intentId,
 			payer_type: payerType,
 			amount: intent.amount,
 			currency: intent.currency,
 			asset_id: intent.currency,
 			asset_symbol: intent.currency,
-			asset_decimals: 2,
+			asset_decimals: currencyExponent(intent.currency),
 			asset_unit: intent.currency,
 			asset_amount: BigInt(intent.amount),
 			next_action: defaultNextAction,
@@ -468,7 +549,7 @@ const create = async (
 
 const liveForKey = async (
 	stores: AttemptWriteStores,
-	intent: StkAttemptIntent,
+	intent: PromptAttemptIntent,
 	attempts: readonly PaymentAttemptRecord[],
 	key: string | undefined,
 ) => {
@@ -529,9 +610,9 @@ export type PreparedAttemptData = {
 	exact_amount?: true | undefined;
 };
 
-export const openStkRound = (
+export const openPromptRound = (
 	stores: AttemptWriteStores,
-	intent: StkAttemptIntent,
+	intent: PromptAttemptIntent,
 	round: {
 		notBefore?: Date | undefined;
 		dunningAttempt: number | null;
@@ -629,7 +710,7 @@ export const openStkRound = (
 						offset: nextOffset,
 						entropy: randomBytes(16),
 					});
-					if (outcome.kind === "refused") {
+					if (outcome.type === "refused") {
 						throw new ApiError(
 							`Payment could not be prepared on ${owner.network.name}`,
 							outcome.code,
@@ -694,7 +775,7 @@ export const openStkRound = (
 		return created;
 	});
 
-export const claimStkSend = (
+export const claimPromptSend = (
 	stores: AttemptStores,
 	intentId: string,
 	key: string | undefined,
@@ -704,7 +785,7 @@ export const claimStkSend = (
 		const round = await readAttemptRound(stores.internalAdapter, intentId, {
 			lock: true,
 		});
-		const phase = stkSendPhase(round, key);
+		const phase = promptSendPhase(round, key);
 		const attempt = forKey(round.attempts, key);
 		if (phase !== "not_sent" || attempt?.status !== "STARTED") {
 			return { claimed: false as const, phase };
@@ -713,9 +794,9 @@ export const claimStkSend = (
 		return { claimed: true as const, phase: "sent_without_prompt" as const };
 	});
 
-export const recordStkAttemptPrompt = (
+export const recordSentPrompt = (
 	stores: AttemptWriteStores,
-	intent: StkAttemptIntent,
+	intent: PromptAttemptIntent,
 	key: string | undefined,
 	prompt: {
 		checkoutRequestId: string;
@@ -729,18 +810,25 @@ export const recordStkAttemptPrompt = (
 		const attempts = await lockAttempts(stores, intent.id);
 		if (
 			attempts.some(
-				(attempt) => stkAttemptReference(attempt) === prompt.checkoutRequestId,
+				(attempt) =>
+					promptAttemptReference(attempt) === prompt.checkoutRequestId,
 			)
 		) {
 			return;
 		}
 		const current = forKey(attempts, key);
 		const named = (attempt: PaymentAttemptRecord | undefined) =>
-			naming(stores, intent.id, prompt.checkoutRequestId, {
-				...rawOf(attempt),
-				...keyRaw(key),
-				merchant_request_id: prompt.merchantRequestId,
-			});
+			naming(
+				stores,
+				intent.id,
+				prompt.checkoutRequestId,
+				{
+					...rawOf(attempt),
+					...keyRaw(key),
+					merchant_request_id: prompt.merchantRequestId,
+				},
+				attempt?.provider ?? intentPromptProvider(stores, intent),
+			);
 		const ended =
 			intent.status !== PaymentIntentStatus.PROCESSING &&
 			!(current && isLivePaymentAttempt(current));
@@ -748,7 +836,7 @@ export const recordStkAttemptPrompt = (
 			if (
 				current &&
 				CLOSED_STATUSES[current.status] &&
-				stkAttemptReference(current) === null
+				promptAttemptReference(current) === null
 			) {
 				await keep(stores, current, await named(current));
 				return;
@@ -771,7 +859,7 @@ export const recordStkAttemptPrompt = (
 		if (
 			!subject ||
 			!isLivePaymentAttempt(subject) ||
-			stkAttemptReference(subject) !== null
+			promptAttemptReference(subject) !== null
 		) {
 			await closeLive(stores, attempts, SUPERSEDE);
 			subject = await create(stores, intent, attempts, {
@@ -792,9 +880,9 @@ export const recordStkAttemptPrompt = (
 		);
 	});
 
-export const markStkAttemptOutcomeUnknown = (
+export const markPromptAttemptOutcomeUnknown = (
 	stores: AttemptWriteStores,
-	intent: StkAttemptIntent,
+	intent: PromptAttemptIntent,
 	key: string | undefined,
 	options?: { lastError?: PaymentError | null },
 ) =>
@@ -822,9 +910,9 @@ export const markStkAttemptOutcomeUnknown = (
 		}
 	});
 
-export const releaseStkAttempt = (
+export const releasePromptAttempt = (
 	stores: AttemptWriteStores,
-	intent: StkAttemptIntent,
+	intent: PromptAttemptIntent,
 	key: string | undefined,
 	options?: { lastError?: PaymentError | null },
 ) =>
@@ -837,7 +925,7 @@ export const releaseStkAttempt = (
 				? options.lastError
 				: (intent.last_error ?? null);
 		if (!isLivePaymentAttempt(current)) {
-			if (current.sent_at && stkAttemptReference(current) === null) {
+			if (current.sent_at && promptAttemptReference(current) === null) {
 				await keep(stores, current, { sent_at: null });
 			}
 			return;
@@ -858,27 +946,27 @@ export const releaseStkAttempt = (
 		});
 	});
 
-export const settleStkAttempt = (
+export const settlePromptAttempt = (
 	stores: AttemptWriteStores,
-	intent: StkAttemptIntent,
+	intent: PromptAttemptIntent,
 	reference: string,
 	options?: { result?: PaymentAttemptRecord["raw"] },
 ) =>
 	inTransaction(stores, async () => {
 		const attempts = await lockAttempts(stores, intent.id);
 		const named = attempts.find(
-			(attempt) => stkAttemptReference(attempt) === reference,
+			(attempt) => promptAttemptReference(attempt) === reference,
 		);
 		const live = attempts.find(isLivePaymentAttempt);
 		const unnamedLive =
-			live && [null, reference].includes(stkAttemptReference(live))
+			live && [null, reference].includes(promptAttemptReference(live))
 				? live
 				: undefined;
 		const unnamedClosed = attempts.findLast(
 			(attempt) =>
 				attempt.flow === "PUSH_PROMPT" &&
 				CLOSED_STATUSES[attempt.status] &&
-				stkAttemptReference(attempt) === null,
+				promptAttemptReference(attempt) === null,
 		);
 		const subject = named ?? unnamedLive ?? unnamedClosed;
 		const raw = (attempt: PaymentAttemptRecord | undefined) => ({
@@ -890,12 +978,24 @@ export const settleStkAttempt = (
 			return create(stores, intent, attempts, {
 				status: "SUCCEEDED",
 				payer_identifier: intent.phone_number,
-				...(await naming(stores, intent.id, reference, raw(undefined))),
+				...(await naming(
+					stores,
+					intent.id,
+					reference,
+					raw(undefined),
+					intentPromptProvider(stores, intent),
+				)),
 			});
 		}
 		const change =
-			stkAttemptReference(subject) === null
-				? await naming(stores, intent.id, reference, raw(subject))
+			promptAttemptReference(subject) === null
+				? await naming(
+						stores,
+						intent.id,
+						reference,
+						raw(subject),
+						subject.provider,
+					)
 				: { raw: raw(subject) };
 		let settled = subject;
 		if (isLivePaymentAttempt(subject)) {
@@ -914,13 +1014,13 @@ export const settleStkAttempt = (
 				subject.id,
 			);
 		}
-		await closeLive(stores, attempts, SUPERSEDE, {}, subject);
+		await closeLive(stores, attempts, SUPERSEDE, undefined, subject);
 		return settled;
 	});
 
-export const failStkAttempt = (
+export const failPromptAttempt = (
 	stores: AttemptStores,
-	intent: StkAttemptIntent,
+	intent: PromptAttemptIntent,
 	reference: string,
 	options?: {
 		lastError?: PaymentError | null;
@@ -934,7 +1034,9 @@ export const failStkAttempt = (
 		const attempts = round.attempts;
 		const sent = forKey(attempts, currentPromptRound(round));
 		const named = reference
-			? attempts.find((attempt) => stkAttemptReference(attempt) === reference)
+			? attempts.find(
+					(attempt) => promptAttemptReference(attempt) === reference,
+				)
 			: undefined;
 		if (named && !isLivePaymentAttempt(named)) {
 			return named;
@@ -952,13 +1054,13 @@ export const failStkAttempt = (
 		let failed = subject;
 		if (subject) {
 			const nameable =
-				reference !== "" && stkAttemptReference(subject) === null;
+				reference !== "" && promptAttemptReference(subject) === null;
 			const result = {
 				...rawOf(subject),
 				...resultFields(intent, options?.result),
 			};
 			const change = nameable
-				? await naming(stores, intent.id, reference, result)
+				? await naming(stores, intent.id, reference, result, subject.provider)
 				: { raw: named ? result : rawOf(subject) };
 			if (isLivePaymentAttempt(subject)) {
 				failed = await movePaymentAttempt(stores, subject, FAIL, {
@@ -969,13 +1071,13 @@ export const failStkAttempt = (
 				failed = await keep(stores, subject, change);
 			}
 		}
-		await closeLive(stores, attempts, FAIL, failure, subject);
+		await closeLive(stores, attempts, FAIL, () => failure, subject);
 		return failed;
 	});
 
 export const settleMatchedAttempt = (
 	stores: AttemptStores,
-	intent: StkAttemptIntent,
+	intent: PromptAttemptIntent,
 	attemptId: string,
 	receiptId: string,
 	options?: { providerMetadata?: PaymentAttemptRecord["raw"] },
@@ -1015,7 +1117,7 @@ export const settleMatchedAttempt = (
 				target.id,
 			);
 		}
-		await closeLive(stores, attempts, SUPERSEDE, {}, target);
+		await closeLive(stores, attempts, SUPERSEDE, undefined, target);
 		return settled;
 	});
 
@@ -1059,7 +1161,7 @@ export const receiptPaidAsset = (
 
 export const settleUnsolicitedAttempt = (
 	stores: AttemptWriteStores,
-	intent: StkAttemptIntent,
+	intent: PromptAttemptIntent,
 	reference: string | null,
 	receiptId?: string,
 	options?: {
@@ -1086,9 +1188,11 @@ export const settleUnsolicitedAttempt = (
 			trimmedReference !== "" && !hasReceiptRef
 				? { ...parsedRaw, provider_receipt_number: trimmedReference }
 				: parsedRaw;
-		const fields: Partial<PaymentAttemptInsert> & {
-			status: PaymentAttemptStatus;
-		} = { status: "SUCCEEDED", flow: "UNSOLICITED", raw: baseRaw };
+		const fields: AttemptFields = {
+			status: "SUCCEEDED",
+			flow: "UNSOLICITED",
+			raw: baseRaw,
+		};
 		if (options?.provider !== undefined) fields.provider = options.provider;
 		if (options?.account !== undefined) fields.account = options.account;
 		const paid = options?.paid;
@@ -1108,7 +1212,7 @@ export const settleUnsolicitedAttempt = (
 					intent.id,
 					reference,
 					baseRaw,
-					options?.provider ?? intent.provider ?? "DARAJA",
+					options?.provider ?? intentPromptProvider(stores, intent),
 				),
 			);
 		}
@@ -1137,7 +1241,7 @@ const attemptStatusForDirectWrite = (
 
 export const writeDirectAttemptState = (
 	stores: AttemptWriteStores,
-	intent: StkAttemptIntent,
+	intent: PromptAttemptIntent,
 	patch: {
 		provider_transaction_id?: string;
 		provider_metadata?: PaymentAttemptRecord["raw"];
@@ -1167,6 +1271,7 @@ export const writeDirectAttemptState = (
 						intent.id,
 						patch.provider_transaction_id,
 						nextRaw,
+						latest.provider,
 					),
 				);
 			} else if (patch.provider_metadata !== undefined) {
@@ -1194,30 +1299,48 @@ export const writeDirectAttemptState = (
 			patch.provider_transaction_id,
 			patch.last_error !== undefined && patch.last_error !== null,
 		);
-		const fields: Partial<PaymentAttemptInsert> & {
-			status: PaymentAttemptStatus;
-		} = {
+		const fields: AttemptFields = {
 			status,
 			flow,
 			raw,
 			last_error: patch.last_error ?? null,
 		};
+		if (status === "FAILED") fields.next_action = null;
 		if (patch.reconciliation_required_at !== undefined) {
 			fields.reconciliation_required_at = patch.reconciliation_required_at;
 		}
 		if (patch.provider_transaction_id !== undefined) {
 			Object.assign(
 				fields,
-				await naming(stores, intent.id, patch.provider_transaction_id, raw),
+				await naming(
+					stores,
+					intent.id,
+					patch.provider_transaction_id,
+					raw,
+					intentPromptProvider(stores, intent),
+				),
 			);
 		}
 		await create(stores, intent, round.attempts, fields);
 	});
 
+function replacementCheck(attempt: PaymentAttemptRecord): AttemptChange {
+	if (
+		attempt.flow !== "PUSH_PROMPT" ||
+		!isConfiguredCharge(attempt) ||
+		!attempt.provider_reference ||
+		attempt.receipt_id ||
+		attempt.payer_removed_at
+	)
+		return closedChargeSchedule(attempt, realClock.now());
+	const at = realClock.now();
+	return { reconciliation_required_at: at, next_check_at: at };
+}
+
 export const closeLiveAttempts = (
 	stores: AttemptStores,
 	intentId: string,
-	event: "FAIL" | "SUPERSEDE",
+	event: "FAIL" | "SUPERSEDE" | "REPLACE",
 	change: Pick<AttemptChange, "last_error"> = {},
 ) =>
 	inTransaction(stores, async () =>
@@ -1225,11 +1348,16 @@ export const closeLiveAttempts = (
 			stores,
 			await lockAttempts(stores, intentId),
 			event === "FAIL" ? FAIL : SUPERSEDE,
-			change,
+			event === "REPLACE"
+				? replacementCheck
+				: (attempt) => ({
+						...change,
+						...closedChargeSchedule(attempt, realClock.now()),
+					}),
 		),
 	);
 
-export const noteLiveStkAttempt = (
+export const noteLivePromptAttempt = (
 	stores: AttemptStores,
 	intentId: string,
 	change: Pick<AttemptChange, "last_error" | "checked_at">,
@@ -1258,7 +1386,7 @@ export type PromptAttemptReader = {
 	>;
 };
 
-export const wasStkPromptSent = async (
+export const wasPromptSent = async (
 	internalAdapter: PromptAttemptReader,
 	intent: { id: string; status: string },
 ) =>
@@ -1266,5 +1394,5 @@ export const wasStkPromptSent = async (
 	(await internalAdapter.listPaymentAttemptsForIntent(intent.id)).some(
 		(attempt) =>
 			attempt.flow === "PUSH_PROMPT" &&
-			(attempt.sent_at !== null || stkAttemptReference(attempt) !== null),
+			(attempt.sent_at !== null || promptAttemptReference(attempt) !== null),
 	);

@@ -835,6 +835,18 @@
 	font-variant-numeric: tabular-nums;
 }
 
+.invoice-email {
+	max-width: 28rem;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	line-height: 1.5;
+}
+
+.invoice-email__detail {
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+}
+
 .domain-related-table td code {
 	font-family: var(--senly-font-mono);
 	font-size: var(--senly-text-sm);
@@ -2020,7 +2032,7 @@
 	}
 
 	.domain-related-table :is(th, td)[data-last-below-56] {
-		padding-right: 0;
+		padding-inline-end: 1.25rem;
 	}
 }
 
@@ -2030,7 +2042,7 @@
 	}
 
 	.domain-related-table :is(th, td)[data-last-below-40] {
-		padding-right: 0;
+		padding-inline-end: 1.25rem;
 	}
 }
 

@@ -1,6 +1,7 @@
 import type { PaymentReceiptStatus } from "@senly/machines";
 import type { Currency, SeatStatus } from "@senly/shared";
-import { parseCurrency, RefundReason } from "@senly/shared";
+import { RefundReason } from "@senly/shared";
+import * as z from "zod";
 
 import { INVOICE_LINE_PAGE } from "@/core/db/adapters/internal/adapter-constants";
 import {
@@ -24,12 +25,13 @@ import {
 	stripIntentInternalMetadata,
 } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import type { ReportingValue } from "@/core/db/adapters/internal/responses/reporting";
-import type { getAdapterOperations } from "@/core/db/hooks";
+import type { CompleteRows, getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
 import {
 	sessionDiscountRefs,
 	subscriptionDiscountIds,
 } from "@/core/discounts/stored-stack";
+import { isConfiguredCharge } from "@/core/payments/attempts/intent-provider-state";
 import type { NextActionBody } from "@/core/payments/contract";
 import { payerMatchesSender } from "@/core/payments/operator-controls";
 import { payerDisplayOf } from "@/core/payments/payer-identifier";
@@ -51,6 +53,7 @@ import {
 	type PriceResponse,
 	type SubscriptionSeatResponse,
 } from "@/core/schemas";
+import { parsePublishedCurrency } from "@/core/schemas/versions/2026-12-27/api/published-currency";
 import type { PaymentAttemptRecord } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 import type {
@@ -71,26 +74,23 @@ import type {
 import { exactInteger } from "@/core/utils/exact-integer";
 import { type Metadata, metadataSchema } from "@/core/utils/metadata";
 
+import type { InternalAdapterOptions } from "../helpers/base";
+
 export type PriceCurrencyOptionsFinder = (
 	model: "price_currency_options",
 	where: Where[],
-) => Promise<DbPriceCurrencyOption[]>;
+) => Promise<CompleteRows<DbPriceCurrencyOption>>;
 
 export const loadPriceCurrencyOptionsMap = async (
-	findMany: PriceCurrencyOptionsFinder,
+	findAll: PriceCurrencyOptionsFinder,
 	priceIds: readonly string[],
 ): Promise<Map<string, PriceResponse["currency_options"]>> => {
 	const unique = [...new Set(priceIds)];
 	if (unique.length === 0) return new Map();
-	const rows = await findMany("price_currency_options", [
+	const rows = await findAll("price_currency_options", [
 		{ field: "price_id", operator: "in", value: unique },
 	]);
-	const grouped = new Map<string, DbPriceCurrencyOption[]>();
-	for (const row of rows) {
-		const list = grouped.get(row.price_id) ?? [];
-		list.push(row);
-		grouped.set(row.price_id, list);
-	}
+	const grouped = Map.groupBy(rows, (row) => row.price_id);
 	return new Map(
 		[...grouped.entries()].map(([id, list]) => [
 			id,
@@ -154,8 +154,8 @@ export const subscriptionSeatResponse = (
 
 export const subscriptionResponse = (
 	result: DbSubscription,
-	items: DbSubscriptionItem[],
-	prices: DbPrice[],
+	items: readonly DbSubscriptionItem[],
+	prices: readonly DbPrice[],
 	runningMode?: () => "live" | "test" | "none",
 	priceOptionsByPriceId?: ReadonlyMap<
 		string,
@@ -179,7 +179,7 @@ export const subscriptionResponse = (
 		id: addPrefix("subscriptions", result.id),
 		object: "subscription" as const,
 		customer_id: addPrefix("customers", result.customer_id),
-		currency: parseCurrency(result.currency),
+		currency: parsePublishedCurrency(result.currency),
 		payment_method_id: result.payment_method_id
 			? addPrefix("payment_methods", result.payment_method_id)
 			: null,
@@ -227,16 +227,23 @@ export const subscriptionResponse = (
 
 type InvoiceFinder = ReturnType<typeof getAdapterOperations>["findMany"];
 
-const mobilePaymentCounts = async (
+type InvoiceOptions = Pick<
+	InternalAdapterOptions,
+	"runningPaymentMode" | "paymentRegistry"
+>;
+
+const promptPaymentCounts = async (
 	invoices: readonly DbInvoice[],
 	findMany: InvoiceFinder,
+	options: InvoiceOptions,
 ) => {
+	const catalog = options.paymentRegistry?.()?.catalog;
 	const counts = new Map<string, number>();
 	for (const invoice of invoices) {
 		if (
 			invoice.subscription_id &&
 			invoice.due_date === null &&
-			currencySupportsPushPrompt(invoice.currency)
+			currencySupportsPushPrompt(invoice.currency, catalog)
 		)
 			counts.set(invoice.id, 0);
 	}
@@ -303,7 +310,7 @@ const invoiceResponse = (
 		? addPrefix("payment_intents", result.payment_intent_id)
 		: null,
 	status: result.status,
-	currency: result.currency,
+	currency: parsePublishedCurrency(result.currency),
 	subtotal: result.subtotal,
 	tax: result.tax,
 	discount: result.discount,
@@ -374,7 +381,7 @@ export const lineItemResponse = (result: DbInvoiceLineItem) => ({
 	quantity: result.quantity,
 	unit_amount: result.unit_amount,
 	amount: result.amount,
-	currency: result.currency,
+	currency: parsePublishedCurrency(result.currency),
 	discount_amount: result.discount_amount,
 	tax_amount: result.tax_amount,
 	invoice_period_start: toUnix(result.period_start),
@@ -391,7 +398,7 @@ const invoiceEmbeddedLineItemResponse = (result: DbInvoiceLineItem) => ({
 	quantity: result.quantity,
 	unit_amount: result.unit_amount,
 	amount: result.amount,
-	currency: result.currency,
+	currency: parsePublishedCurrency(result.currency),
 	period: {
 		start: toUnix(result.period_start),
 		end: toUnix(result.period_end),
@@ -420,13 +427,13 @@ export const findAllInvoiceLines = async (
 export const buildInvoiceResponseWithLines = async (
 	result: DbInvoice,
 	findManyFn: InvoiceFinder,
-	runningMode?: () => "live" | "test" | "none",
+	options: InvoiceOptions,
 	reporting: ReportingValue | null = null,
 ) => {
-	const counts = await mobilePaymentCounts([result], findManyFn);
+	const counts = await promptPaymentCounts([result], findManyFn, options);
 	const invoice = invoiceResponse(
 		result,
-		runningMode,
+		options.runningPaymentMode,
 		reporting,
 		counts.get(result.id),
 	);
@@ -443,12 +450,12 @@ export const buildInvoiceResponseWithLines = async (
 export const buildInvoiceResponsesWithLines = async (
 	results: readonly DbInvoice[],
 	findManyFn: InvoiceFinder,
-	runningMode?: () => "live" | "test" | "none",
+	options: InvoiceOptions,
 	reportingById?: ReadonlyMap<string, ReportingValue>,
 ) => {
 	if (results.length === 0) return [];
 
-	const counts = await mobilePaymentCounts(results, findManyFn);
+	const counts = await promptPaymentCounts(results, findManyFn, options);
 	const invoiceIds = results.map((invoice) => invoice.id);
 	const lineItems = await findAllInvoiceLines(findManyFn, [
 		{ field: "invoice_id", value: invoiceIds, operator: "in" },
@@ -468,7 +475,7 @@ export const buildInvoiceResponsesWithLines = async (
 	return results.map((result) => ({
 		...invoiceResponse(
 			result,
-			runningMode,
+			options.runningPaymentMode,
 			reportingById?.get(result.id) ?? null,
 			counts.get(result.id),
 		),
@@ -497,7 +504,7 @@ export const formatNextAction = (
 				account: body.account,
 				reference: body.reference,
 				amount: body.amount,
-				currency: parseCurrency(body.currency),
+				currency: parsePublishedCurrency(body.currency),
 				expires_at,
 			};
 		case "send_transfer":
@@ -533,7 +540,7 @@ export const paymentAttemptResponse = (
 ): PaymentAttemptResponse => {
 	const rawError = attemptLastError(attempt);
 	const resolvedError =
-		rawError && paymentRegistry
+		rawError && paymentRegistry && !isConfiguredCharge(attempt)
 			? servedPaymentError(
 					paymentRegistry,
 					{ provider: attempt.provider, network: attempt.network },
@@ -550,8 +557,7 @@ export const paymentAttemptResponse = (
 		flow: attempt.flow,
 		status: attempt.status,
 		amount: attempt.amount,
-		// SAFETY: payment_attempts.currency is validated by the ISO-4217 check constraint.
-		currency: attempt.currency as Currency,
+		currency: parsePublishedCurrency(attempt.currency),
 		asset_id: attempt.asset_id,
 		asset_symbol: attempt.asset_symbol,
 		asset_decimals: attempt.asset_decimals,
@@ -591,7 +597,7 @@ export const paymentIntentResponse = (
 		amount: result.amount,
 		amount_received: exactInteger(result.amount_received ?? 0),
 		// SAFETY: payment_intents.currency is validated by the ISO-4217 check constraint.
-		currency: parseCurrency(result.currency),
+		currency: parsePublishedCurrency(result.currency),
 		customer_id: addPrefix("customers", result.customer_id),
 		status: result.status,
 		latest_attempt: latestAttempt,
@@ -631,6 +637,12 @@ const publishedRefundReason = (
 	}
 };
 
+function refundMetadata(raw: DbRefund["provider_metadata"]) {
+	const value = z.looseObject({ configured_refund: z.string() }).safeParse(raw);
+	if (!value.success) return raw;
+	const { configured_refund: _, ...rest } = value.data;
+	return Object.keys(rest).length ? rest : null;
+}
 export const refundResponse = (
 	result: DbRefund,
 	runningMode?: () => "live" | "test" | "none",
@@ -645,12 +657,12 @@ export const refundResponse = (
 	customer_id: addPrefix("customers", result.customer_id),
 	amount: result.amount,
 	from_balance: result.from_balance,
-	currency: result.currency,
+	currency: parsePublishedCurrency(result.currency),
 	reason: publishedRefundReason(result.reason),
 	status: result.status,
 	provider: result.provider,
 	provider_reference: result.provider_reference,
-	provider_metadata: result.provider_metadata,
+	provider_metadata: refundMetadata(result.provider_metadata),
 	idempotency_key: result.idempotency_key,
 	last_error: result.last_error,
 	description: result.description,
@@ -782,8 +794,8 @@ export const checkoutSessionResponse = (
 		id: addPrefix("checkout_sessions", result.id),
 		object: "checkout_session" as const,
 		mode: result.mode,
-		currency: parseCurrency(result.currency),
-		alternate_currencies: alternateCurrencies,
+		currency: parsePublishedCurrency(result.currency),
+		alternate_currencies: alternateCurrencies.map(parsePublishedCurrency),
 		customer_id: addPrefix("customers", result.customer_id),
 		customer_email: result.customer_email,
 		public_token: result.public_token,

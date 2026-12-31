@@ -1,7 +1,7 @@
 import {
 	SOLANA_LOCAL_NETWORK_ID,
 	SOLANA_LOCAL_USDC_MINT,
-} from "@senly/core/dev-chains";
+} from "@senly/provider/dev-chains";
 
 import { discoverConfig } from "../../core/config";
 import {

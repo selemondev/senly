@@ -1,9 +1,10 @@
+import {
+	createDarajaClient,
+	type DarajaClientOptions,
+} from "@senly/provider/daraja/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { createDarajaClient } from "@/core/providers/daraja/client";
-import type { $fetch } from "@/core/utils/fetch";
-import { NO_CANCEL } from "@/test-support/daraja";
-import { partialFake } from "@/test-support/partial-fake";
+import { NO_CANCEL, darajaClientOptions } from "@/test-support/daraja";
 
 interface DarajaSentBody {
 	TransactionDesc?: string;
@@ -12,30 +13,19 @@ interface DarajaSentBody {
 	AccountReference?: string;
 }
 
-const fetchMock = vi.fn();
-const fetch = partialFake<typeof $fetch>(fetchMock);
+const fetchMock = vi.fn<DarajaClientOptions["request"]>();
 
-const client = () =>
-	createDarajaClient({
-		baseURL: "http://localhost:3000/api/billing",
-		getTunnelURL: () => "https://t.acme.test",
-		fetch,
-	});
+const client = () => createDarajaClient(darajaClientOptions(fetchMock));
 
 const sentBody = (): DarajaSentBody => {
-	const [, init] = fetchMock.mock.calls[0]!;
+	const [init] = fetchMock.mock.calls[0]!;
 	return JSON.parse(init.body);
 };
 
 beforeEach(() => {
 	vi.stubEnv("NODE_ENV", "development");
-	vi.stubEnv("DARAJA_CONSUMER_KEY", "consumer-key");
-	vi.stubEnv("DARAJA_CONSUMER_SECRET", "consumer-secret");
-	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
-	vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
-	vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
-	vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "precomputed-credential");
 	fetchMock.mockResolvedValue({
+		error: null,
 		data: {
 			ResponseCode: "0",
 			MerchantRequestID: "mr_1",
@@ -144,19 +134,22 @@ describe("Daraja text limits for plain text", () => {
 		expect(sentBody().TransactionDesc).toBe("Payment");
 	});
 
-	test("a 30-character AccountReference is cut to its first 12 characters", async () => {
-		await client().stkPush(
-			{
-				amount: 100,
-				phone_number: "0712345678",
-				account_reference: "INVOICE0123456789012345678901",
-			},
-			NO_CANCEL,
-		);
-
-		expect(sentBody().AccountReference).toBe("INVOICE01234");
+	test("long invoice references with one prefix produce distinct stable 12-character identifiers", async () => {
+		const reference = async (account_reference: string) => {
+			fetchMock.mockClear();
+			await client().stkPush(
+				{ amount: 100, phone_number: "0712345678", account_reference },
+				NO_CANCEL,
+			);
+			return sentBody().AccountReference;
+		};
+		const original = "INVOICE0123456789012345678901";
+		const first = await reference(original);
+		expect(first).toMatch(/^[a-zA-Z0-9]{12}$/);
+		expect(await reference(original)).toBe(first);
+		expect(await reference(original + "2")).not.toBe(first);
+		expect(await reference("INVOICE01234")).toBe("INVOICE01234");
 	});
-
 	test("a 250-character reversal remark is cut to 100 characters on Remarks and Occasion", async () => {
 		await client().reversalRequest(
 			{

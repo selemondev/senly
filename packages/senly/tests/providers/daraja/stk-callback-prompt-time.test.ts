@@ -1,57 +1,35 @@
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 
-import { processDarajaCallback } from "@/core/providers/daraja/process";
+import { integrationUnavailableReason } from "@/test-support/pg-harness";
 
-const PROMPT_SENT_AT = new Date("2026-10-31T16:20:31.000Z");
+import {
+	callbackFixture,
+	requestPrompt,
+} from "../../payments/attempt-dual-write/callback-fixture";
+import { stkCallbackBody } from "../../payments/attempt-dual-write/stk-harness";
 
-describe("STK callback processing", () => {
-	test("returns when the matched payment's prompt went out", async () => {
-		const attempt = {
-			id: "pat_1",
-			payment_intent_id: "pi_1",
-			provider: "DARAJA",
-			flow: "PUSH_PROMPT",
-			provider_reference: "ws_CO_1",
-			payer_identifier: null,
-			raw: { merchant_request_id: "mr_1" },
-			last_error: null,
-			sent_at: PROMPT_SENT_AT,
-		};
-		const internalAdapter = {
-			findPaymentAttemptByProviderReference: vi.fn(async () => attempt),
-			findLatestPaymentAttempts: vi.fn(
-				async (ids: string[]) => new Map(ids.map((id) => [id, attempt])),
-			),
-			findPaymentIntentPayer: vi.fn(async () => null),
-			findPaymentIntentById: vi.fn(async () => ({ id: "pi_1" })),
-		};
-		const add = vi.fn(async () => ({ id: "job_1" }));
-
-		const context = {
-			internalAdapter,
-			internalQueues: { payment: { add } },
-			options: {},
-		};
-		const result = await processDarajaCallback(
-			// SAFETY: the STK path reads only these context members.
-			context as never,
-			{
-				Body: {
-					stkCallback: {
-						MerchantRequestID: "mr_1",
-						CheckoutRequestID: "ws_CO_1",
-						ResultCode: 1032,
-						ResultDesc: "Request cancelled by user",
-					},
-				},
-			},
-		);
-
-		expect(result).toMatchObject({
-			kind: "stk",
-			matched: true,
-			payment_intent_id: "pi_1",
-			sent_at: PROMPT_SENT_AT,
+describe.skipIf(integrationUnavailableReason() !== null)(
+	"STK callback prompt time",
+	() => {
+		const merchant = callbackFixture();
+		test("a cancellation and its replay preserve the matched prompt's original send time", async () => {
+			const h = merchant();
+			const phone = "+254712345678";
+			const reference = "ws_CO_cancel";
+			const id = await requestPrompt(h, phone, reference);
+			const [prompt] = await h.attemptsOf(id);
+			expect(prompt?.sent_at).toBeInstanceOf(Date);
+			const other = await requestPrompt(h, phone, "ws_CO_other");
+			h.queryResults.set(reference, "1032");
+			const cancelled = stkCallbackBody(reference, 1032, phone);
+			await h.deliverStkCallback(cancelled);
+			await h.deliverStkCallback(cancelled);
+			expect(await h.attemptsOf(id)).toMatchObject([
+				{ id: prompt!.id, status: "FAILED", sent_at: prompt!.sent_at },
+			]);
+			expect(await h.attemptsOf(other)).toMatchObject([
+				{ status: "PENDING", provider_reference: "ws_CO_other" },
+			]);
 		});
-	});
-});
+	},
+);

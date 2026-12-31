@@ -69,6 +69,20 @@ const errorsOf = (values: DiscountFormValues): DiscountFormErrors => {
 };
 
 describe("validateDiscountCreate", () => {
+	it("accepts explicit zero limits without assigning currency to a percentage", () => {
+		const verdict = validateDiscountCreate(
+			coded({ minimumAmount: "0", maximumDiscountAmount: "0.00" }),
+		);
+		expect(verdict).toMatchObject({
+			state: "ready",
+			input: { minimum_amount: 0, maximum_discount_amount: 0 },
+		});
+		expect(verdict).not.toHaveProperty("input.currency");
+		expect(errorsOf(coded({ minimumAmount: "1" })).currency).toBe(
+			"Choose a currency",
+		);
+	});
+
 	it("asks for a code and a value rather than sending an empty discount", () => {
 		expect(validateDiscountCreate(emptyDiscountForm())).toEqual({
 			state: "invalid",
@@ -131,6 +145,35 @@ describe("validateDiscountCreate", () => {
 		});
 	});
 
+	it("keeps each discount and threshold in its own currency's minor units", () => {
+		expect(
+			validateDiscountCreate(
+				coded({
+					type: "FIXED_AMOUNT",
+					currency: "JPY",
+					value: "25",
+					minimumAmount: "500",
+					currencyOptions: [
+						{
+							id: "0",
+							currency: "KWD",
+							amountOff: "1.005",
+							minimumAmount: "3",
+							maximumDiscountAmount: "",
+						},
+					],
+				}),
+			),
+		).toMatchObject({
+			state: "ready",
+			input: {
+				amount_off: 25,
+				minimum_amount: 500,
+				currency_options: { KWD: { amount_off: 1005, minimum_amount: 3000 } },
+			},
+		});
+	});
+
 	it("names what is wrong with a fixed amount", () => {
 		const fixed = (value: string): DiscountFormErrors =>
 			errorsOf(coded({ type: "FIXED_AMOUNT", currency: "KES", value }));
@@ -160,7 +203,13 @@ describe("validateDiscountCreate", () => {
 			},
 		});
 		expect(
-			errorsOf(coded({ minimumAmount: "-1", maximumDiscountAmount: "1.001" })),
+			errorsOf(
+				coded({
+					currency: "KES",
+					minimumAmount: "-1",
+					maximumDiscountAmount: "1.001",
+				}),
+			),
 		).toEqual({
 			minimumAmount: "Enter an amount of 0 or more",
 			maximumDiscountAmount:

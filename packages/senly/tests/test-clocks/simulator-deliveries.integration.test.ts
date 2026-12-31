@@ -1,12 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { drainDeliveries } from "@/core/providers/daraja/simulator";
-import {
-	pendingDeliveryCount,
-	scheduleDelivery,
-} from "@/core/providers/daraja/simulator/deliver";
 import { createQueues } from "@/core/queue/queues/queue.config";
+import { drainTestClock } from "@/core/test-clocks/drain";
+import type { InternalAdapter } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestRedis } from "@/test-support/redis-harness";
 import {
 	createTestRedis,
@@ -39,29 +37,32 @@ describe.skipIf(skip !== null)("simulator deliveries (real Redis)", () => {
 	});
 
 	it("shows a callback in flight in one process to a drain in another", async () => {
-		let release!: () => void;
-		const released = new Promise<void>((resolve) => {
-			release = resolve;
+		const job = await sender.payment.add("refund_check", {
+			type: "refund_check",
+			data: { refund_id: "refund_1" },
 		});
-		await scheduleDelivery({
-			testClockId: CLOCK_ID,
-			queues: sender,
-			deliver: async () => {
-				await released;
-				return new Response("ok");
-			},
-			url: "http://localhost:3000/callback",
-			// SAFETY: the stub `deliver` never reads the body.
-			body: { Body: { stkCallback: {} } } as never,
+		const seen = Promise.withResolvers<void>();
+		const deps = {
+			queues: drainer,
+			internalAdapter: partialFake<InternalAdapter>({
+				findRefundById: async () => {
+					seen.resolve();
+					return { test_clock_id: CLOCK_ID };
+				},
+			}),
+		};
+		let drained = false;
+		const pending = drainTestClock(deps, CLOCK_ID).then(() => {
+			drained = true;
 		});
-
-		expect(await pendingDeliveryCount(drainer, CLOCK_ID)).toBe(1);
-		expect(await pendingDeliveryCount(drainer, OTHER_CLOCK_ID)).toBe(0);
-
-		release();
-		await drainDeliveries(CLOCK_ID);
-		await vi.waitFor(async () =>
-			expect(await pendingDeliveryCount(drainer, CLOCK_ID)).toBe(0),
-		);
+		try {
+			await seen.promise;
+			await drainTestClock(deps, OTHER_CLOCK_ID);
+			expect(drained).toBe(false);
+		} finally {
+			await job.remove();
+			await pending;
+		}
+		expect(drained).toBe(true);
 	});
 });

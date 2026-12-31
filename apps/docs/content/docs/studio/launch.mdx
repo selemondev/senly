@@ -28,11 +28,13 @@ NODE_ENV=development bunx @senlys/studio ./src/billing.ts
 ```
 
 <Callout type="warn">
-	Set `NODE_ENV` to `development` or `dev` before starting Studio. Studio
-	refuses to start when `NODE_ENV` is unset, `test`, `staging`, or `production`.
+	For [production
+	Studio](/docs/plugins/built-in/cloudflare-tunnel#deploy-studio-to-production),
+	set `NODE_ENV=production` and pass `--production`. The owner signs in through
+	Cloudflare Access.
 </Callout>
 
-When Studio starts, it sets `SENLY_STUDIO=1` in the process environment. It loads your billing module and prints the local and hosted pairing URLs in your terminal.
+When Studio starts in development, it sets `SENLY_STUDIO=1` in the process environment. It loads your billing module and prints the pairing URL for localhost or your configured hostname in your terminal.
 
 ## Billing file discovery
 
@@ -50,16 +52,18 @@ The target module must export an instance created by `createSenly` (an object wi
 
 ## CLI flags
 
-| Flag                | Default                        | Description                                                                                |
-| ------------------- | ------------------------------ | ------------------------------------------------------------------------------------------ |
-| `[instance-path]`   | Auto-detected                  | Positional path to the module that exports your Senly instance.                            |
-| `--instance <path>` | Auto-detected                  | Explicit path to the billing module. Studio uses this flag when no positional path exists. |
-| `--port <number>`   | First free in `4983` to `4993` | Preferred port for the local connector server. Must be between `4983` and `4993`.          |
-| `--host <host>`     | `127.0.0.1`                    | Host interface to bind. Supports IPv4 and IPv6 addresses.                                  |
-| `--no-open`         | Opens browser                  | Prints the pairing URLs to the terminal without opening a browser tab.                     |
-| `--read-only`       | `false`                        | Lets you inspect data, logs, and schemas while refusing every write and mutation.          |
-| `--dev-ui [port]`   | `4400` (when passed)           | Pairs with a local Studio UI dev server instead of the bundled local shell.                |
-| `--help`, `-h`      | `false`                        | Prints usage information and exits.                                                        |
+| Flag                | Default                        | Description                                                                                                 |
+| ------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `[instance-path]`   | Auto-detected                  | Positional path to the module that exports your Senly instance.                                             |
+| `--instance <path>` | Auto-detected                  | Explicit path to the billing module. Studio uses this flag when no positional path exists.                  |
+| `--port <number>`   | First free in `4983` to `4993` | Preferred port for the local connector server. Must be between `4983` and `4993`.                           |
+| `--host <host>`     | `127.0.0.1`                    | Host interface to bind. Supports IPv4 and IPv6 addresses.                                                   |
+| `--no-open`         | Opens browser                  | Prints the pairing URLs to the terminal without opening a browser tab.                                      |
+| `--read-only`       | `false`                        | Lets you inspect data, logs, and schemas while refusing every write and mutation.                           |
+| `--local`           | `false`                        | Ignore the configured hostname and serve the interface locally. Omit `--host` and `--dev-ui`.               |
+| `--production`      | `false`                        | Connect to production Studio with `NODE_ENV=production`. Omit `--local`, `--host`, `--port` and `--dev-ui`. |
+| `--dev-ui [port]`   | `4400` (when passed)           | Pairs with a local Studio UI dev server instead of the bundled local shell.                                 |
+| `--help`, `-h`      | `false`                        | Prints usage information and exits.                                                                         |
 
 ## Port range and local binding
 

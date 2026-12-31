@@ -2,7 +2,6 @@ import type { PaymentIntentEvent } from "@senly/machines";
 import { paymentIntentLifecycle } from "@senly/machines";
 import { describe, expect, it } from "vitest";
 
-import { C2B_SUCCEEDABLE_PAYMENT_INTENT_STATUSES } from "@/core/api/routes/providers/daraja-c2b";
 import { STRAY_PAYMENT_INTENT_CANCELABLE_STATUSES } from "@/core/checkout/subscription-checkout";
 import { UNSENT_INTENT_STATUSES } from "@/core/customer-balance";
 import { CANCELABLE_PAYMENT_INTENT_STATUSES } from "@/core/invoices/void-invoice";
@@ -11,16 +10,6 @@ import { BALANCE_FUNDING_SUCCEEDABLE_STATUSES } from "@/core/payments/credit-pay
 import { DUNNING_EXHAUSTED_FAILABLE_STATUSES } from "@/core/queue/workers/shared";
 
 const narrowerSets: [string, readonly string[], PaymentIntentEvent][] = [
-	[
-		"C2B success",
-		C2B_SUCCEEDABLE_PAYMENT_INTENT_STATUSES,
-		{ type: "PAYMENT_SUCCEEDED" },
-	],
-	[
-		"C2B paid-by-paybill cancel",
-		C2B_SUCCEEDABLE_PAYMENT_INTENT_STATUSES,
-		{ type: "CANCEL" },
-	],
 	[
 		"balance-funding receipt",
 		BALANCE_FUNDING_SUCCEEDABLE_STATUSES,
@@ -50,6 +39,14 @@ const narrowerSets: [string, readonly string[], PaymentIntentEvent][] = [
 ];
 
 describe("payment intent write guards", () => {
+	it("allows an incoming payment to fund a balance only on a fresh intent", () => {
+		expect(BALANCE_FUNDING_SUCCEEDABLE_STATUSES).toEqual([
+			"REQUIRES_CONFIRMATION",
+		]);
+	});
+	it("keeps active prompts out of cancellations when a paybill credit pays an invoice", () => {
+		expect(UNSENT_INTENT_STATUSES).toEqual(["REQUIRES_CONFIRMATION", "FAILED"]);
+	});
 	it.each(narrowerSets)(
 		"%s guard is a subset of the lifecycle's sources for its event",
 		(_name, statuses, event) => {

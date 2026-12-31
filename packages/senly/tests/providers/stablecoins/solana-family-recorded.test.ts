@@ -1,15 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import * as token from "@solana-program/token";
-import { describe, expect, it } from "vitest";
-import * as z from "zod";
-
 import {
 	createSolanaAdapter,
 	createSolanaFamily,
 	type StablecoinRegistryAsset,
-} from "@/core/providers/stablecoins";
+} from "@senly/provider/stablecoins";
+import * as token from "@solana-program/token";
+import { describe, expect, it } from "vitest";
+import * as z from "zod";
+
 import { solanaTestNetwork } from "@/test-support/solana/conformance";
 import {
 	type RecordedCall,

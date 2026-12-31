@@ -1,13 +1,13 @@
-import * as token from "@solana-program/token";
-import type { Address } from "@solana/kit";
-
-import type { PaymentProviderAdapter } from "@/core/payments/contract";
 import {
 	createSolanaAdapter,
 	createSolanaFamily,
 	type SolanaRegistryNetwork,
 	type StablecoinRegistryAsset,
-} from "@/core/providers/stablecoins";
+} from "@senly/provider/stablecoins";
+import * as token from "@solana-program/token";
+import type { Address } from "@solana/kit";
+
+import type { PaymentProviderAdapter } from "@/core/payments/contract";
 
 import type {
 	AdapterConformanceHarness,

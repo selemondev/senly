@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describeProviders } from "@senly/core";
+import { PROVIDER_CATALOG } from "@senly/provider/catalog";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -89,7 +90,7 @@ class FakeAnvilChild extends EventEmitter implements ChainProcess {
 
 describe("senly dev", () => {
 	it("names anvil and its Foundry install page and exits non-zero when anvil is not on PATH", async () => {
-		const localCatalogNetwork = describeProviders()
+		const localCatalogNetwork = describeProviders(PROVIDER_CATALOG)
 			.flatMap((provider) => provider.networks)
 			.find((network) => network.local === true);
 		expect(localCatalogNetwork).toMatchObject({

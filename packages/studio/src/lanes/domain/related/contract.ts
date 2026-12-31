@@ -437,7 +437,7 @@ export const RELATED = {
 		parent: "discounts",
 		segment: "redemptions",
 		row: discountRedemptionSchema,
-		sorts: ["created", "amount"],
+		sorts: ["created", "currency"],
 		filters: {},
 	}),
 	"discounts.events": eventsRelation("discounts"),

@@ -68,9 +68,11 @@ payment credentials, deployment infrastructure, and revenue.
 
 ### Payments
 
+- **[Hosted checkout](https://senly.dev/docs/payments/paystack)** —
+  Collect card and mobile money payments through Paystack hosted checkout.
 - **[Mobile money](https://senly.dev/docs/payments)** —
   Integrate M-PESA through Daraja using your own credentials.
-- **Stablecoins** — Accept USDC on EVM networks and Solana,
+- **Stablecoins** — Accept USDC and USDT on EVM networks and Solana,
   and USDT on Tron.
 - **[x402](https://senly.dev/docs/x402)** —
   Support HTTP-native payments and paid API resources.
@@ -132,6 +134,7 @@ graph TD
     F --> L[Mobile Money]
     F --> M[Stablecoins]
     F --> N[x402]
+    F --> S[Hosted Checkout]
 
     G --> O[Redis]
 
@@ -164,7 +167,7 @@ Live payment credentials are not required for local payment simulation.
 ### Installation
 
 ```sh
-npm install @senlys/core
+npm install @senlys/core bullmq
 ```
 
 <details>
@@ -172,13 +175,13 @@ npm install @senlys/core
 
 ```sh
 # pnpm
-pnpm add @senlys/core
+pnpm add @senlys/core bullmq
 
 # Yarn
-yarn add @senlys/core
+yarn add @senlys/core bullmq
 
 # Bun
-bun add @senlys/core
+bun add @senlys/core bullmq
 ```
 
 </details>
@@ -186,9 +189,12 @@ bun add @senlys/core
 Alternatively, initialize a complete Senly integration using
 the [CLI](https://senly.dev/docs/cli/init).
 
-```sh
-npx @senlys/cli init
-```
+| Package manager | Command                     |
+| --------------- | --------------------------- |
+| npm             | `npx @senlys/cli init`      |
+| pnpm            | `pnpm dlx @senlys/cli init` |
+| Yarn            | `yarn dlx @senlys/cli init` |
+| Bun             | `bunx @senlys/cli init`     |
 
 The CLI guides you through framework selection, configuration,
 dependency installation, and database setup.
@@ -204,7 +210,7 @@ import { createSenly, type SenlyOptions } from "@senlys/core";
 export function createBilling(options: Omit<SenlyOptions, "version">) {
 	return createSenly({
 		...options,
-		version: "2026-11-26",
+		version: "2026-12-27",
 	});
 }
 ```
@@ -351,15 +357,18 @@ for monetary representation, currency isolation, and arithmetic.
 
 ## Payment Infrastructure
 
-Senly Core supports independently configured payment networks.
+Register [payment providers](https://senly.dev/docs/payments) in
+`createSenly({ providers })`. Install `@senlys/provider` once and import each
+provider from its own entry point.
 
-| Payment rail  | Network         | Asset or currency                    |
-| ------------- | --------------- | ------------------------------------ |
-| Mobile money  | M-PESA / Daraja | KES                                  |
-| Stablecoins   | EVM             | USDC                                 |
-| Stablecoins   | Solana          | USDC                                 |
-| Stablecoins   | Tron            | USDT                                 |
-| HTTP payments | x402            | Supported facilitator configurations |
+| Payment rail    | Network         | Asset or currency                    |
+| --------------- | --------------- | ------------------------------------ |
+| Hosted checkout | Paystack        | NGN, GHS, KES, ZAR, USD, XOF         |
+| Mobile money    | M-PESA / Daraja | KES                                  |
+| Stablecoins     | EVM             | USDC, USDT                           |
+| Stablecoins     | Solana          | USDC, USDT                           |
+| Stablecoins     | Tron            | USDT                                 |
+| HTTP payments   | x402            | Supported facilitator configurations |
 
 Applications can configure one or multiple supported payment
 rails according to their business requirements.
@@ -448,19 +457,20 @@ real funds or requiring live payment provider credentials.
 Core exposes dedicated entry points for server-side integration
 and supporting functionality.
 
-| Entry point               | Responsibility                                                              |
-| ------------------------- | --------------------------------------------------------------------------- |
-| `@senlys/core`            | Billing instance, resource contracts, initialization, and shared utilities. |
-| `@senlys/core/plugins`    | Built-in billing plugins.                                                   |
-| `@senlys/core/schemas`    | Request and response schemas.                                               |
-| `@senlys/core/errors`     | Structured error contracts.                                                 |
-| `@senlys/core/storage`    | Storage adapters.                                                           |
-| `@senlys/core/redis`      | Redis integration utilities.                                                |
-| `@senlys/core/logger`     | Logging infrastructure.                                                     |
-| `@senlys/core/openapi`    | OpenAPI generation.                                                         |
-| `@senlys/core/security`   | Security-related utilities.                                                 |
-| `@senlys/core/daraja`     | Daraja PayBill URL registration utilities.                                  |
-| `@senlys/core/dev-chains` | Local blockchain development utilities.                                     |
+| Entry point                   | Responsibility                                                              |
+| ----------------------------- | --------------------------------------------------------------------------- |
+| `@senlys/core`                | Billing instance, resource contracts, initialization, and shared utilities. |
+| `@senlys/core/plugins`        | Built-in billing plugins.                                                   |
+| `@senlys/core/schemas`        | Request and response schemas.                                               |
+| `@senlys/core/errors`         | Structured error contracts.                                                 |
+| `@senlys/core/storage`        | Storage adapters.                                                           |
+| `@senlys/core/redis`          | Redis integration utilities.                                                |
+| `@senlys/core/logger`         | Logging infrastructure.                                                     |
+| `@senlys/core/openapi`        | OpenAPI generation.                                                         |
+| `@senlys/core/security`       | Security-related utilities.                                                 |
+| `@senlys/provider/paystack`   | Paystack checkout, refunds and webhooks.                                    |
+| `@senlys/provider/daraja`     | Daraja PayBill URL registration utilities.                                  |
+| `@senlys/provider/dev-chains` | Local blockchain development utilities.                                     |
 
 ## Use Cases
 

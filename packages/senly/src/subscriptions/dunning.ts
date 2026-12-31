@@ -21,8 +21,8 @@ import { now } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { finalizedInvoiceNumber } from "@/core/invoices/invoice-number";
 import {
-	stkAttemptReference,
-	wasStkPromptSent,
+	promptAttemptReference,
+	wasPromptSent,
 } from "@/core/payments/attempts/attempt-rounds";
 import { currencySupportsPushPrompt } from "@/core/providers/catalog";
 import {
@@ -103,7 +103,7 @@ export const findSentPromptTimes = async (
 		for (const attempt of attempts) {
 			if (
 				attempt.flow === "PUSH_PROMPT" &&
-				(attempt.sent_at !== null || stkAttemptReference(attempt) !== null)
+				(attempt.sent_at !== null || promptAttemptReference(attempt) !== null)
 			) {
 				sent.push(attempt.sent_at ?? attempt.created_at);
 				countedAttempt = true;
@@ -112,7 +112,7 @@ export const findSentPromptTimes = async (
 		if (
 			!countedAttempt &&
 			attempts.length === 0 &&
-			(await wasStkPromptSent(internalAdapter, intent))
+			(await wasPromptSent(internalAdapter, intent))
 		) {
 			sent.push(new Date(intent.created_at * 1000));
 		}

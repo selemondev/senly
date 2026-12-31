@@ -1,16 +1,20 @@
 import {
+	payoutAmountIssue,
 	PAYOUT_AMOUNT_MAX,
 	PAYOUT_DESCRIPTION_MAX,
 	PAYOUT_DESCRIPTION_MIN,
-	publishedCurrencySchema,
 } from "../../../../src/lanes/domain/contract";
 import type {
 	AccountBalanceSnapshot,
+	PayoutTerms,
 	PayoutCreateInput,
 } from "../../../../src/lanes/domain/contract";
-import { toMinorUnits } from "../prices/price-form";
+import { formatMoney } from "../../lib/domain-format";
+import { validatePositiveAmount } from "../../lib/money-input";
 
 export type PayoutFormValues = {
+	expectedPhoneNumber: string | null;
+	testClock: boolean;
 	customerId: string | null;
 	currency: string;
 	account: string;
@@ -30,6 +34,8 @@ export type PayoutDraft = Omit<PayoutCreateInput, "idempotencyKey">;
 
 export const emptyPayoutForm = (currency = ""): PayoutFormValues => ({
 	customerId: null,
+	expectedPhoneNumber: null,
+	testClock: false,
 	currency,
 	account: "",
 	amount: "",
@@ -60,37 +66,34 @@ export const payoutFormDirty = (
 	values.description.trim() !== "";
 
 export const CUSTOMER_REQUIRED = "Choose the customer to pay";
-export const CURRENCY_REQUIRED = "Choose a currency";
-export const AMOUNT_REQUIRED = "Enter an amount";
-export const AMOUNT_FORMAT =
-	"Enter an amount with at most two decimals, like 1,500.50";
-export const AMOUNT_ZERO = "Enter an amount above 0";
-export const AMOUNT_NOT_WHOLE = "Enter whole units, like 1,500 not 1,500.50";
-export const AMOUNT_TOO_LARGE = `Enter an amount up to ${new Intl.NumberFormat(
-	"en-US",
-	{ maximumFractionDigits: 2 },
-).format(PAYOUT_AMOUNT_MAX / 100)}`;
 export const DESCRIPTION_LENGTH = `Use ${PAYOUT_DESCRIPTION_MIN} to ${PAYOUT_DESCRIPTION_MAX} characters`;
 
 export const validatePayout = (
 	values: PayoutFormValues,
+	terms: PayoutTerms | null,
 ):
 	| { state: "invalid"; errors: PayoutFormErrors }
 	| { state: "ready"; input: PayoutDraft } => {
-	const errors: PayoutFormErrors = {};
-	if (values.customerId === null) errors.customer = CUSTOMER_REQUIRED;
-
-	const currency = publishedCurrencySchema.safeParse(
-		values.currency.trim().toUpperCase(),
+	const money = validatePositiveAmount(
+		values.amount,
+		values.currency,
+		PAYOUT_AMOUNT_MAX,
 	);
-	if (!currency.success) errors.currency = CURRENCY_REQUIRED;
-
-	const text = values.amount.trim();
-	const minor = toMinorUnits(text);
-	if (text === "") errors.amount = AMOUNT_REQUIRED;
-	else if (text.startsWith("-") || minor === 0) errors.amount = AMOUNT_ZERO;
-	else if (minor === null) errors.amount = AMOUNT_FORMAT;
-	else if (minor > PAYOUT_AMOUNT_MAX) errors.amount = AMOUNT_TOO_LARGE;
+	const errors: PayoutFormErrors =
+		money.state === "invalid" ? money.errors : {};
+	if (values.customerId === null) errors.customer = CUSTOMER_REQUIRED;
+	else if (!values.expectedPhoneNumber?.trim())
+		errors.customer = "Choose a customer with a phone number";
+	if (money.state === "ready") {
+		const issue = payoutAmountIssue(terms, money);
+		if (!terms || issue === "currency")
+			errors.currency =
+				"No payout provider supports this currency for this customer";
+		else if (issue === "step")
+			errors.amount = `Enter a multiple of ${formatMoney(terms.step, terms.currency)}`;
+		else if (issue === "min" || issue === "max")
+			errors.amount = `Enter an amount from ${formatMoney(terms.min, terms.currency)} to ${formatMoney(terms.max, terms.currency)}`;
+	}
 
 	const description = values.description.trim();
 	if (
@@ -103,18 +106,18 @@ export const validatePayout = (
 
 	if (
 		values.customerId === null ||
-		minor === null ||
-		!currency.success ||
-		errors.amount !== undefined ||
-		errors.description !== undefined
+		money.state === "invalid" ||
+		!values.expectedPhoneNumber ||
+		Object.keys(errors).length > 0
 	) {
 		return { state: "invalid", errors };
 	}
 	const account = values.account.trim();
 	const input: PayoutDraft = {
 		customerId: values.customerId,
-		amount: minor,
-		currency: currency.data,
+		expectedPhoneNumber: values.expectedPhoneNumber,
+		amount: money.amount,
+		currency: money.currency,
 	};
 	if (account !== "") input.account = account;
 	if (values.fromBalance) input.fromBalance = true;

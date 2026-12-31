@@ -59,6 +59,7 @@ import {
 	eventDetailSchema,
 	eventListSchema,
 	invoiceDetailSchema,
+	invoiceEmailDeliveriesSchema,
 	invoiceLineDeletedSchema,
 	invoiceLineSchema,
 	invoiceListSchema,
@@ -167,6 +168,7 @@ import type {
 	GithubRepositoryList,
 	InvoiceCreateInputDraft,
 	InvoiceDetail,
+	InvoiceEmailDelivery,
 	InvoiceLine,
 	InvoiceLineCreateInputDraft,
 	InvoiceLineDeleted,
@@ -560,6 +562,10 @@ export type DomainClient = {
 		signal?: AbortSignal,
 	): Promise<InvoiceList>;
 	getInvoice(id: string, signal?: AbortSignal): Promise<InvoiceDetail>;
+	getInvoiceEmailDeliveries(
+		id: string,
+		signal?: AbortSignal,
+	): Promise<InvoiceEmailDelivery[] | null>;
 	getInvoicePdf(id: string, signal?: AbortSignal): Promise<InvoicePdf>;
 	createInvoice(
 		input: InvoiceCreateInputDraft,
@@ -614,8 +620,14 @@ export type DomainClient = {
 	): Promise<PayoutDetail>;
 	processPayout(id: string, signal?: AbortSignal): Promise<PayoutDetail>;
 	cancelPayout(id: string, signal?: AbortSignal): Promise<PayoutDetail>;
-	getAccountBalance(signal?: AbortSignal): Promise<AccountBalanceSnapshot>;
-	requestAccountBalance(signal?: AbortSignal): Promise<AccountBalanceRequested>;
+	getAccountBalance(
+		signal?: AbortSignal,
+		app?: string,
+	): Promise<AccountBalanceSnapshot>;
+	requestAccountBalance(
+		signal?: AbortSignal,
+		app?: string,
+	): Promise<AccountBalanceRequested>;
 	listSubscriptions(
 		query: SubscriptionListQueryInput,
 		signal?: AbortSignal,
@@ -852,6 +864,8 @@ export const createDomainClient = (
 		`${DOMAIN_LANE_BASE}/test-clocks/${encodeURIComponent(id)}`;
 	const paymentMethodPath = (id: string): string =>
 		`${DOMAIN_LANE_BASE}/payment-methods/${encodeURIComponent(id)}`;
+	const balancePath = (app?: string): string =>
+		`${DOMAIN_LANE_BASE}/payouts/balance${app ? "?app=" + encodeURIComponent(app) : ""}`;
 	const payoutPath = (id: string): string =>
 		`${DOMAIN_LANE_BASE}/payouts/${encodeURIComponent(id)}`;
 	const benefitPath = (id: string): string =>
@@ -1367,6 +1381,12 @@ export const createDomainClient = (
 		},
 		getInvoice: (id, signal) =>
 			request(invoicePath(id), invoiceDetailSchema, signal),
+		getInvoiceEmailDeliveries: (id, signal) =>
+			request(
+				`${invoicePath(id)}/email-deliveries`,
+				invoiceEmailDeliveriesSchema,
+				signal,
+			),
 		getInvoicePdf: (id, signal) => fetchPdf(`${invoicePath(id)}/pdf`, signal),
 		getCreditNotePdf: (id, signal) =>
 			fetchPdf(`${creditNotePath(id)}/pdf`, signal),
@@ -1453,19 +1473,12 @@ export const createDomainClient = (
 			request(`${payoutPath(id)}/cancel`, payoutDetailSchema, signal, {
 				method: "POST",
 			}),
-		getAccountBalance: (signal) =>
-			request(
-				`${DOMAIN_LANE_BASE}/payouts/balance`,
-				accountBalanceSnapshotSchema,
-				signal,
-			),
-		requestAccountBalance: (signal) =>
-			request(
-				`${DOMAIN_LANE_BASE}/payouts/balance`,
-				accountBalanceRequestedSchema,
-				signal,
-				{ method: "POST" },
-			),
+		getAccountBalance: (signal, app) =>
+			request(balancePath(app), accountBalanceSnapshotSchema, signal),
+		requestAccountBalance: (signal, app) =>
+			request(balancePath(app), accountBalanceRequestedSchema, signal, {
+				method: "POST",
+			}),
 		listSubscriptions: (query, signal) => {
 			const encoded = encodeSubscriptionListQuery(query);
 			return request(

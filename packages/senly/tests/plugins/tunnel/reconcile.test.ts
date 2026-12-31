@@ -7,11 +7,20 @@ import type {
 import { CloudflarePermissionError } from "@/core/plugins/tunnel/cloudflare";
 import {
 	deriveRelayKey,
+	deriveStudioRelayKey,
 	provisionRelay,
-	relayCallbackPaths,
 	relayHash,
 } from "@/core/plugins/tunnel/reconcile";
-import { DARAJA_CALLBACK_IPS } from "@/core/providers/daraja/utils";
+const policy = {
+	path: "/api/senly/payments/events",
+	kind: "event" as const,
+	relay: {
+		delivery: "queue" as const,
+		allowedIps: ["192.0.2.3"],
+		responseBody: '{"received":true}',
+	},
+};
+const callbacks = [policy];
 
 const config = {
 	accountId: "acct1",
@@ -67,7 +76,7 @@ describe("provisionRelay", () => {
 
 		const result = await provisionRelay({
 			config,
-			basePath: "/api/senly/",
+			callbacks,
 			client,
 			source: "export default {};",
 		});
@@ -103,14 +112,8 @@ describe("provisionRelay", () => {
 			type: "durable_object_namespace",
 			class_name: "SenlyRelay",
 		});
-		expect(JSON.parse(bindings.CALLBACK_PATHS?.text ?? "")).toEqual([
-			"/api/senly/payment_intents/callback",
-			"/api/senly/providers/daraja/c2b/confirmation",
-			"/api/senly/providers/daraja/c2b/validation",
-		]);
-		expect(JSON.parse(bindings.ALLOWED_IPS?.text ?? "")).toEqual([
-			...DARAJA_CALLBACK_IPS,
-		]);
+		expect(JSON.parse(bindings.CALLBACKS?.text ?? "")).toEqual(callbacks);
+		expect(bindings.EXPOSE).toMatchObject({ text: "callbacks" });
 		expect(bindings.RELAY_KEY).toMatchObject({
 			type: "secret_text",
 			text: deriveRelayKey("tok"),
@@ -124,7 +127,7 @@ describe("provisionRelay", () => {
 		const first = fakeClient();
 		await provisionRelay({
 			config,
-			basePath: "/",
+			callbacks,
 			client: first.client,
 			source,
 		});
@@ -133,7 +136,7 @@ describe("provisionRelay", () => {
 		const same = fakeClient({ deployedHash: deployed });
 		const unchanged = await provisionRelay({
 			config,
-			basePath: "/",
+			callbacks,
 			client: same.client,
 			source,
 		});
@@ -144,7 +147,7 @@ describe("provisionRelay", () => {
 		const edited = fakeClient({ deployedHash: deployed });
 		await provisionRelay({
 			config,
-			basePath: "/",
+			callbacks,
 			client: edited.client,
 			source: "export default { changed: true };",
 		});
@@ -153,7 +156,7 @@ describe("provisionRelay", () => {
 		const moved = fakeClient({ deployedHash: deployed });
 		await provisionRelay({
 			config,
-			basePath: "/billing",
+			callbacks: [{ ...policy, path: "/billing/payments/events" }],
 			client: moved.client,
 			source,
 		});
@@ -162,11 +165,40 @@ describe("provisionRelay", () => {
 		const rekeyed = fakeClient({ deployedHash: deployed });
 		await provisionRelay({
 			config: { ...config, apiToken: "other-token" },
-			basePath: "/",
+			callbacks,
 			client: rekeyed.client,
 			source,
 		});
 		expect(rekeyed.calls).toContain("upload");
+	});
+
+	it("keeps deployment credentials out of the connector and rotates independently", async () => {
+		const first = fakeClient();
+		const relayKey = deriveRelayKey("connector-only");
+		const deployed = await provisionRelay({
+			client: first.client,
+			config: { ...config, relayKey },
+			callbacks,
+		});
+		expect(deployed.relayKey).toBe(relayKey);
+		expect(first.uploads[0]?.bindings).toContainEqual({
+			type: "secret_text",
+			name: "RELAY_KEY",
+			text: relayKey,
+		});
+		const again = fakeClient({ deployedHash: first.uploads[0]?.hash });
+		const renewed = await provisionRelay({
+			client: again.client,
+			config: { ...config, apiToken: "rotated", relayKey },
+			callbacks,
+		});
+		expect(renewed.uploaded).toBe(false);
+		const replaced = await provisionRelay({
+			client: again.client,
+			config: { ...config, relayKey: deriveRelayKey("new-key") },
+			callbacks,
+		});
+		expect(replaced.uploaded).toBe(true);
 	});
 
 	it("stops before any change when the token cannot write Workers Scripts", async () => {
@@ -177,23 +209,60 @@ describe("provisionRelay", () => {
 		});
 
 		await expect(
-			provisionRelay({ config, basePath: "/", client, source: "x" }),
+			provisionRelay({ config, callbacks, client, source: "x" }),
 		).rejects.toThrow('lacks the "Workers Scripts Write (account)" permission');
 		expect(calls).toEqual(["probe"]);
 	});
 });
 
 describe("relay values", () => {
-	it("builds callback paths under the base path with and without a trailing slash", () => {
-		expect(relayCallbackPaths("/")).toEqual([
-			"/payment_intents/callback",
-			"/providers/daraja/c2b/confirmation",
-			"/providers/daraja/c2b/validation",
-		]);
-		expect(relayCallbackPaths("/a/b/")[0]).toBe(
-			"/a/b/payment_intents/callback",
+	it("isolates Studio credentials by hostname, owner and project while accepting equivalent addresses", () => {
+		const source = {
+			hostname: "studio.example.com",
+			owner: "owner@example.com",
+			appName: "Store",
+			key: Buffer.alloc(32, 7).toString("base64url"),
+		};
+		const key = deriveStudioRelayKey(source);
+		expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
+		expect(key).not.toBe(source.key);
+		expect(
+			deriveStudioRelayKey({
+				...source,
+				hostname: "STUDIO.Example.com",
+				owner: " Owner@Example.com ",
+			}),
+		).toBe(key);
+		for (const change of [
+			{ hostname: "other.example.com" },
+			{ owner: "other@example.com" },
+			{ appName: "Other" },
+			{ key: Buffer.alloc(32, 8).toString("base64url") },
+		]) {
+			expect(deriveStudioRelayKey({ ...source, ...change })).not.toBe(key);
+		}
+		expect(() => deriveStudioRelayKey({ ...source, key: "invalid" })).toThrow(
+			"32 random bytes",
 		);
 	});
+
+	it.each(
+		[
+			[policy, policy],
+			[{ ...policy, relay: { ...policy.relay, allowedIps: [] } }],
+			[{ ...policy, relay: { ...policy.relay, allowedIps: ["not-an-ip"] } }],
+			[{ ...policy, path: "/billing/%2e%2e/page" }],
+		].map((callbacks) => ({ callbacks })),
+	)(
+		"rejects invalid callback policies before contacting Cloudflare: $callbacks",
+		async ({ callbacks }) => {
+			const { client, calls } = fakeClient();
+			await expect(
+				provisionRelay({ config, callbacks, client }),
+			).rejects.toThrow();
+			expect(calls).toEqual([]);
+		},
+	);
 
 	it("derives one stable key per token", () => {
 		expect(deriveRelayKey("tok")).toBe(deriveRelayKey("tok"));
@@ -204,16 +273,36 @@ describe("relay values", () => {
 	it("hashes every input", () => {
 		const base = {
 			source: "s",
-			callbackPaths: ["/a"],
-			allowedIps: ["1.1.1.1"],
+			callbacks,
+			hostname: "pay.example.com",
 			key: "k",
 		};
 		const hash = relayHash(base);
 
 		expect(relayHash(base)).toBe(hash);
 		expect(relayHash({ ...base, source: "t" })).not.toBe(hash);
-		expect(relayHash({ ...base, callbackPaths: ["/b"] })).not.toBe(hash);
-		expect(relayHash({ ...base, allowedIps: ["2.2.2.2"] })).not.toBe(hash);
+		expect(
+			relayHash({ ...base, callbacks: [{ ...policy, path: "/b" }] }),
+		).not.toBe(hash);
+		expect(
+			relayHash({
+				...base,
+				callbacks: [
+					{ ...policy, relay: { ...policy.relay, allowedIps: ["192.0.2.4"] } },
+				],
+			}),
+		).not.toBe(hash);
+		expect(
+			relayHash({
+				...base,
+				callbacks: [
+					{ ...policy, relay: { ...policy.relay, responseBody: "{}" } },
+				],
+			}),
+		).not.toBe(hash);
+		expect(relayHash({ ...base, hostname: "other.example.com" })).not.toBe(
+			hash,
+		);
 		expect(relayHash({ ...base, key: "j" })).not.toBe(hash);
 	});
 });

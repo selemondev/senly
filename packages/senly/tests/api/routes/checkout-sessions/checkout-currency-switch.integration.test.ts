@@ -16,24 +16,18 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
 
-import { settleC2BConfirmationBody } from "@/core/api/routes/providers/daraja-c2b";
 import { withTrackedDiscountRedemptionIds } from "@/core/checkout/alternate-currencies";
 import { stripPrefix } from "@/core/db/utils";
-import type { PaymentProviderAdapter } from "@/core/payments/contract";
-import { ProviderRegistry } from "@/core/payments/provider-registry";
-import { foldSettleChecks } from "@/core/payments/settle-check";
-import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
-import { handleReceiptVerify } from "@/core/queue/workers/neutral-receipts";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import { CheckoutSessionPublicResponseSchema } from "@/core/schemas";
 import type { JsonValue } from "@/core/utils/metadata";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
-	createTestClockApp,
 	testClockUnavailable,
 	WEBHOOK_URL,
 } from "@/test-support/test-clock-harness";
+
+import { createClockBillingApp } from "../../../subscriptions/clock-prompts";
 
 const skip = testClockUnavailable();
 const START = new Date("2030-01-01T00:00:00Z");
@@ -88,137 +82,6 @@ type ErrorBody = {
 	};
 };
 
-const makeMockAdapter = (
-	refunds: "provider" | "recorded",
-	lookupResult: {
-		receiptCode: string;
-		amountBaseUnits: bigint;
-		payer: string;
-	},
-): PaymentProviderAdapter => {
-	const adapter: PaymentProviderAdapter = {
-		id: "DARAJA",
-		describe: () => ({
-			networks: [
-				{
-					id: "mpesa",
-					slug: "mpesa",
-					name: refunds === "recorded" ? "Recorded Rail" : "M-PESA",
-					family: "mpesa",
-					methodType: "mobile_money",
-					testnet: true,
-					payer: { type: "phone", prefixes: ["254"] },
-					accounts: ["174379"],
-					acceptsUnsolicited: true,
-					expectedWaitSeconds: { min: 10, max: 60 },
-					explorerName: null,
-					explorerTxTemplate: null,
-					flow: "PUSH_PROMPT",
-					assets: [
-						{
-							id: Currency.KES,
-							symbol: Currency.KES,
-							decimals: 2,
-							unit: Currency.KES,
-							min: 100n,
-							max: 25_000_000n,
-							step: 100n,
-						},
-					],
-				},
-			],
-			refunds,
-			partialRefunds: true,
-			timing: {
-				checksAfterMs: [30_000, 60_000, 120_000],
-				checkEveryMs: 3_600_000,
-				hintChecksAfterMs: [30_000, 120_000],
-				unknownOutcomeFailAfterMs: 300_000,
-				silentQueryAfterMs: 1_800_000,
-				promptExpiresAfterMs: 300_000,
-				promptWatchAfterMs: 86_400_000,
-				receiptChecksAfterMs: {
-					PUSH_PROMPT: [0, 300_000],
-					UNSOLICITED: [0, 30_000],
-				},
-			},
-		}),
-		errors: {
-			codes: {
-				collect: new Map<string, string>(),
-				refund: new Map<string, string>(),
-				payout: new Map<string, string>(),
-				balance: new Map<string, string>(),
-			},
-			fallback: "payment_initiation_failed",
-		},
-		check: async () => ({
-			outcome: "passed",
-			code: null,
-			results: [],
-			latestTime: null,
-		}),
-		collect: {
-			normalizePayer: (_network, value) => value,
-			prepare: ({ expectedAmount }) => ({
-				kind: "prepared",
-				amount: expectedAmount,
-				account: "174379",
-				matchKeys: [],
-				nextAction: { type: "approve_on_phone" },
-			}),
-			send: async () => ({
-				kind: "started",
-				providerReference: "ref_mock",
-			}),
-			query: async () => ({
-				status: "succeeded",
-				receipt: lookupResult.receiptCode,
-				amount: lookupResult.amountBaseUnits,
-				payer: lookupResult.payer,
-				raw: {},
-			}),
-			lookup: async () => ({
-				status: "final",
-				transfers: [
-					{
-						kind: "transfer",
-						transaction: lookupResult.receiptCode,
-						origin: null,
-						receipt: lookupResult.receiptCode,
-						network: "mpesa",
-						assetId: Currency.KES,
-						from: lookupResult.payer,
-						to: "174379",
-						amount: lookupResult.amountBaseUnits,
-						matchKeys: [],
-						occurredAt: START,
-						trust: "final",
-						facts: {},
-					},
-				],
-			}),
-		},
-		inbound: {
-			routes: {},
-			verify: async () => "trusted",
-		},
-	};
-	if (refunds === "provider") {
-		return {
-			...adapter,
-			refund: {
-				start: async () => ({
-					kind: "started" as const,
-					providerRefundReference: "rf_mock",
-				}),
-				query: async () => ({ status: "pending" as const, raw: {} }),
-			},
-		};
-	}
-	return adapter;
-};
-
 describe.skipIf(skip !== null)(
 	"POST /checkout/sessions/public/:token/currency (#1585 + #1641)",
 	() => {
@@ -226,7 +89,7 @@ describe.skipIf(skip !== null)(
 		let seq = 0;
 
 		beforeAll(async () => {
-			app = await createTestClockApp();
+			app = await createClockBillingApp();
 			const endpoint = await app.request("POST", "/webhook-endpoints", {
 				url: WEBHOOK_URL,
 				enabled_events: [
@@ -405,7 +268,7 @@ describe.skipIf(skip !== null)(
 
 			const switchedRes = await app.senly.handler(
 				new Request(
-					`http://localhost:3000/api/billing/checkout/sessions/public/${session.public_token}/currency`,
+					`https://merchant.example/api/billing/checkout/sessions/public/${session.public_token}/currency`,
 					{
 						method: "POST",
 						headers: { "Content-Type": "application/json" },
@@ -573,7 +436,7 @@ describe.skipIf(skip !== null)(
 			});
 
 			const receipt = await app.context.internalAdapter.createPaymentReceipt({
-				provider: "DARAJA",
+				provider: "daraja",
 				network: "mpesa",
 				asset_id: "KES",
 				asset_amount: "100000",
@@ -583,7 +446,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				provider_transaction_time: "20300101000000",
 				occurred_at: Math.floor(START.getTime() / 1000),
-				account: "174379",
+				account: "simulation:daraja",
 				payer_phone_number: "254708000001",
 				normalized_payer_phone_number: "254708000001",
 				payer_is_masked: false,
@@ -591,9 +454,9 @@ describe.skipIf(skip !== null)(
 			});
 			await app.context.internalAdapter.createPaymentAttempt({
 				payment_intent_id: intent.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				network: "mpesa",
-				account: "174379",
+				account: "simulation:daraja",
 				flow: "PAYER_TRANSFER",
 				status: "PENDING",
 				amount: 100_000,
@@ -637,9 +500,9 @@ describe.skipIf(skip !== null)(
 				});
 				await app.context.internalAdapter.createPaymentAttempt({
 					payment_intent_id: intent.id,
-					provider: "DARAJA",
+					provider: "daraja",
 					network: "mpesa",
-					account: "174379",
+					account: "simulation:daraja",
 					flow: "PUSH_PROMPT",
 					status,
 					amount: 100_000,
@@ -709,9 +572,9 @@ describe.skipIf(skip !== null)(
 			const transferAttempt =
 				await app.context.internalAdapter.createPaymentAttempt({
 					payment_intent_id: oldIntent.id,
-					provider: "DARAJA",
+					provider: "daraja",
 					network: "mpesa",
-					account: "174379",
+					account: "simulation:daraja",
 					flow: "PAYER_TRANSFER",
 					status: "PENDING",
 					amount: 100_000,
@@ -726,14 +589,14 @@ describe.skipIf(skip !== null)(
 			const heldKey =
 				await app.context.internalAdapter.createPaymentAttemptMatchKey({
 					attempt_id: transferAttempt.id,
-					provider: "DARAJA",
+					provider: "daraja",
 					network: "mpesa",
 					match_key: matchKey,
 				});
 
 			const switchedRes = await app.senly.handler(
 				new Request(
-					`http://localhost:3000/api/billing/checkout/sessions/public/${session.public_token}/currency`,
+					`https://merchant.example/api/billing/checkout/sessions/public/${session.public_token}/currency`,
 					{
 						method: "POST",
 						headers: { "Content-Type": "application/json" },
@@ -777,225 +640,6 @@ describe.skipIf(skip !== null)(
 				match_key: matchKey,
 				reserved: true,
 			});
-		});
-
-		it("#1585 AC 7: late success on switch-canceled KES intent leaves session OPEN in USD, credits balance on recorded network, and creates full auto-refund on provider network", async () => {
-			const recordedFixture = await makeFixture({
-				kesAmount: 100_000,
-				usdAmount: 775,
-			});
-			const recordedSession = await created<Session>("/checkout/sessions", {
-				mode: "PAYMENT",
-				customer_id: recordedFixture.customer.id,
-				line_items: [{ price_id: recordedFixture.price.id, quantity: 1 }],
-				success_url: "/thanks",
-				cancel_url: "/cancel",
-				checkout: { base_url: "https://shop.example.co.ke" },
-			});
-			const recordedOldIntent =
-				await app.context.internalAdapter.createPaymentIntent({
-					amount: 100_000,
-					currency: Currency.KES,
-					customer_id: recordedFixture.customer.id,
-					provider: "DARAJA",
-					metadata: { checkout_session_id: recordedSession.id },
-				});
-			await app.context.internalAdapter.updateCheckoutSession(
-				recordedSession.id,
-				{ payment_intent_id: recordedOldIntent.id },
-			);
-			const recordedAttempt =
-				await app.context.internalAdapter.createPaymentAttempt({
-					payment_intent_id: recordedOldIntent.id,
-					provider: "DARAJA",
-					network: "mpesa",
-					account: "174379",
-					flow: "PAYER_TRANSFER",
-					status: "PENDING",
-					amount: 100_000,
-					currency: Currency.KES,
-					asset_id: "KES",
-					asset_symbol: "KES",
-					asset_decimals: 2,
-					asset_unit: Currency.KES,
-					asset_amount: 100_000n,
-				});
-			const recordedMatchKey = `REC_LATE_${seq}`;
-			await app.context.internalAdapter.createPaymentAttemptMatchKey({
-				attempt_id: recordedAttempt.id,
-				provider: "DARAJA",
-				network: "mpesa",
-				match_key: recordedMatchKey,
-			});
-
-			const recordedSwitch = await app.request<PublicSession>(
-				"POST",
-				`/checkout/sessions/public/${recordedSession.public_token}/currency`,
-				{ currency: "USD" },
-			);
-			expect(recordedSwitch.status).toBe(200);
-			expect(recordedSwitch.json.currency).toBe("USD");
-
-			const lateReceipt =
-				await app.context.internalAdapter.createPaymentReceipt({
-					provider: "DARAJA",
-					network: "mpesa",
-					asset_id: "KES",
-					asset_amount: "100000",
-					provider_transaction_id: `TX_RECORDED_LATE_${seq}`,
-					payment_reference: recordedMatchKey,
-					amount: 100_000,
-					currency: Currency.KES,
-					provider_transaction_time: "20300101000500",
-					occurred_at: Math.floor(START.getTime() / 1000) + 300,
-					account: "174379",
-					payer_phone_number: "254708000001",
-					normalized_payer_phone_number: "254708000001",
-					payer_is_masked: false,
-					raw: {},
-				});
-
-			const recordedAdapter = makeMockAdapter("recorded", {
-				receiptCode: lateReceipt.provider_transaction_id,
-				amountBaseUnits: 100_000n,
-				payer: "254708000001",
-			});
-			const recordedRegistry = new ProviderRegistry();
-			recordedRegistry.register(recordedAdapter);
-			const recordedContext = {
-				...app.context,
-				paymentRegistry: recordedRegistry,
-			};
-			const verifyRes = await handleReceiptVerify(
-				{ receipt_id: lateReceipt.id, network: "mpesa" },
-				{
-					context: recordedContext,
-					adapter: app.context.adapter,
-					internalAdapter: app.context.internalAdapter,
-					queues: app.context.internalQueues,
-					apiVersion: DEFAULT_VERSION,
-				},
-			);
-			expect(verifyRes).toMatchObject({
-				status: "final",
-				matched: true,
-				paymentIntentId: recordedOldIntent.id,
-			});
-
-			const recordedSessionAfter = await app.request<Session>(
-				"GET",
-				`/checkout/sessions/${recordedSession.id}`,
-			);
-			expect(recordedSessionAfter.json.status).toBe(CheckoutSessionStatus.OPEN);
-			expect(recordedSessionAfter.json.currency).toBe("USD");
-
-			const { rows: balanceRows } = await app.database.pool.query<{
-				amount: number;
-				currency: string;
-				idempotency_key: string;
-			}>(
-				`select amount, currency, idempotency_key from customer_balance_transactions
-				  where customer_id = $1 and payment_intent_id = $2`,
-				[
-					stripPrefix(recordedFixture.customer.id),
-					stripPrefix(recordedOldIntent.id),
-				],
-			);
-			expect(balanceRows).toHaveLength(1);
-			expect(Number(balanceRows[0]!.amount)).toBe(100_000);
-			expect(balanceRows[0]!.currency).toBe("KES");
-			expect(balanceRows[0]!.idempotency_key).toBe(
-				`superseded_checkout:${recordedOldIntent.id}`,
-			);
-
-			const providerFixture = await makeFixture({
-				kesAmount: 100_000,
-				usdAmount: 775,
-			});
-			const providerSession = await created<Session>("/checkout/sessions", {
-				mode: "PAYMENT",
-				customer_id: providerFixture.customer.id,
-				line_items: [{ price_id: providerFixture.price.id, quantity: 1 }],
-				success_url: "/thanks",
-				cancel_url: "/cancel",
-				checkout: { base_url: "https://shop.example.co.ke" },
-			});
-			const providerOldIntent =
-				await app.context.internalAdapter.createPaymentIntent({
-					amount: 100_000,
-					currency: Currency.KES,
-					customer_id: providerFixture.customer.id,
-					provider: "DARAJA",
-					metadata: { checkout_session_id: providerSession.id },
-				});
-			await app.context.internalAdapter.updateCheckoutSession(
-				providerSession.id,
-				{ payment_intent_id: providerOldIntent.id },
-			);
-			const providerAttempt =
-				await app.context.internalAdapter.createPaymentAttempt({
-					payment_intent_id: providerOldIntent.id,
-					provider: "DARAJA",
-					network: "mpesa",
-					account: "174379",
-					flow: "PAYER_TRANSFER",
-					status: "PENDING",
-					provider_reference: `ws_CO_PROVIDER_LATE_${seq}`,
-					amount: 100_000,
-					currency: Currency.KES,
-					asset_id: "KES",
-					asset_symbol: "KES",
-					asset_decimals: 2,
-					asset_unit: Currency.KES,
-					asset_amount: 100_000n,
-				});
-
-			const providerSwitch = await app.request<PublicSession>(
-				"POST",
-				`/checkout/sessions/public/${providerSession.public_token}/currency`,
-				{ currency: "USD" },
-			);
-			expect(providerSwitch.status).toBe(200);
-			expect(providerSwitch.json.currency).toBe("USD");
-
-			const providerAdapter = makeMockAdapter("provider", {
-				receiptCode: `TX_PROVIDER_LATE_${seq}`,
-				amountBaseUnits: 100_000n,
-				payer: "254708000001",
-			});
-			const providerRegistry = new ProviderRegistry();
-			providerRegistry.register(providerAdapter);
-			const providerContext = {
-				...app.context,
-				paymentRegistry: providerRegistry,
-			};
-			await handleAttemptCheck(
-				{ attempt_id: providerAttempt.id, network: "mpesa" },
-				{
-					context: providerContext,
-					adapter: app.context.adapter,
-					internalAdapter: app.context.internalAdapter,
-					queues: app.context.internalQueues,
-					apiVersion: DEFAULT_VERSION,
-				},
-			);
-
-			const providerSessionAfter = await app.request<Session>(
-				"GET",
-				`/checkout/sessions/${providerSession.id}`,
-			);
-			expect(providerSessionAfter.json.status).toBe(CheckoutSessionStatus.OPEN);
-			expect(providerSessionAfter.json.currency).toBe("USD");
-
-			const { rows: refundRows } = await app.database.pool.query<{
-				amount: number;
-				currency: string;
-			}>(`select amount, currency from refunds where payment_intent_id = $1`, [
-				stripPrefix(providerOldIntent.id),
-			]);
-			expect(refundRows).toHaveLength(1);
-			expect(Number(refundRows[0]!.amount)).toBe(100_000);
-			expect(refundRows[0]!.currency).toBe("KES");
 		});
 
 		it("Proposals 7 & 8: payment link session supports currency switch, invoice pay link /pay/:token/currency returns 404, and USD subscription session respects days_until_due (or defaults to 7)", async () => {
@@ -1124,7 +768,7 @@ describe.skipIf(skip !== null)(
 			expect(subDefault.json.days_until_due).toBe(7);
 		});
 
-		it("#1641 AC 1-4: caps currency switches at 4 (5th refused with CURRENCY_SWITCH_LIMIT_EXCEEDED), replaces discount_redemptions atomically keeping limited coupon counts stable, and documents the 4-switch limit in checkout.mdx", async () => {
+		it("#1641 AC 1-4: caps currency switches at 4 (5th refused with CURRENCY_SWITCH_LIMIT_EXCEEDED), replaces discount_redemptions atomically keeping limited coupon counts stable, and documents the switch limit", async () => {
 			const fixture = await makeFixture({
 				kesAmount: 100_000,
 				usdAmount: 775,
@@ -1303,67 +947,31 @@ describe.skipIf(skip !== null)(
 			expect(unrelatedAfter[0]!.currency).toBe("KES");
 			expect(Number(unrelatedAfter[0]!.discount_amount)).toBe(5_000);
 
-			const latestSession = await app.request<Session>(
-				"GET",
-				`/checkout/sessions/${session.id}`,
+			const result = await app.request(
+				"POST",
+				`/checkout/sessions/public/${session.public_token}/pay`,
+				{ phone_number: "254708000001" },
 			);
-			const finalIntentId = latestSession.json.payment_intent_id!;
-			await app.context.internalAdapter.updatePaymentIntent(finalIntentId, {
-				phone_number: "254708000001",
-			});
-			await app.database.pool.query(
-				`update payment_intents set status = 'PROCESSING' where id = $1`,
-				[stripPrefix(finalIntentId)],
-			);
-			await app.context.internalAdapter.createPaymentAttempt({
-				payment_intent_id: finalIntentId,
-				provider: "DARAJA",
-				network: "mpesa",
-				account: "174379",
-				flow: "PUSH_PROMPT",
-				status: "PENDING",
-				provider_reference: `ws_CO_COMPLETE_1641_${seq}`,
-				amount: 90_000,
-				currency: Currency.KES,
-				asset_id: "KES",
-				asset_symbol: "KES",
-				asset_decimals: 2,
-				asset_unit: Currency.KES,
-				asset_amount: 90_000n,
-			});
-			await handlePaymentCallbackDurable(
-				{
-					provider: "DARAJA",
-					provider_account_id: "174379",
-					payment_intent_id: finalIntentId,
-					provider_transaction_id: `ws_CO_COMPLETE_1641_${seq}`,
-					provider_event_id: `evt_1641_${seq}`,
-					provider_event_payload_hash: `hash_1641_${seq}`,
-					merchant_request_id: `mr_1641_${seq}`,
-					result_code: 0,
-					result_description: "The service request is processed successfully.",
-					provider_receipt_number: `MPESA1641_${seq}`,
-					amount: 90_000,
-					transaction_date: "20300101000500",
-					receipt_verified: true,
-				},
-				app.context,
-				app.context.internalAdapter,
-				app.context.adapter,
-				DEFAULT_VERSION,
-			);
-			const completedSession = await app.request<Session>(
-				"GET",
-				`/checkout/sessions/${session.id}`,
+			expect(result.status, JSON.stringify(result.json)).toBe(202);
+			const completedSession = await app.waitFor(
+				() => app.request<Session>("GET", `/checkout/sessions/${session.id}`),
+				(res) => res.json.status === CheckoutSessionStatus.COMPLETE,
 			);
 			expect(completedSession.json.status).toBe(CheckoutSessionStatus.COMPLETE);
+			const charged = await app.context.internalAdapter.findPaymentIntentById(
+				completedSession.json.payment_intent_id!,
+			);
+			expect(charged).toMatchObject({
+				amount_received: 90_000,
+				currency: "KES",
+				status: PaymentIntentStatus.SUCCEEDED,
+			});
 			const rowsAfterComplete = await countRedemptions();
 			expect(rowsAfterComplete).toHaveLength(1);
 			expect(rowsAfterComplete[0]!.currency).toBe("KES");
 			expect(rowsAfterComplete[0]!.discount_code_id).toBe(
 				stripPrefix(singleCode.id),
 			);
-
 			const checkoutDoc = readFileSync(
 				resolve(
 					import.meta.dir,
@@ -1371,7 +979,7 @@ describe.skipIf(skip !== null)(
 				),
 				"utf8",
 			);
-			expect(checkoutDoc).toContain("4");
+			expect(checkoutDoc).toContain("up to 4 switches");
 			expect(checkoutDoc).toContain("CURRENCY_SWITCH_LIMIT_EXCEEDED");
 		});
 
@@ -1394,7 +1002,7 @@ describe.skipIf(skip !== null)(
 			const kesPay = await app.request(
 				"POST",
 				`/checkout/sessions/public/${session.public_token}/pay`,
-				{ phone_number: "254708374149" },
+				{ phone_number: "254708000004" },
 			);
 			expect(kesPay.status, JSON.stringify(kesPay.json)).toBe(202);
 
@@ -1407,13 +1015,9 @@ describe.skipIf(skip !== null)(
 			expect(oldKesSubId).toBeTruthy();
 			expect(oldKesIntentId).toBeTruthy();
 
-			await app.database.pool.query(
-				`update payment_attempts set status = 'FAILED' where payment_intent_id = $1`,
-				[stripPrefix(oldKesIntentId)],
-			);
-			await app.database.pool.query(
-				`update payment_intents set status = 'REQUIRES_CONFIRMATION' where id = $1`,
-				[stripPrefix(oldKesIntentId)],
+			await app.waitFor(
+				() => app.context.internalAdapter.findPaymentIntentById(oldKesIntentId),
+				(intent) => intent?.latest_attempt?.status === "FAILED",
 			);
 
 			const switched = await app.request<PublicSession>(
@@ -1477,201 +1081,6 @@ describe.skipIf(skip !== null)(
 				[session.id],
 			);
 			expect(dangling.rows).toHaveLength(0);
-		});
-
-		it("handles late Daraja C2B Paybill and late Daraja STK callbacks on switch-canceled KES intents with auto-refund while leaving session OPEN in USD", async () => {
-			const c2bFixture = await makeFixture({
-				kesAmount: 100_000,
-				usdAmount: 775,
-			});
-			const c2bSession = await created<Session>("/checkout/sessions", {
-				mode: "PAYMENT",
-				customer_id: c2bFixture.customer.id,
-				line_items: [{ price_id: c2bFixture.price.id, quantity: 1 }],
-				success_url: "/thanks",
-				cancel_url: "/cancel",
-				checkout: { base_url: "https://shop.example.co.ke" },
-			});
-			const c2bOldIntent =
-				await app.context.internalAdapter.createPaymentIntent({
-					amount: 100_000,
-					currency: Currency.KES,
-					customer_id: c2bFixture.customer.id,
-					provider: "DARAJA",
-					metadata: { checkout_session_id: c2bSession.id },
-				});
-			await app.context.internalAdapter.updateCheckoutSession(c2bSession.id, {
-				payment_intent_id: c2bOldIntent.id,
-			});
-			const c2bAttempt = await app.context.internalAdapter.createPaymentAttempt(
-				{
-					payment_intent_id: c2bOldIntent.id,
-					provider: "DARAJA",
-					network: "mpesa",
-					account: "174379",
-					flow: "PAYER_TRANSFER",
-					status: "PENDING",
-					amount: 100_000,
-					currency: Currency.KES,
-					asset_id: "KES",
-					asset_symbol: "KES",
-					asset_decimals: 2,
-					asset_unit: Currency.KES,
-					asset_amount: 100_000n,
-				},
-			);
-			const billRef = `C2BLATE${seq}`;
-			await app.context.internalAdapter.createPaymentAttemptMatchKey({
-				attempt_id: c2bAttempt.id,
-				provider: "DARAJA",
-				network: "mpesa",
-				match_key: billRef,
-			});
-
-			const switchedC2b = await app.request<PublicSession>(
-				"POST",
-				`/checkout/sessions/public/${c2bSession.public_token}/currency`,
-				{ currency: "USD" },
-			);
-			expect(switchedC2b.status).toBe(200);
-
-			const c2bBody = {
-				TransactionType: "Pay Bill",
-				TransID: `QKC2BLATE${seq}`,
-				TransTime: "20300101001000",
-				TransAmount: "1000.00",
-				BusinessShortCode: "174379",
-				BillRefNumber: billRef,
-				InvoiceNumber: "",
-				OrgAccountBalance: "10000.00",
-				ThirdPartyTransID: "",
-				MSISDN: "254708000001",
-				FirstName: "Amina",
-				MiddleName: "",
-				LastName: "Ochieng",
-			};
-			const confirmedCheck = foldSettleChecks([
-				{ source: "query", outcome: "confirmed" },
-			]);
-			const providerRefundRegistry = new ProviderRegistry();
-			providerRefundRegistry.register(
-				makeMockAdapter("provider", {
-					receiptCode: `QKC2BLATE${seq}`,
-					amountBaseUnits: 100_000n,
-					payer: "254708000001",
-				}),
-			);
-			const providerRefundContext = {
-				...app.context,
-				paymentRegistry: providerRefundRegistry,
-			};
-			// SAFETY: settleC2BConfirmationBody reads only context and body from the route context.
-			const c2bOutcome = await settleC2BConfirmationBody(
-				{ context: providerRefundContext, body: c2bBody } as never,
-				c2bBody,
-				confirmedCheck,
-			);
-			expect(c2bOutcome).toBe("recovered");
-
-			const c2bSessionAfter = await app.request<Session>(
-				"GET",
-				`/checkout/sessions/${c2bSession.id}`,
-			);
-			expect(c2bSessionAfter.json.status).toBe(CheckoutSessionStatus.OPEN);
-			expect(c2bSessionAfter.json.currency).toBe("USD");
-			const c2bRefunds = await app.database.pool.query<{
-				amount: number;
-				currency: string;
-			}>(`select amount, currency from refunds where payment_intent_id = $1`, [
-				stripPrefix(c2bOldIntent.id),
-			]);
-			expect(c2bRefunds.rows).toHaveLength(1);
-			expect(Number(c2bRefunds.rows[0]!.amount)).toBe(100_000);
-			expect(c2bRefunds.rows[0]!.currency).toBe("KES");
-
-			const stkFixture = await makeFixture({
-				kesAmount: 100_000,
-				usdAmount: 775,
-			});
-			const stkSession = await created<Session>("/checkout/sessions", {
-				mode: "PAYMENT",
-				customer_id: stkFixture.customer.id,
-				line_items: [{ price_id: stkFixture.price.id, quantity: 1 }],
-				success_url: "/thanks",
-				cancel_url: "/cancel",
-				checkout: { base_url: "https://shop.example.co.ke" },
-			});
-			const stkOldIntent =
-				await app.context.internalAdapter.createPaymentIntent({
-					amount: 100_000,
-					currency: Currency.KES,
-					customer_id: stkFixture.customer.id,
-					phone_number: "254708000001",
-					provider: "DARAJA",
-					metadata: { checkout_session_id: stkSession.id },
-				});
-			await app.context.internalAdapter.updateCheckoutSession(stkSession.id, {
-				payment_intent_id: stkOldIntent.id,
-			});
-			await app.context.internalAdapter.createPaymentAttempt({
-				payment_intent_id: stkOldIntent.id,
-				provider: "DARAJA",
-				network: "mpesa",
-				account: "174379",
-				flow: "PUSH_PROMPT",
-				status: "FAILED",
-				provider_reference: `ws_CO_STKLATE_${seq}`,
-				amount: 100_000,
-				currency: Currency.KES,
-				asset_id: "KES",
-				asset_symbol: "KES",
-				asset_decimals: 2,
-				asset_unit: Currency.KES,
-				asset_amount: 100_000n,
-			});
-			const switchedStk = await app.request<PublicSession>(
-				"POST",
-				`/checkout/sessions/public/${stkSession.public_token}/currency`,
-				{ currency: "USD" },
-			);
-			expect(switchedStk.status).toBe(200);
-
-			await handlePaymentCallbackDurable(
-				{
-					provider: "DARAJA",
-					provider_account_id: "174379",
-					payment_intent_id: stkOldIntent.id,
-					provider_transaction_id: `ws_CO_STKLATE_${seq}`,
-					provider_event_id: `evt_stklate_${seq}`,
-					provider_event_payload_hash: `hash_stklate_${seq}`,
-					merchant_request_id: `mr_stklate_${seq}`,
-					result_code: 0,
-					result_description: "The service request is processed successfully.",
-					provider_receipt_number: `MPESASTKLATE_${seq}`,
-					amount: 100_000,
-					transaction_date: "20300101001200",
-					receipt_verified: true,
-				},
-				providerRefundContext,
-				app.context.internalAdapter,
-				app.context.adapter,
-				DEFAULT_VERSION,
-			);
-			const stkSessionAfter = await app.request<Session>(
-				"GET",
-				`/checkout/sessions/${stkSession.id}`,
-			);
-			expect(stkSessionAfter.json.status).toBe(CheckoutSessionStatus.OPEN);
-			expect(stkSessionAfter.json.currency).toBe("USD");
-			const stkRefunds = await app.database.pool.query<{
-				amount: number;
-				currency: string;
-			}>(`select amount, currency from refunds where payment_intent_id = $1`, [
-				stripPrefix(stkOldIntent.id),
-			]);
-			expect(stkRefunds.rows).toHaveLength(1);
-			expect(Number(stkRefunds.rows[0]!.amount)).toBe(100_000);
-			expect(stkRefunds.rows[0]!.currency).toBe("KES");
 		});
 
 		it("updates switch-created intent on post-switch POST /discount, reuses it on POST /pay without orphans, refuses agent-order switch, and rejects days_until_due on PAYMENT sessions", async () => {

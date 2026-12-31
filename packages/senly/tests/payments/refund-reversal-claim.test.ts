@@ -13,8 +13,8 @@ import {
 	reversalSendState,
 	sumRefundAmountHeld,
 } from "@/core/payments/refund-reversal-claim";
+import { currentReversalRequest } from "@/core/payments/reversal-requests";
 import { SendStateUnreadableError } from "@/core/payments/send-state";
-import { currentReversalRequest } from "@/core/providers/daraja/reversal-requests";
 import type { RefundResponse } from "@/core/schemas";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
@@ -322,6 +322,29 @@ describe("unreadable reversal send state", () => {
 			expect(holdsReversalClaim(sibling)).toBe(holds);
 		},
 	);
+
+	test("a legacy result code cannot release an acknowledged refund without confirmed failure", () => {
+		const metadata = {
+			originator_conversation_id: "oc_1",
+			reversal_result_code: "R000001",
+		};
+		const failed = refund({
+			status: RefundStatus.FAILED,
+			provider_metadata: metadata,
+		});
+		expect(holdsRefundableAmount(failed)).toBe(true);
+		expect(
+			holdsRefundableAmount(
+				refund({
+					status: RefundStatus.FAILED,
+					provider_metadata: {
+						...metadata,
+						reversal_failure_confirmed_at_ms: 1,
+					},
+				}),
+			),
+		).toBe(false);
+	});
 
 	test("an unreadable FAILED sibling still holds its refundable amount", async () => {
 		const sibling = refund({

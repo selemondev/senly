@@ -1,6 +1,9 @@
 import * as z from "zod";
 
-const receiptVerificationSchema = z.object({ verification: z.unknown() });
+const receiptVerificationSchema = z.object({
+	verification: z.unknown().optional(),
+	incoming: z.unknown().optional(),
+});
 
 export type ReceiptLinks = {
 	matched_invoice_id: string | null;
@@ -10,8 +13,10 @@ export type ReceiptLinks = {
 
 export const isUnverifiedPaymentReceipt = (
 	receipt: Pick<ReceiptLinks, "raw">,
-): boolean =>
-	Boolean(receiptVerificationSchema.safeParse(receipt.raw).data?.verification);
+): boolean => {
+	const raw = receiptVerificationSchema.safeParse(receipt.raw).data;
+	return Boolean(raw?.verification) || raw?.incoming !== undefined;
+};
 
 export const isReceiptSettled = (
 	receipt: Pick<ReceiptLinks, "matched_invoice_id" | "raw">,

@@ -26,7 +26,7 @@ const types = {
 		"SenlyPluginMiddlewareMount",
 	],
 	"packages/senly/src/plugins/link.ts": ["ResolvedSenlyPlugin"],
-	"packages/senly/src/providers/types.ts": [
+	"packages/provider/src/configuration/catalog.ts": [
 		"CatalogEntry",
 		"CatalogNetwork",
 		"CatalogVariable",
@@ -59,6 +59,13 @@ const allowed: AllowedProperty[] = [
 	{ property: "ResolvedSenlyPlugin.version", reason: resolvedPlugin },
 	{ property: "ResolvedSenlyPlugin.serverEndpoints", reason: resolvedPlugin },
 	{ property: "ResolvedSenlyPlugin.events", reason: resolvedPlugin },
+	{ property: "ProviderDescription.key", reason: providerDescription },
+	{ property: "ProviderDescription.name", reason: providerDescription },
+	{ property: "ProviderDescription.variables", reason: providerDescription },
+	{
+		property: "ProviderDescription.networks.assets",
+		reason: providerDescription,
+	},
 	{
 		property: "ProviderDescription.browserTransports",
 		reason: providerDescription,
@@ -70,7 +77,7 @@ const allowed: AllowedProperty[] = [
 	},
 	{
 		property: "VariableGroup.name",
-		reason: "PROVIDER_CATALOG in @senly/core exposes it to callers",
+		reason: "PROVIDER_CATALOG in @senly/provider/catalog exposes it to callers",
 	},
 ];
 

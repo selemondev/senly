@@ -1,4 +1,4 @@
-import { SOLANA_LOCAL_USDC_MINT } from "@senly/core/dev-chains";
+import { SOLANA_LOCAL_USDC_MINT } from "@senly/provider/dev-chains";
 
 import { CliError } from "../../core/errors";
 import { cli } from "../../core/runner";

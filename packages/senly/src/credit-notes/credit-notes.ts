@@ -26,6 +26,7 @@ import {
 	lockInvoiceForBalance,
 } from "@/core/customer-balance";
 import { REFUND_PAGE_SIZE } from "@/core/db/adapters/internal/adapter-constants";
+import type { InternalAdapterOptions } from "@/core/db/adapters/internal/helpers/base";
 import { createCursorPager } from "@/core/db/adapters/internal/pagination";
 import { refundResponse } from "@/core/db/adapters/internal/responses/billing";
 import {
@@ -40,6 +41,7 @@ import {
 	createInvoiceNumberAllocator,
 } from "@/core/invoices/invoice-number";
 import {
+	creditNoteLedgerSources,
 	postCreditNoteReduction,
 	postCreditNoteReductionVoided,
 } from "@/core/ledger/accrual";
@@ -87,6 +89,7 @@ export interface CreditNoteWriter {
 	apiVersion: string;
 	requestId?: string;
 	paymentRegistry?: Pick<PaymentContext["paymentRegistry"], "router">;
+	prepareRefund?: InternalAdapterOptions["prepareRefund"];
 	audit: {
 		actor_type: AuditActor;
 		ip_address?: string;
@@ -506,30 +509,6 @@ const bareAndPrefixedIds = (
 	ids: readonly string[],
 ) => ids.flatMap((id) => [stripPrefix(id), addPrefix(table, stripPrefix(id))]);
 
-const sumVatDirection = async (
-	adapter: DBAdapter,
-	sourceType: string,
-	sourceIds: readonly string[],
-	direction: LedgerDirection,
-): Promise<number> => {
-	if (sourceIds.length === 0) return 0;
-	const groups = await getAdapterOperations(adapter).sumBy(
-		"ledger_entries",
-		"account",
-		"amount",
-		[
-			{ field: "source_type", value: sourceType },
-			{ field: "source_id", value: [...sourceIds], operator: "in" },
-			{ field: "account", value: LedgerAccount.VAT_PAYABLE },
-			{ field: "direction", value: direction },
-		],
-	);
-	return groups.reduce(
-		(total, group) => exactInteger(total + exactInteger(group.sum)),
-		0,
-	);
-};
-
 const remainingInvoiceVat = async (
 	adapter: DBAdapter,
 	invoiceId: string,
@@ -554,81 +533,40 @@ const remainingInvoiceVat = async (
 			{ field: "invoice_id", value: invoiceId },
 		])
 	).map((tx) => tx.id);
-	const creditNoteIds = (
+	const creditNoteSourceIds = (
 		await ops.findAll("credit_notes", [
 			{ field: "invoice_id", value: invoiceId },
 		])
-	).map((note) => note.id);
+	).flatMap((note) => creditNoteLedgerSources(note.id));
 
-	const [
-		invCr,
-		invDr,
-		piCr,
-		piDr,
-		refCr,
-		refDr,
-		balCr,
-		balDr,
-		cnCr,
-		cnDr,
-		badDebtDr,
-	] = await Promise.all([
-		sumVatDirection(adapter, "invoice", invoiceIds, LedgerDirection.CREDIT),
-		sumVatDirection(adapter, "invoice", invoiceIds, LedgerDirection.DEBIT),
-		sumVatDirection(
-			adapter,
-			"payment_intent",
-			intentKeys,
-			LedgerDirection.CREDIT,
-		),
-		sumVatDirection(
-			adapter,
-			"payment_intent",
-			intentKeys,
-			LedgerDirection.DEBIT,
-		),
-		sumVatDirection(adapter, "refund", refundKeys, LedgerDirection.CREDIT),
-		sumVatDirection(adapter, "refund", refundKeys, LedgerDirection.DEBIT),
-		sumVatDirection(
-			adapter,
-			"customer_balance_transaction",
-			balanceTxIds,
-			LedgerDirection.CREDIT,
-		),
-		sumVatDirection(
-			adapter,
-			"customer_balance_transaction",
-			balanceTxIds,
-			LedgerDirection.DEBIT,
-		),
-		sumVatDirection(
-			adapter,
-			"credit_note",
-			creditNoteIds,
-			LedgerDirection.CREDIT,
-		),
-		sumVatDirection(
-			adapter,
-			"credit_note",
-			creditNoteIds,
-			LedgerDirection.DEBIT,
-		),
-		sumVatDirection(
-			adapter,
-			"vat_bad_debt_relief",
-			invoiceIds,
-			LedgerDirection.DEBIT,
-		),
-	]);
-	return Math.max(
-		0,
-		invCr +
-			piCr +
-			refCr +
-			balCr +
-			cnCr -
-			(invDr + piDr + refDr + balDr + cnDr + badDebtDr),
-	);
+	const sources: [string, string[]][] = [
+		["invoice", invoiceIds],
+		["payment_intent", intentKeys],
+		["refund", refundKeys],
+		["customer_balance_transaction", balanceTxIds],
+		["credit_note", creditNoteSourceIds],
+		["vat_bad_debt_relief", invoiceIds],
+	];
+	let credited = 0;
+	let debited = 0;
+	for (const [sourceType, sourceIds] of sources) {
+		if (!sourceIds.length) continue;
+		const groups = await ops.sumBy("ledger_entries", "direction", "amount", [
+			{ field: "source_type", value: sourceType },
+			{ field: "source_id", value: sourceIds, operator: "in" },
+			{ field: "account", value: LedgerAccount.VAT_PAYABLE },
+		]);
+		for (const group of groups) {
+			if (group.key === LedgerDirection.DEBIT)
+				debited = exactInteger(debited + exactInteger(group.sum));
+			if (
+				group.key === LedgerDirection.CREDIT &&
+				sourceType !== "vat_bad_debt_relief"
+			)
+				credited = exactInteger(credited + exactInteger(group.sum));
+		}
+	}
+	return Math.max(0, credited - debited);
 };
 
 const capCreditNoteTax = (
@@ -777,17 +715,21 @@ export const createCreditNote = async (
 				}
 			}
 
-			if (request.outcome === CreditNoteOutcome.REFUND) {
-				const intentProvider = paymentIntent
-					? ((await internalAdapter.findPaymentIntentPayer(paymentIntent.id))
-							?.provider ?? "DARAJA")
+			let prepared: Awaited<
+				ReturnType<NonNullable<CreditNoteWriter["prepareRefund"]>>
+			>;
+			const intentProvider =
+				request.outcome === CreditNoteOutcome.REFUND && paymentIntent
+					? (await internalAdapter.findPaymentIntentPayer(paymentIntent.id))
+							?.provider
 					: null;
+			if (request.outcome === CreditNoteOutcome.REFUND) {
 				if (
 					paymentIntent?.status !== PaymentIntentStatus.SUCCEEDED ||
-					intentProvider !== "DARAJA"
+					!intentProvider
 				) {
 					throw new ApiError(
-						`Invoice ${request.invoice_id} has no succeeded M-PESA payment to refund.`,
+						`Invoice ${request.invoice_id} has no successful payment to refund.`,
 						"CREDIT_NOTE_REFUND_UNAVAILABLE",
 						409,
 					);
@@ -805,20 +747,27 @@ export const createCreditNote = async (
 						{ amount: amounts.amount, refundable },
 					);
 				}
-				const step = providerAmountStep(
-					writer.paymentRegistry?.router(),
-					intentProvider,
-					paymentIntent.currency,
-				);
-				if (
-					amounts.amount !== refundable &&
-					!isOnAmountStep(amounts.amount, step)
-				) {
-					throw new ApiError(
-						`M-PESA reverses whole shillings only: credit note amount ${amounts.amount} must be a multiple of ${step}, or the full refundable ${refundable}.`,
-						"REFUND_AMOUNT_OFF_STEP",
-						400,
+				prepared = await writer.prepareRefund?.({
+					intentId: paymentIntent.id,
+					provider: intentProvider,
+					amount: amounts.amount,
+				});
+				if (!prepared) {
+					const step = providerAmountStep(
+						writer.paymentRegistry?.router(),
+						intentProvider,
+						paymentIntent.currency,
 					);
+					if (
+						amounts.amount !== refundable &&
+						!isOnAmountStep(amounts.amount, step)
+					) {
+						throw new ApiError(
+							`The credit note amount ${amounts.amount} must be a multiple of ${step}, or the full refundable ${refundable}.`,
+							"REFUND_AMOUNT_OFF_STEP",
+							400,
+						);
+					}
 				}
 			}
 
@@ -889,6 +838,7 @@ export const createCreditNote = async (
 				if (movement.event) events.push(movement.event);
 			} else {
 				const created = await internalAdapter.createRefund({
+					...prepared,
 					payment_intent_id: paymentIntent!.id,
 					customer_id: locked.customer_id,
 					amount: amounts.amount,
@@ -897,7 +847,7 @@ export const createCreditNote = async (
 						REFUND_REASON_BY_CREDIT_NOTE_REASON[
 							request.reason ?? CreditNoteReason.OTHER
 						],
-					provider: "DARAJA",
+					provider: intentProvider!,
 					description: `Credit note ${number}`,
 					idempotency_key: `credit_note_${row.id}`,
 					metadata: {

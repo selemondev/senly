@@ -1,6 +1,6 @@
 {
   "name": "@senly/core",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Unified entry point for Senly's core billing contracts, schema tools, and webhooks.",
   "keywords": [
     "billing",
@@ -101,24 +101,6 @@
       "import": "./dist/logger/index.js",
       "default": "./dist/logger/index.js"
     },
-    "./daraja": {
-      "dev-source": {
-        "types": "./src/providers/daraja/register-paybill-urls.ts",
-        "default": "./dist/providers/daraja/register-paybill-urls.js"
-      },
-      "types": "./dist/providers/daraja/register-paybill-urls.d.ts",
-      "import": "./dist/providers/daraja/register-paybill-urls.js",
-      "default": "./dist/providers/daraja/register-paybill-urls.js"
-    },
-    "./dev-chains": {
-      "dev-source": {
-        "types": "./src/providers/stablecoins/solana/local.ts",
-        "default": "./dist/providers/stablecoins/solana/local.js"
-      },
-      "types": "./dist/providers/stablecoins/solana/local.d.ts",
-      "import": "./dist/providers/stablecoins/solana/local.js",
-      "default": "./dist/providers/stablecoins/solana/local.js"
-    },
     "./security": {
       "dev-source": {
         "types": "./src/security/index.ts",
@@ -140,7 +122,7 @@
     "check:mpesa-certificates": "bun scripts/check-mpesa-certificates.ts",
     "schemas:snapshot": "bun scripts/snapshot-response-schemas.ts",
     "build:js": "bun run build:js:node && bun run build:js:browser",
-    "build:js:node": "bun build ./src/index.ts ./src/plugins/builtin.ts ./src/redis/index.ts ./src/storage/index.ts ./src/api/openapi/generate.ts ./src/errors/index.ts ./src/logger/index.ts ./src/security/index.ts ./src/providers/daraja/register-paybill-urls.ts ./src/providers/stablecoins/solana/local.ts --outdir ./dist --root ./src --target node --format esm --splitting --sourcemap=linked --packages external",
+    "build:js:node": "bun build ./src/index.ts ./src/plugins/builtin.ts ./src/redis/index.ts ./src/storage/index.ts ./src/api/openapi/generate.ts ./src/errors/index.ts ./src/logger/index.ts ./src/security/index.ts --outdir ./dist --root ./src --target node --format esm --splitting --sourcemap=linked --packages external",
     "build:js:browser": "bun build ./src/schemas/index.ts --outdir ./dist --root ./src --target browser --format esm --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "lint": "oxlint .",
@@ -160,6 +142,7 @@
     "@senly/errors": "workspace:*",
     "@senly/logger": "workspace:*",
     "@senly/machines": "workspace:*",
+    "@senly/provider": "workspace:*",
     "@senly/redis": "workspace:*",
     "@senly/schema": "workspace:*",
     "@senly/shared": "workspace:*",
@@ -205,13 +188,10 @@
     "@aws-sdk/client-s3": "^3.1162.0",
     "@aws-sdk/s3-request-presigner": "^3.1162.0",
     "@opentelemetry/api": "^1.9.0",
-    "@solana-program/token": "^0.18.0",
-    "@solana/kit": "^8.6.0",
     "bullmq": "^6.7.0",
     "ioredis": "^6.2.0",
     "mysql2": "^3.25.0",
-    "pg": "^8.23.1",
-    "viem": "^2.58.10"
+    "pg": "^8.23.1"
   },
   "peerDependenciesMeta": {
     "@aws-sdk/client-s3": {
@@ -221,12 +201,6 @@
       "optional": true
     },
     "@opentelemetry/api": {
-      "optional": true
-    },
-    "@solana-program/token": {
-      "optional": true
-    },
-    "@solana/kit": {
       "optional": true
     },
     "bullmq": {
@@ -239,9 +213,6 @@
       "optional": true
     },
     "pg": {
-      "optional": true
-    },
-    "viem": {
       "optional": true
     }
   },

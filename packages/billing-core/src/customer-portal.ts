@@ -405,7 +405,7 @@ export const defaultCustomerPortalLabels: CustomerPortalLabels = {
 	nextChargePrompt:
 		"Invoice email on {date} for {amount}. Select Pay at checkout to send the {network} prompt to {phone}.",
 	nextChargeInvoice: "Invoice email on {date} for {amount}.",
-	addNumber: "Add M-Pesa number",
+	addNumber: "Add phone number",
 	phoneNumberLabel: "Phone number",
 	sendPromptLabel: "Send prompt",
 	cancelLabel: "Cancel",
@@ -414,7 +414,7 @@ export const defaultCustomerPortalLabels: CustomerPortalLabels = {
 	methodAwaitingApprovalNoAmount:
 		"Approve the prompt on {phone} to save the number",
 	methodNotApproved:
-		"We could not confirm the payment on {phone}. Check your M-Pesa messages before trying again.",
+		"We could not confirm the payment on {phone}. Check your payment messages before trying again.",
 	sendAgainLabel: "Send again",
 	access: "Access",
 	agents: "Agents",

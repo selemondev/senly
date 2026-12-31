@@ -19,7 +19,11 @@ import type {
 	InvoiceList,
 	InvoiceListQueryInput,
 } from "../src/lanes/domain/contract";
-import { readInvoiceDetail, readInvoices } from "../src/lanes/domain/read";
+import {
+	readInvoiceDetail,
+	readInvoiceEmailDeliveries,
+	readInvoices,
+} from "../src/lanes/domain/read";
 import type { DomainContext } from "../src/lanes/domain/read";
 import { rejection } from "./support/rejection";
 
@@ -267,7 +271,7 @@ describe.skipIf(skip !== null)(
 			expect(open).toMatchObject({
 				subscriptionId,
 				billingReason: null,
-				attemptCount: 0,
+				attemptCount: 2,
 				nextReminderAt: "2026-11-19T14:30:00.000Z",
 				paymentIntent: { id: intents[1], status: "REQUIRES_CONFIRMATION" },
 				accountNumber: expect.stringMatching(/^ACC-/),
@@ -275,7 +279,7 @@ describe.skipIf(skip !== null)(
 			});
 			const detail = await readInvoiceDetail(ctx, invoice("open").id);
 			expect(detail.collection).toMatchObject({
-				attemptCount: 0,
+				attemptCount: 2,
 				nextReminderAt: "2026-11-19T14:30:00.000Z",
 			});
 			const empty = page.data.find((row) => row.id === invoice("empty").id);
@@ -285,6 +289,36 @@ describe.skipIf(skip !== null)(
 				nextReminderAt: null,
 				paymentIntent: null,
 			});
+		});
+
+		it("only looks up delivery status for a known invoice and omits provider payloads", async () => {
+			const id = invoice("open").id;
+			const delivery = {
+				type: "invoice.finalized",
+				id: "923",
+				provider: "sendy",
+				submittedAt: 1767222002,
+				status: "bounced" as const,
+				detail: "Mailbox not found",
+				deliveryAt: 1767222004,
+			};
+			const ids: string[] = [];
+			const tracked = {
+				...ctx,
+				emailDeliveries: async (invoiceId: string) => {
+					ids.push(invoiceId);
+					return [{ ...delivery, recipient: "private@example.com" }];
+				},
+			};
+			expect(await readInvoiceEmailDeliveries(ctx, id)).toBeNull();
+			expect((await readInvoiceDetail(tracked, id)).emailTracking).toBe(true);
+			const unknown = "in_00000000-0000-4000-8000-000000007300";
+			expect(
+				await rejection(() => readInvoiceEmailDeliveries(tracked, unknown)),
+			).toMatchObject({ code: "unknown_invoice" });
+			expect(ids).toEqual([]);
+			expect(await readInvoiceEmailDeliveries(tracked, id)).toEqual([delivery]);
+			expect(ids).toEqual([id]);
 		});
 
 		it("filters on status, customer and subscription", async () => {

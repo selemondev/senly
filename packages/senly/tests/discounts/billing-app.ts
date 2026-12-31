@@ -13,6 +13,7 @@ import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { darajaFixtureEnv, testDarajaProvider } from "@/test-support/daraja";
 import {
 	createMySQLHarness,
 	integrationUnavailableReason as mysqlUnavailableReason,
@@ -24,6 +25,7 @@ import {
 	type TestRedis,
 } from "@/test-support/redis-harness";
 import {
+	BASE_URL,
 	createTestClockApp,
 	type ApiResult,
 	type JsonObject,
@@ -57,7 +59,6 @@ export interface BillingApp {
 	teardown: () => Promise<void>;
 }
 
-const BASE_URL = "http://localhost:3000";
 const SECRET =
 	"7a1c3e5f9b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c1e3f5a7b9d2c4e6f8a0b1c3d";
 
@@ -65,10 +66,6 @@ const ENV_OVERRIDES = {
 	NODE_ENV: "development",
 	SENLY_STUDIO: undefined,
 	SENLY_SECRET: SECRET,
-	DARAJA_CONSUMER_KEY: "test-consumer-key",
-	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
-	DARAJA_BUSINESS_SHORT_CODE: "174379",
-	DARAJA_PASS_KEY: "test-pass-key",
 } satisfies Record<string, string | undefined>;
 
 const startPostgres = async (
@@ -151,6 +148,7 @@ const startMysql = async (
 		const logs: unknown[] = [];
 		const started = createSenly<SenlyOptions>({
 			appName: "billing-app-mysql",
+			providers: { mobile: testDarajaProvider(darajaFixtureEnv()) },
 			logger: {
 				pipeline: false,
 				drains: [

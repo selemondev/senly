@@ -16,6 +16,8 @@
   "files": [],
   "include": [
     "../../packages/senly/src",
+    "../../packages/provider/src",
+    "../../packages/mcp/src",
     "../../packages/cli/src",
     "../../packages/studio/src",
     "../../packages/studio/ui/src"

@@ -164,7 +164,8 @@ export const playgroundProxyUrl = (
 			: input instanceof Request
 				? input.url
 				: input;
-	const base = isDev ? "" : `http://127.0.0.1:${pairing.port}`;
+	const base =
+		pairing.port === null || isDev ? "" : `http://127.0.0.1:${pairing.port}`;
 	return `${base}${PLAYGROUND_PROXY_PATH}?url=${encodeURIComponent(targetUrl)}`;
 };
 

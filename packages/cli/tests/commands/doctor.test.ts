@@ -13,6 +13,8 @@ import {
 	type ProvidersReport,
 } from "@senly/core";
 import { SenlyEnvEncryptedError } from "@senly/core/errors";
+import { inspectProviderCallbacks } from "@senly/provider";
+import { daraja } from "@senly/provider/daraja";
 import type { QueryFn } from "@senly/schema/engine";
 import type { CliCommandProperties } from "@senly/telemetry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -59,6 +61,10 @@ const ENV_KEYS = [
 	"NEXT_PUBLIC_SENLY_URL",
 	"PUBLIC_SENLY_URL",
 	"NUXT_PUBLIC_SENLY_URL",
+	"DARAJA_C2B_ENABLED",
+	"DARAJA_API_URL",
+	"DARAJA_ENVIRONMENT",
+	"DARAJA_CALLBACK_TOKEN_SECRET",
 	"DARAJA_CONSUMER_KEY",
 	"DARAJA_CONSUMER_SECRET",
 	"DARAJA_BUSINESS_SHORT_CODE",
@@ -78,6 +84,7 @@ const ENV_KEYS = [
 ];
 
 const PROVIDER_ENV = {
+	DARAJA_CALLBACK_TOKEN_SECRET: "test-callback-secret-unique-to-the-merchant",
 	DARAJA_CONSUMER_KEY: "key",
 	DARAJA_CONSUMER_SECRET: "secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
@@ -137,6 +144,13 @@ const billing = (options: string): Promise<void> =>
 	put(
 		"src/billing.ts",
 		`export const billing = { $schema: {}, options: ${options} };\n`,
+	);
+
+const darajaBilling = (baseURL = "https://shop.example.test") =>
+	put(
+		"src/billing.ts",
+		`import { daraja } from ${JSON.stringify(createRequire(import.meta.url).resolve("@senly/provider/daraja"))};
+	export const billing = { $schema: {}, options: { database: {}, baseURL: ${JSON.stringify(baseURL)}, providers: { shop: daraja() } } };`,
 	);
 
 const SCHEMA_ENTRY = createRequire(import.meta.url).resolve("@senly/schema");
@@ -204,6 +218,13 @@ const emptyPostgres = (): Database => {
 
 const registeredFor = (baseURL: string | null): Database => {
 	const empty = emptyPostgres();
+	const routes = baseURL?.startsWith("https://")
+		? inspectProviderCallbacks({
+				providers: { shop: daraja() },
+				baseURL,
+				mode: "test",
+			}).callbacks
+		: [];
 	const query: QueryFn = async (sql, params) =>
 		sql.includes("from audit_logs")
 			? {
@@ -214,6 +235,12 @@ const registeredFor = (baseURL: string | null): Database => {
 									{
 										object_id: "174379",
 										base_url: baseURL,
+										validation_url: routes.find(
+											(c) => c.name === "c2bValidation",
+										)?.url,
+										confirmation_url: routes.find(
+											(c) => c.name === "c2bConfirmation",
+										)?.url,
 										created_at: new Date("2026-11-20T08:00:00Z"),
 									},
 								],
@@ -367,6 +394,45 @@ describe("doctor", () => {
 		expect(stdout.join("") + stderr.join("")).not.toContain("vault/daraja");
 	});
 
+	it("respects an empty provider registration even with built-in credentials in the environment", async () => {
+		Object.assign(process.env, PROVIDER_ENV);
+		await billing("{ providers: {} }");
+		const checks = await runChecks({
+			cwd: dir,
+			deps: {
+				...reachable(),
+				openDatabase: async () => emptyPostgres(),
+				checkProviderNetworks: networkChecks([]),
+			},
+		});
+		expect(byId(checks, "providerReport")).toMatchObject({
+			status: "fail",
+			message: "No provider is active",
+			findings: [
+				expect.objectContaining({
+					message: expect.stringContaining("providers in createSenly"),
+				}),
+			],
+		});
+	});
+
+	it("keeps the doctor report and hides third-party errors if provider startup fails", async () => {
+		await billing("{ providers: {} }");
+		const checks = await runChecks({
+			cwd: dir,
+			deps: {
+				...reachable(),
+				openDatabase: async () => emptyPostgres(),
+				checkProviderNetworks: async () => {
+					throw new Error("provider rejected private-fixture-value");
+				},
+			},
+		});
+		expect(byId(checks, "providerReport")).toMatchObject({ status: "fail" });
+		expect(byId(checks, "instanceMode").status).toBe("skip");
+		expect(JSON.stringify(checks)).not.toContain("private-fixture-value");
+	});
+
 	it("fails the provider report when a provider value is still a reference", async () => {
 		await billing("{}");
 		const checks = await runChecks({
@@ -451,12 +517,13 @@ describe("doctor", () => {
 	});
 
 	it("passes every check on a healthy project", async () => {
+		const app = await serve(200);
 		Object.assign(process.env, PROVIDER_ENV, {
 			SENLY_SECRET: "s".repeat(64),
 			REDIS_URL: "redis://localhost:6379",
+			DARAJA_API_URL: app.url,
 		});
-		const app = await serve(200);
-		await billing(`{ baseURL: "${app.url}", database: {} }`);
+		await darajaBilling(app.url);
 
 		const checks = await runChecks({
 			cwd: dir,
@@ -1001,7 +1068,7 @@ describe("doctor", () => {
 
 	it("names each missing provider variable", async () => {
 		process.env.DARAJA_CONSUMER_KEY = "key";
-		await billing(`{}`);
+		await darajaBilling();
 
 		const check = byId(await runChecks({ cwd: dir }), "providerReport");
 
@@ -1402,7 +1469,7 @@ describe("doctor", () => {
 
 		it("reports an inconclusive network check apart from a pass or a failure", async () => {
 			Object.assign(process.env, PROVIDER_ENV);
-			await billing(`{}`);
+			await darajaBilling();
 
 			const check = byId(
 				await runChecks({
@@ -1431,7 +1498,7 @@ describe("doctor", () => {
 
 		it("warns with the codes a passed network check warned about, such as a contract-code mismatch", async () => {
 			Object.assign(process.env, PROVIDER_ENV);
-			await billing(`{}`);
+			await darajaBilling();
 
 			const check = byId(
 				await runChecks({
@@ -1464,7 +1531,7 @@ describe("doctor", () => {
 			Object.assign(process.env, PROVIDER_ENV, {
 				DARAJA_CONSUMER_SECRET: "revoked-secret-value",
 			});
-			await billing(`{}`);
+			await darajaBilling();
 
 			const check = byId(
 				await runChecks({
@@ -1492,7 +1559,7 @@ describe("doctor", () => {
 
 		it("fails and names the health code when provider_network_health marks a network unhealthy", async () => {
 			Object.assign(process.env, PROVIDER_ENV);
-			await billing(`{ database: {} }`);
+			await darajaBilling();
 			const query: QueryFn = async (sql) => {
 				if (sql.includes("from provider_network_health")) {
 					return {
@@ -1540,7 +1607,7 @@ describe("doctor", () => {
 
 		it("fails the instance mode when the database holds the other mode", async () => {
 			Object.assign(process.env, PROVIDER_ENV);
-			await billing(`{ database: {} }`);
+			await darajaBilling();
 			const query: QueryFn = async (sql) => ({
 				rows: sql.includes("payment_instance_state")
 					? [{ mode: "live" }]
@@ -1603,6 +1670,35 @@ describe("doctor", () => {
 		const check = byId(await runChecks({ cwd: dir }), "tunnel");
 		expect(check.status).toBe("fail");
 		expect(check.message).toContain("SENLY_TUNNEL_CLOUDFLARE_TOKEN");
+	});
+
+	it("accepts a Studio-only hostname without callback deployment credentials", async () => {
+		await billing(
+			`{ plugins: [{ id: "tunnel", cloudflare:{studio:{hostname:"studio.example.com"}} }] }`,
+		);
+		expect(byId(await runChecks({ cwd: dir }), "tunnel")).toMatchObject({
+			status: "pass",
+			message: expect.stringContaining("Only Studio"),
+		});
+	});
+
+	it("checks a shared Worker connection without asking for standalone tunnel permissions", async () => {
+		await billing(
+			`{ plugins: [{ id: "tunnel", cloudflare: { studio: {hostname: "studio.acme.dev"}, callbacks: {hostname: "studio.acme.dev"} } }] }`,
+		);
+		await put(".env", "SENLY_TUNNEL_CLOUDFLARE_TOKEN=tok\n");
+		const check = byId(
+			await runChecks({
+				cwd: dir,
+				deps: {
+					checkTunnelPermission: async () => {
+						throw new Error("Unexpected permission request");
+					},
+				},
+			}),
+			"tunnel",
+		);
+		expect(check.message).toContain("share a Cloudflare Worker");
 	});
 
 	describe("Workers Scripts permission", () => {
@@ -2275,14 +2371,27 @@ describe("paybill URLs", () => {
 	const paybillCheck = async (
 		baseURL: string,
 		registered: string | null,
+		alias = "shop",
 	): Promise<Check> => {
-		Object.assign(process.env, PROVIDER_ENV);
+		Object.assign(process.env, PROVIDER_ENV, {
+			DARAJA_C2B_ENABLED: "true",
+			DARAJA_CALLBACK_TOKEN_SECRET:
+				"test-callback-secret-unique-to-the-merchant",
+		});
 		await billing(`{ baseURL: "${baseURL}", database: {} }`);
 		return byId(
 			await runChecks({
 				cwd: dir,
 				deps: {
 					...reachable(),
+					checkProviderNetworks: async (options) => ({
+						report: await inspectProviders({
+							...options,
+							baseURL,
+							providers: { [alias]: daraja() },
+						}),
+						networks: [MPESA_CHECK("passed")],
+					}),
 					resolveProjectPackage: () => true,
 					openDatabase: async () => registeredFor(registered),
 				},
@@ -2328,6 +2437,16 @@ describe("paybill URLs", () => {
 		});
 	});
 
+	it("warns when a new provider alias changes only the paybill callback paths", async () => {
+		const baseURL = "https://shop.example.co.ke";
+		const check = await paybillCheck(
+			baseURL,
+			baseURL + "/api/billing",
+			"mobile",
+		);
+		expect(check.status).toBe("warn");
+		expect(check.fix).toBe("npx @senly/cli paybill register-urls");
+	});
 	it("passes when M-PESA isn't active, even with no registration", async () => {
 		await billing(`{ database: {} }`);
 

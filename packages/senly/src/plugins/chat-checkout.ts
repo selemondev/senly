@@ -15,8 +15,8 @@ import type {
 	SenlyPluginContext,
 	SenlyPluginEventData,
 } from "@/core/plugins/types";
+import { promptProvider } from "@/core/providers/catalog";
 import { createRateLimiters } from "@/core/redis/rate-limit";
-import { PUBLISHED_PROVIDER } from "@/core/schemas/versions/2026-11-26/api/published-provider";
 import { assertPushPromptCurrencyAvailable } from "@/core/subscriptions/collection-method";
 import type { PaymentContext } from "@/core/types/context";
 import type { Metadata } from "@/core/utils/metadata";
@@ -97,6 +97,7 @@ export const ensureMobileMoneyPaymentMethod = async (
 	ctx: SenlyPluginContext,
 	customerId: string,
 	normalizedPhone: string,
+	currency?: string,
 ): Promise<{ id: string }> => {
 	const existing = await ctx.internalAdapter.findPaymentMethodByCustomerPayer(
 		customerId,
@@ -108,7 +109,7 @@ export const ensureMobileMoneyPaymentMethod = async (
 
 	const created = await ctx.internalAdapter.createPaymentMethod({
 		customer_id: customerId,
-		provider: PUBLISHED_PROVIDER,
+		provider: promptProvider(currency),
 		payer: { type: "phone", value: normalizedPhone },
 	});
 	return { id: created.id };
@@ -150,6 +151,7 @@ export const createAndPayInvoiceForPhone = async (
 		pluginCtx,
 		customerId,
 		input.normalizedPhone,
+		currency,
 	);
 
 	const rateLimiters = createRateLimiters(paymentCtx.options);
@@ -252,6 +254,7 @@ export const payExistingInvoiceForPhone = async (
 		pluginCtx,
 		invoice.customer_id,
 		input.normalizedPhone,
+		invoice.currency,
 	);
 
 	const rateLimiters = createRateLimiters(paymentCtx.options);

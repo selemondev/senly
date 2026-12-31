@@ -1,7 +1,6 @@
 import { setDefaultTimeout } from "bun:test";
 
-import { Currency, PaymentIntentStatus } from "@senly/shared";
-import { Worker } from "bullmq";
+import { CALLBACK_TOKEN_TTL_SECONDS } from "@senly/provider/daraja/protocol";
 import {
 	afterAll,
 	beforeAll,
@@ -12,580 +11,300 @@ import {
 	vi,
 } from "vitest";
 
-import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
-	currentPromptRound,
-	readAttemptRound,
-} from "@/core/payments/attempts/attempt-rounds";
-import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
-import { enqueueAttemptSend } from "@/core/payments/attempts/send-attempt";
+	attemptCheckJobId,
+	enqueueAttemptSendJob,
+} from "@/core/queue/queues/jobs";
 import {
-	CALLBACK_TOKEN_TTL_SECONDS,
-	signCallbackToken,
-} from "@/core/providers/daraja/callback-token";
-import { processStkCallback } from "@/core/providers/daraja/process";
-import { installDarajaSettings } from "@/core/providers/daraja/settings";
-import { readProviderEnvironment } from "@/core/providers/load";
-import { createQueues } from "@/core/queue/queues/queue.config";
-import {
-	handlePaymentCallbackDurable,
-	handlePaymentInitiation,
-	resolveUnconfirmedPaymentInitiations,
-} from "@/core/queue/workers/payments";
-import type { PaymentIntentResponse } from "@/core/schemas";
-import type { PaymentContext } from "@/core/types/context";
-import type { SenlyOptions } from "@/core/types/init";
-import type { InternalQueues } from "@/core/types/queues.interface";
-import { DEFAULT_VERSION } from "@/core/utils/version";
-import {
-	createDarajaRegistry,
-	createPassThroughBreakers,
-	TEST_DARAJA_SETTINGS,
-	testDarajaAdapterFor,
-} from "@/test-support/daraja";
-import type { DirectEndpoint } from "@/test-support/direct-endpoint";
-import { partialFake } from "@/test-support/partial-fake";
-import type { TestDatabase } from "@/test-support/pg-harness";
-import {
-	createTestDatabase,
-	integrationUnavailableReason,
-} from "@/test-support/pg-harness";
-import type { TestRedis } from "@/test-support/redis-harness";
-import { createTestRedis } from "@/test-support/redis-harness";
+	handleAttemptSend,
+	handleAttemptCheck,
+	handleAttemptSweep,
+} from "@/core/queue/workers/neutral-payment-jobs";
+import { integrationUnavailableReason } from "@/test-support/pg-harness";
 
-import { seedStkPrompt, seedStkRound } from "../support/stk-prompt-attempts";
+import {
+	type StkHarness,
+	startStkHarness,
+	stkCallbackBody,
+} from "./attempt-dual-write/stk-harness";
 
-const paymentRegistry = createDarajaRegistry();
-
-const skip = integrationUnavailableReason();
-
-describe.skipIf(skip !== null)(
+const PHONE = "+254711111111";
+describe.skipIf(integrationUnavailableReason() !== null)(
 	"STK initiation attempts (real PostgreSQL + Redis)",
 	() => {
-		setDefaultTimeout(60_000);
-		let kit: TestDatabase;
-		let redis: TestRedis;
-		let queues: InternalQueues;
-
+		setDefaultTimeout(60000);
+		let h: StkHarness;
 		beforeAll(async () => {
-			kit = await createTestDatabase();
-			redis = await createTestRedis();
-			queues = createQueues({
-				connection: redis.connection,
-				prefix: `test-pay-attempts-${Math.trunc(process.hrtime()[1]).toString(36)}`,
-			});
-		}, 120_000);
-
+			h = await startStkHarness("postgres:16");
+		}, 300000);
 		afterAll(async () => {
-			await Promise.allSettled(
-				Object.values(queues ?? {}).map((queue) => queue.close()),
-			);
-			await redis?.teardown();
-			await kit?.teardown();
-		});
-
+			await h?.teardown();
+		}, 60000);
 		beforeEach(async () => {
-			await kit.reset();
-			await Promise.all(
-				Object.values(queues).map((queue) => queue.obliterate({ force: true })),
+			await h.reset();
+		});
+		async function confirmed() {
+			const id = await h.createIntent(PHONE);
+			await h.confirm(id);
+			expect((await h.intentOf(id)).status).toBe("PROCESSING");
+			return id;
+		}
+		async function accept(checkoutRequestId: string) {
+			h.pushPlans.push({ kind: "accept", checkoutRequestId });
+			await h.runInitiations();
+		}
+		test("a completed job does not block the second prompt to a new phone", async () => {
+			const id = await confirmed();
+			await accept("ws_CO_first");
+			h.queryResults.set("ws_CO_first", "1032");
+			await h.deliverStkCallback(stkCallbackBody("ws_CO_first", 1032, PHONE));
+			await h.patch(id, { phone_number: "+254722222222" });
+			await h.confirm(id);
+			await accept("ws_CO_second");
+			expect(h.sends).toEqual(["254711111111", "254722222222"]);
+			expect((await h.attemptsOf(id)).map((a) => a.provider_reference)).toEqual(
+				["ws_CO_first", "ws_CO_second"],
 			);
 		});
-
-		const seedIntent = async () => {
-			const customer = await kit.internalAdapter.createCustomer({
-				email: `attempts-${Date.now()}@example.com`,
-				first_name: "Wanjiru",
-			});
-			return kit.internalAdapter.createPaymentIntent({
-				amount: 1_000,
-				currency: Currency.KES,
-				phone_number: "+254711111111",
-				customer_id: customer.id,
-				provider: "DARAJA",
-			});
-		};
-
-		const initiateContext = () => ({
-			paymentRegistry,
-			internalAdapter: kit.internalAdapter,
+		test("enqueueing one confirmed attempt twice queues one STK push", async () => {
+			const id = await confirmed();
+			const job = await h.sendJob(id);
+			await enqueueAttemptSendJob(h.queues, job);
+			const jobs = await h.queues.payment.getJobs([
+				"waiting",
+				"delayed",
+				"prioritized",
+				"active",
+			]);
+			expect(
+				jobs.filter((job) => job?.data.type === "attempt_send"),
+			).toHaveLength(1);
+			await accept("ws_CO_single");
+			expect(h.sends).toHaveLength(1);
 		});
-
-		const initiate = async (confirmed: PaymentIntentResponse) => {
-			const payer = await kit.internalAdapter.findPaymentIntentPayer(
-				confirmed.id,
-			);
-			const route = await resolveConfirm(initiateContext(), {
-				intent: { ...confirmed, id: null },
-				paymentMethod: {
-					provider: payer?.provider ?? "DARAJA",
-					phone: payer?.phone_number ?? "",
-				},
-			});
-			await enqueueAttemptSend(initiateContext(), queues, route, confirmed);
-		};
-
-		const confirmAndInitiate = async (intentId: string) => {
-			const confirmed =
-				await kit.internalAdapter.confirmPaymentIntent(intentId);
-			expect(confirmed?.status).toBe(PaymentIntentStatus.PROCESSING);
-			await initiate(confirmed!);
-			return confirmed!;
-		};
-
-		const pendingInitiations = async () =>
-			(
-				await queues.payment.getJobs([
-					"waiting",
-					"delayed",
-					"prioritized",
-					"active",
-				])
-			).filter(
-				(job) =>
-					job?.data.type === "attempt_send" ||
-					job?.data.type === "payment_initiation",
-			);
-
-		test("re-confirming after the first initiation job finished queues a new STK push", async () => {
-			const intent = await seedIntent();
-			const processed: string[] = [];
-			const worker = new Worker(
-				queues.payment.name,
-				async (job) => {
-					const intentId =
-						job.data.type === "attempt_send"
-							? (
-									await kit.internalAdapter.findPaymentAttempt(
-										job.data.data.attempt_id,
-									)
-								)?.payment_intent_id
-							: job.data.data.payment_intent_id;
-					const payer = intentId
-						? await kit.internalAdapter.findPaymentIntentPayer(intentId)
-						: null;
-					processed.push(payer?.phone_number ?? "");
-				},
-				{ connection: redis.connection },
-			);
-			try {
-				await confirmAndInitiate(intent.id);
-				await vi.waitFor(() => expect(processed).toHaveLength(1), {
-					timeout: 10_000,
-				});
-
-				await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
-					intent.id,
-					[PaymentIntentStatus.PROCESSING],
-					{
-						status: PaymentIntentStatus.FAILED,
-						provider_transaction_id: "ws_CO_first",
-						provider_metadata: { checkout_request_id: "ws_CO_first" },
-					},
-				);
-				await kit.internalAdapter.updatePaymentIntent(intent.id, {
-					phone_number: "+254722222222",
-				});
-				await confirmAndInitiate(intent.id);
-				await vi.waitFor(() => expect(processed).toHaveLength(2), {
-					timeout: 10_000,
-				});
-			} finally {
-				await worker.close();
-			}
-
-			expect(processed).toEqual(["+254711111111", "+254722222222"]);
-		});
-
-		test("enqueueing one confirm attempt twice queues one STK push", async () => {
-			const intent = await seedIntent();
-			const confirmed = await confirmAndInitiate(intent.id);
-			await initiate(confirmed);
-
-			expect(await pendingInitiations()).toHaveLength(1);
-		});
-
 		test("twelve concurrent runs of one initiation job send exactly one STK push", async () => {
-			const intent = await seedIntent();
-			const confirmed = await confirmAndInitiate(intent.id);
-			const runs = 12;
-			const pushes: string[] = [];
+			const id = await confirmed();
+			const job = await h.sendJob(id);
 			const release = Promise.withResolvers<void>();
 			let finished = 0;
-			const releaseWhenOthersSettle = () => {
-				if (finished >= runs - 1 || pushes.length >= 2) release.resolve();
-			};
-			const client = {
-				stkPush: async () => {
-					pushes.push(confirmed.id);
-					releaseWhenOthersSettle();
-					await release.promise;
-					return {
-						MerchantRequestID: "mr_once",
-						CheckoutRequestID: "ws_CO_once",
-						ResponseCode: "0",
-						ResponseDescription: "Accepted",
-						CustomerMessage: "Accepted",
-					};
-				},
-			};
-			const context = partialFake<PaymentContext>({
-				runtimeEvents: { emit: <T>(value: T) => value },
-				options: partialFake<PaymentContext["options"]>({}),
-				adapter: kit.adapter,
-				logger: partialFake<PaymentContext["logger"]>({
-					info() {},
-					warn() {},
-					error() {},
-				}),
-				paymentRegistry,
+			h.pushPlans.push({
+				kind: "accept",
+				checkoutRequestId: "ws_CO_once",
+				beforeAnswer: () => release.promise,
 			});
-			const job = {
-				payment_intent_id: confirmed.id,
-				provider: "DARAJA",
-				provider_account_id: "default",
-				phone_number: "254711111111",
-				amount: 1_000,
-				currency: Currency.KES,
-				initiation_attempt: currentPromptRound(
-					await readAttemptRound(kit.internalAdapter, confirmed.id),
-				),
-			};
-
-			await Promise.all(
-				Array.from({ length: runs }, () =>
-					handlePaymentInitiation(
-						job,
-						context,
-						kit.internalAdapter,
-						queues,
-						createPassThroughBreakers(),
-						testDarajaAdapterFor(client),
-					).finally(() => {
-						finished += 1;
-						releaseWhenOthersSettle();
+			const results = await Promise.allSettled(
+				Array.from({ length: 12 }, () =>
+					handleAttemptSend(job, h.deps).finally(() => {
+						if (++finished === 11) release.resolve();
 					}),
 				),
 			);
-
-			const attempt = (
-				await kit.internalAdapter.findLatestPaymentAttempts([confirmed.id])
-			).get(confirmed.id);
-			expect({
-				pushes: pushes.length,
-				reference: attempt?.provider_reference ?? null,
-			}).toEqual({ pushes: 1, reference: "ws_CO_once" });
+			expect(results.filter((result) => result.status === "rejected")).toEqual(
+				[],
+			);
+			expect(h.sends).toHaveLength(1);
+			expect(await h.attemptsOf(id)).toMatchObject([
+				{ status: "PENDING", provider_reference: "ws_CO_once" },
+			]);
 		});
-
+		test("a lost verification job after cancellation is recovered without another prompt", async () => {
+			const id = await confirmed();
+			const job = await h.sendJob(id);
+			const ref = "ws_CO_LATE0123";
+			h.pushPlans.push({
+				kind: "accept",
+				checkoutRequestId: ref,
+				beforeAnswer: async () => {
+					await h.cancel(id);
+				},
+			});
+			expect(await handleAttemptSend(job, h.deps)).toMatchObject({
+				status: "started",
+				providerReference: ref,
+			});
+			const jobId = attemptCheckJobId(job.attempt_id);
+			const queued = await h.queues.payment.getJob(jobId);
+			expect(queued).toBeDefined();
+			await queued!.remove();
+			await handleAttemptSweep(h.db.internal, h.queues);
+			expect(await h.queues.payment.getJob(jobId)).toBeDefined();
+			h.queryResults.set(ref, "1032");
+			await handleAttemptCheck(job, h.deps);
+			expect(await h.attemptsOf(id)).toMatchObject([
+				{ status: "SUPERSEDED", next_check_at: null },
+			]);
+			expect((await h.intentOf(id)).status).toBe("CANCELED");
+			expect(h.sends).toHaveLength(1);
+		});
+		test.each([
+			["refuse", "refused"],
+			["hang_up", "outcome_unknown"],
+		] as const)(
+			"a late %s after cancellation is reported as %s",
+			async (kind, status) => {
+				const id = await confirmed();
+				const job = await h.sendJob(id);
+				h.pushPlans.push({
+					kind,
+					beforeAnswer: async () => {
+						await h.cancel(id);
+					},
+				});
+				expect(await handleAttemptSend(job, h.deps)).toMatchObject({ status });
+				expect((await h.intentOf(id)).status).toBe("CANCELED");
+				expect(h.sends).toHaveLength(1);
+			},
+		);
 		test("a receipt written by a concurrent callback survives the unknown-outcome record", async () => {
-			const intent = await seedIntent();
-			const confirmed = await confirmAndInitiate(intent.id);
-			let callbackCommit: Promise<unknown> | undefined;
-			const client = {
-				stkPush: async () => {
-					const callback = await kit.pool.connect();
-					await callback.query("begin");
-					await callback.query(
-						`update payment_attempts set raw =
-							coalesce(raw, '{}'::jsonb) || '{"provider_receipt_number":"TJK1234ABC"}'
-						where payment_intent_id = $1`,
-						[stripPrefix(confirmed.id)],
-					);
-					callbackCommit = vi
-						.waitFor(
-							async () => {
-								const { rows } = await kit.pool.query<{ waiting: number }>(
-									`select count(*)::int as waiting from pg_stat_activity
-									where wait_event_type = 'Lock' and datname = current_database()`,
-								);
-								expect(rows[0]?.waiting).toBeGreaterThan(0);
-							},
-							{ timeout: 10_000, interval: 20 },
-						)
-						.then(() => callback.query("commit"))
-						.finally(() => callback.release());
-					throw new Error("socket hang up");
-				},
-			};
-
-			await handlePaymentInitiation(
-				{
-					payment_intent_id: confirmed.id,
-					provider: "DARAJA",
-					provider_account_id: "default",
-					amount: 1_000,
-					currency: Currency.KES,
-					initiation_attempt: currentPromptRound(
-						await readAttemptRound(kit.internalAdapter, confirmed.id),
-					),
-				},
-				partialFake<PaymentContext>({
-					runtimeEvents: { emit: <T>(value: T) => value },
-					options: partialFake<PaymentContext["options"]>({}),
-					adapter: kit.adapter,
-					logger: partialFake<PaymentContext["logger"]>({
-						info() {},
-						warn() {},
-						error() {},
-					}),
-					paymentRegistry,
-				}),
-				kit.internalAdapter,
-				queues,
-				createPassThroughBreakers(),
-				testDarajaAdapterFor(client),
-			);
-			await callbackCommit;
-
-			const attempts = await kit.internalAdapter.listPaymentAttemptsForIntent(
-				confirmed.id,
-			);
-			expect({
-				metadata: attempts.at(-1)?.raw ?? null,
-				attempts,
-			}).toMatchObject({
-				metadata: { provider_receipt_number: "TJK1234ABC" },
-				attempts: [{ status: "OUTCOME_UNKNOWN" }],
-			});
-		});
-		test("an intent whose STK prompt was never recorded fails after 5 minutes so collection can retry", async () => {
-			const intent = await seedIntent();
-			const confirmed = await confirmAndInitiate(intent.id);
-			await kit.pool.query(
-				"update payment_intents set updated_at = now() - interval '10 minutes' where id = $1",
-				[stripPrefix(confirmed.id)],
-			);
-
-			const { resolved } = await resolveUnconfirmedPaymentInitiations(
-				holdContext,
-				kit.internalAdapter,
-				queues,
-				{ before: new Date(Date.now() - 5 * 60_000), limit: 100 },
-			);
-			const [failure] = (
-				await queues.payment.getJobs(["waiting", "prioritized", "delayed"])
-			).filter((job) => job?.data.type === "callback");
-			await handlePaymentCallbackDurable(
-				failure!.data.data,
-				partialFake<PaymentContext>({
-					runtimeEvents: { emit: <T>(value: T) => value },
-					options: partialFake<PaymentContext["options"]>({
-						version: DEFAULT_VERSION,
-					}),
-					logger: partialFake<PaymentContext["logger"]>({
-						info() {},
-						warn() {},
-						error() {},
-					}),
-					internalAdapter: kit.internalAdapter,
-					adapter: kit.adapter,
-					paymentRegistry,
-				}),
-				kit.internalAdapter,
-				kit.adapter,
-				DEFAULT_VERSION,
-			);
-
-			expect({
-				resolved,
-				status: (await kit.internalAdapter.findPaymentIntentById(confirmed.id))
-					?.status,
-			}).toEqual({
-				resolved: 1,
-				status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-			});
-		});
-
-		const unrecordedPrompt = async (createdAgo: string) => {
-			const intent = await seedIntent();
-			await kit.pool.query(
-				`update payment_intents
-				    set status = 'PROCESSING', created_at = now() - $2::interval
-				  where id = $1`,
-				[stripPrefix(intent.id), createdAgo],
-			);
-			const round = await seedStkRound(kit, intent.id);
-			await kit.pool.query(
-				"update payment_attempts set sent_at = now() where id = $1",
-				[stripPrefix(round)],
-			);
-			return intent.id;
-		};
-
-		const unknownPromptSuccess = (n: string) => ({
-			Body: {
-				stkCallback: {
-					MerchantRequestID: `mr_${n}`,
-					CheckoutRequestID: `ws_CO_${n}`,
-					ResultCode: 0,
-					ResultDesc: "The service request is processed successfully.",
-					CallbackMetadata: {
-						Item: [
-							{ Name: "Amount", Value: 10 },
-							{ Name: "MpesaReceiptNumber", Value: `TJK${n}` },
-							{ Name: "TransactionDate", Value: 20261105120000 },
-							{ Name: "PhoneNumber", Value: 254711111111 },
-						],
+			const id = await confirmed();
+			const job = await h.sendJob(id);
+			await h.db.withConnection(async (query) => {
+				await query("begin");
+				const locked = Promise.withResolvers<void>();
+				h.pushPlans.push({
+					kind: "hang_up",
+					beforeAnswer: async () => {
+						await query(
+							`update payment_attempts set raw=coalesce(raw,'{}'::jsonb)||'{"provider_receipt_number":"TJK1234ABC"}' where payment_intent_id=$1`,
+							[stripPrefix(id)],
+						);
+						locked.resolve();
 					},
-				},
-			},
-		});
-
-		const queuedCallbackIntents = async () =>
-			(await queues.payment.getJobs(["waiting", "prioritized", "delayed"]))
-				.filter((job) => job?.data.type === "callback")
-				.map((job) => stripPrefix(job!.data.data.payment_intent_id));
-
-		const holdContext = partialFake<PaymentContext>({
-			runtimeEvents: { emit: <T>(value: T) => value },
-			options: partialFake<PaymentContext["options"]>({}),
-			logger: partialFake<PaymentContext["logger"]>({
-				info() {},
-				warn() {},
-				error() {},
-			}),
-			get adapter() {
-				return kit.adapter;
-			},
-		});
-
-		test("a success for an earlier prompt still matches its intent after the intent failed", async () => {
-			const intent = await seedIntent();
-			const intentId = stripPrefix(intent.id);
-			await kit.pool.query(
-				`update payment_intents set status = 'PROCESSING' where id = $1`,
-				[intentId],
-			);
-			await seedStkPrompt(kit, intentId, "ws_CO_OLD0001", {
-				key: await seedStkRound(kit, intentId),
-			});
-			await seedStkPrompt(kit, intentId, "ws_CO_NEW0001", {
-				key: await seedStkRound(kit, intentId),
-			});
-			await kit.pool.query(
-				"update payment_intents set status = 'FAILED' where id = $1",
-				[intentId],
-			);
-
-			const result = await processStkCallback(
-				{
-					internalAdapter: kit.internalAdapter,
-					internalQueues: queues,
-					options: partialFake<SenlyOptions>({ version: DEFAULT_VERSION }),
-				},
-				unknownPromptSuccess("OLD0001"),
-			);
-
-			expect({
-				matched: result.matched,
-				queued: await queuedCallbackIntents(),
-			}).toEqual({
-				matched: true,
-				queued: [intentId],
-			});
-		});
-
-		test("a success for an unrecorded prompt on an intent created two days before its push is matched", async () => {
-			const intentId = await unrecordedPrompt("2 days");
-
-			const result = await processStkCallback(
-				{
-					internalAdapter: kit.internalAdapter,
-					internalQueues: queues,
-					options: partialFake<SenlyOptions>({ version: DEFAULT_VERSION }),
-				},
-				unknownPromptSuccess("OLD0001"),
-			);
-
-			expect({
-				matched: result.matched,
-				queued: await queuedCallbackIntents(),
-			}).toEqual({ matched: true, queued: [stripPrefix(intentId)] });
-		});
-
-		test("with the callback token on, a success for an unrecorded prompt reaches the intent its token names", async () => {
-			const restoreSettings = installDarajaSettings(readProviderEnvironment(), {
-				ok: true,
-				settings: {
-					...TEST_DARAJA_SETTINGS,
-					callbackTokenSecret: "token-secret",
-				},
-			});
-			const intentId = await unrecordedPrompt("1 minute");
-			const context = {
-				options: {
-					version: DEFAULT_VERSION,
-					trustedIpHeaders: ["x-real-ip"],
-					redis: {
-						get: async () => null,
-						set: async () => {},
-						consume: async () => ({
-							admitted: true,
-							count: 0,
-							remaining: 1,
-							reset: Date.now(),
-						}),
-					},
-				},
-				version: DEFAULT_VERSION,
-				runtimeEvents: { emit: <T>(value: T) => value },
-				logger: { debug() {}, info() {}, warn() {}, error() {} },
-				internalAdapter: kit.internalAdapter,
-				adapter: kit.adapter,
-				internalQueues: queues,
-				paymentRegistry,
-			};
-			const deliver = async (token: string) => {
+				});
+				const send = handleAttemptSend(job, h.deps);
 				try {
-					// SAFETY: receiveDarajaCallback is callable through DirectEndpoint.
-					const endpoint = receiveDarajaCallback() as DirectEndpoint;
-					await endpoint({
-						context,
-						request: new Request(
-							`https://merchant.example.com/payment_intents/callback?t=${token}`,
-							{
-								method: "POST",
-								headers: { "x-real-ip": "196.201.214.200" },
-								body: JSON.stringify(unknownPromptSuccess("TOK0001")),
-							},
-						),
-					});
-					return "accepted";
-				} catch (error) {
-					return error instanceof Error ? error.message : String(error);
+					await locked.promise;
+					await vi.waitFor(
+						async () => expect(await h.db.lockWaits()).toBeGreaterThan(0),
+						{ timeout: 10000, interval: 20 },
+					);
+				} finally {
+					await query("commit");
+					await send;
 				}
-			};
-
-			const forged = await deliver(
-				signCallbackToken(
-					"01a1b1c8-0000-7000-8000-000000000000",
-					"token-secret",
-					new Date(),
-				),
-			);
-			const expired = await deliver(
-				signCallbackToken(
-					intentId,
-					"token-secret",
-					new Date(Date.now() - (CALLBACK_TOKEN_TTL_SECONDS + 60) * 1000),
-				),
-			);
-			const genuine = await deliver(
-				signCallbackToken(intentId, "token-secret", new Date()),
-			);
-			restoreSettings();
-
-			expect({
-				forged,
-				expired,
-				genuine,
-				queued: await queuedCallbackIntents(),
-			}).toEqual({
-				forged: "Invalid or missing callback token",
-				expired: "Invalid or missing callback token",
-				genuine: "accepted",
-				queued: [stripPrefix(intentId)],
 			});
+			expect(await h.attemptsOf(id)).toMatchObject([
+				{
+					status: "OUTCOME_UNKNOWN",
+					raw: { provider_receipt_number: "TJK1234ABC" },
+				},
+			]);
+		});
+		test("an ambiguous prompt still requires review after five minutes and cannot be sent twice", async () => {
+			const id = await confirmed();
+			const job = await h.sendJob(id);
+			h.pushPlans.push({ kind: "hang_up" });
+			await handleAttemptSend(job, h.deps);
+			const past = new Date(Date.now() - 10 * 60000);
+			await h.db.update(
+				"payment_attempts",
+				{ created_at: past, sent_at: past, next_check_at: past },
+				{ id: stripPrefix(job.attempt_id) },
+			);
+			await handleAttemptSweep(h.db.internal, h.queues);
+			await handleAttemptCheck(job, h.deps);
+			await handleAttemptSend(job, h.deps);
+			expect(h.sends).toHaveLength(1);
+			expect((await h.intentOf(id)).status).toBe("PROCESSING");
+			expect(await h.attemptsOf(id)).toMatchObject([
+				{
+					status: "OUTCOME_UNKNOWN",
+					reconciliation_required_at: expect.any(Date),
+				},
+			]);
+		});
+		test("an earlier prompt success is retained for review after both attempts fail", async () => {
+			const id = await confirmed();
+			for (const ref of ["ws_CO_OLD0001", "ws_CO_NEW0001"]) {
+				if (ref === "ws_CO_NEW0001") await h.confirm(id);
+				await accept(ref);
+				h.queryResults.set(ref, "1032");
+				const attempt = (await h.attemptsOf(id)).at(-1)!;
+				await handleAttemptCheck(
+					{ attempt_id: attempt.id, network: "mpesa" },
+					h.deps,
+				);
+			}
+			await h.db.update(
+				"payment_intents",
+				{ status: "FAILED" },
+				{ id: stripPrefix(id) },
+			);
+			h.queryResults.set("ws_CO_OLD0001", "0");
+			await h.deliverStkCallback(
+				stkCallbackBody("ws_CO_OLD0001", 0, PHONE, "TJKOLD0001"),
+			);
+			const receipt =
+				await h.db.internal.findPaymentReceiptByProviderTransactionId(
+					"daraja",
+					"mpesa",
+					"TJKOLD0001",
+				);
+			expect(receipt).toMatchObject({
+				status: "NEEDS_REVIEW",
+				payment_intent_id: stripPrefix(id),
+			});
+			expect(await h.attemptsOf(id)).toMatchObject([
+				{
+					status: "FAILED",
+					receipt_id: addPrefix("payment_receipts", receipt!.id),
+				},
+				{ status: "FAILED", receipt_id: null },
+			]);
+			expect((await h.intentOf(id)).status).toBe("FAILED");
+		});
+		test("a signed callback on a two-day-old intent survives a missing acknowledgment without guessing a match", async () => {
+			const id = await h.createIntent(PHONE);
+			await h.db.update(
+				"payment_intents",
+				{ created_at: new Date(Date.now() - 2 * 86400000) },
+				{ id: stripPrefix(id) },
+			);
+			await h.confirm(id);
+			h.pushPlans.push({ kind: "hang_up" });
+			await h.runInitiations();
+			const events = () =>
+				h.db.select("provider_event_records", { provider: "daraja" });
+			const count = (await events()).length;
+			await h.deliverStkCallback(
+				stkCallbackBody("ws_CO_UNREC", 0, PHONE, "TJKUNR0001"),
+			);
+			expect(await events()).toHaveLength(count + 1);
+			expect(await h.attemptsOf(id)).toMatchObject([
+				{
+					status: "OUTCOME_UNKNOWN",
+					receipt_id: null,
+					reconciliation_required_at: expect.any(Date),
+				},
+			]);
+		});
+		test("only the genuine callback token permits a callback, even without an acknowledgment", async () => {
+			const id = await confirmed();
+			h.pushPlans.push({ kind: "hang_up" });
+			await h.runInitiations();
+			const event = stkCallbackBody("ws_CO_TOKEN", 0, PHONE, "TJKTOK0001");
+			const genuine = h.callbackUrl();
+			const forged = new URL(genuine);
+			forged.searchParams.set("t", "forged");
+			const events = () =>
+				h.db.select("provider_event_records", { provider: "daraja" });
+			const count = (await events()).length;
+			expect((await h.deliverStkCallback(event, forged.toString())).ok).toBe(
+				false,
+			);
+			try {
+				vi.setSystemTime(
+					new Date(Date.now() + (CALLBACK_TOKEN_TTL_SECONDS + 60) * 1000),
+				);
+				expect((await h.deliverStkCallback(event, genuine)).ok).toBe(false);
+			} finally {
+				vi.useRealTimers();
+			}
+			expect(await events()).toHaveLength(count);
+			await h.deliverStkCallback(event);
+			expect(await events()).toHaveLength(count + 1);
+			expect((await h.intentOf(id)).amount_received).toBe(0);
 		});
 	},
 );

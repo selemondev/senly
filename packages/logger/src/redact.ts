@@ -34,6 +34,7 @@ const DEFAULT_REDACTED_KEYS = normalizedSet([
 	"password",
 	"secret",
 	"signature",
+	"verif-hash",
 	"token",
 	"consumer_key",
 	"consumerKey",
@@ -76,6 +77,10 @@ const RAW_PAYLOAD_KEYS = normalizedSet([
 
 const BEARER_GUARD = /bearer/i;
 const BEARER_PATTERN = /\bBearer\s+[\w.~+/=-]+/gi;
+const FLUTTERWAVE_SECRET_PATTERN =
+	/FLWSECK(?:_TEST)?(?:-[\w-]+|[a-zA-Z0-9]{12,})/g;
+const WEBHOOK_SECRET_HEADER_PATTERN =
+	/\b(verif-hash["']?\s*[=:]\s*)(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\r\n]+)/gi;
 const JWT_PATTERN = /\beyJ[\w-]{4,}\.[\w-]{4,}\.[\w-]+/g;
 const CARD_CANDIDATE_PATTERN =
 	/(?<![\w:-])(?:\d{13,19}|\d{4}(?:[ -]\d{4}){2,3}(?:[ -]\d{1,3})?|\d{4}[ -]\d{6}[ -]\d{5})(?![\w:-])/g;
@@ -189,6 +194,12 @@ export const redactStringValue = (
 
 	if (BEARER_GUARD.test(result)) {
 		result = result.replace(BEARER_PATTERN, "Bearer ***");
+	}
+	if (result.includes("FLWSECK")) {
+		result = result.replace(FLUTTERWAVE_SECRET_PATTERN, REDACTED);
+	}
+	if (/verif-hash/i.test(result)) {
+		result = result.replace(WEBHOOK_SECRET_HEADER_PATTERN, "$1[redacted]");
 	}
 	if (result.includes("eyJ")) {
 		result = result.replace(JWT_PATTERN, "eyJ***.***");

@@ -23,7 +23,6 @@ import {
 } from "@/core/api/routes/agents/index";
 import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import {
 	agentAuthorizationPolicyResponseSchema,
@@ -39,18 +38,21 @@ import type { PaymentContext } from "@/core/types/context";
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import {
 	createInactivePaymentRegistry,
 	inactiveRefusal,
 } from "@/test-support/inactive-payment-registry";
 import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+
+const { settleConfiguredPrompt, settlementRegistry } =
+	await createSettlementFixture();
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
@@ -111,7 +113,7 @@ describe.skipIf(skip !== null)(
 		let phoneSeq = 0;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			kit = await createTestDatabase(undefined, () => settlementRegistry);
 			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
@@ -120,7 +122,7 @@ describe.skipIf(skip !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry: settlementRegistry,
 				runtimeEvents: createRuntimeEvents(),
 				internalQueues: { payment: { add: async () => ({}) } },
 				requestId: "agent-tax-test",
@@ -198,6 +200,32 @@ describe.skipIf(skip !== null)(
 			}
 		});
 
+		test("a policy with no provider cannot authorize an inactive account", async () => {
+			const identity = await kit.internalAdapter.createAgentIdentity({
+				name: "Inactive account",
+				external_id: randomUUID(),
+			});
+			const refusal = await inactiveRefusal(() =>
+				invoke(
+					createAgentAuthorizationPolicy(rateLimiters),
+					{ ...context, paymentRegistry: createInactivePaymentRegistry() },
+					{
+						body: {
+							agent_identity_id: identity.id,
+							name: "No implicit authorization",
+							limits: [{ currency: "KES", max_amount: 5_000 }],
+						},
+					},
+				),
+			);
+			expect(refusal?.code).toBe("PAYMENT_METHOD_INACTIVE");
+			const rows = await kit.pool.query(
+				"select id from agent_authorization_policies where agent_identity_id = $1",
+				[stripPrefix(identity.id)],
+			);
+			expect(rows.rowCount).toBe(0);
+		});
+
 		const seedApprovedOrder = async (
 			unitAmount: number,
 			total: number,
@@ -215,7 +243,7 @@ describe.skipIf(skip !== null)(
 			const paymentMethod = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: phone },
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const price = await seedTaxedPrice(unitAmount, 16);
 			const identity = agentIdentityResponseSchema.parse(
@@ -242,6 +270,8 @@ describe.skipIf(skip !== null)(
 					},
 				}),
 			);
+			expect(policy.allowed_providers).toEqual(["daraja"]);
+			expect(quote.provider).toBe("daraja");
 			expect(quote.total_amount).toBe(total);
 
 			const order = agentOrderResponseSchema.parse(
@@ -394,7 +424,7 @@ describe.skipIf(skip !== null)(
 			);
 
 			const callback: PaymentCallbackJobData = {
-				provider: "DARAJA",
+				provider: "daraja",
 				provider_account_id: "600000",
 				payment_intent_id: paymentIntentId,
 				provider_transaction_id: `ws_CO_${randomUUID()}`,
@@ -406,13 +436,7 @@ describe.skipIf(skip !== null)(
 				provider_event_id: `stk-${randomUUID()}`,
 				provider_event_payload_hash: `hash-${randomUUID()}`,
 			};
-			await handlePaymentCallbackDurable(
-				callback,
-				context,
-				kit.internalAdapter,
-				kit.adapter,
-				DEFAULT_VERSION,
-			);
+			await settleConfiguredPrompt(context, callback);
 
 			const { rows } = await kit.pool.query<{
 				account: string;

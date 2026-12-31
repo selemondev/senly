@@ -38,7 +38,11 @@
       "outputs": ["dist/**", "ui/dist/**"]
     },
     "@senly/docs#build": {
-      "env": ["SENLY_CHANGELOG_REFS"],
+      "env": [
+        "SENLY_CHANGELOG_REFS",
+        "GOOGLE_SITE_VERIFICATION",
+        "SENLY_DOCS_PREVIEW"
+      ],
       "dependsOn": ["^build"],
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -46,7 +50,8 @@
         "!tests/**",
         "!tests-unit/**",
         "!**/*.test.*",
-        "!**/*.md",
+        "$TURBO_ROOT$/tools/release/packages.ts",
+        "$TURBO_ROOT$/packages/*/package.json",
         "$TURBO_ROOT$/packages/cli/src/core/errors.ts",
         "$TURBO_ROOT$/packages/machines/src/tunnel/**"
       ],

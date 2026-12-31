@@ -7,38 +7,41 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 Set up Senly manually, one file at a time. The [quickstart](/docs) sets up the same billing instance in two commands. You need a PostgreSQL database and a Redis URL before starting.
 
+## Billing server
+
 <Steps>
 <Step>
 
 ### Install
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @senlys/core @senlys/redis pg ioredis better-auth
+npm install @senlys/core @senlys/redis bullmq pg ioredis better-auth
 npm install -D @senlys/schema @senlys/studio
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm add @senlys/core @senlys/redis pg ioredis better-auth
+pnpm add @senlys/core @senlys/redis bullmq pg ioredis better-auth
 pnpm add -D @senlys/schema @senlys/studio
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn add @senlys/core @senlys/redis pg ioredis better-auth
+yarn add @senlys/core @senlys/redis bullmq pg ioredis better-auth
 yarn add -D @senlys/schema @senlys/studio
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bun add @senlys/core @senlys/redis pg ioredis better-auth
+bun add @senlys/core @senlys/redis bullmq pg ioredis better-auth
 bun add -d @senlys/schema @senlys/studio
 ```
 
 No `@senlys/*` package defines a `preinstall`, `install`, or `postinstall` script. The `npm` and `pnpm` commands work with `--ignore-scripts`, `yarn` works with `--mode=skip-build`, and Bun never executes dependency scripts without explicit trust.
 
-Set up billing manually by choosing from the 15 public Senly packages. Any similar name, such as `senly-core` or `@sennly/core`, is not official. The [`doctor`](/docs/cli/doctor) command warns about installed packages that look like Senly but are not on this list.
+Set up billing manually by choosing from the public Senly packages below. Any similar name, such as `senly-core` or `@sennly/core`, is not official. The [`doctor`](/docs/cli/doctor) command warns about installed packages that look like Senly but are not on this list.
 
 | Package             | Contents                                                                               |
 | ------------------- | -------------------------------------------------------------------------------------- |
 | `@senlys/core`      | Billing server, API routes, schema tools, and webhooks.                                |
+| `@senlys/provider`  | Covers Daraja, Paystack, Stripe, Bachs, Flutterwave, EVM, Solana and Tron.             |
 | `@senlys/cli`       | Setup, migrations, diagnostics, and debugging from the terminal.                       |
 | `@senlys/mcp`       | Zero-secret Model Context Protocol server for AI editors and operational agents.       |
 | `@senlys/sandbox`   | Local payment simulator across Daraja, EVM, Solana, and Tron.                          |
@@ -89,7 +92,7 @@ Load the database and Redis URLs from your environment:
 
 ### Create billing
 
-Set `version: "2026-11-26"` in every `createSenly` call. Senly rejects a missing or unsupported [API version](/docs/configuration#app) at startup.
+Set `version: "2026-12-27"` for new billing instances. Senly rejects a missing or unsupported [API version](/docs/configuration#app) at startup.
 
 The `betterAuth` plugin links each signed-in user to a billing customer.
 
@@ -178,7 +181,7 @@ The handler serves browser, payment provider callback, and software routes. Each
 | Benefits portal        | `GET /benefits/portal/:token`, `GET /benefits/portal/:token/files/:fileId`                                                                                                        |
 | License key validation | `POST /license_keys/validate`                                                                                                                                                     |
 | Readiness probe        | `GET /ready`                                                                                                                                                                      |
-| Provider callbacks     | `POST /payment_intents/callback` and configured provider callback routes                                                                                                          |
+| Provider callbacks     | [Registered callback URLs](/docs/cli/providers) under the configured route prefix                                                                                                 |
 | Plugin routes          | Better Auth, GitHub, Discord, and tunnel plugin routes                                                                                                                            |
 | Test clocks            | `/test_clocks` routes, in development only                                                                                                                                        |
 
@@ -200,7 +203,7 @@ Call `billing` from your server code and redirect the buyer to the returned URL:
 
 ### Open Studio
 
-Studio starts only when `NODE_ENV` is `development` or `dev`:
+To start Studio locally, set `NODE_ENV` to `development` or `dev`.
 
 ```bash tab="npm" tab-group="senly-pm"
 NODE_ENV=development npx @senlys/studio ./src/billing.ts
@@ -236,7 +239,9 @@ In production, `createSenly` refuses to start without a client IP source unless 
 
 ```ts tab="Behind a proxy" title="src/billing.ts"
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
 	trustedIpHeaders: ["x-real-ip"],
 });
 ```
@@ -264,15 +269,17 @@ The second argument accepts a Bun server, the `{ incoming }` object from `@hono/
 
 ## Mobile money variables
 
-Payment providers stay dormant until you set their required environment variables. A missing or invalid variable leaves the provider inactive while the server starts. Senly logs one `Payment providers:` line that names the variable and fix.
+[Install the provider package](/docs/payments#install-the-package) and set the [required variables](/docs/payments#register-providers) on your server before you accept payments. When you want an M-PESA prompt on a customer's phone, [register Daraja](/docs/payments/daraja), and when you want hosted checkout, configure [Paystack](/docs/payments/paystack), [Stripe](/docs/payments/stripe), [Bachs](/docs/payments/bachs) or [Flutterwave](/docs/payments/flutterwave).
+
+If you use Paybill, enable [C2B callbacks and verification](/docs/payments/daraja#paybill) before you register the URLs.
 
 Provider network variables use the upper-case network slug, as in `SENLY_<SLUG>_ASSETS`. Reserved suffixes include `URL`, `TUNNEL`, `TELEMETRY`, `STUDIO`, `RUNTIME`, `RELAY`, `VERSION`, `INTROSPECT`, `WEBHOOK`, `INTAKE`, `X402`, `STABLECOIN`, `WALLETCONNECT`, and `FX`.
 
-With `NODE_ENV=production`, the callback base URL must use `https://` through `baseURL` or `SENLY_URL`. Run `npx @senlys/cli doctor` to inspect every configured provider variable before taking live traffic.
+Use a public HTTPS origin for provider callbacks in `baseURL` or `SENLY_URL`. Run [doctor](/docs/cli/doctor) to inspect the registered providers before accepting live payments.
 
 ## Local EVM (`evm_local`)
 
-Local development can activate `evm_local` (`eip155:31337`, chain ID `31337`) alongside [`senly dev`](/docs/cli/dev) by setting its variables in `.env`:
+After [registering EVM](/docs/payments#stablecoin-providers), activate `evm_local` (`eip155:31337`, chain ID `31337`) alongside [`senly dev`](/docs/cli/dev) by setting its variables in `.env`:
 
 ```bash title=".env"
 SENLY_EVM_LOCAL_ADDRESS=0x70997970C51812dc3A010C7d01b50e0d17dc79C8
@@ -289,7 +296,7 @@ See [EVM](/docs/payments/evm) for public EVM networks.
 
 ## Solana variables
 
-Solana mainnet (`solana`) activates when you set `SENLY_SOLANA_ADDRESS` and `SENLY_SOLANA_RPC_URLS` and install `@solana/kit` and `@solana-program/token`. Solana devnet (`solana_devnet`) uses `_DEVNET_` in the same variable names.
+After [registering Solana](/docs/payments#stablecoin-providers), activate mainnet (`solana`) when you set `SENLY_SOLANA_ADDRESS` and `SENLY_SOLANA_RPC_URLS` and install `@solana/kit` and `@solana-program/token`. Solana devnet (`solana_devnet`) uses `_DEVNET_` in the same variable names.
 
 | Variable                       | Secret | Meaning                                                                           |
 | ------------------------------ | ------ | --------------------------------------------------------------------------------- |
@@ -304,7 +311,7 @@ Live instances block `solana_devnet` with `test_network_on_live_instance`. See [
 
 ## Tron variables
 
-Tron mainnet (`tron`) activates when you set `SENLY_TRON_ADDRESS` and `SENLY_TRON_API_KEY`, with no extra packages needed. Tron Nile (`tron_nile`) uses `_NILE_` in the same variable names and accepts `USDT` only.
+After [registering Tron](/docs/payments#stablecoin-providers), activate mainnet (`tron`) when you set `SENLY_TRON_ADDRESS` and `SENLY_TRON_API_KEY`, with no extra packages needed. Tron Nile (`tron_nile`) uses `_NILE_` in the same variable names and accepts `USDT` only.
 
 | Variable                     | Secret | Meaning                                                                                                                   |
 | ---------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------- |
@@ -351,9 +358,9 @@ bunx @dotenvx/dotenvx run -- bun src/server.ts
 
 ## Reference payments
 
-A reference payment includes an invoice identifier in its account reference. When provider validation is on, the payment provider rejects payments that do not match an `OPEN` invoice amount due.
+When a [verified Paybill payment](/docs/payments/daraja#paybill) includes an open invoice number and its receipt currency matches the invoice currency, Senly applies the payment to that invoice. If the received amount is smaller than the balance, the payment reduces the amount due only when the invoice allows that partial amount.
 
-When validation is off, Senly credits payments that differ from an `OPEN` or `UNCOLLECTIBLE` invoice amount due to the customer balance. It then applies that balance to the invoice and leaves any surplus on the balance. Senly refunds payments referencing a `PAID` or `VOID` invoice automatically, and unmatched references emit `payment_receipt.unmatched`. See [Customer balance](/docs/customer-balance#credit-an-unmatched-payment-to-a-customer) to resolve unmatched payments.
+A customer account reference credits the customer balance. Overpayments, ambiguous references and payments for closed invoices stay in review. See [Customer balance](/docs/customer-balance#credit-an-unmatched-payment-to-a-customer) to resolve unmatched payments.
 
 ## Readiness probe
 

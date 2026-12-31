@@ -1,4 +1,5 @@
 import { API_ERROR_GUIDANCE, ApiError } from "@senly/errors";
+import { PROVIDER_CATALOG } from "@senly/provider/catalog";
 import { describe, expect, test, vi } from "vitest";
 
 import { errorResponse } from "@/core/api/error-response";
@@ -14,30 +15,26 @@ import {
 	ProviderRegistry,
 } from "@/core/payments/provider-registry";
 import { activate } from "@/core/providers/activation";
-import { PROVIDER_CATALOG } from "@/core/providers/catalog";
-import {
-	createDarajaClient,
-	type DarajaFetch,
-} from "@/core/providers/daraja/client";
-import { refuseDarajaRequests } from "@/core/providers/daraja/inactive-client";
-import { classifyProviderInitiationFailure } from "@/core/providers/daraja/initiation-outcome";
-import { callDarajaThroughBreaker } from "@/core/queue/workers/provider-calls";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type { PaymentAttemptRecord } from "@/core/types/context";
 import type {
 	InternalQueues,
 	PaymentJobData,
 } from "@/core/types/queues.interface";
+import { createDarajaRegistry, darajaFixtureEnv } from "@/test-support/daraja";
+import { createInactivePaymentRegistry } from "@/test-support/inactive-payment-registry";
 import {
-	createDarajaBreakers,
-	createDarajaRegistry,
-	createTestDarajaAdapter,
-	createTestInactiveDarajaAdapter,
-	darajaBreaker,
-	NO_CANCEL,
-	shutdownBreakers,
-} from "@/test-support/daraja";
+	createTestPaymentRegistry,
+	routeProbe,
+} from "@/test-support/payment-registry";
 
+const phoneRoute = () => routeProbe("POST", "/payment_intents/callback");
+const payoutRegistry = () =>
+	createDarajaRegistry({
+		...darajaFixtureEnv(),
+		DARAJA_B2C_INITIATOR_NAME: "sender",
+		DARAJA_B2C_SECURITY_CREDENTIAL: "test-credential",
+	});
 type ServedNetwork = Pick<ProviderNetwork, "id" | "flow">;
 
 interface FakeCollectPort {
@@ -94,7 +91,7 @@ const callback = (path: string, network = "acme"): InboundRoute => ({
 	method: "POST",
 	path,
 	network,
-	handle: async () => ({ kind: "ignored", reason: "duplicate" }),
+	handle: async () => ({ type: "ignored", reason: "duplicate" }),
 });
 
 const registrationCode = (register: () => void): string | null => {
@@ -144,7 +141,7 @@ const intent = (
 	// SAFETY: resolveConfirm and enqueueAttemptSend only read these intent fields.
 	return {
 		id: "pi_1",
-		provider: "DARAJA",
+		provider: "daraja",
 		phone_number: "+254700000000",
 		amount: 1000,
 		currency: "KES",
@@ -177,7 +174,7 @@ const send = async (
 	paymentRegistry: ProviderRegistry,
 	queues: InternalQueues,
 	paymentIntent: PaymentIntentResponse,
-	provider = "DARAJA",
+	provider = "daraja",
 	phone = "254712345678",
 ) => {
 	const context = sending(paymentRegistry);
@@ -192,13 +189,66 @@ const send = async (
 };
 
 describe("ProviderRegistry", () => {
+	test("a simulator can pay a test clock customer without exposing a live payout port", () => {
+		const twin = phoneRoute();
+		const registry = new ProviderRegistry().registerTwin(twin);
+		expect(registry.accountBalanceApps()).toBeNull();
+		expect(registry.customerPayout({ testClock: false })).toBeNull();
+		expect(registry.customerPayout({ testClock: true })).toMatchObject({
+			provider: twin.id,
+			currency: "KES",
+			step: 100,
+			min: 100,
+			max: 25000000,
+		});
+		expect(
+			registry.customerPayout({ testClock: true, provider: "other" }),
+		).toBeNull();
+	});
+	test("a configured phone payout reports the adapter's minor unit bounds", async () => {
+		const registry = await payoutRegistry();
+		try {
+			expect(registry.accountBalanceApps()).toMatchObject({
+				provider: "daraja",
+				payout: "daraja",
+			});
+			expect(registry.customerPayout({ testClock: false })).toEqual({
+				provider: "daraja",
+				currency: "KES",
+				min: 100,
+				max: 25000000,
+				step: 100,
+			});
+			expect(
+				createTestPaymentRegistry().customerPayout({ testClock: false }),
+			).toBeNull();
+		} finally {
+			registry.shutdown();
+			await registry.configured?.shutdown();
+		}
+	});
+	test("a test clock cannot use a regular payout adapter when the simulator is unavailable", async () => {
+		const registry = await payoutRegistry();
+		try {
+			expect(registry.customerPayout({ testClock: false })).not.toBeNull();
+			expect(registry.customerPayout({ testClock: true })).toBeNull();
+		} finally {
+			registry.shutdown();
+			await registry.configured?.shutdown();
+		}
+	});
+	test("a retired adapter cannot accept new payouts", () => {
+		const registry = new ProviderRegistry().registerRetired(phoneRoute());
+		expect(registry.customerPayout({ testClock: false })).toBeNull();
+	});
+
 	test("registers and resolves a provider", () => {
-		const daraja = fakeAdapter("DARAJA", [], { send: true });
+		const daraja = fakeAdapter("daraja", [], { send: true });
 		const registry = new ProviderRegistry().register(daraja);
 
-		expect(registry.has("DARAJA")).toBe(true);
-		expect(registry.adapter("DARAJA")).toBe(daraja);
-		expect(registry.ids()).toEqual(["DARAJA"]);
+		expect(registry.has("daraja")).toBe(true);
+		expect(registry.adapter("daraja")).toBe(daraja);
+		expect(registry.ids()).toEqual(["daraja"]);
 	});
 
 	test("adapter throws PAYMENT_PROVIDER_NOT_SUPPORTED for an unknown provider", () => {
@@ -210,19 +260,23 @@ describe("ProviderRegistry", () => {
 	});
 
 	test("assertSupports gates on port", () => {
-		const daraja = fakeAdapter("DARAJA", [], { send: true });
+		const daraja = fakeAdapter("daraja", [], { send: true });
 		const registry = new ProviderRegistry().register(daraja);
 
-		expect(registry.assertSupports("DARAJA", "collect.send")).toBe(daraja);
-		expect(() => registry.assertSupports("DARAJA", "observe")).toThrow(
+		expect(registry.assertSupports("daraja", "collect.send")).toBe(daraja);
+		expect(() => registry.assertSupports("daraja", "observe")).toThrow(
 			expect.objectContaining({ errorCode: "PAYMENT_CAPABILITY_UNSUPPORTED" }),
 		);
 	});
 
-	test("registers today's M-PESA adapter", () => {
-		const registry = new ProviderRegistry().register(createTestDarajaAdapter());
+	test("registers the M-PESA prompt and its callback", () => {
+		const registry = createTestPaymentRegistry();
+		expect(
+			registry.configured?.callbacks.find((route) => route.name === "stk")
+				?.registration,
+		).toBe("daraja");
 
-		expect(registry.has("DARAJA")).toBe(true);
+		expect(registry.has("daraja")).toBe(true);
 	});
 });
 
@@ -261,7 +315,7 @@ describe("ProviderRegistry registration asserts", () => {
 
 	test("refuses an M-PESA adapter whose ports miss one its flow needs", () => {
 		const adapter = fakeAdapter(
-			"DARAJA",
+			"daraja",
 			[{ id: "mpesa", flow: "PUSH_PROMPT" }],
 			{ send: true, routes: [callback("/payment_intents/callback", "mpesa")] },
 		);
@@ -290,7 +344,7 @@ describe("ProviderRegistry registration asserts", () => {
 	});
 
 	test("refuses an inbound route whose method and path another provider serves", () => {
-		const registry = new ProviderRegistry().register(createTestDarajaAdapter());
+		const registry = new ProviderRegistry().register(phoneRoute());
 
 		expect(
 			registrationCode(() =>
@@ -307,11 +361,11 @@ describe("ProviderRegistry registration asserts", () => {
 
 	test("refuses a provider id that is already registered", () => {
 		const registry = new ProviderRegistry().register(
-			fakeAdapter("DARAJA", [], {}),
+			fakeAdapter("daraja", [], {}),
 		);
 
 		expect(
-			registrationCode(() => registry.register(fakeAdapter("DARAJA", [], {}))),
+			registrationCode(() => registry.register(fakeAdapter("daraja", [], {}))),
 		).toBe("PROVIDER_ID_DUPLICATE");
 	});
 
@@ -330,15 +384,13 @@ describe("ProviderRegistry registration asserts", () => {
 	});
 
 	test("registers two adapters with distinct networks and routes", () => {
-		const registry = new ProviderRegistry()
-			.register(createTestDarajaAdapter())
-			.register(
-				fakeAdapter("ACME", [{ id: "acme", flow: "PUSH_PROMPT" }], {
-					send: true,
-					query: true,
-					routes: [callback("/acme/callback")],
-				}),
-			);
+		const registry = new ProviderRegistry().register(phoneRoute()).register(
+			fakeAdapter("ACME", [{ id: "acme", flow: "PUSH_PROMPT" }], {
+				send: true,
+				query: true,
+				routes: [callback("/acme/callback")],
+			}),
+		);
 
 		expect(registry.adapter("ACME").id).toBe("ACME");
 	});
@@ -346,21 +398,21 @@ describe("ProviderRegistry registration asserts", () => {
 	test("refuses Daraja when the activation report marks M-PESA inactive", () => {
 		const registry = new ProviderRegistry(darajaReport({}));
 
-		expect(
-			registrationCode(() => registry.register(createTestDarajaAdapter())),
-		).toBe("PROVIDER_NOT_ACTIVE");
+		expect(registrationCode(() => registry.register(phoneRoute()))).toBe(
+			"PROVIDER_NOT_ACTIVE",
+		);
 	});
 
 	test("registers Daraja when the activation report marks M-PESA active", () => {
 		const registry = new ProviderRegistry(darajaReport(MPESA_COLLECT)).register(
-			fakeAdapter("DARAJA", [{ id: "mpesa", flow: "PUSH_PROMPT" }], {
+			fakeAdapter("daraja", [{ id: "mpesa", flow: "PUSH_PROMPT" }], {
 				send: true,
 				query: true,
 				routes: [callback("/payment_intents/callback", "mpesa")],
 			}),
 		);
 
-		expect(() => registry.assertActive("DARAJA")).not.toThrow();
+		expect(() => registry.assertActive("daraja")).not.toThrow();
 	});
 });
 
@@ -370,7 +422,7 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 		audience: "buyer" | "operator",
 	): ApiError => {
 		try {
-			registry.assertActive("DARAJA", audience);
+			registry.assertActive("daraja", audience);
 		} catch (error) {
 			if (!(error instanceof ApiError)) throw error;
 			return error;
@@ -465,139 +517,78 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 	});
 
 	test("a test-clock adapter serves only rows on a test clock while M-PESA is inactive", () => {
-		const adapter = createTestDarajaAdapter();
+		const adapter = phoneRoute();
 		const registry = new ProviderRegistry(darajaReport({})).registerTwin(
 			adapter,
 		);
 
-		expect(registry.has("DARAJA")).toBe(false);
-		expect(registry.has("DARAJA", "clock_1")).toBe(true);
-		expect(registry.assertSupports("DARAJA", "collect.send", "clock_1")).toBe(
+		expect(registry.has("daraja")).toBe(false);
+		expect(registry.has("daraja", "clock_1")).toBe(true);
+		expect(registry.assertSupports("daraja", "collect.send", "clock_1")).toBe(
 			adapter,
 		);
-		expect(() => registry.adapter("DARAJA")).toThrow(
+		expect(() => registry.adapter("daraja")).toThrow(
 			expect.objectContaining({ errorCode: "PAYMENT_METHOD_INACTIVE" }),
 		);
-		expect(() => registry.assertSupports("DARAJA", "collect.send", "")).toThrow(
+		expect(() => registry.assertSupports("daraja", "collect.send", "")).toThrow(
 			expect.objectContaining({ errorCode: "PAYMENT_METHOD_INACTIVE" }),
 		);
 	});
 });
 
-describe("refuseDarajaRequests", () => {
-	test("an inactive network refuses every send and makes no HTTP call", async () => {
-		const fetch = vi.fn<DarajaFetch>();
-		const registry = new ProviderRegistry(darajaReport({}));
-		const client = refuseDarajaRequests(
-			createDarajaClient({
-				fetch,
-			}),
-			() => registry.refusal("DARAJA", "operator"),
-		);
-		const sends = [
-			() =>
-				client.stkPush(
-					{
-						phone_number: "+254700000000",
-						amount: 1000,
-						account_reference: "INV-1",
-						transaction_desc: "Invoice",
-					},
-					NO_CANCEL,
-				),
-			() => client.stkQuery({ checkout_request_id: "ws_CO_1" }, NO_CANCEL),
-			() =>
-				client.reversalRequest(
-					{ transaction_id: "QKA1", amount: 1000 },
-					NO_CANCEL,
-				),
-			() =>
-				client.b2cPayment(
-					{
-						originator_conversation_id: "oc_1",
-						phone_number: "+254700000000",
-						amount: 1000,
-						command_id: "BusinessPayment",
-						remarks: "Refund",
-					},
-					NO_CANCEL,
-				),
-			() => client.accountBalance({}, NO_CANCEL),
-			() =>
-				client.transactionStatusQuery({ transaction_id: "QKA1" }, NO_CANCEL),
-			() =>
-				client.registerC2BUrls(
-					{
-						response_type: "Completed",
-						confirmation_url: "https://shop.example.co.ke/c",
-						validation_url: "https://shop.example.co.ke/v",
-					},
-					NO_CANCEL,
-				),
-			() =>
-				client.pullTransactions({ start_date: "", end_date: "" }, NO_CANCEL),
-			() =>
-				client.simulateC2B(
-					{
-						command_id: "CustomerPayBillOnline",
-						amount: 1000,
-						msisdn: "254700000000",
-					},
-					NO_CANCEL,
-				),
-			() =>
-				client.registerPullUrls(
-					{
-						nominated_number: "254700000000",
-						callback_url: "https://shop.example.co.ke/pull",
-					},
-					NO_CANCEL,
-				),
-		] as const;
-
-		for (const invoke of sends) {
-			let error: Error | null = null;
-			try {
-				await invoke();
-			} catch (cause) {
-				if (!(cause instanceof Error)) throw cause;
-				error = cause;
+describe("inactive payment provider", () => {
+	test("an inactive provider exposes no operations and makes no HTTP call", async () => {
+		const fetch = vi.fn(async () => {
+			throw new Error("Unexpected HTTP call");
+		});
+		vi.stubGlobal("fetch", fetch);
+		try {
+			const registry = createInactivePaymentRegistry();
+			const configured = registry.configured;
+			if (!configured) throw new Error("Expected inactive provider registry");
+			expect(
+				configured.payments.options({
+					money: { currency: "KES", amount: 1000 },
+					sessionId: "session",
+				}),
+			).toEqual([]);
+			expect(
+				configured.payments.payoutOptions({ currency: "KES", amount: 1000 }),
+			).toEqual([]);
+			expect(configured.refundSources).toEqual([]);
+			expect(configured.balanceSources).toEqual([]);
+			expect(configured.callbacks).toEqual([]);
+			expect(registry.inboundAdapterForPort("collect")).toBeNull();
+			expect(registry.inboundAdapterForPort("payout")).toBeNull();
+			for (const port of [
+				"collect.send",
+				"collect.query",
+				"inbound",
+				"observe",
+				"authorization",
+			] as const) {
+				expect(() => registry.assertSupports("daraja", port)).toThrow(
+					expect.objectContaining({ errorCode: "PAYMENT_METHOD_INACTIVE" }),
+				);
 			}
-			expect(error).toMatchObject({
-				errorCode: "PAYMENT_METHOD_INACTIVE",
-				message: expect.stringContaining(
-					"M-PESA is inactive on this server: missing_variable DARAJA_CONSUMER_KEY | ",
-				),
-			});
-			expect(classifyProviderInitiationFailure(error).kind).toBe(
-				"definitive_rejection",
-			);
+			expect(fetch).not.toHaveBeenCalled();
+		} finally {
+			vi.unstubAllGlobals();
 		}
-		expect(sends).toHaveLength(10);
-		expect(fetch).not.toHaveBeenCalled();
 	});
-
-	test("ten refused calls through the provider:daraja:mpesa breaker leave it closed", async () => {
-		const adapter = createTestInactiveDarajaAdapter(
-			createDarajaClient(),
-			new ProviderRegistry(darajaReport({})),
-		);
-		const breakers = createDarajaBreakers(adapter);
-
-		for (let call = 0; call < 10; call += 1) {
-			await expect(
-				callDarajaThroughBreaker(breakers, null, "collect.query", (signal) =>
-					adapter.directClient.stkQuery(
-						{ checkout_request_id: "ws_CO_1" },
-						{ signal },
-					),
-				),
-			).rejects.toMatchObject({ errorCode: "PAYMENT_METHOD_INACTIVE" });
+	test("ten inactive requests never touch the provider circuit breaker", () => {
+		const registry = createInactivePaymentRegistry();
+		const createCalls = vi.spyOn(registry, "callsFor");
+		try {
+			for (let call = 0; call < 10; call++) {
+				expect(() => registry.calls("daraja")).toThrow(
+					expect.objectContaining({ errorCode: "PAYMENT_METHOD_INACTIVE" }),
+				);
+			}
+			expect(createCalls).not.toHaveBeenCalled();
+		} finally {
+			createCalls.mockRestore();
 		}
-		const { opened, closed } = darajaBreaker(breakers);
-		shutdownBreakers(breakers);
-
-		expect({ opened, closed }).toEqual({ opened: false, closed: true });
 	});
 });
 
@@ -605,7 +596,7 @@ describe("payment start", () => {
 	test("enqueues a payment-initiation job keyed by the confirm's first push attempt", async () => {
 		const { queues, added } = captureQueues();
 
-		await send(createDarajaRegistry(), queues, intent());
+		await send(createTestPaymentRegistry(), queues, intent());
 
 		expect(added).toHaveLength(1);
 		const first = added[0]!;
@@ -624,8 +615,60 @@ describe("payment start", () => {
 	test("refuses an unregistered provider", async () => {
 		const { queues, added } = captureQueues();
 		await expect(
-			send(createDarajaRegistry(), queues, intent(), "STRIPE"),
+			send(createTestPaymentRegistry(), queues, intent(), "STRIPE"),
 		).rejects.toThrow(/not supported/);
 		expect(added).toHaveLength(0);
 	});
+});
+
+describe("clock provider lookup", () => {
+	test("an active provider cannot serve clock lookups without an explicit twin", () => {
+		const live = phoneRoute();
+		const registry = new ProviderRegistry().register(live);
+		expect(registry.has(live.id, "clock_1")).toBe(false);
+		expect(() => registry.adapter(live.id, "clock_1")).toThrow(ApiError);
+		expect(
+			registry.inboundAdapterForPort("collect", { testClock: true }),
+		).toBeNull();
+		expect(registry.customerPayout({ testClock: true })).toBeNull();
+		expect(registry.networkAccount(live.id, "mpesa", "clock_1")).toBeNull();
+		expect(registry.timing(live.id, "clock_1")).toBeNull();
+		expect(registry.adapter(live.id)).toBe(live);
+	});
+	test("active and simulated inbound routes may have the same provider id and path", () => {
+		const live = phoneRoute();
+		const twin = phoneRoute();
+		const registry = new ProviderRegistry().register(live).registerTwin(twin);
+		expect(registry.inboundAdapterForPort("collect", { testClock: true })).toBe(
+			twin,
+		);
+		expect(registry.inboundAdapterForPort("collect")).toBe(live);
+		expect(registry.assertSupports(live.id, "collect.send", "clock_1")).toBe(
+			twin,
+		);
+		expect(registry.assertSupports(live.id, "collect.send")).toBe(live);
+	});
+	test("retired and watch-only accounts cannot be selected by a clock", () => {
+		const retired = phoneRoute();
+		const watched = phoneRoute();
+		const registry = new ProviderRegistry()
+			.registerRetired(retired)
+			.registerWatchOnly(watched);
+		expect(registry.networkAccount(retired.id, "mpesa", "clock_1")).toBeNull();
+		expect(registry.timing(retired.id, "clock_1")).toBeNull();
+		expect(registry.networkAccount(retired.id, "mpesa")).toBe(
+			watched.describe().networks[0]?.accounts[0],
+		);
+		expect(registry.timing(retired.id)).toEqual(retired.describe().timing);
+	});
+});
+
+test("one adapter instance cannot be both a simulator and an external provider", () => {
+	const live = phoneRoute();
+	expect(() =>
+		new ProviderRegistry().register(live).registerTwin(live),
+	).toThrow(ProviderRegistrationError);
+	expect(() =>
+		new ProviderRegistry().registerTwin(live).register(live),
+	).toThrow(ProviderRegistrationError);
 });

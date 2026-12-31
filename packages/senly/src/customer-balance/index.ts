@@ -1,7 +1,7 @@
 import { ApiError } from "@senly/errors";
 import { createLogContext } from "@senly/logger";
 import { invoiceLifecycle } from "@senly/machines/invoice/invoice.transition.machine";
-import type { Currency } from "@senly/shared";
+import type { Currency, Money } from "@senly/shared";
 import {
 	EventsEnum,
 	InvoiceStatus,
@@ -1147,6 +1147,7 @@ const applyToLockedInvoice = async (
 	options: {
 		onPaymentInProgress: "throw" | "skip";
 		idempotencyKey?: string;
+		receiptAmount?: Money;
 		settle: boolean;
 	},
 	writer: CustomerBalanceWriter,
@@ -1194,9 +1195,19 @@ const applyToLockedInvoice = async (
 	const amountPaid = exactInteger(invoice.amount_paid);
 	const total =
 		exactInteger(invoice.total) - exactInteger(invoice.amount_credited);
+	if (
+		options.receiptAmount &&
+		options.receiptAmount.currency !== invoice.currency
+	)
+		throw new ApiError(
+			"The payment receipt and invoice use different currencies.",
+			"CURRENCY_MISMATCH",
+			409,
+		);
 	const applied = Math.min(
 		balance,
 		exactInteger(invoice.amount_due),
+		options.receiptAmount?.amount ?? MAX_MOVEMENT,
 		MAX_MOVEMENT,
 	);
 	if (applied <= 0) return unchanged;
@@ -1408,6 +1419,7 @@ export const applyBalanceToInvoice = async (
 		invoiceId: string;
 		onPaymentInProgress: "throw" | "skip";
 		idempotencyKey?: string;
+		receiptAmount?: Money;
 	},
 	writer: CustomerBalanceWriter,
 ): Promise<CustomerBalanceApplication> =>
@@ -1427,6 +1439,7 @@ export const applyBalanceToInvoice = async (
 				{
 					onPaymentInProgress: input.onPaymentInProgress,
 					idempotencyKey: input.idempotencyKey,
+					receiptAmount: input.receiptAmount,
 					settle: true,
 				},
 				writer,

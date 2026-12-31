@@ -149,6 +149,7 @@ export const startSandbox = async (database: TestDatabase, origin: string) => {
 			DARAJA_API_URL: server.url.origin,
 			DARAJA_CONSUMER_KEY: randomBytes(16).toString("hex"),
 			DARAJA_CONSUMER_SECRET: randomBytes(32).toString("hex"),
+			DARAJA_CALLBACK_TOKEN_SECRET: randomBytes(32).toString("hex"),
 			DARAJA_BUSINESS_SHORT_CODE: SANDBOX_SHORTCODE,
 			DARAJA_PASS_KEY: SANDBOX_PASSKEY,
 			SENLY_EVM_LOCAL_ADDRESS: "0x8ba1f109551bD432803012645Ac136ddd64DBA72",

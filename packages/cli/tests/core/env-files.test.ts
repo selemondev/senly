@@ -352,6 +352,24 @@ describe("auditEnvFiles", () => {
 		},
 	);
 
+	it("detects both Paystack secrets in a tracked environment file", async () => {
+		const findings = await audit({
+			files: {
+				".env":
+					"PAYSTACK_SECRET_KEY=fixture-paystack-key\nPAYSTACK_WEBHOOK_SECRET=fixture-paystack-webhook\n",
+			},
+			tracked: [".env"],
+		});
+		const leaked = findings.filter(
+			(finding) => finding.code === "plaintext_secret_tracked",
+		);
+		expect(leaked.flatMap((finding) => finding.variables).sort()).toEqual([
+			"PAYSTACK_SECRET_KEY",
+			"PAYSTACK_WEBHOOK_SECRET",
+		]);
+		expect(JSON.stringify(findings)).not.toContain("fixture-paystack");
+	});
+
 	it("finds nothing in a project that follows the rules", async () => {
 		const findings = await audit({
 			files: {

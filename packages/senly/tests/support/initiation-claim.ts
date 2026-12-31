@@ -2,11 +2,11 @@ import { PaymentIntentStatus } from "@senly/shared";
 
 import { stripPrefix } from "@/core/db/utils";
 import {
-	claimStkSend,
-	openStkRound,
+	claimPromptSend,
+	openPromptRound,
 	readAttemptRound,
-	type StkAttemptIntent,
-	stkSendPhase,
+	type PromptAttemptIntent,
+	promptSendPhase,
 } from "@/core/payments/attempts/attempt-rounds";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type {
@@ -170,10 +170,10 @@ export const withInitiationClaim = <A extends IntentStore>(adapter: A) => {
 				return {
 					claimed: false as const,
 					paymentIntent: intent,
-					phase: stkSendPhase(await readAttemptRound(store, id), key),
+					phase: promptSendPhase(await readAttemptRound(store, id), key),
 				};
 			}
-			const claim = await claimStkSend(stores(), id, key, new Date());
+			const claim = await claimPromptSend(stores(), id, key, new Date());
 			return claim.claimed
 				? { claimed: true as const, paymentIntent: intent }
 				: {
@@ -195,12 +195,12 @@ export const withInitiationClaim = <A extends IntentStore>(adapter: A) => {
 			await written?.(updated);
 			return updated;
 		},
-		openStkRound: async (paymentIntentId: string) => {
+		openPromptRound: async (paymentIntentId: string) => {
 			// SAFETY: the fakes return intent-shaped objects with the fields an attempt copies.
 			const intent = (await adapter.findPaymentIntentById(
 				paymentIntentId,
-			)) as StkAttemptIntent;
-			return (await openStkRound(stores(), intent, { dunningAttempt: null }))
+			)) as PromptAttemptIntent;
+			return (await openPromptRound(stores(), intent, { dunningAttempt: null }))
 				.id;
 		},
 	};

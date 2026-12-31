@@ -37,7 +37,6 @@ import type {
 	PaymentMethodRouter,
 	PaymentScope,
 } from "@/core/payments/payment-method-router";
-import { PROVIDER_CATALOG } from "@/core/providers/catalog";
 import { enqueueAttemptCheckJob } from "@/core/queue/queues/jobs";
 import { RateLimitStore } from "@/core/redis/store";
 import type {
@@ -140,15 +139,6 @@ const resolveWalletConnectProjectId = (
 	return candidate.length > 0 ? candidate : null;
 };
 
-const supportsBrowserTransport = (
-	adapterId: string | undefined,
-	transport: "walletconnect",
-): boolean => {
-	if (!adapterId) return false;
-	const entry = PROVIDER_CATALOG.find((item) => item.adapterId === adapterId);
-	return entry?.browserTransports.includes(transport) === true;
-};
-
 export const buildBuyerPaymentOptions = (
 	router: PaymentMethodRouter,
 	scope: PaymentScope,
@@ -216,8 +206,7 @@ export const buildBuyerPaymentOptions = (
 					expected_wait_seconds: owner?.network.expectedWaitSeconds.max ?? 30,
 					payment_uri_verified: owner?.network.paymentUriVerified ?? false,
 					assets: [],
-					wallet_connect_project_id: supportsBrowserTransport(
-						owner?.adapter.id,
+					wallet_connect_project_id: owner?.network.browserTransports?.includes(
 						"walletconnect",
 					)
 						? walletConnectProjectId
@@ -337,6 +326,18 @@ export const buildBuyerAttemptView = async (
 		? await context.internalAdapter.findPaymentReceiptById(attempt.receipt_id)
 		: null;
 
+	if (attempt.flow === "HOSTED" || attempt.flow === "POPUP") {
+		const stage = mobileMoneyStage(attempt, currentTime);
+		return {
+			type: "hosted",
+			id: attempt.id,
+			stage: stage === "awaiting_approval" ? "pending" : stage,
+			reference:
+				stage === "succeeded"
+					? (receipt?.provider_transaction_id ?? null)
+					: null,
+		};
+	}
 	if (methodType === "mobile_money") {
 		const stage = mobileMoneyStage(attempt, currentTime);
 		const rawReceipt = receiptMetadataSchema.parse(
@@ -437,7 +438,7 @@ export const latestBuyerAttemptForIntent = async (
 };
 
 const stableAttemptPayload = (view: BuyerAttemptView | null) => {
-	if (view === null) return null;
+	if (view === null || view.type === "hosted") return view;
 	if (view.type === "mobile_money") {
 		const { server_time: _serverTime, ...mobile } = view;
 		return mobile;
@@ -619,6 +620,12 @@ export const extractBuyerPayPhone = (
 	return { phone_number: body?.phone_number };
 };
 
+export const buyerStablecoinSelection = z.object({
+	type: z.literal("stablecoin"),
+	network: z.string().trim().min(1),
+	asset: z.string().trim().optional().default(""),
+});
+
 const buyerSelectionSchema = z.union([
 	z.object({ id: z.string().trim().min(1) }),
 	z.object({
@@ -626,11 +633,7 @@ const buyerSelectionSchema = z.union([
 		network: z.string().trim().min(1),
 		phone: z.string(),
 	}),
-	z.object({
-		type: z.literal("stablecoin"),
-		network: z.string().trim().min(1),
-		asset: z.string().trim().optional().default(""),
-	}),
+	buyerStablecoinSelection,
 ]);
 
 export const parseExplicitBuyerPaymentMethod = (

@@ -110,19 +110,19 @@ The `migrate`, `generate`, or `doctor` command failed to connect with `DATABASE_
 
 ### `production_app`, `events_unavailable`, or `test_clocks_disabled`
 
-| Code                   | Cause and fix                                                                                                                                                                                                                                                                              |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `production_app`       | `trigger`, `clocks`, and `studio` refuse non-development environments before calling the application. `trigger` accepts `NODE_ENV` values `development`, `dev`, or `test`. `clocks` and `studio` accept only `development` or `dev`. Start the server and CLI with `NODE_ENV=development`. |
-| `events_unavailable`   | `listen` exits `1` (`events_unavailable`) when the application returns `404` on `/tunnel/events`. The server exposes `/tunnel/events` only with `NODE_ENV=development`. Restart the dev server with `NODE_ENV=development`, then run `listen` again.                                       |
-| `test_clocks_disabled` | Set `testClocks: true` in `createSenly(...)` in development and restart the server.                                                                                                                                                                                                        |
+| Code                   | Cause and fix                                                                                                                                                                                                                                                         |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `production_app`       | Use `NODE_ENV=development` or `dev` for test clocks and local Studio. The `trigger` command also accepts `test`. To run [production Studio](/docs/plugins/built-in/cloudflare-tunnel#deploy-studio-to-production), set `NODE_ENV=production` and pass `--production`. |
+| `events_unavailable`   | `listen` exits `1` (`events_unavailable`) when the application returns `404` on `/tunnel/events`. The server exposes `/tunnel/events` only with `NODE_ENV=development` or `dev`. Restart the dev server with `NODE_ENV=development`, then run `listen` again.         |
+| `test_clocks_disabled` | Set `testClocks: true` in `createSenly(...)` in development and restart the server.                                                                                                                                                                                   |
 
 ### `tunnel_disabled`, `tunnel_connecting`, or `tunnel_error`
 
-| Code                | Cause and fix                                                                                                                                                                                         |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tunnel_disabled`   | Add the tunnel plugin with `init --tunnel`. Set `SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`, `SENLY_TUNNEL_CLOUDFLARE_TOKEN`, and `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME` in `.env`, then restart the dev server. |
-| `tunnel_connecting` | Wait a few seconds for the tunnel connection to finish establishing, then repeat the command.                                                                                                         |
-| `tunnel_error`      | Inspect the Cloudflare permission or DNS message reported by `doctor`.                                                                                                                                |
+| Code                | Cause and fix                                                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `tunnel_disabled`   | [Configure the plugin and deploy the Worker](/docs/plugins/built-in/cloudflare-tunnel#configure), then restart the dev server. |
+| `tunnel_connecting` | Wait a few seconds for the tunnel connection to finish establishing, then repeat the command.                                  |
+| `tunnel_error`      | Inspect the Cloudflare permission or DNS message reported by `doctor`.                                                         |
 
 ### `missing_phone`
 

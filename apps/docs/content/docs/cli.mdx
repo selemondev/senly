@@ -141,27 +141,29 @@ The command marks the first invoice `PAID`, emits `invoice.paid`, and advances t
 
 ## Command reference
 
-| Command                                                  | Purpose                                                                                                                              |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| [`init`](/docs/cli/init)                                 | Scaffold `billing.ts`, route handler, env keys, and packages                                                                         |
-| [`doctor`](/docs/cli/doctor)                             | Diagnose configuration, database, Redis, schema, and route health                                                                    |
-| [`upgrade`](/docs/cli/upgrade)                           | Rewrite application code for breaking changes between two Senly versions                                                             |
-| [`studio`](/docs/cli/studio)                             | Launch `@senlys/studio` against the project billing file                                                                             |
-| [`migrate`](/docs/cli/migrate)                           | Diff the live database against the billing schema and apply changes                                                                  |
-| [`generate`](/docs/cli/generate)                         | Write pending schema changes to a timestamped SQL file                                                                               |
-| [`rehash`](/docs/cli/rehash)                             | Recompute payer hashes after rotating `SENLY_SECRET`                                                                                 |
-| [`dev`](/docs/cli/dev)                                   | Start local payment simulators and settle test payment attempts                                                                      |
-| [`listen`](/docs/cli/listen)                             | Stream live billing events or forward webhooks to a local route                                                                      |
-| [`trigger`](/docs/cli/trigger)                           | Trigger test billing events and simulated payment flows                                                                              |
-| [`clocks`](/docs/cli/clock) (alias `clock`)              | Create and advance test clocks for renewals, trials, and dunning                                                                     |
-| [`paybill`](/docs/cli/paybill)                           | Register M-PESA paybill validation and confirmation URLs                                                                             |
-| [`providers`](/docs/cli/providers)                       | Check local provider settings and accept rotated receiving accounts                                                                  |
-| [`agents`](/docs/cli/agents)                             | Write Senly rules and skills for coding agents                                                                                       |
-| [`agents run`](/docs/cli/ai), [`ai`](/docs/cli/ai)       | Delegate a billing task to a coding agent and test the result                                                                        |
-| [`mcp`](/docs/cli/mcp)                                   | Launch `@senlys/mcp` for your project or print editor settings                                                                       |
-| [`telemetry`](/docs/cli/installation#telemetry)          | Inspect, enable, or disable anonymous CLI usage telemetry                                                                            |
-| [`completion`](/docs/cli/installation#shell-completions) | Print shell completion scripts for Bash, Zsh, or Fish                                                                                |
-| `help`                                                   | Open searchable command help in a terminal, show help for a command, list every command (`--all`), or search (`help search <words>`) |
+| Command                                                                           | Purpose                                                                                                                              |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| [`init`](/docs/cli/init)                                                          | Scaffold `billing.ts`, route handler, env keys, and packages                                                                         |
+| [`doctor`](/docs/cli/doctor)                                                      | Diagnose configuration, database, Redis, schema, and route health                                                                    |
+| [`upgrade`](/docs/cli/upgrade)                                                    | Rewrite application code for breaking changes between two Senly versions                                                             |
+| [`studio`](/docs/cli/studio)                                                      | Launch `@senlys/studio` against the project billing file                                                                             |
+| [`cloudflare status`](/docs/plugins/built-in/cloudflare-tunnel#deploy-the-worker) | Check configured URLs and the Studio deployment                                                                                      |
+| [`cloudflare deploy`](/docs/plugins/built-in/cloudflare-tunnel#deploy-the-worker) | Deploy Studio and test callbacks on one hostname                                                                                     |
+| [`migrate`](/docs/cli/migrate)                                                    | Diff the live database against the billing schema and apply changes                                                                  |
+| [`generate`](/docs/cli/generate)                                                  | Write pending schema changes to a timestamped SQL file                                                                               |
+| [`rehash`](/docs/cli/rehash)                                                      | Recompute payer hashes after rotating `SENLY_SECRET`                                                                                 |
+| [`dev`](/docs/cli/dev)                                                            | Start local payment simulators and settle test payment attempts                                                                      |
+| [`listen`](/docs/cli/listen)                                                      | Stream live billing events or forward webhooks to a local route                                                                      |
+| [`trigger`](/docs/cli/trigger)                                                    | Trigger test billing events and simulated payment flows                                                                              |
+| [`clocks`](/docs/cli/clock) (alias `clock`)                                       | Create and advance test clocks for renewals, trials, and dunning                                                                     |
+| [`paybill`](/docs/cli/paybill)                                                    | Register M-PESA paybill validation and confirmation URLs                                                                             |
+| [`providers`](/docs/cli/providers)                                                | Check local provider settings and accept rotated receiving accounts                                                                  |
+| [`agents`](/docs/cli/agents)                                                      | Write Senly rules and skills for coding agents                                                                                       |
+| [`agents run`](/docs/cli/ai), [`ai`](/docs/cli/ai)                                | Delegate a billing task to a coding agent and test the result                                                                        |
+| [`mcp`](/docs/cli/mcp)                                                            | Launch `@senlys/mcp` for your project or print editor settings                                                                       |
+| [`telemetry`](/docs/cli/installation#telemetry)                                   | Inspect, enable, or disable anonymous CLI usage telemetry                                                                            |
+| [`completion`](/docs/cli/installation#shell-completions)                          | Print shell completion scripts for Bash, Zsh, or Fish                                                                                |
+| `help`                                                                            | Open searchable command help in a terminal, show help for a command, list every command (`--all`), or search (`help search <words>`) |
 
 ## Global flags
 

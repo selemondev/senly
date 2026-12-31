@@ -1,3 +1,5 @@
+import * as z from "zod/mini";
+
 /** True when `error` is an `AbortError` from `Error`, `DOMException`, or a cross-realm rejection. */
 export function isAbortError(
 	error: unknown,
@@ -18,7 +20,11 @@ export function isAbortError(
 	);
 }
 
-export type CheckoutOptionType = "mobile_money" | "stablecoin";
+export type CheckoutOptionType =
+	| "free"
+	| "mobile_money"
+	| "stablecoin"
+	| "hosted";
 
 export type StablecoinAssetOption = {
 	symbol: string;
@@ -45,7 +51,21 @@ export type MobileMoneyNetworkOption = {
 	name: string;
 };
 
+export type CheckoutProvider = {
+	id: string;
+	name: string;
+	methods: readonly { type: string; name: string }[];
+};
+
 export type CheckoutPaymentOption =
+	| { type: "free"; currency: string }
+	| {
+			type: "hosted";
+			id: string;
+			label: string;
+			currency: string;
+			provider?: CheckoutProvider;
+	  }
 	| {
 			type: "mobile_money";
 			currency: string;
@@ -85,6 +105,8 @@ export type CheckoutSessionTotals = {
 export type CheckoutPaymentChannel = "prompt" | "wallet" | "manual";
 
 export type CheckoutPaymentSelection =
+	| { type: "free" }
+	| { type: "hosted"; id: string }
 	| { type: "mobile_money"; network: string; channel: "prompt"; phone: string }
 	| {
 			type: "stablecoin";
@@ -139,11 +161,22 @@ export type MobileMoneyAttemptView = {
 	serverTime: string | null;
 };
 
+export type HostedAttemptView = {
+	type: "hosted";
+	id: string;
+	stage: "pending" | "succeeded" | "failed" | "expired";
+	reference: string | null;
+};
 export type CheckoutAttemptView =
+	| HostedAttemptView
 	| StablecoinAttemptView
 	| MobileMoneyAttemptView;
 
 export type CheckoutNextAction =
+	| { type: "failed"; message: string }
+	| { type: "redirect"; url: string }
+	| { type: "popup"; provider: string; accessCode: string }
+	| { type: "processing" }
 	| { type: "approve_on_phone" }
 	| { type: "send_transfer"; attempt: StablecoinAttemptView }
 	| { type: "complete" };
@@ -160,6 +193,7 @@ export type CheckoutPayInput = {
 
 export interface CheckoutTransport {
 	paymentOptions(signal: AbortSignal): Promise<{
+		pending?: { label: string };
 		currency: string;
 		options: readonly CheckoutPaymentOption[];
 		totals?: CheckoutSessionTotals;
@@ -191,6 +225,7 @@ export type CreateHttpCheckoutTransportInput = {
 };
 
 type WireMobileMoneyNetwork = {
+	quote?: string;
 	id?: string;
 	name?: string;
 };
@@ -224,6 +259,14 @@ type WireStablecoinNetwork = {
 };
 
 type WirePaymentOption =
+	| { type: "free"; currency: string }
+	| {
+			type: "hosted";
+			id: string;
+			label: string;
+			currency: string;
+			provider?: unknown;
+	  }
 	| {
 			type: "mobile_money";
 			currency?: string;
@@ -259,6 +302,7 @@ type WireTotalsBody = {
 };
 
 type WirePaymentOptionsBody = WireTotalsBody & {
+	pending?: { label: string };
 	prefill?: { contact?: string; saved_method?: InvoicePrefill["savedMethod"] };
 	options?: WirePaymentOption[];
 };
@@ -287,6 +331,13 @@ type WireAttempt = {
 };
 
 type WireAttemptEnvelope = WireAttempt & {
+	next_action?: {
+		type?: string;
+		url?: string;
+		access_code?: string;
+		provider?: string;
+	};
+	error?: { message?: string };
 	attempt?: WireAttempt | null;
 	payment_attempt?: WireAttempt | null;
 	status?: string;
@@ -307,7 +358,7 @@ type WirePayPaymentMethod =
 	| { id: string };
 
 type WirePayPayload = {
-	selection: CheckoutPaymentSelection;
+	selection: CheckoutPaymentSelection & { quote?: string };
 	payment_method?: WirePayPaymentMethod;
 	phone_number?: string;
 	customer?: CheckoutPayInput["customer"];
@@ -331,12 +382,33 @@ const STABLECOIN_STAGES = new Map<string, StablecoinAttemptStage>([
 	["under_review", "under_review"],
 ]);
 
+const providerText = z.string().check(z.trim(), z.minLength(1));
+const providerSchema = z.object({
+	id: providerText,
+	name: providerText,
+	methods: z
+		.array(z.object({ type: providerText, name: providerText }))
+		.check(z.minLength(1)),
+});
+
 function parsePaymentOption(
 	raw: WirePaymentOption,
 ): CheckoutPaymentOption | null {
 	const currency = raw.currency;
 	if (!currency) return null;
 
+	if (raw.type === "free") return { type: "free", currency };
+	if (raw.type === "hosted") {
+		if (!raw.id?.trim() || !raw.label?.trim()) return null;
+		const { data: provider } = providerSchema.safeParse(raw.provider);
+		return {
+			type: "hosted",
+			id: raw.id,
+			label: raw.label,
+			currency,
+			...(provider && { provider }),
+		};
+	}
 	if (raw.type === "mobile_money") {
 		const networks: MobileMoneyNetworkOption[] = [];
 		for (const entry of raw.networks ?? []) {
@@ -428,7 +500,19 @@ function parseTotals(raw: WireTotalsBody): CheckoutSessionTotals | undefined {
 function parseAttemptView(
 	record: WireAttempt | null | undefined,
 ): CheckoutAttemptView | null {
-	if (!record || !record.id || !record.network || !record.stage) return null;
+	if (!record || !record.id || !record.stage) return null;
+	if (record.type === "hosted") {
+		const { id, stage } = record;
+		if (
+			stage !== "pending" &&
+			stage !== "succeeded" &&
+			stage !== "failed" &&
+			stage !== "expired"
+		)
+			return null;
+		return { type: "hosted", id, stage, reference: record.reference ?? null };
+	}
+	if (!record.network) return null;
 
 	if (record.type === "mobile_money") {
 		const stage = MOBILE_STAGES.get(record.stage);
@@ -517,6 +601,7 @@ export function createHttpCheckoutTransport({
 			: `${base}/checkout/sessions/public/${encodedToken}`;
 
 	let lastEtag: string | null = null;
+	const quotes = new Map<string, string>();
 	let lastAttempt: CheckoutAttemptView | null = null;
 
 	return {
@@ -532,6 +617,16 @@ export function createHttpCheckoutTransport({
 			// SAFETY: payment_options responds with WirePaymentOptionsBody; parsePaymentOption and parseTotals validate every field.
 			const body = (await response.json()) as WirePaymentOptionsBody | null;
 			const currency = body?.currency ?? "";
+			if (!signal.aborted) {
+				quotes.clear();
+				for (const option of body?.options ?? []) {
+					if (option.type === "mobile_money")
+						for (const network of option.networks ?? []) {
+							if (network.id && network.quote)
+								quotes.set(network.id, network.quote);
+						}
+				}
+			}
 			const options = (body?.options ?? [])
 				.map(parsePaymentOption)
 				.filter((item): item is CheckoutPaymentOption => item !== null);
@@ -547,7 +642,12 @@ export function createHttpCheckoutTransport({
 				)
 					totals.invoicePrefill.savedMethod = saved;
 			}
-			return totals ? { currency, options, totals } : { currency, options };
+			return {
+				currency,
+				options,
+				...(totals && { totals }),
+				...(body?.pending?.label?.trim() && { pending: body.pending }),
+			};
 		},
 
 		async switchCurrency(currency, signal) {
@@ -575,9 +675,17 @@ export function createHttpCheckoutTransport({
 			const payload: WirePayPayload = {
 				selection: input.selection,
 			};
-			if ("id" in input.selection) {
+			if (
+				"type" in input.selection &&
+				(input.selection.type === "hosted" || input.selection.type === "free")
+			) {
+				if (resolvedKind !== "checkout")
+					throw new Error("Hosted checkout requires a checkout session.");
+			} else if ("id" in input.selection) {
 				payload.payment_method = { id: input.selection.id };
 			} else if (input.selection.type === "mobile_money") {
+				const quote = quotes.get(input.selection.network);
+				if (quote) payload.selection = { ...input.selection, quote };
 				payload.phone_number = input.selection.phone;
 				if (resolvedKind === "pay") {
 					payload.payment_method = {
@@ -621,6 +729,43 @@ export function createHttpCheckoutTransport({
 				lastAttempt = null;
 				return { nextAction: { type: "complete" } };
 			}
+			if (body?.status === "failed")
+				return {
+					nextAction: {
+						type: "failed",
+						message: body.error?.message ?? "Payment failed.",
+					},
+				};
+			if (body?.status === "needs_input")
+				throw new Error(body.error?.message ?? "Check the payment details.");
+			if (body?.status === "succeeded")
+				return { nextAction: { type: "processing" } };
+			const action = body?.next_action;
+			if (
+				action?.type === "redirect" &&
+				action.url?.trim() &&
+				new URL(action.url).protocol === "https:"
+			)
+				return { nextAction: { type: "redirect", url: action.url } };
+			if (
+				action?.type === "popup" &&
+				action.access_code?.trim() &&
+				action.provider?.trim()
+			)
+				return {
+					nextAction: {
+						type: "popup",
+						provider: action.provider,
+						accessCode: action.access_code,
+					},
+				};
+			if (action?.type === "processing")
+				return { nextAction: { type: "processing" } };
+			if (
+				(action && action.type !== "approve_on_phone") ||
+				("type" in input.selection && input.selection.type === "hosted")
+			)
+				throw new Error("Unknown checkout action.");
 			const attempt = parseAttemptView(
 				body?.attempt ?? body?.payment_attempt ?? null,
 			);

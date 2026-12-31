@@ -16,6 +16,7 @@ import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { partialFake } from "@/test-support/partial-fake";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -32,7 +33,8 @@ describe.skipIf(skip !== null)(
 		let context: PaymentContext;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			const registry = createTestPaymentRegistry();
+			kit = await createTestDatabase(undefined, () => registry);
 			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
@@ -40,6 +42,7 @@ describe.skipIf(skip !== null)(
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
 				adapter: kit.adapter,
+				paymentRegistry: registry,
 				internalAdapter: kit.internalAdapter,
 				runtimeEvents: { emit: <T>(value: T) => value },
 				plugins: [],

@@ -78,7 +78,7 @@ Set `rateLimit.promotionCodeFailures` in `createSenly()` to override the per-IP 
 
 ```ts title="src/billing.ts"
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	rateLimit: {
 		promotionCodeFailures: { perClient: 30, perPaymentLink: 200 },
 	},

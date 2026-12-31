@@ -1,14 +1,16 @@
 import { SenlyError } from "@senly/errors";
+import * as z from "zod";
 
-import type {
-	SenlyAnyPlugin,
-	SenlyPluginCallbackIntakeVerifier,
-} from "./types";
+import type { SenlyAnyPlugin, SenlyPluginCallbackIntake } from "./types";
 
-export type ResolvedPluginCallbackIntake = {
+const pluginRelaySchema = z.strictObject({
+	allowedIps: z.array(z.union([z.ipv4(), z.ipv6()])).min(1),
+	responseBody: z.string(),
+	label: z.string().trim().min(1).optional(),
+}) satisfies z.ZodType<NonNullable<SenlyPluginCallbackIntake["relay"]>>;
+
+export type ResolvedPluginCallbackIntake = SenlyPluginCallbackIntake & {
 	readonly pluginId: string;
-	readonly path: string;
-	readonly verifyVia: SenlyPluginCallbackIntakeVerifier;
 };
 
 const hasUnsafePathChars = (value: string): boolean => {
@@ -106,6 +108,14 @@ export const inspectPluginCallbackIntake = (
 				continue;
 			}
 
+			const relay = pluginRelaySchema.optional().safeParse(entry.relay);
+			if (!relay.success) {
+				diagnostics.push(
+					`[${plugin.id}] Invalid relay policy for '${path}'. Supply callback source IP addresses and a response body.`,
+				);
+				continue;
+			}
+
 			const owner = owners.get(path);
 			if (owner !== undefined) {
 				diagnostics.push(
@@ -121,6 +131,7 @@ export const inspectPluginCallbackIntake = (
 				pluginId: plugin.id,
 				path,
 				verifyVia: entry.verifyVia,
+				...(relay.data && { relay: relay.data }),
 			});
 		}
 	}

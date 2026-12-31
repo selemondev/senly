@@ -6,11 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describeProviders, inspectProviders } from "@senly/core";
+import { PROVIDER_CATALOG } from "@senly/provider/catalog";
 import {
 	SOLANA_LOCAL_NETWORK_ID,
 	SOLANA_LOCAL_USDC_MINT,
 	solanaMintAccountFile,
-} from "@senly/core/dev-chains";
+} from "@senly/provider/dev-chains";
+import { solana as solanaProvider } from "@senly/provider/solana";
 import { getBase58Encoder } from "@solana/kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -176,7 +178,7 @@ const captureStderr = (onChunk: (text: string) => void) => {
 
 describe("senly dev on Local Solana", () => {
 	it("lists solana_local as a local catalogue row with SENLY_SOLANA_LOCAL_* variables", () => {
-		const row = describeProviders()
+		const row = describeProviders(PROVIDER_CATALOG)
 			.flatMap((provider) => provider.networks)
 			.find((network) => network.id === SOLANA_LOCAL_NETWORK_ID);
 		expect(row).toMatchObject({
@@ -582,7 +584,9 @@ describe("senly dev on Local Solana", () => {
 		vi.stubEnv("NODE_ENV", "test");
 		vi.stubEnv("SENLY_SOLANA_LOCAL_ADDRESS", SOLANA_LOCAL_MERCHANT_ADDRESS);
 		vi.stubEnv("SENLY_SOLANA_LOCAL_RPC_URLS", "http://127.0.0.1:8899");
-		const loaded = await inspectProviders();
+		const loaded = await inspectProviders({
+			providers: { solana: solanaProvider() },
+		});
 		const solanaBefore = loaded.providers.find(
 			(provider) => provider.key === "solana",
 		);
@@ -599,8 +603,18 @@ describe("senly dev on Local Solana", () => {
 			(network) => network.id === SOLANA_LOCAL_NETWORK_ID,
 		);
 		expect(local?.state).toBe("peer_missing");
+		expect(local?.reasons).toEqual([
+			expect.objectContaining({
+				type: "missing_package",
+				package: "@solana/kit",
+			}),
+			expect.objectContaining({
+				type: "missing_package",
+				package: "@solana-program/token",
+			}),
+		]);
 		expect(local?.reasons[0]).toMatchObject({
-			kind: "missing_package",
+			type: "missing_package",
 			install: { npm: expect.stringMatching(/^npm install @solana/) },
 		});
 		const check = checkProviderReport(report, []);

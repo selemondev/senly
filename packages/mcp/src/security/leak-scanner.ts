@@ -55,12 +55,19 @@ const LEAK_DETECTION_RULES: readonly LeakDetectionRule[] = [
 	{
 		ruleId: "webhook_signing_secret",
 		description: "Hardcoded webhook signing secret (whsec_*)",
-		pattern: /\bwhsec_[A-Za-z0-9_-]{16,}\b/g,
+		pattern: /\bwhsec_[A-Za-z0-9_-]{16,}/g,
+	},
+	{
+		ruleId: "webhook_secret_header",
+		description: "Hardcoded webhook secret header",
+		pattern:
+			/\bverif-hash["']?\s*[=:]\s*(?:"(?:[^"\\]|\\.)+"|'(?:[^'\\]|\\.)+')/gi,
 	},
 	{
 		ruleId: "provider_secret_key",
 		description: "Hardcoded live or test API secret key",
-		pattern: /\b(?:sk_live|sk_test|rk_live|rk_test)_[A-Za-z0-9_-]{16,}\b/g,
+		pattern:
+			/\b(?:sk_live|sk_test|sk_sandbox|rk_live|rk_test)_[A-Za-z0-9_-]{16,}|FLWSECK(?:_TEST)?(?:-[\w-]+|[a-zA-Z0-9]{12,})/g,
 	},
 	{
 		ruleId: "resend_api_key",

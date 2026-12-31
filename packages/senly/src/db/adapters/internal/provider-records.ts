@@ -20,7 +20,6 @@ type ProviderRecordsMethodKeys =
 	| "findProviderCallbackById"
 	| "listProviderCallbacks"
 	| "listProviderCallbackFacts"
-	| "findQueueDownStkCallbackReceipts"
 	| "deleteProviderCallbacksBefore";
 
 export const createProviderRecordsMethods = (
@@ -200,26 +199,6 @@ export const createProviderRecordsMethods = (
 					facts,
 				};
 			});
-		},
-
-		findQueueDownStkCallbackReceipts: async (checkoutRequestId) => {
-			const stored = await findMany(
-				"provider_callbacks",
-				[
-					{ field: "provider_reference", value: checkoutRequestId },
-					{ field: "kind", value: "stk" },
-					{ field: "provider_code", value: "0" },
-					{ field: "outcome", value: ProviderCallbackOutcome.FAILED },
-				],
-				{ limit: 10, sortBy: { field: "created_at", direction: "asc" } },
-			);
-			return [
-				...new Set(
-					stored.flatMap((row) =>
-						row.receipt_number ? [row.receipt_number] : [],
-					),
-				),
-			];
 		},
 
 		deleteProviderCallbacksBefore: async (before, limit) => {

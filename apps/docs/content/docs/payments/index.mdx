@@ -1,18 +1,13 @@
 ---
 title: Payment Providers
-description: Activate payment providers on demand with environment variables, or use the local simulator in development.
+description: "Set up Daraja, Paystack, Stripe, Bachs, Flutterwave and stablecoin payments in Senly and verify test transactions before going live."
 ---
 
 <DocsHero
-	eyebrow="Opt-in rails"
-	headline="Build your entire billing flow first. Turn on payment rails when you are ready"
-	summary="Senly separates billing logic from payment providers. Every provider stays inactive until you set its environment variables. A built-in simulator processes the full pipeline locally with zero external accounts."
-	pills={[
-		"Dormant by default",
-		"Optional peer deps",
-		"Test / Live mode lock",
-		"Inspected by doctor",
-	]}
+	eyebrow="Payment providers"
+	headline="Connect your payment providers"
+	summary="Open the guide for your provider, verify its supported currencies and confirm a test payment before live traffic."
+	pills={["Hosted checkout", "Mobile money", "Stablecoins"]}
 />
 
 ## How opt-in activation works
@@ -20,112 +15,176 @@ description: Activate payment providers on demand with environment variables, or
 <FeatureGrid>
 	<FeatureTile
 		icon="sliders"
-		title="No keys, no activation"
-		description="If you leave a provider's environment variables unset in .env, Senly keeps it off and never loads its optional dependencies."
+		title="Register providers"
+		description="Register the payment providers your billing server accepts, since leaving the list empty prevents customers from paying."
+		href="#register-providers"
 	/>
 	<FeatureTile
 		icon="zap"
-		title="Built-in local simulator"
-		description="In development mode with no live provider set, Senly simulates real payments, renewals, invoices, and webhooks locally."
+		title="Try a payment locally"
+		description="Run test M-PESA payments, renewals and refunds without creating a Daraja account."
+		href="/docs/test-clocks"
 	/>
 	<FeatureTile
 		icon="shield"
-		title="Strict test vs. live isolation"
-		description="Senly pins each database to test or live mode so sandbox credentials never write into production."
+		title="Separate test and live payments"
+		description="Keep test and live modes separate by assigning a dedicated database to each mode."
 		href="/docs/concepts/environments"
 	/>
 	<FeatureTile
 		icon="terminal"
-		title="One-command diagnostics"
-		description="Run `npx @senlys/cli doctor` against your application to inspect every active provider, callback URL, and missing variable."
-		href="/docs/cli"
+		title="Check your settings"
+		description="Check your configured provider credentials and callback URLs to see which pass and which fail."
+		href="/docs/cli/doctor"
 	/>
 </FeatureGrid>
 
 ## Available providers
 
-Activate one provider or combine several in the same application. Senly keeps every currency separate automatically and never converts between them.
+Assign a single provider to each payment method and currency pair because registering two providers for USD card payments triggers an `AMBIGUOUS_PAYMENT_CHANNEL` error.
+
+| Setup guide                               | What the customer does                                    |
+| ----------------------------------------- | --------------------------------------------------------- |
+| [Daraja](/docs/payments/daraja)           | Approves an M-PESA prompt or pays a Paybill in KES        |
+| [Paystack](/docs/payments/paystack)       | Pays by card or mobile money                              |
+| [Stripe](/docs/payments/stripe)           | Pays by card in USD, EUR or GBP                           |
+| [Bachs](/docs/payments/bachs)             | Pays by card, bank transfer, OPay or mobile money         |
+| [Flutterwave](/docs/payments/flutterwave) | Pays by card, bank transfer, USSD, M-PESA or mobile money |
+| [EVM](/docs/payments/evm)                 | Sends USDC or USDT on an EVM network                      |
+| [Solana](/docs/payments/solana)           | Sends USDC or USDT on Solana                              |
+| [Tron](/docs/payments/tron)               | Sends USDT on Tron                                        |
+
+If your gateway is not listed, [create a custom payment provider](/docs/payments/custom-provider) using the [Provider API reference](/docs/payments/provider-api), which documents every adapter method along with its inputs and outputs.
+
+### Install the package
+
+Install `@senlys/provider` in your [billing server](/docs/manual-setup) project, where every supported payment provider exposes its own dedicated import path.
+
+```bash tab="npm" tab-group="senly-pm" title="Terminal"
+npm install @senlys/provider
+```
+
+```bash tab="pnpm"
+pnpm add @senlys/provider
+```
+
+```bash tab="yarn"
+yarn add @senlys/provider
+```
+
+```bash tab="bun"
+bun add @senlys/provider
+```
+
+### Register providers
+
+This example configures Daraja for M-PESA and Paystack for cards using the database and Redis clients created during [manual setup](/docs/manual-setup#configure-the-database). To accept payments through Paystack alone, remove both the Daraja import and its registration entry.
+
+<include meta='twoslash title="src/billing.ts"'>
+	../../../snippets/providers.ts
+</include>
+
+Replace `https://shop.example.com` with your billing server's public HTTPS origin so callbacks reach the right server. Keep the `daraja` and `paystack` provider IDs unchanged after the first payment because Senly uses them in callback URLs and payment records.
+
+Set the following variables on your server before starting the process, and keep credentials out of `createSenly` and browser code.
+
+| Provider                                    | Required variables                                                                                                               |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| [`daraja`](/docs/payments/daraja)           | `DARAJA_CONSUMER_KEY`, `DARAJA_CONSUMER_SECRET`, `DARAJA_BUSINESS_SHORT_CODE`, `DARAJA_PASS_KEY`, `DARAJA_CALLBACK_TOKEN_SECRET` |
+| [`paystack`](/docs/payments/paystack)       | `PAYSTACK_SECRET_KEY`, `PAYSTACK_INTEGRATION_ID`                                                                                 |
+| [`stripe`](/docs/payments/stripe)           | `STRIPE_ACCOUNT_ID`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_SUCCESS_URL`, `STRIPE_CANCEL_URL`                     |
+| [`bachs`](/docs/payments/bachs)             | `BACHS_ACCOUNT_ID`, `BACHS_API_KEY`, `BACHS_WEBHOOK_SECRET`                                                                      |
+| [`flutterwave`](/docs/payments/flutterwave) | `FLUTTERWAVE_ACCOUNT_ID`, `FLUTTERWAVE_SECRET_KEY`, `FLUTTERWAVE_WEBHOOK_SECRET`, `FLUTTERWAVE_REDIRECT_URL`                     |
+
+When using [hosted checkout](/docs/checkout#hosted-checkout), copy the complete webhook URL from [provider status](/docs/cli/providers#check-local-provider-status) into the provider dashboard, keeping the `/scopes/` segment whenever you operate in test mode.
+
+### Paystack checkout
+
+[Set up Paystack](/docs/payments/paystack) and choose whether customers pick a card or mobile money in Senly or on Paystack.
+
+### Stripe checkout
+
+[Install the Stripe SDK](/docs/payments/stripe) and select which checkout and refund webhook events Stripe sends to Senly.
+
+### Bachs checkout
+
+[Set up Bachs](/docs/payments/bachs) and review card and mobile money refunds, which require the matching settlement currency.
+
+### Flutterwave checkout
+
+[Set up Flutterwave](/docs/payments/flutterwave) with the account ID from a verified transaction in the same mode as your configured account.
+
+### Daraja and Paybill
+
+[Set up Daraja phone prompts](/docs/payments/daraja) or [match Paybill references to invoices](/docs/payments/daraja#paybill).
+
+### Stablecoin providers
+
+Register every network family under a distinct name and remove any unused registrations or imports from your configuration. Then set up the required wallet addresses, RPC endpoints and dependencies for [EVM](/docs/payments/evm), [Solana](/docs/payments/solana) or [Tron](/docs/payments/tron).
+
+<include meta='twoslash title="src/providers.ts"'>
+	../../../snippets/stablecoin-providers.ts
+</include>
+
+### Upgrade an existing app
+
+If your app used the built-in Daraja integration, reconcile outstanding charges, retries, refunds and payouts with Daraja before switching, and assign a lowercase name such as `daraja` to the new registration. The migration preserves historical `DARAJA` records without attaching old attempts to a new registration or replaying pending operations.
+
+1. Back up your database first, then install `@senlys/provider` alongside the matching Core release and register each provider explicitly. Preserve your receiving account, payment mode and any existing lowercase registration names throughout the upgrade.
+2. Import `registerPaybillUrls` from `@senlys/provider/daraja` and local chain utilities from `@senlys/provider/dev-chains`, then import errors from the same package path as the corresponding provider, such as `@senlys/provider/stripe`.
+3. Preview the [database migration](/docs/cli/migrate) and review any warnings about older payments before you apply it. Your database uses the current schema even when the app keeps `version: "2026-11-26"`.
+4. If you use hosted checkout, configure `version: "2026-12-27"` and verify your [provider status](/docs/cli/providers) and callback URLs. Before enabling live traffic, run through a test payment, its confirmation and a duplicate notification.
 
 <RailCardGrid>
 	<RailCard
 		title="Local Simulator"
-		badge="Auto in dev"
-		description="Simulate checkout, callbacks, renewals, failures, refunds, and test clocks on your machine with zero external accounts."
-		href="/docs"
-		activeInDev
+		badge="Test clocks"
+		description="Run a test payment, refund or renewal in the simulator without making live payments."
+		href="/docs/test-clocks"
 	/>
 	<RailCard
 		title="Mobile Money"
 		brand="M-PESA"
-		badge="Opt-in · KES"
-		description="Push-prompt checkout and pay-with-reference collection with callback inspection, replay protection, and conflict detection."
-		href="/docs/manual-setup#mobile-money-variables"
+		badge="KES"
+		description="Trigger a phone payment prompt or match an incoming Paybill reference to an invoice."
+		href="/docs/payments/daraja"
 	/>
 	<RailCard
 		title="Stablecoins"
-		badge="Opt-in · USD 1:1"
-		description="Accept USDC and USDT directly on-chain with automated settlement tracking across Solana, Tron, and EVM networks."
-		href="/docs/payments/solana"
+		badge="USD"
+		description="Collect USDC and USDT on Solana, USDT only on Tron and the assets supported on each EVM network."
+		href="#stablecoin-providers"
 	/>
 	<RailCard
 		title="x402"
 		brand="x402"
-		badge="Opt-in · HTTP"
-		description="Paywalled HTTP endpoints and automated machine-to-machine payments with facilitator inspection."
+		badge="HTTP"
+		description="Require an x402 payment before clients access an HTTP route."
 		href="/docs/x402"
 	/>
 </RailCardGrid>
 
-<Callout type="info">
-	For network-specific setup or full environment variable references, see
-	[Solana](/docs/payments/solana), [Tron](/docs/payments/tron),
-	[EVM](/docs/payments/evm), and [Manual Setup](/docs/manual-setup).
-</Callout>
-
 ## Switching from simulator to live payments
 
-<StepRail>
-	<StepItem number="01" title="Add provider credentials">
-		Set the provider's environment variables in <code>.env</code> or store them
-		with <a href="/docs/secrets">Secrets</a>.
-	</StepItem>
-	<StepItem number="02" title="Set your public HTTPS URL">
-		For local callbacks, run{" "}
-		<code className="inline-command">npx @senlys/cli init --tunnel</code> and{" "}
-		<code className="inline-command">npx @senlys/cli listen</code>. In
-		production, set <code>SENLY_URL</code> to your <code>https://</code> domain.
-	</StepItem>
-	<StepItem number="03" title="Inspect setup with doctor">
-		Run <code className="inline-command">npx @senlys/cli doctor</code> to
-		inspect credentials, callback URLs, webhook secrets, and database mode
-		before accepting live traffic.
-	</StepItem>
-</StepRail>
+Assign a separate database to live payments because any database that has accepted test payments remains in test mode.
 
-```bash title=".env"
-# Leave provider variables unset in dev to use the built-in local simulator.
-# Add credentials only for the payment providers you want to activate:
-SENLY_URL=https://app.example.com
-SENLY_SECRET=whsec_...
-```
+1. Replace the [test clock simulator](/docs/test-clocks#turn-on-test-clocks) with your provider registration, turn off test clocks and set `mode: "live"`.
+2. Configure your live credentials along with a public HTTPS origin in `baseURL` or `SENLY_URL`, then verify the webhook URL assigned to every registration.
+3. Before accepting payments, run [doctor](/docs/cli/doctor) to verify your provider settings and confirm the current database mode.
 
-```bash tab="npm" tab-group="senly-pm"
-# Inspect active payment methods, callback URLs, and database mode
+```bash tab="npm" tab-group="senly-pm" title="Terminal"
 npx @senlys/cli doctor
 ```
 
 ```bash tab="pnpm"
-# Inspect active payment methods, callback URLs, and database mode
 pnpm dlx @senlys/cli doctor
 ```
 
 ```bash tab="yarn"
-# Inspect active payment methods, callback URLs, and database mode
 yarn dlx @senlys/cli doctor
 ```
 
 ```bash tab="bun"
-# Inspect active payment methods, callback URLs, and database mode
 bunx @senlys/cli doctor
 ```
 
@@ -134,22 +193,22 @@ bunx @senlys/cli doctor
 <Cards>
 	<Card
 		title="Environments & Modes"
-		description="Learn how test and live modes prevent cross-environment mistakes."
+		description="See how test and live modes keep payments isolated and prevent cross-environment mistakes."
 		href="/docs/concepts/environments"
 	/>
 	<Card
 		title="Environment Checks"
-		description="Read every startup diagnostic Senly performs on your provider configuration."
+		description="Review every startup diagnostic check Senly runs against your provider configuration."
 		href="/docs/env-checks"
 	/>
 	<Card
 		title="Manual Setup"
-		description="Read the full reference for environment variables and adapter setup."
+		description="Browse the complete reference covering environment variables and adapter setup."
 		href="/docs/manual-setup"
 	/>
 	<Card
 		title="Webhooks"
-		description="Listen to payment, invoice, and subscription events in your application."
+		description="Subscribe your application to incoming payment, invoice and subscription events."
 		href="/docs/webhooks"
 	/>
 </Cards>

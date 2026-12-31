@@ -206,11 +206,11 @@ export const registerAdvancedTools = (
 				network: z
 					.string()
 					.optional()
-					.describe("Optional stablecoin network for payment events."),
+					.describe("Optional network for payment events."),
 				phone: z
 					.string()
 					.optional()
-					.describe("Optional M-Pesa phone number for payment events."),
+					.describe("Optional phone number for payment prompts."),
 				dryRun: z
 					.boolean()
 					.default(false)

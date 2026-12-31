@@ -48,14 +48,13 @@ export {
 } from "./payments/receipt-review";
 export { receiptHintKey } from "./payments/receipt-hint-key";
 export { accountsMatch } from "./providers/account-match";
-export { describeProviders, PROVIDER_CATALOG } from "./providers/catalog";
+export { describeProviders } from "./providers/catalog";
 export {
 	foldNetworkChecks,
 	type NetworkCheckFold,
 	type NetworkCheckRow,
 } from "./providers/check";
 export { inspectProviders } from "./providers/load";
-export { BUILT_IN_ASSETS } from "./providers/stablecoins/registry";
 export type { InstanceMode, ProvidersReport } from "./providers/types";
 export { checkProviderNetworks } from "./context/init";
 export {

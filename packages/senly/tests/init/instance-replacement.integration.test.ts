@@ -3,6 +3,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import type { EmailAdapter } from "@senly/email";
 import type { LoggerOptions } from "@senly/logger";
+import { DARAJA_CATALOG_NETWORK } from "@senly/provider/catalog";
+import { DARAJA_PROVIDER_ID } from "@senly/provider/daraja/protocol";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Queue } from "bullmq";
 import type { WideEvent } from "evlog";
@@ -19,9 +21,11 @@ import {
 } from "vitest";
 
 import type { createSenly as CreateSenlyFn } from "@/core/init";
-import { DARAJA_NETWORK_ID, DARAJA_PROVIDER_ID } from "@/core/providers/daraja";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
+import { DEFAULT_VERSION } from "@/core/utils/version";
+import { testDarajaProvider, darajaFixtureEnv } from "@/test-support/daraja";
+import { emptyAdapterFactory } from "@/test-support/empty-adapter";
 import type { TestRedis } from "@/test-support/redis-harness";
 import {
 	createTestRedis,
@@ -32,30 +36,6 @@ const describeRedis = redisUnavailableReason() ? describe.skip : describe;
 
 const requestLogsOf = (event: WideEvent): Array<{ message?: string }> =>
 	Array.isArray(event.requestLogs) ? event.requestLogs : [];
-
-const emptyAdapterFactory = () => ({
-	async create() {
-		throw new Error("replacement test never writes");
-	},
-	async findOne() {
-		return null;
-	},
-	async findMany() {
-		return { rows: [], total: 0 };
-	},
-	async count() {
-		return 0;
-	},
-	async update() {
-		throw new Error("replacement test never writes");
-	},
-	async delete() {
-		throw new Error("replacement test never deletes");
-	},
-	async transaction(fn: () => Promise<void>) {
-		await fn();
-	},
-});
 
 type CreateSenly = typeof CreateSenlyFn;
 
@@ -92,17 +72,16 @@ describeRedis("a Senly instance created again in the same process", () => {
 		options: Partial<SenlyOptions> = {},
 	): Promise<Payment<SenlyOptions>> => {
 		const client = await connect();
-		// SAFETY: the stub adapter answers reads with empty results, and ioredis' overloads don't fit the adapter's structural client type.
-		const senly = createSenly({
-			version: "2026-11-26",
+		const senly = createSenly<SenlyOptions>({
+			version: DEFAULT_VERSION,
 			appName: "instance-replacement-test",
 			baseURL: "http://127.0.0.1:0",
 			database: emptyAdapterFactory,
-			redis: ioRedisAdapter({ client: client as never }),
+			redis: ioRedisAdapter({ client }),
 			telemetry: { enabled: false },
 			logger,
 			...options,
-		} as never) as Payment<SenlyOptions>;
+		});
 		await senly.$context;
 		return senly;
 	};
@@ -162,10 +141,6 @@ describeRedis("a Senly instance created again in the same process", () => {
 			"SENLY_SECRET",
 			"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
 		);
-		vi.stubEnv("DARAJA_CONSUMER_KEY", "key");
-		vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
-		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
-		vi.stubEnv("DARAJA_PASS_KEY", "pass");
 		vi.stubEnv("SENLY_STUDIO", undefined);
 	});
 
@@ -187,6 +162,26 @@ describeRedis("a Senly instance created again in the same process", () => {
 		const counts = await workerCounts(reloaded);
 		expect(Object.keys(counts).length).toBeGreaterThan(0);
 		for (const count of Object.values(counts)) expect(count).toBe(1);
+	});
+
+	it("replaces only workers on the same Redis database when a queue URL reloads", async () => {
+		const url = `redis://${redis.host}:${redis.port}`;
+		const first = await freshModules();
+		await boot(first.createSenly, recordingDrain([]), {
+			queueConnection: { url: `${url}/1` },
+		});
+		await boot(first.createSenly, recordingDrain([]), {
+			queueConnection: { url: `${url}/2` },
+		});
+
+		const second = await freshModules();
+		closeRunning = second.closeRunningSenly;
+		const reloaded = await boot(second.createSenly, recordingDrain([]), {
+			queueConnection: { url: `${url}?db=1` },
+		});
+
+		const workers = await (await reloaded.$queues)?.webhook.getWorkers();
+		expect(workers?.map((worker) => worker.db).sort()).toEqual(["1", "2"]);
 	});
 
 	it("runs jobs with the reloaded instance's options after a hot reload", async () => {
@@ -302,9 +297,14 @@ describeRedis("a Senly instance created again in the same process", () => {
 			for (let reload = 0; reload < 3; reload += 1) {
 				const modules = await freshModules();
 				closeRunning = modules.closeRunningSenly;
-				const senly = await boot(modules.createSenly, recordingDrain([]));
+				const senly = await boot(modules.createSenly, recordingDrain([]), {
+					baseURL: "https://merchant.example",
+					providers: { daraja: testDarajaProvider(darajaFixtureEnv()) },
+				});
 				const { paymentRegistry } = await senly.$context;
-				paymentRegistry.calls(DARAJA_PROVIDER_ID).breaker(DARAJA_NETWORK_ID);
+				paymentRegistry
+					.calls(DARAJA_PROVIDER_ID)
+					.breaker(DARAJA_CATALOG_NETWORK.id);
 				timersPerInstance.push(bucketTimers.size);
 			}
 

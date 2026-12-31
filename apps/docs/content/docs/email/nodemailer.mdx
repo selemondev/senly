@@ -130,7 +130,7 @@ import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { email } from "./email.ts";
 
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	email,
@@ -144,6 +144,7 @@ Before production, verify the sender domain with the chosen provider and replace
 | Provider                                                                                                       | `SMTP_HOST`                                           | `SMTP_PORT` | `SMTP_USER`                                | `SMTP_PASS`                                                   |
 | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ----------- | ------------------------------------------ | ------------------------------------------------------------- |
 | [Resend](https://resend.com/docs/send-with-smtp)                                                               | `smtp.resend.com`                                     | `465`       | `resend`                                   | Resend API key                                                |
+| [Sendy](https://usesendy.com/docs/smtp)                                                                        | `smtp.usesendy.com`                                   | `465`       | `apikey`                                   | Full Sendy API key                                            |
 | [SendGrid](https://www.twilio.com/docs/sendgrid/for-developers/sending-email/integrating-with-the-smtp-api)    | `smtp.sendgrid.net`                                   | `587`       | `apikey`                                   | API key with Mail Send permission                             |
 | [Postmark](https://postmarkapp.com/support/article/811-what-are-the-smtp-details-api-tokens-i-should-be-using) | `smtp.postmarkapp.com`                                | `587`       | Transactional stream SMTP Token Access Key | Transactional stream SMTP Token Secret Key                    |
 | [MailerSend](https://www.mailersend.com/help/getting-started)                                                  | `smtp.mailersend.net`                                 | `587`       | MailerSend SMTP username                   | MailerSend SMTP password                                      |

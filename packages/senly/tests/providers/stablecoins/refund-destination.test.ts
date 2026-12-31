@@ -1,15 +1,12 @@
-import { describe, expect, test } from "vitest";
-
-import { isLookAlikeAddress } from "@/core/payments/look-alike-address";
-import {
-	createSolanaTwin,
-	SOLANA_NETWORKS,
-} from "@/core/providers/stablecoins";
 import {
 	canonicalSolanaAddress,
 	encodeBase58,
 	solanaDestinationProblem,
-} from "@/core/providers/stablecoins/solana/address";
+} from "@senly/provider/solana";
+import { createSolanaTwin, SOLANA_NETWORKS } from "@senly/provider/stablecoins";
+import { describe, expect, test } from "vitest";
+
+import { isLookAlikeAddress } from "@/core/payments/look-alike-address";
 
 const NETWORK = SOLANA_NETWORKS[0]?.id ?? "";
 const PAYER = encodeBase58(new Uint8Array(32).fill(7));
@@ -55,7 +52,7 @@ describe("Solana refund destinations", () => {
 		expect(lookAlike.slice(-4)).toBe(PAYER.slice(-4));
 		expect(isLookAlikeAddress(lookAlike, PAYER)).toBe(true);
 		expect(refundDestination(lookAlike)).toEqual({
-			kind: "refused",
+			type: "refused",
 			reason: "look_alike",
 		});
 	});
@@ -66,7 +63,7 @@ describe("Solana refund destinations", () => {
 		);
 		expect(isLookAlikeAddress(caseVariant, PAYER)).toBe(false);
 		expect(refundDestination(caseVariant)).toEqual({
-			kind: "accepted",
+			type: "accepted",
 			address: caseVariant,
 			matchesPayer: false,
 		});
@@ -74,7 +71,7 @@ describe("Solana refund destinations", () => {
 
 	test("accepts the payer's own address as matching the payer", () => {
 		expect(refundDestination(PAYER)).toEqual({
-			kind: "accepted",
+			type: "accepted",
 			address: PAYER,
 			matchesPayer: true,
 		});
@@ -87,7 +84,7 @@ describe("Solana refund destinations", () => {
 	])("refuses %s as invalid", (_label, destination) => {
 		expect(solanaDestinationProblem(destination)).toBe("invalid");
 		expect(refundDestination(destination)).toEqual({
-			kind: "refused",
+			type: "refused",
 			reason: "invalid",
 		});
 	});
@@ -96,7 +93,7 @@ describe("Solana refund destinations", () => {
 		const zero = encodeBase58(new Uint8Array(32));
 		expect(solanaDestinationProblem(zero)).toBe("zero_address");
 		expect(refundDestination(zero)).toEqual({
-			kind: "refused",
+			type: "refused",
 			reason: "zero_address",
 		});
 	});

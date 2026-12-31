@@ -17,7 +17,10 @@ type TransactionMethodKeys =
 	| "replaceTransactionProviderReference";
 
 export interface TransactionMethodDeps {
-	ops: Pick<AdapterOperations, "create" | "findOne" | "findMany" | "update">;
+	ops: Pick<
+		AdapterOperations,
+		"create" | "findOne" | "findAll" | "findMany" | "update"
+	>;
 	transactionResponse: (result: DbTransaction) => TransactionResponse;
 	createTimestampPair: () => { created_at: Date; updated_at: Date };
 }
@@ -26,7 +29,7 @@ export const createTransactionMethods = (
 	deps: TransactionMethodDeps,
 ): Pick<InternalAdapter, TransactionMethodKeys> => {
 	const { transactionResponse, createTimestampPair } = deps;
-	const { create, findOne, findMany, update } = deps.ops;
+	const { create, findOne, findAll, update } = deps.ops;
 	const cursorPage = createCursorPager(deps.ops);
 
 	return {
@@ -48,8 +51,9 @@ export const createTransactionMethods = (
 			return transactionResponse(result);
 		},
 
-		findTransactionByProviderReference: async (reference: string) => {
+		findTransactionByProviderReference: async ({ provider, reference }) => {
 			const result = await findOne("transactions", [
+				{ field: "provider", value: provider },
 				{ field: "provider_reference", value: reference },
 			]);
 			if (!result) return null;
@@ -88,14 +92,14 @@ export const createTransactionMethods = (
 		},
 
 		findTransactionsByCustomer: async (customerId) => {
-			const results = await findMany("transactions", [
+			const results = await findAll("transactions", [
 				{ field: "customer_id", value: customerId },
 			]);
 			return results.map(transactionResponse);
 		},
 
 		findTransactionsByPaymentIntent: async (paymentIntentId) => {
-			const results = await findMany("transactions", [
+			const results = await findAll("transactions", [
 				{ field: "payment_intent_id", value: paymentIntentId },
 			]);
 			return results.map(transactionResponse);

@@ -34,26 +34,30 @@ describe("requests after Senly failed to start", () => {
 			"SENLY_SECRET",
 			"whsec_MfKQ9r8GKYqrTwjUPD8ILPZIjRSB9AYP6x6BH4KW8n0",
 		);
-		vi.stubEnv("DARAJA_CONSUMER_KEY", "key");
-		vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
-		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600123");
-		vi.stubEnv("DARAJA_PASS_KEY", "pass");
 	});
 
 	afterEach(() => {
 		vi.unstubAllEnvs();
 	});
 
-	test("development answers with the startup error so the fix is visible", async () => {
+	test("development exposes the cause to the server and keeps configuration out of HTTP responses", async () => {
 		vi.stubEnv("NODE_ENV", "development");
 
-		const response = await failedStart("http://localhost:3000").handler(
-			request(),
-		);
+		const senly = failedStart("http://localhost:3000");
+		await expect(senly.$context).rejects.toThrow(STARTUP_ERROR);
+		const response = await senly.handler(request());
 
 		expect(response.status).toBe(500);
-		expect(await response.json()).toMatchObject({
-			error: { code: "STARTUP_FAILED", status: 500, message: STARTUP_ERROR },
+		const payload = await response.json();
+		expect(JSON.stringify(payload)).not.toContain(
+			"SENLY_TUNNEL_CLOUDFLARE_TOKEN",
+		);
+		expect(payload).toMatchObject({
+			error: {
+				code: "STARTUP_FAILED",
+				status: 500,
+				message: expect.stringContaining("server log"),
+			},
 		});
 	});
 

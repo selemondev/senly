@@ -59,7 +59,7 @@ import {
 	type PricingInterval,
 	type StablecoinFamilyClient,
 	type UsageMeter,
-	validateMobileMoneyPhone,
+	validatePortalPhone,
 } from "@senly/billing-core";
 import { Button } from "@senly/ui/vue/button";
 import { Switch } from "@senly/ui/vue/switch";
@@ -646,7 +646,10 @@ const addPaymentMethod = () => {
 };
 
 const inlineAddMethod = computed(
-	() => props.client !== undefined && props.onAddPaymentMethod === undefined,
+	() =>
+		props.client !== undefined &&
+		props.onAddPaymentMethod === undefined &&
+		clientData.value?.phoneConfirmation !== null,
 );
 const addFormOpen = ref(false);
 const addPhone = ref("");
@@ -673,12 +676,10 @@ const cancelAddForm = async () => {
 	focusAddButton();
 };
 const submitAddForm = () => {
-	const error = validateMobileMoneyPhone(
+	const error = validatePortalPhone(
 		addPhone.value,
-		"mpesa",
 		CHECKOUT_DEFAULTS.requiredMessage,
-		CHECKOUT_DEFAULTS.invalidMessage,
-		CHECKOUT_DEFAULTS.kenyanPhoneMessage,
+		labels.value.phoneInvalid,
 	);
 	addError.value = error;
 	if (error) {
@@ -1308,6 +1309,13 @@ const onKeyDown = (event: KeyboardEvent) => {
 										novalidate
 										@submit.prevent="submitAddForm"
 									>
+										<p
+											v-if="clientData?.phoneConfirmation"
+											class="senly-customer-portal__muted"
+										>
+											{{ clientData.phoneConfirmation.label }} ·
+											{{ clientData.phoneConfirmation.amount }}
+										</p>
 										<label class="senly-customer-portal__label"
 											>{{ labels.phoneNumberLabel
 											}}<input
@@ -1317,7 +1325,6 @@ const onKeyDown = (event: KeyboardEvent) => {
 												type="tel"
 												autocomplete="tel"
 												inputmode="tel"
-												:placeholder="CHECKOUT_DEFAULTS.phonePlaceholder"
 												:aria-invalid="addError ? true : undefined"
 												:aria-describedby="
 													addError ? `${id}-add-phone-error` : undefined

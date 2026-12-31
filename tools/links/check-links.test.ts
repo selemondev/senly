@@ -37,6 +37,40 @@ describe("isCheckableUrl", () => {
 	});
 });
 
+it("defers a Cloudflare challenge only when the GET response still shows it", async () => {
+	const server = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch(request) {
+			const path = new URL(request.url).pathname;
+			if (request.method === "HEAD" || path === "/challenge") {
+				return new Response(null, {
+					status: 403,
+					headers: { "cf-mitigated": "challenge" },
+				});
+			}
+			return new Response(null, { status: path === "/denied" ? 403 : 404 });
+		},
+	});
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		const url = new URL("/challenge", server.url).href;
+		expect(await probe(url, {})).toBeNull();
+		expect(warn).toHaveBeenCalledWith(
+			`Deferred ${url}: Cloudflare requested a browser check (HTTP 403).`,
+		);
+		expect(await probe(new URL("/denied", server.url).href, {})).toBe(
+			"HTTP 403",
+		);
+		expect(await probe(new URL("/missing", server.url).href, {})).toBe(
+			"HTTP 404",
+		);
+	} finally {
+		warn.mockRestore();
+		await server.stop(true);
+	}
+});
+
 it("warns when a server asks to retry after the timeout and still flags missing pages", async () => {
 	const server = Bun.serve({
 		hostname: "127.0.0.1",

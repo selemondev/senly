@@ -1,3 +1,4 @@
+import { DarajaProviderError } from "@senly/provider/daraja/client";
 import {
 	CollectionMethod,
 	Currency,
@@ -10,7 +11,6 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import { DarajaProviderError } from "@/core/providers/daraja/client";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { TestClockOutcomeName } from "@/core/test-clocks/outcomes";
 import {
@@ -156,7 +156,7 @@ describe.skipIf(skip !== null)(
 				{
 					customer_id: customer.id,
 					phone_number: customer.phone_number,
-					provider: "DARAJA",
+					provider: "mobile",
 				},
 			);
 			expect(method.status, JSON.stringify(method.json)).toBeLessThan(300);

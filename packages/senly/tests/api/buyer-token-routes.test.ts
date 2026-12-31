@@ -33,7 +33,7 @@ import type {
 	PaymentContext,
 } from "@/core/types/context";
 import type { RedisClient } from "@/core/types/redis";
-import { createTestDarajaAdapter } from "@/test-support/daraja";
+import { darajaFixtureEnv, testDarajaProvider } from "@/test-support/daraja";
 import {
 	asInternalAdapter,
 	fakeTransactionAdapter,
@@ -41,6 +41,7 @@ import {
 } from "@/test-support/initiation-claim";
 import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
+import { installCatalog } from "@/test-support/provider-scope";
 
 const BASE = "https://api.acme.test/api/billing";
 const SESSION_ID = "cs_01923f3a-7c2e-7000-8000-000000000001";
@@ -667,7 +668,19 @@ let context: PaymentContext;
 let handler: (request: Request) => Promise<Response>;
 let serverOnlyPaths: Set<string>;
 
+const buyerRegistry = () => {
+	const registered = createTestPaymentRegistry();
+	return new ProviderRegistry(null, {}, registered.configured).register(
+		registered.adapter("daraja"),
+	);
+};
+let uninstall: () => void;
 beforeEach(() => {
+	uninstall = installCatalog({
+		providers: { daraja: testDarajaProvider(darajaFixtureEnv()) },
+		transfers: [],
+		mode: "test",
+	});
 	resetRedis();
 	store = new BuyerRouteFakeStore();
 	memoryRedis = createMemoryRedis();
@@ -709,7 +722,7 @@ beforeEach(() => {
 			});
 			return created.id;
 		}
-		await claimStore.openStkRound(intentId);
+		await claimStore.openPromptRound(intentId);
 		return claimStore.paymentAttempts.at(-1)?.id;
 	};
 
@@ -722,7 +735,7 @@ beforeEach(() => {
 		plugins: [],
 		pluginEvents: {},
 		pluginNamespaces: {},
-		paymentRegistry: createTestPaymentRegistry(),
+		paymentRegistry: buyerRegistry(),
 		internalAdapter: asInternalAdapter(claimStore),
 		internalQueues: partialFake<PaymentContext["internalQueues"]>({
 			payment: {
@@ -780,6 +793,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	uninstall();
 	resetRedis();
 });
 
@@ -1467,7 +1481,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 			partialFake<PaymentAttemptRecord>({
 				id: "pat_settled_1",
 				payment_intent_id: settledIntent.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				network: "mpesa",
 				flow: "PUSH_PROMPT",
 				status: "SUCCEEDED",
@@ -1598,8 +1612,8 @@ describe("buyer token routes and checkout client end-to-end", () => {
 			}),
 			collect: {
 				normalizePayer: () => null,
-				prepare: () => ({ kind: "refused", code: "UNSUPPORTED" }),
-				send: async () => ({ kind: "started", providerReference: "x" }),
+				prepare: () => ({ type: "refused", code: "UNSUPPORTED" }),
+				send: async () => ({ type: "started", providerReference: "x" }),
 				query: async () => ({ status: "pending", raw: null }),
 				lookup: async () => ({ status: "not_found" }),
 			},
@@ -1635,9 +1649,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 			}),
 		};
 		store.invoices.get(INVOICE_TOKEN)!.currency = Currency.USD;
-		context.paymentRegistry = new ProviderRegistry()
-			.register(createTestDarajaAdapter())
-			.register(brokenStreamAdapter);
+		context.paymentRegistry = buyerRegistry().register(brokenStreamAdapter);
 		handler = router(context, { routeServerOnly: "all" }).handler;
 
 		const unknownStreamRes = await handler(
@@ -1688,14 +1700,14 @@ describe("buyer token routes and checkout client end-to-end", () => {
 		store.paymentMethods.set("pm_other_customer", {
 			id: "pm_other_customer",
 			customer_id: "cus_someone_else",
-			provider: "DARAJA",
+			provider: "daraja",
 			payer: { type: "phone", value: BUYER_PHONE, display: "07••••5678" },
 			deleted_at: null,
 		});
 		store.paymentMethods.set("pm_detached", {
 			id: "pm_detached",
 			customer_id: null,
-			provider: "DARAJA",
+			provider: "daraja",
 			payer: { type: "phone", value: BUYER_PHONE, display: "07••••5678" },
 			deleted_at: null,
 		});
@@ -1786,7 +1798,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 				prepare: ({ expectedAmount }) => {
 					prepareCalls += 1;
 					return {
-						kind: "prepared",
+						type: "prepared",
 						amount: expectedAmount,
 						account: depositAddress,
 						matchKeys: [],
@@ -1801,7 +1813,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 						},
 					};
 				},
-				send: async () => ({ kind: "started", providerReference: "x" }),
+				send: async () => ({ type: "started", providerReference: "x" }),
 				query: async () => ({ status: "pending", raw: null }),
 				lookup: async () => ({ status: "not_found" }),
 			},
@@ -1891,9 +1903,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 				consumeAll: async () => [],
 				getRawClient: () => ({}),
 			},
-			paymentRegistry: new ProviderRegistry()
-				.register(createTestDarajaAdapter())
-				.register(evmAdapter),
+			paymentRegistry: buyerRegistry().register(evmAdapter),
 		};
 		const transferHandler = router(transferContext, {
 			routeServerOnly: "all",
@@ -1937,7 +1947,21 @@ describe("buyer token routes and checkout client end-to-end", () => {
 			currency: Currency.USD,
 			phone_number: BUYER_PHONE,
 		});
-		await claimStore.openStkRound(inFlightIntent.id);
+		// This pending prompt predates the current transfer-only USD registration.
+		await claimStore.createPaymentAttempt({
+			payment_intent_id: inFlightIntent.id,
+			provider: "phonebank",
+			network: "phone",
+			flow: "PUSH_PROMPT",
+			amount: 2500,
+			currency: Currency.USD,
+			asset_id: "USD",
+			asset_symbol: "USD",
+			asset_unit: "USD",
+			asset_decimals: 2,
+			asset_amount: 2500n,
+			account: "existing",
+		});
 		await claimStore.updatePaymentAttemptStatusIfCurrent(
 			claimStore.paymentAttempts.at(-1)!.id,
 			["STARTED"],
@@ -1976,7 +2000,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 		store.paymentMethods.set("pm_saved_1", {
 			id: "pm_saved_1",
 			customer_id: "cus_secret_1",
-			provider: "DARAJA",
+			provider: "daraja",
 			payer: { type: "phone", value: BUYER_PHONE, display: "07••••5678" },
 			deleted_at: null,
 		});
@@ -2028,6 +2052,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 			explorerTxTemplate: "https://basescan.org/tx/{tx}",
 			chainId: "8453",
 			feeAsset: "ETH",
+			browserTransports: ["walletconnect"],
 			paymentUriVerified: false,
 			window: {
 				expiresAfterMs: 900_000,
@@ -2044,6 +2069,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 			family: "custom",
 			chainId: "custom-1",
 			feeAsset: "CUSTOM",
+			browserTransports: [],
 		};
 		const makeStubAdapter = (
 			id: string,
@@ -2068,7 +2094,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 			collect: {
 				normalizePayer: () => null,
 				prepare: ({ expectedAmount }) => ({
-					kind: "prepared",
+					type: "prepared",
 					amount: expectedAmount,
 					account: network.accounts[0] ?? "",
 					matchKeys: [],
@@ -2161,8 +2187,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 				consumeAll: async () => [],
 				getRawClient: () => ({}),
 			},
-			paymentRegistry: new ProviderRegistry()
-				.register(createTestDarajaAdapter())
+			paymentRegistry: buyerRegistry()
 				.register(makeStubAdapter("EVM", evmBaseNetwork))
 				.register(makeStubAdapter("CUSTOM_NO_WC", customNetwork)),
 			options: {
@@ -2307,7 +2332,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 					prepareCalls += 1;
 					const reserved = expectedAmount + 4_213n;
 					return {
-						kind: "prepared",
+						type: "prepared",
 						amount: reserved,
 						account: depositAddress,
 						matchKeys: [],
@@ -2438,9 +2463,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 				consumeAll: async () => [],
 				getRawClient: () => ({}),
 			},
-			paymentRegistry: new ProviderRegistry()
-				.register(createTestDarajaAdapter())
-				.register(evmAdapter),
+			paymentRegistry: buyerRegistry().register(evmAdapter),
 		};
 		const scHandler = router(scContext, { routeServerOnly: "all" }).handler;
 
@@ -2582,6 +2605,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 				explorerTxTemplate: "https://basescan.org/tx/{tx}",
 				chainId: "8453",
 				feeAsset: "ETH",
+				browserTransports: ["walletconnect"],
 				paymentUriVerified: false,
 				window: {
 					expiresAfterMs: 900_000,
@@ -2610,7 +2634,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 				collect: {
 					normalizePayer: () => null,
 					prepare: ({ expectedAmount }) => ({
-						kind: "prepared",
+						type: "prepared",
 						amount: expectedAmount,
 						account: evmBaseNetwork.accounts[0] ?? "",
 						matchKeys: [],
@@ -2694,9 +2718,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 					consumeAll: async () => [],
 					getRawClient: () => ({}),
 				},
-				paymentRegistry: new ProviderRegistry()
-					.register(createTestDarajaAdapter())
-					.register(stubAdapter),
+				paymentRegistry: buyerRegistry().register(stubAdapter),
 			};
 			const envHandler = router(envContext, { routeServerOnly: "all" }).handler;
 
@@ -2758,7 +2780,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 		store.paymentMethods.set("pm_saved_onetime", {
 			id: "pm_saved_onetime",
 			customer_id: "cus_secret_1",
-			provider: "DARAJA",
+			provider: "daraja",
 			payer: { type: "phone", value: "0712345678", display: "07••••5678" },
 			deleted_at: null,
 		});
@@ -2914,7 +2936,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 		store.paymentMethods.set("pm_saved_sub", {
 			id: "pm_saved_sub",
 			customer_id: "cus_secret_1",
-			provider: "DARAJA",
+			provider: "daraja",
 			payer: { type: "phone", value: "0722112233", display: "07••••2233" },
 			deleted_at: null,
 		});
@@ -2989,7 +3011,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 			collect: {
 				normalizePayer: () => null,
 				prepare: ({ expectedAmount }) => ({
-					kind: "prepared",
+					type: "prepared",
 					amount: expectedAmount + 4213n,
 					expectedAmount,
 					offset: 4213n,
@@ -3154,9 +3176,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 				consumeAll: async () => [],
 				getRawClient: () => ({}),
 			},
-			paymentRegistry: new ProviderRegistry()
-				.register(createTestDarajaAdapter())
-				.register(evmAdapter),
+			paymentRegistry: buyerRegistry().register(evmAdapter),
 		};
 		const raceHandler = router(raceContext, { routeServerOnly: "all" }).handler;
 

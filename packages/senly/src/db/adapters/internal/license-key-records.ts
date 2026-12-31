@@ -40,16 +40,8 @@ type LicenseKeysMethodKeys =
 export const createLicenseKeysMethods = (
 	ctx: AdapterContext,
 ): Pick<InternalAdapter, LicenseKeysMethodKeys> => {
-	const {
-		count,
-		create,
-		cursorPage,
-		findAll,
-		findMany,
-		findOne,
-		licenseKeys,
-		update,
-	} = ctx;
+	const { count, create, cursorPage, findAll, findOne, licenseKeys, update } =
+		ctx;
 
 	return {
 		createLicenseKey: async (input) => {
@@ -92,7 +84,7 @@ export const createLicenseKeysMethods = (
 		},
 
 		findLicenseKeysByGrant: async (benefitGrantId) => {
-			const results = await findMany("license_keys", [
+			const results = await findAll("license_keys", [
 				{ field: "benefit_grant_id", value: benefitGrantId },
 			]);
 			return results.map(licenseKeys.toResponse);

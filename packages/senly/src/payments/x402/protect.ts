@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 
 import { ApiError, rateLimitGuidance } from "@senly/errors";
 import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_intent.transition.machine";
+import { authorizationMatchKey } from "@senly/provider";
 import {
 	type Currency,
 	EventsEnum,
@@ -33,11 +34,11 @@ import type {
 	X402InspectResult,
 	X402Requirements,
 } from "@/core/payments/contract";
-import { transferReceiptKey } from "@/core/payments/contract/facts";
-import { authorizationMatchKey } from "@/core/payments/match-keys";
+import { transferReceiptKey } from "@/core/payments/contract";
 import type { PaymentRoute } from "@/core/payments/payment-method-router";
 import { priceAvailability } from "@/core/prices/availability";
 import { findPriceAmountIn } from "@/core/prices/currency-options";
+import { withProviderScope } from "@/core/providers/scope";
 import {
 	enqueueReceiptVerifyJob,
 	scheduleAttemptExpireJob,
@@ -340,7 +341,7 @@ const resolveOffers = async (
 			assetId: option.asset,
 			amount: BigInt(amount.unit_amount),
 		});
-		if (required.kind === "refused") {
+		if (required.type === "refused") {
 			refused = priceNotSupported(priceId, required.code);
 			continue;
 		}
@@ -1192,7 +1193,7 @@ const serve = async (
 			throw alreadyUsed(known.status === "DELIVERED" ? "delivered" : "closed");
 		}
 		if (
-			inspected.kind === "refused" &&
+			inspected.type === "refused" &&
 			!Object.hasOwn(WINDOW_REFUSALS, inspected.code)
 		) {
 			throw alreadyUsed("different_terms");
@@ -1213,7 +1214,7 @@ const serve = async (
 			resourceUrl,
 		});
 	}
-	if (inspected.kind === "refused") throw invalid(inspected.code);
+	if (inspected.type === "refused") throw invalid(inspected.code);
 	const nowMs = realClock.now().getTime();
 	const validBeforeMs = inspected.validBefore.getTime();
 	if (
@@ -1323,12 +1324,18 @@ const serve = async (
 export const createX402Protect =
 	(loadContext: () => Promise<PaymentContext>, options: X402ProtectOptions) =>
 	async (request: Request): Promise<Response> => {
+		let paymentRegistry: PaymentContext["paymentRegistry"] | undefined;
 		try {
-			return await serve(await loadContext(), options, request);
+			const context = await loadContext();
+			paymentRegistry = context.paymentRegistry;
+			return await withProviderScope(paymentRegistry, () =>
+				serve(context, options, request),
+			);
 		} catch (error) {
 			const { status, body, headers } = errorResponse(
 				error,
 				requestIdFor(request),
+				{ paymentRegistry },
 			);
 			return Response.json(body, { status, headers });
 		}

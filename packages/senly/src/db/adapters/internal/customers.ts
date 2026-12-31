@@ -32,7 +32,7 @@ import type {
 } from "@/core/schemas";
 import type { AdapterList, InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
-import type { DbCustomerInsert } from "@/core/types/db/schema/db";
+import type { DbCustomer, DbCustomerInsert } from "@/core/types/db/schema/db";
 import { exactInteger } from "@/core/utils/exact-integer";
 
 import type { ListOrder } from "./pagination";
@@ -62,7 +62,7 @@ export const createCustomersMethods = (
 		create,
 		creditNoteNumbers,
 		cursorPage,
-		findMany,
+		findAll,
 		findOne,
 		increment,
 		invoiceNumbers,
@@ -73,7 +73,7 @@ export const createCustomersMethods = (
 	const balancesOf = async (
 		customerId: string,
 	): Promise<Partial<Record<Currency, number>>> => {
-		const rows = await findMany(
+		const rows = await findAll(
 			"customer_balances",
 			[{ field: "customer_id", value: customerId }],
 			{ sortBy: { field: "currency", direction: "asc" } },
@@ -90,7 +90,7 @@ export const createCustomersMethods = (
 	): Promise<Map<string, Partial<Record<Currency, number>>>> => {
 		const unique = [...new Set(customerIds)];
 		if (unique.length === 0) return new Map();
-		const rows = await findMany(
+		const rows = await findAll(
 			"customer_balances",
 			[{ field: "customer_id", value: unique, operator: "in" }],
 			{ sortBy: { field: "currency", direction: "asc" } },
@@ -117,9 +117,7 @@ export const createCustomersMethods = (
 				)
 			: null;
 
-	const withBalancesList = async (
-		customers: Awaited<ReturnType<typeof findMany<"customers">>>,
-	) => {
+	const withBalancesList = async (customers: readonly DbCustomer[]) => {
 		const balances = await balancesByCustomer(
 			customers.map((customer) => customer.id),
 		);
@@ -177,13 +175,13 @@ export const createCustomersMethods = (
 
 		findCustomersByEmail: async (email: string) =>
 			withBalancesList(
-				await findMany(
+				await findAll(
 					"customers",
 					[
 						{ field: "email", value: email.trim().toLowerCase() },
 						{ field: "deleted", value: false },
 					],
-					{ limit: 100, sortBy: { field: "created_at", direction: "asc" } },
+					{ sortBy: { field: "created_at", direction: "asc" } },
 				),
 			),
 
@@ -319,13 +317,13 @@ export const createCustomersMethods = (
 						updated_at: realClock.now(),
 					});
 					if (!locked) throw new Error("Customer not found");
-					const positiveBalances = await getAdapterOperations(adapter).findMany(
+					const positiveBalances = await findAll(
 						"customer_balances",
 						[
 							{ field: "customer_id", value: customerId },
 							{ field: "balance", value: 0, operator: "gt" },
 						],
-						{ limit: 1000, sortBy: { field: "currency", direction: "asc" } },
+						{ sortBy: { field: "currency", direction: "asc" } },
 					);
 					const balances = positiveBalances.map((row) => ({
 						amount: exactInteger(row.balance),
@@ -476,7 +474,7 @@ export const createCustomersMethods = (
 		findCustomersByIds: async (ids: string[]): Promise<CustomerResponse[]> => {
 			if (ids.length === 0) return [];
 
-			const customers = await findMany("customers", [
+			const customers = await findAll("customers", [
 				{ field: "id", operator: "in", value: ids },
 			]);
 

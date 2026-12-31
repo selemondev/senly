@@ -21,20 +21,6 @@ export default async function CliPage() {
 	const media = await buildCliMedia();
 	return (
 		<CliLayout>
-			<title>{TITLE}</title>
-			<meta name="description" content={DESCRIPTION} />
-			<meta property="og:title" content={TITLE} />
-			<meta property="og:description" content={DESCRIPTION} />
-			<meta
-				property="og:image:alt"
-				content="Senly CLI for setup, migrations, and local test payments"
-			/>
-			<meta name="twitter:title" content={TITLE} />
-			<meta name="twitter:description" content={DESCRIPTION} />
-			<meta
-				name="twitter:image:alt"
-				content="Senly CLI for setup, migrations, and local test payments"
-			/>
 			<CliHero media={media.hero} />
 			<div className="mx-auto grid w-full max-w-7xl border-t border-fd-border sm:grid-cols-2 xl:grid-cols-4">
 				{[
@@ -114,6 +100,8 @@ export default async function CliPage() {
 export const getConfig = async () => ({
 	render: "static" as const,
 	takumiOptions: {
+		title: TITLE,
+		description: DESCRIPTION,
 		node: (
 			<OgImage
 				variant="terminal"

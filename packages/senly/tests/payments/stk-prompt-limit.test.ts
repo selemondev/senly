@@ -5,12 +5,12 @@ import type { PublicLogger } from "@senly/logger";
 import { describe, expect, test } from "vitest";
 
 import {
-	consumeStkPromptAllowance,
+	consumePhonePromptAllowance,
 	PAYMENT_PROMPT_LIMIT_EXCEEDED,
-	resolveStkPromptLimits,
-	STK_PROMPT_LIMIT_CEILINGS,
-	STK_PROMPT_LIMITS,
-} from "@/core/payments/stk-prompt-limit";
+	resolvePromptLimits,
+	PROMPT_LIMIT_CEILINGS,
+	PROMPT_LIMITS,
+} from "@/core/payments/phone-prompt-limit";
 import { deriveInstanceKey } from "@/core/security/instance-key";
 import type { SenlyOptions } from "@/core/types/init";
 import type { RedisClient } from "@/core/types/redis";
@@ -57,7 +57,7 @@ const consume = async (
 	testClockId: string | null = null,
 ) => {
 	try {
-		await consumeStkPromptAllowance(context, {
+		await consumePhonePromptAllowance(context, {
 			paymentLinkId,
 			phoneNumber,
 			testClockId,
@@ -69,7 +69,7 @@ const consume = async (
 	}
 };
 
-describe("consumeStkPromptAllowance", () => {
+describe("consumePhonePromptAllowance", () => {
 	test("counts prompts per paying link, so an invoice and a checkout session keep separate budgets", async () => {
 		const redis = createMemoryRedis();
 		const context = contextWith(redis);
@@ -77,7 +77,7 @@ describe("consumeStkPromptAllowance", () => {
 
 		for (
 			let attempt = 0;
-			attempt < STK_PROMPT_LIMITS.perPaymentLink.maxPrompts;
+			attempt < PROMPT_LIMITS.perPaymentLink.maxPrompts;
 			attempt++
 		) {
 			expect(
@@ -168,11 +168,7 @@ describe("consumeStkPromptAllowance", () => {
 		const redis = createMemoryRedis();
 		const context = contextWith(redis);
 		const phone = "254733000001";
-		for (
-			let index = 0;
-			index < STK_PROMPT_LIMITS.perPhone.maxPrompts;
-			index++
-		) {
+		for (let index = 0; index < PROMPT_LIMITS.perPhone.maxPrompts; index++) {
 			expect(
 				await consume(
 					context,
@@ -202,7 +198,7 @@ describe("consumeStkPromptAllowance", () => {
 
 		for (
 			let attempt = 0;
-			attempt <= STK_PROMPT_LIMITS.perPaymentLink.maxPrompts;
+			attempt <= PROMPT_LIMITS.perPaymentLink.maxPrompts;
 			attempt++
 		) {
 			expect(
@@ -266,7 +262,7 @@ describe("configured prompt limits", () => {
 	});
 
 	test("keeps 5, 3 and one hour when nothing is configured", () => {
-		expect(resolveStkPromptLimits(undefined)).toEqual({
+		expect(resolvePromptLimits(undefined)).toEqual({
 			perPaymentLink: { maxPrompts: 5, windowSeconds: 3600 },
 			perPhone: { maxPrompts: 3, windowSeconds: 3600 },
 		});
@@ -274,10 +270,10 @@ describe("configured prompt limits", () => {
 
 	test("accepts values exactly at the ceiling", () => {
 		expect(
-			resolveStkPromptLimits({
-				perPaymentLink: STK_PROMPT_LIMIT_CEILINGS.perPaymentLink,
-				perPhone: STK_PROMPT_LIMIT_CEILINGS.perPhone,
-				windowMinutes: STK_PROMPT_LIMIT_CEILINGS.maxWindowMinutes,
+			resolvePromptLimits({
+				perPaymentLink: PROMPT_LIMIT_CEILINGS.perPaymentLink,
+				perPhone: PROMPT_LIMIT_CEILINGS.perPhone,
+				windowMinutes: PROMPT_LIMIT_CEILINGS.maxWindowMinutes,
 			}),
 		).toEqual({
 			perPaymentLink: { maxPrompts: 20, windowSeconds: 86_400 },
@@ -293,7 +289,7 @@ describe("configured prompt limits", () => {
 		[{ windowMinutes: 9 }, "promptLimits.windowMinutes is 9"],
 		[{ windowMinutes: 1441 }, "promptLimits.windowMinutes is 1441"],
 	])("refuses %j at startup", (promptLimits, message) => {
-		expect(() => resolveStkPromptLimits(promptLimits)).toThrow(SenlyError);
-		expect(() => resolveStkPromptLimits(promptLimits)).toThrow(message);
+		expect(() => resolvePromptLimits(promptLimits)).toThrow(SenlyError);
+		expect(() => resolvePromptLimits(promptLimits)).toThrow(message);
 	});
 });

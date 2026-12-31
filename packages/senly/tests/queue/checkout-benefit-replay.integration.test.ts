@@ -21,7 +21,6 @@ import {
 import { readCheckoutEntitledBenefits } from "@/core/checkout/entitled-benefits";
 import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type {
 	InternalAdapter,
@@ -33,6 +32,7 @@ import type {
 	PaymentCallbackJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -41,6 +41,9 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+
+const { settleConfiguredPrompt, settlementRegistry } =
+	await createSettlementFixture();
 
 const skip = integrationUnavailableReason();
 
@@ -79,7 +82,7 @@ describe.skipIf(skip !== null)(
 			});
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			kit = await createTestDatabase(undefined, () => settlementRegistry);
 			redis = await createTestRedis();
 			queues = createQueues({
 				connection: redis.connection,
@@ -151,7 +154,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: stripPrefix(customer.id),
-				provider: "DARAJA",
+				provider: "daraja",
 				metadata: { checkout_session_id: session.id },
 			});
 			await kit.internalAdapter.updateCheckoutSession(stripPrefix(session.id), {
@@ -173,7 +176,7 @@ describe.skipIf(skip !== null)(
 			intentId: string,
 			eventId = `EVT_${intentId}`,
 		): PaymentCallbackJobData => ({
-			provider: "DARAJA",
+			provider: "daraja",
 			provider_account_id: "600000",
 			payment_intent_id: intentId,
 			provider_transaction_id: `ws_CO_${intentId}`,
@@ -187,14 +190,7 @@ describe.skipIf(skip !== null)(
 		const callback = (
 			data: PaymentCallbackJobData,
 			internalAdapter: InternalAdapter = kit.internalAdapter,
-		) =>
-			handlePaymentCallbackDurable(
-				data,
-				contextWith(internalAdapter),
-				internalAdapter,
-				kit.adapter,
-				DEFAULT_VERSION,
-			);
+		) => settleConfiguredPrompt(contextWith(internalAdapter), data);
 
 		const grantsFor = (intentId: string) =>
 			kit.internalAdapter.findBenefitGrantsByPaymentIntent(intentId);

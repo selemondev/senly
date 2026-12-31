@@ -25,7 +25,6 @@ import type {
 import { createWorkers } from "@/core/queue/workers/worker.config";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import { createTestDarajaAdapter } from "@/test-support/daraja";
 import { KES_MPESA } from "@/test-support/ledger-network";
 import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -65,7 +64,7 @@ describe.skipIf(skip !== null)(
 				prefix,
 				adapter: database.adapter,
 				internalAdapter: database.internalAdapter,
-				darajaAdapter: createTestDarajaAdapter({}),
+
 				breakers: partialFake<ProviderCircuitBreakers>({}),
 				queues,
 				apiVersion: DEFAULT_VERSION,

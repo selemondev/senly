@@ -6,8 +6,10 @@ import {
 	installPlaygroundFetch,
 	playgroundFetchOptions,
 } from "./lib/event-stream.ts";
+import { usesCloudflareAccess } from "./lib/pairing.ts";
 
-installPlaygroundFetch();
+const enabled = !usesCloudflareAccess();
+if (enabled) installPlaygroundFetch();
 
 export const OpenAPIPage = createOpenAPIPage({
 	storageKeyPrefix: "senly-reference-",
@@ -16,6 +18,7 @@ export const OpenAPIPage = createOpenAPIPage({
 	},
 	components: { CodeBlock: ReferenceCodeBlock },
 	playground: {
+		enabled,
 		fetchOptions: playgroundFetchOptions,
 		components: { ResultDisplay: PlaygroundResult },
 	},

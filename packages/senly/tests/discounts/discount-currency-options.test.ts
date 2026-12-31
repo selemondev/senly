@@ -44,6 +44,12 @@ const cappedPercentKes: DiscountWithAmounts = {
 };
 
 describe("discountAmountsIn", () => {
+	test("an unknown currency cannot qualify for a discount", () => {
+		expect(discountAmountsIn(save10, "ZZZ")).toBeNull();
+		expect(
+			discountAmountsIn({ ...fixedKes500, currency: "ZZZ" }, "ZZZ"),
+		).toBeNull();
+	});
 	test("a percent discount with no amounts applies in every currency", () => {
 		expect(discountHoldsAmount(save10)).toBe(false);
 		expect(discountAmountsIn(save10, "KES")).toEqual({

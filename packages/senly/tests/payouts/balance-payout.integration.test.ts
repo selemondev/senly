@@ -2,7 +2,6 @@ import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import { ApiError } from "@senly/errors";
-import type { PaymentError } from "@senly/errors/types";
 import { LedgerAccount, PayoutStatus } from "@senly/shared";
 import {
 	afterAll,
@@ -16,12 +15,10 @@ import {
 import { toCallError } from "@/core/api";
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { cancelPayout, createPayout } from "@/core/api/routes/payouts/index";
-import { creditBalance, debitBalance } from "@/core/customer-balance";
+import { creditBalance } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
-import { ProviderRegistry } from "@/core/payments/provider-registry";
-import { markPayoutInitiationFailed } from "@/core/payouts/initiation";
-import { handlePayoutResult } from "@/core/payouts/result";
+import { settleConfiguredPayout } from "@/core/payouts/result";
 import { handlePayoutSend } from "@/core/queue/workers/neutral-payouts";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
@@ -32,6 +29,7 @@ import {
 	API_VERSION,
 	createPayoutHarness,
 } from "@/test-support/payout-harness";
+import { bankErrors } from "@/test-support/payout-registry";
 import { integrationUnavailableReason } from "@/test-support/pg-harness";
 
 const skip = integrationUnavailableReason();
@@ -145,18 +143,34 @@ describe.skipIf(skip !== null)(
 			return (await response.json()) as PayoutBody;
 		};
 
-		const deliver = (
+		const deliver = async (
 			payout: { id: string; amount: number },
-			overrides: Parameters<PayoutHarness["resultJob"]>[1] = {},
-		) =>
-			handlePayoutResult(
-				h.resultJob(payout, overrides),
+			failed = false,
+		) => {
+			const row = await h.reload(payout.id);
+			const state = await h.kit.internalAdapter.findPayoutSendState(row.id);
+			if (!state?.configured) return;
+			await settleConfiguredPayout(
 				h.context,
-				h.kit.internalAdapter,
-				h.kit.adapter,
-				API_VERSION,
+				row,
+				state.configured,
+				"operating",
+				failed
+					? { type: "failed", error: bankErrors.refused() }
+					: {
+							type: "succeeded",
+							money: { amount: payout.amount, currency: "KES" },
+							providerReference: "AG_seeded",
+							receipt: "receipt",
+							occurredAt: new Date(),
+						},
+				{
+					eventId: "result-" + payout.id,
+					payloadHash: "hash-" + payout.id,
+					evidence: null,
+				},
 			);
-
+		};
 		const balanceOf = async (customerId: string) =>
 			Number(
 				(
@@ -178,7 +192,7 @@ describe.skipIf(skip !== null)(
 
 		const process = async (payoutId: string) => {
 			await h.kit.pool.query(
-				"update payouts set status = 'PROCESSING', conversation_id = 'AG_seeded' where id = $1",
+				"update payouts set status = 'PROCESSING', send_status='answered', conversation_id = 'AG_seeded' where id = $1",
 				[stripPrefix(payoutId)],
 			);
 		};
@@ -300,14 +314,14 @@ describe.skipIf(skip !== null)(
 		});
 
 		describe("a failed payout", () => {
-			test("returns the amount when M-PESA reports a failure", async () => {
+			test("returns the amount when the provider reports a failure", async () => {
 				const customer = await fundedCustomer();
 				const { body } = await create(customer.id);
 				await process(body.id);
 				expect(await balanceOf(customer.id)).toBe(FUNDED - PAYOUT);
 				expect(await invariants()).toEqual([]);
 
-				await deliver(body, { result_code: 2001 });
+				await deliver(body, true);
 
 				expect((await h.reload(body.id)).status).toBe(PayoutStatus.FAILED);
 				expect(await balanceOf(customer.id)).toBe(FUNDED);
@@ -318,50 +332,12 @@ describe.skipIf(skip !== null)(
 				expect(await invariants()).toEqual([]);
 			});
 
-			test("returns the amount when M-PESA refuses the request", async () => {
-				const customer = await fundedCustomer();
-				const { body } = await create(customer.id);
-				await process(body.id);
-				await h.kit.pool.query(
-					"update payouts set conversation_id = null where id = $1",
-					[stripPrefix(body.id)],
-				);
-
-				await markPayoutInitiationFailed(
-					h.context,
-					h.kit.internalAdapter,
-					h.kit.adapter,
-					API_VERSION,
-					await h.reload(body.id),
-					partialFake<PaymentError>({
-						type: "provider_error",
-						code: "payout_initiation_failed",
-						message: "refused",
-					}),
-					{ type: "FAIL_UNSENT" },
-				);
-
-				expect((await h.reload(body.id)).status).toBe(PayoutStatus.FAILED);
-				expect(await balanceOf(customer.id)).toBe(FUNDED);
-				expect(await invariants()).toEqual([]);
-			});
-
 			test("returns the amount once when the failure is delivered twice", async () => {
 				const customer = await fundedCustomer();
 				const { body } = await create(customer.id);
 				await process(body.id);
-				const job = h.resultJob(body, { result_code: 2001 });
-
-				for (const _ of [1, 2]) {
-					await handlePayoutResult(
-						job,
-						h.context,
-						h.kit.internalAdapter,
-						h.kit.adapter,
-						API_VERSION,
-					);
-				}
-
+				await deliver(body, true);
+				await deliver(body, true);
 				expect(await balanceOf(customer.id)).toBe(FUNDED);
 				expect(await movements(body.id)).toHaveLength(2);
 			});
@@ -369,21 +345,16 @@ describe.skipIf(skip !== null)(
 			test("returns the reserved balance and emits payout.failed when neutral handlePayoutSend is refused", async () => {
 				const customer = await fundedCustomer();
 				const { body } = await create(customer.id);
-				await process(body.id);
-				expect(await balanceOf(customer.id)).toBe(FUNDED - PAYOUT);
 
-				h.client.b2cPayment.mockRejectedValueOnce(
-					new ApiError("Invalid amount", "invalid_amount", 400, {
-						provider_code: "400.002.02",
-					}),
+				await h.kit.pool.query(
+					"update payouts set status='PROCESSING' where id=$1",
+					[stripPrefix(body.id)],
 				);
+				h.send.mockResolvedValueOnce({ type: "refused", providerCode: "46" });
 				const outcome = await handlePayoutSend(
 					{ payout_id: body.id },
 					{
-						context: {
-							...h.context,
-							paymentRegistry: new ProviderRegistry().register(h.darajaAdapter),
-						},
+						context: h.context,
 						adapter: h.kit.adapter,
 						internalAdapter: h.kit.internalAdapter,
 						apiVersion: DEFAULT_VERSION,
@@ -432,76 +403,6 @@ describe.skipIf(skip !== null)(
 						source_type: "payout",
 					},
 				]);
-				expect(await invariants()).toEqual([]);
-			});
-		});
-
-		describe("a late success after the amount returned", () => {
-			const failedThenPaid = async (spend = 0) => {
-				const customer = await fundedCustomer(PAYOUT);
-				const { body } = await create(customer.id);
-				await process(body.id);
-				await deliver(body, { result_code: 2001 });
-				if (spend > 0) {
-					await debitBalance(
-						h.kit.internalAdapter,
-						h.kit.adapter,
-						{
-							currency: "KES",
-							customerId: customer.id,
-							type: "ADJUSTMENT",
-							amount: spend,
-						},
-						{ apiVersion: API_VERSION },
-					);
-				}
-				await deliver(body);
-				return { customer, payout: body };
-			};
-
-			test("takes the amount back from the balance and settles the payout", async () => {
-				const { customer, payout } = await failedThenPaid();
-
-				expect((await h.reload(payout.id)).status).toBe(PayoutStatus.SUCCEEDED);
-				expect(await balanceOf(customer.id)).toBe(0);
-				expect(await movements(payout.id)).toEqual([
-					{ type: "PAYOUT", amount: -PAYOUT },
-					{ type: "PAYOUT_RETURNED", amount: PAYOUT },
-					{ type: "PAYOUT_RECLAIMED", amount: -PAYOUT },
-				]);
-				expect(await invariants()).toEqual([]);
-			});
-
-			test("takes back only what is left and books the rest against PAYOUTS_PAYABLE", async () => {
-				const { customer, payout } = await failedThenPaid(60_000);
-
-				expect(await balanceOf(customer.id)).toBe(0);
-				expect(await movements(payout.id)).toEqual([
-					{ type: "PAYOUT", amount: -PAYOUT },
-					{ type: "PAYOUT_RETURNED", amount: PAYOUT },
-					{ type: "PAYOUT_RECLAIMED", amount: -40_000 },
-				]);
-				const debits = (await h.ledgerRows(payout.id)).filter(
-					(row) => row.source_type === "payout" && row.direction === "DEBIT",
-				);
-				expect(debits).toEqual([
-					{
-						account: LedgerAccount.CUSTOMER_BALANCE,
-						direction: "DEBIT",
-						amount: 40_000,
-						source_type: "payout",
-					},
-					{
-						account: LedgerAccount.PAYOUTS_PAYABLE,
-						direction: "DEBIT",
-						amount: 60_000,
-						source_type: "payout",
-					},
-				]);
-				expect((await h.reload(payout.id)).provider_metadata).toMatchObject({
-					balance_reclaimed: 40_000,
-					balance_reclaim_shortfall: 60_000,
-				});
 				expect(await invariants()).toEqual([]);
 			});
 		});

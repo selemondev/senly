@@ -2,6 +2,8 @@ import { setDefaultTimeout } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
+import { evm, toEip55Address } from "@senly/provider/evm";
+import { createEvmTwin, findEvmNetworkById } from "@senly/provider/stablecoins";
 import {
 	BenefitGrantStatus,
 	BenefitType,
@@ -45,11 +47,7 @@ import { paymentErrorForOwner } from "@/core/payments/provider-errors";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { recordRefundTransferOutcome } from "@/core/payments/recorded-refund";
 import { resolvePaymentReceipt } from "@/core/payments/resolve-payment-receipt";
-import {
-	createEvmTwin,
-	findEvmNetworkById,
-} from "@/core/providers/stablecoins";
-import { toEip55Address } from "@/core/providers/stablecoins/evm/address";
+import { captureProviders } from "@/core/providers/configured";
 import type { RefundCreateRequest, RefundProcessRequest } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
@@ -65,6 +63,7 @@ import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+import { installCatalog } from "@/test-support/provider-scope";
 
 const skip = integrationUnavailableReason();
 const VERSION = "2026-11-26";
@@ -128,8 +127,12 @@ describe.skipIf(skip !== null)(
 		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
+		let restoreCatalog: (() => void) | undefined;
 
 		beforeAll(async () => {
+			restoreCatalog = installCatalog(
+				captureProviders({ providers: { evm: evm() }, mode: "test" }),
+			);
 			kit = await createTestDatabase();
 			context = partialFake<PaymentContext>({
 				options: partialFake<PaymentContext["options"]>({ version: VERSION }),
@@ -159,6 +162,7 @@ describe.skipIf(skip !== null)(
 		}, 120_000);
 
 		afterAll(async () => {
+			restoreCatalog?.();
 			await kit?.teardown();
 		});
 
@@ -986,6 +990,7 @@ describe.skipIf(skip !== null)(
 			const stale = await kit.internalAdapter.findStaleProcessingRefunds(
 				new Date(),
 				50,
+				["EVM"],
 			);
 
 			expect(stale.map((row) => row.id)).not.toContain(first.refundId);

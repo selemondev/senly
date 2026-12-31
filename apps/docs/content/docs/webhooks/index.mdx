@@ -90,7 +90,7 @@ Imported `whsec_` keys must be unique across endpoints. Creation and rotation re
 | ---------------- | --------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `url`            | `string`                    | Required (max 600 chars)        | Public `https://` receiver URL with no embedded credentials. Senly refuses localhost, `.local` hosts, private IP addresses, and duplicate URLs.                                                                                                                                                                   |
 | `enabled_events` | `string[]`                  | Required (min 1 item)           | Exact [event types](/docs/concepts/events#event-types) to subscribe to. Wildcards such as `invoice.*` fail with `400` `INVALID_EVENT_TYPE`.                                                                                                                                                                       |
-| `api_version`    | `string`                    | Required                        | Shipped API version such as `"2026-11-26"`. Invalid values fail with `400` `INVALID_API_VERSION`. Senly stores this value in `endpoint.api_version`. Deliveries carry the event's own `api_version` in the JSON body and `senly-version` header. Changing `endpoint.api_version` does not reshape emitted events. |
+| `api_version`    | `string`                    | Required                        | Shipped API version such as `"2026-12-27"`. Invalid values fail with `400` `INVALID_API_VERSION`. Senly stores this value in `endpoint.api_version`. Deliveries carry the event's own `api_version` in the JSON body and `senly-version` header. Changing `endpoint.api_version` does not reshape emitted events. |
 | `event_shape`    | `"snapshot" \| "thin"`      | Optional (default `"snapshot"`) | Payload shape for deliveries. `"snapshot"` sends the full `data` object and caps `lines`, `items`, and `line_items` at 10 entries with a `has_more_<name>` boolean flag. `"thin"` omits `data` when `object_type` and `object_id` exist so the receiver fetches the latest resource from the HTTP API.            |
 | `secret`         | `string`                    | Optional on create              | Signing secret for the endpoint. Omit `secret` or pass `"generate"` to create a 32-byte `whsec_` secret. Pass a `whsec_` value of 24 to 64 base64 bytes to import a secret that differs from `SENLY_SECRET`. Senly returns it on creation and through `billing.webhooks.retrieveSecret({ id })`.                  |
 | `description`    | `string \| null`            | Optional                        | Human-readable label for the endpoint.                                                                                                                                                                                                                                                                            |
@@ -139,7 +139,7 @@ Every webhook body uses an 11-field JSON event envelope. Complete payload schema
 | `id`          | `string`                      | Prefixed event ID (`evt_...`), constant across all deliveries and retries of the event.                                                                                                     |
 | `object`      | `"event"`                     | Object discriminator.                                                                                                                                                                       |
 | `type`        | `string`                      | Event name such as `invoice.paid` or `customer.created`.                                                                                                                                    |
-| `api_version` | `string`                      | API version that produced the event, such as `"2026-11-26"`.                                                                                                                                |
+| `api_version` | `string`                      | API version that produced the event, such as `"2026-12-27"`.                                                                                                                                |
 | `created_at`  | `integer`                     | Unix timestamp in seconds when the event was created.                                                                                                                                       |
 | `timestamp`   | `string` (ISO-8601 date-time) | UTC timestamp string of the event.                                                                                                                                                          |
 | `sequence`    | `integer \| null`             | Monotonic per-object counter for ordering out-of-order deliveries (`null` when no object applies).                                                                                          |
@@ -164,9 +164,9 @@ Endpoints with `event_shape: "snapshot"` receive the full `data` object in every
 	"id": "evt_01923f3a-7c2e-7000-8000-000000000001",
 	"object": "event",
 	"type": "customer.created",
-	"api_version": "2026-11-26",
+	"api_version": "2026-12-27",
 	"created_at": 1795600000,
-	"timestamp": "2026-11-26T09:00:00Z",
+	"timestamp": "2026-12-27T09:00:00Z",
 	"sequence": 1,
 	"object_type": "customer",
 	"object_id": "cus_01923f3a-7c2e-7000-8000-000000000001",
@@ -195,9 +195,9 @@ Endpoints with `event_shape: "snapshot"` receive the full `data` object in every
 	"id": "evt_01923f3a-7c2e-7000-8000-000000000001",
 	"object": "event",
 	"type": "customer.created",
-	"api_version": "2026-11-26",
+	"api_version": "2026-12-27",
 	"created_at": 1795600000,
-	"timestamp": "2026-11-26T09:00:00Z",
+	"timestamp": "2026-12-27T09:00:00Z",
 	"sequence": 1,
 	"object_type": "customer",
 	"object_id": "cus_01923f3a-7c2e-7000-8000-000000000001",

@@ -70,7 +70,15 @@ export type InternalAdapterOptions = {
 	> | null;
 	vatBasis?: VatBasis;
 	paymentErrorRegistry?: () => PaymentErrorRegistry;
-	paymentRegistry?: () => Pick<ProviderRegistry, "timing" | "router">;
+	paymentRegistry?: () => Pick<
+		ProviderRegistry,
+		"timing" | "router" | "configured" | "catalog"
+	>;
+	prepareRefund?: (input: {
+		intentId: string;
+		provider: string;
+		amount: number;
+	}) => Promise<{ reference: string; configured_refund: string } | undefined>;
 	onInternalEventCreated?: (event: EventResponse) => Promise<void>;
 };
 
@@ -114,7 +122,7 @@ export const createBaseHelpers = (
 		removeMany,
 		findOne,
 		increment,
-	} = getAdapterOperations(adapter);
+	} = getAdapterOperations(adapter, options.paymentRegistry);
 
 	const cursorPage = createCursorPager({ findMany, findOne });
 
@@ -126,7 +134,7 @@ export const createBaseHelpers = (
 
 	const keysetPage = createKeysetPager({ findMany, findOne });
 
-	const rollupOps = { create, findMany, update, removeMany };
+	const rollupOps = { create, findAll, findMany, update, removeMany };
 
 	const billingThresholds = createBillingThresholds({ findMany, findOne });
 

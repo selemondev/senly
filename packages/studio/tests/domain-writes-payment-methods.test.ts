@@ -1,4 +1,6 @@
 import { createSenly } from "@senly/core";
+import { definePaymentProvider } from "@senly/provider";
+import { createProviderSandbox } from "@senly/provider/testing";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -31,7 +33,7 @@ import type { DomainContext } from "../src/lanes/domain/read";
 import {
 	ATTACH_BEFORE_DEFAULT,
 	attachPaymentMethod,
-	createPaymentMethod,
+	createPaymentMethod as savePaymentMethod,
 	deletePaymentMethod,
 	detachPaymentMethod,
 	makeDefaultPaymentMethod,
@@ -43,6 +45,10 @@ import type {
 	PaymentMethodDetailOf,
 } from "../src/lanes/domain/write";
 import { rejection } from "./support/rejection";
+
+const createPaymentMethod = savePaymentMethod.bind(null, async () => [
+	{ provider: "north", slug: "mpesa" },
+]);
 
 const PM_ID = "pm_0199a0a0-0000-7000-8000-000000000040";
 const CUSTOMER_ID = "cus_0199a0a0-0000-7000-8000-000000000041";
@@ -224,12 +230,103 @@ describe("payment method writes without an instance", () => {
 		});
 	});
 
+	it("saves a phone with a single matching registered prompt and refuses ambiguous routes", async () => {
+		const { api, detailOf, calls } = paymentMethodApi(async () => ({
+			id: PM_ID,
+			object: "payment_method",
+		}));
+		const input = {
+			customer_id: CUSTOMER_ID,
+			phone_number: "+14155552671",
+			type: "mobile_money",
+			network: "debit",
+		};
+		const main = { provider: "north-1", slug: "debit" };
+		const second = { provider: "north-2", slug: "debit" };
+		const error = await rejection(() =>
+			savePaymentMethod(async () => [main, second], api, input, detailOf),
+		);
+		expect(error.code).toBe("invalid_input");
+		expect(calls).toEqual([]);
+		await savePaymentMethod(async () => [main], api, input, detailOf);
+		expect(calls[0]?.context?.body).toMatchObject({
+			provider: "north-1",
+			phone_number: "+14155552671",
+			metadata: { network: "debit" },
+		});
+	});
+
+	it("checks the provider and network together before saving a phone number", async () => {
+		const { api, detailOf, calls } = paymentMethodApi(async () => ({
+			id: PM_ID,
+			object: "payment_method",
+		}));
+		const input = {
+			customer_id: CUSTOMER_ID,
+			phone_number: "+254712345678",
+			type: "mobile_money",
+			network: "mpesa",
+			provider: "shop",
+		};
+		const networks = [{ provider: "shop", slug: "mpesa" }];
+		for (const invalid of [
+			{ ...input, provider: "other" },
+			{ ...input, network: "card" },
+		]) {
+			const error = await rejection(() =>
+				savePaymentMethod(async () => networks, api, invalid, detailOf),
+			);
+			expect(error.code).toBe("invalid_input");
+		}
+		expect(calls).toEqual([]);
+		await savePaymentMethod(async () => networks, api, input, detailOf);
+		expect(calls[0]?.context?.body).toMatchObject({
+			provider: "shop",
+			metadata: { network: "mpesa" },
+		});
+	});
+
+	it("keeps the selected network out of editable metadata", async () => {
+		const { api, detailOf, calls } = paymentMethodApi(
+			async () => ({ id: PM_ID, object: "payment_method" }),
+			async () => ({
+				...detail,
+				paymentMethod: {
+					...detail.paymentMethod,
+					network: "mpesa",
+					metadata: { network: "mpesa" },
+				},
+			}),
+		);
+		const metadata = { network: "card" };
+		for (const write of [
+			() =>
+				createPaymentMethod(
+					api,
+					{ customer_id: CUSTOMER_ID, phone_number: "+254712345678", metadata },
+					detailOf,
+				),
+			() => updatePaymentMethod(api, PM_ID, { metadata }, detailOf),
+		])
+			expect((await rejection(write)).code).toBe("invalid_input");
+		expect(calls).toEqual([]);
+		await updatePaymentMethod(
+			api,
+			PM_ID,
+			{ metadata: { label: "Personal" } },
+			detailOf,
+		);
+		expect(
+			calls.find((call) => call.op === "paymentMethods.update")?.context?.body,
+		).toMatchObject({ metadata: { label: "Personal", network: "mpesa" } });
+	});
+
 	it("rejects invalid mobile money numbers before calling the SDK", async () => {
 		const { api, detailOf, calls } = paymentMethodApi(refuse);
 		for (const phone_number of [
-			"+14155552671",
+			"+0123456789",
 			"+7",
-			"+254212345678",
+			"+2542123456781234",
 			undefined,
 		]) {
 			const input = {
@@ -287,7 +384,7 @@ describe("payment method writes without an instance", () => {
 			["paymentMethods.detach", { params: { id: PM_ID } }],
 			["paymentMethods.delete", { params: { id: PM_ID } }],
 		]);
-		expect(calls.filter((call) => call.op === "detail")).toHaveLength(3);
+		expect(calls.filter((call) => call.op === "detail")).toHaveLength(4);
 	});
 
 	it("refuses a malformed id or payload before any callable", async () => {
@@ -499,6 +596,12 @@ describe("payment method writes without an instance", () => {
 			async () => sdkMethod,
 			unreadable,
 		);
+		let loaded = false;
+		const readBeforeUpdate: PaymentMethodDetailOf = async (id) => {
+			if (loaded) return unreadable(id);
+			loaded = true;
+			return detail;
+		};
 		const fromAnswer: PaymentMethodDetail = {
 			paymentMethod: {
 				id: PM_ID,
@@ -538,7 +641,7 @@ describe("payment method writes without an instance", () => {
 							api,
 							PM_ID,
 							{ metadata: { label: "Work" } },
-							detailOf,
+							readBeforeUpdate,
 						),
 				],
 				[
@@ -762,7 +865,48 @@ describe.skipIf(writeSkip !== null)(
 
 			// SAFETY: integration harness passes a real pg Pool and ioredis client into createSenly and narrows the returned handle to the fields read by this test.
 			senly = createSenly({
-				version: "2026-11-26",
+				version: "2026-12-27",
+				providers: {
+					north: definePaymentProvider({
+						id: "ring",
+						name: "Ring Pay",
+						version: 1,
+						methods: {
+							prompt: {
+								network: "mobile",
+								type: "mobile_money",
+								flow: "PUSH_PROMPT",
+								name: "Ring",
+								currencies: ["KES"],
+							},
+						},
+						callbacks: {
+							event: { type: "event", method: "POST", path: "/event" },
+						},
+						create() {
+							const account = "shop";
+							const sandbox = createProviderSandbox({
+								account,
+								nextAction: {
+									type: "approve_on_phone",
+									expiresAt: new Date(Date.now() + 60_000),
+								},
+							});
+							return {
+								account,
+								collect: sandbox.collect,
+								callbacks: {
+									event: {
+										verify: () => false,
+										handle: () => {
+											throw new Error("Unexpected provider callback");
+										},
+									},
+								},
+							};
+						},
+					})(),
+				},
 				appName: "studio-payment-method-writes-test",
 				baseURL: "http://127.0.0.1:4983",
 				database: kit.pool,
@@ -812,7 +956,7 @@ describe.skipIf(writeSkip !== null)(
 			expect(created.paymentMethod).toMatchObject({
 				id: expect.stringMatching(/^pm_[0-9a-f-]{36}$/i),
 				state: "default",
-				provider: "DARAJA",
+				provider: "north",
 				phoneNumber: "+254712345678",
 				customerId: ada,
 				customerName: "Ada Lovelace",

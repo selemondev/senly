@@ -9,6 +9,7 @@ import {
 	createHttpCheckoutTransport,
 	isAbortError,
 	type MobileMoneyAttemptView,
+	type HostedAttemptView,
 	type StablecoinAttemptView,
 } from "./checkout-client";
 
@@ -18,6 +19,7 @@ export type CheckoutClientSnapshot = {
 	options: {
 		status: CheckoutOptionsStatus;
 		reason?: "complete";
+		pending?: { label: string };
 		value: readonly CheckoutPaymentOption[];
 	};
 	currency: string | null;
@@ -51,8 +53,16 @@ export type CreateCheckoutClientInput = (
 			kind?: undefined;
 	  }
 ) & {
+	popups?: readonly {
+		id: string;
+		open(
+			action: { type: "popup"; accessCode: string },
+			signal: AbortSignal,
+		): Promise<void>;
+	}[];
 	/** Payment options the server already returned for this session; Checkout renders them at once and skips the first fetch. */
 	initialPaymentOptions?: {
+		pending?: { label: string };
 		currency: string;
 		options: readonly CheckoutPaymentOption[];
 		totals?: CheckoutSessionTotals;
@@ -68,6 +78,7 @@ function pageHidden(): boolean {
 }
 
 type AttemptField =
+	| HostedAttemptView[keyof HostedAttemptView]
 	| StablecoinAttemptView[keyof StablecoinAttemptView]
 	| MobileMoneyAttemptView[keyof MobileMoneyAttemptView];
 
@@ -110,7 +121,13 @@ export function createCheckoutClient(
 	const controllers = new Set<AbortController>();
 	let snapshot: CheckoutClientSnapshot = initialPaymentOptions
 		? {
-				options: { status: "ready", value: initialPaymentOptions.options },
+				options: {
+					status: "ready",
+					value: initialPaymentOptions.options,
+					...(initialPaymentOptions.pending && {
+						pending: initialPaymentOptions.pending,
+					}),
+				},
 				currency: initialPaymentOptions.currency,
 				totals: initialPaymentOptions.totals ?? null,
 				attempt: null,
@@ -165,7 +182,24 @@ export function createCheckoutClient(
 				baseTransport.switchCurrency(currency, owned),
 			),
 		pay: (payInput, signal) =>
-			runOwned(signal, (owned) => baseTransport.pay(payInput, owned)),
+			runOwned(signal, async (owned) => {
+				const result = await baseTransport.pay(payInput, owned);
+				owned.throwIfAborted();
+				const action = result.nextAction;
+				if (action.type === "popup") {
+					const popup = input.popups?.find(
+						(client) => client.id === action.provider,
+					);
+					if (!popup)
+						throw new Error("Missing checkout client for " + action.provider);
+					await popup.open(
+						{ type: "popup", accessCode: action.accessCode },
+						owned,
+					);
+					return { nextAction: { type: "processing" as const } };
+				}
+				return result;
+			}),
 		attempt: (signal) =>
 			runOwned(signal, (owned) => baseTransport.attempt(owned)),
 		reportTransaction: (reportInput, signal) =>
@@ -245,12 +279,20 @@ export function createCheckoutClient(
 				if (destroyed) return;
 				if (initialEpoch !== currencyEpoch) {
 					update({
-						options: { status: "ready", value: result.options },
+						options: {
+							status: "ready",
+							value: result.options,
+							...(result.pending && { pending: result.pending }),
+						},
 					});
 					return;
 				}
 				update({
-					options: { status: "ready", value: result.options },
+					options: {
+						status: "ready",
+						value: result.options,
+						...(result.pending && { pending: result.pending }),
+					},
 					currency: result.currency,
 					totals: result.totals ?? null,
 				});

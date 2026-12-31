@@ -3,7 +3,7 @@ import { X509Certificate } from "node:crypto";
 import {
 	PRODUCTION_CERTIFICATE,
 	SANDBOX_CERTIFICATE,
-} from "../src/providers/daraja/certificates";
+} from "@senly/provider/daraja/credentials";
 
 const BASE_URL = "https://developer.safaricom.co.ke/certificates";
 

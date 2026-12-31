@@ -1,6 +1,11 @@
-import { type Currency, DEFAULT_CURRENCY } from "@senly/shared";
 import { getEnvVar } from "@senly/std-env";
 import * as z from "zod";
+
+import {
+	type PublishedCurrency as Currency,
+	PUBLISHED_CURRENCY,
+	publishedCurrencySchema,
+} from "@/core/schemas/versions/2026-12-27/api/published-currency";
 
 export const TELEGRAM_ERROR_CODES = [
 	"TELEGRAM_WEBHOOK_UNAUTHORIZED",
@@ -299,7 +304,7 @@ const telegramOptionsSchema = z.object({
 	checkout: z
 		.object({
 			enabled: z.boolean().optional(),
-			defaultCurrency: z.custom<Currency>().optional(),
+			defaultCurrency: publishedCurrencySchema.optional(),
 		})
 		.optional(),
 });
@@ -319,7 +324,7 @@ export const resolveTelegramOptions = (
 			: null,
 		checkout: {
 			enabled: parsed.checkout?.enabled ?? true,
-			defaultCurrency: parsed.checkout?.defaultCurrency ?? DEFAULT_CURRENCY,
+			defaultCurrency: parsed.checkout?.defaultCurrency ?? PUBLISHED_CURRENCY,
 		},
 	};
 };

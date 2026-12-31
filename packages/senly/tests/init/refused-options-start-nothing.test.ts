@@ -2,6 +2,7 @@ import {
 	InvalidInstanceSecretError,
 	SenlyEnvEncryptedError,
 } from "@senly/errors";
+import { daraja } from "@senly/provider/daraja";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { initSenly } from "@/core/init/base";
@@ -21,13 +22,19 @@ const settle = async () => {
 	}
 };
 
-const createSenlyWith = (options: Fake<SenlyOptions>) => {
+const createSenlyWith = (
+	options: Fake<SenlyOptions>,
+	providers?: SenlyOptions["providers"],
+) => {
 	const initFn = vi.fn(
 		() => new Promise<PaymentContext<SenlyOptions>>(() => {}),
 	);
 	const start = () =>
 		initSenly(
-			partialFake<SenlyOptions>({ version: "2026-11-26", ...options }),
+			{
+				...partialFake<SenlyOptions>({ version: "2026-11-26", ...options }),
+				providers,
+			},
 			initFn,
 		);
 	return { initFn, start };
@@ -116,11 +123,14 @@ describe("createSenly refused at startup", () => {
 			}
 			const ciphertext = "encrypted:BFk2xQd9TQ1u3c2b7Qm0oZy8fGx4wHnR";
 			vi.stubEnv(variable, ciphertext);
-			const { initFn, start } = createSenlyWith({
-				database: {},
-				redis: {},
-				baseURL: "http://localhost:3000",
-			});
+			const { initFn, start } = createSenlyWith(
+				{
+					database: {},
+					redis: {},
+					baseURL: "http://localhost:3000",
+				},
+				{ mobile: daraja() },
+			);
 
 			let refusal: unknown;
 			try {
@@ -137,6 +147,18 @@ describe("createSenly refused at startup", () => {
 		},
 	);
 
+	test("an unregistered provider's secret is never read", async () => {
+		vi.stubEnv("SENLY_SECRET", VALID_SECRET);
+		vi.stubEnv("DARAJA_CONSUMER_SECRET", "encrypted:unused");
+		const { initFn, start } = createSenlyWith({
+			database: {},
+			redis: {},
+			baseURL: "http://localhost:3000",
+		});
+		expect(start).not.toThrow();
+		await settle();
+		expect(initFn).toHaveBeenCalledTimes(1);
+	});
 	describe("in production", () => {
 		beforeEach(() => {
 			vi.stubEnv("NODE_ENV", "production");

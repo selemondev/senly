@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
 	BenefitFulfillmentStatus,
-	Currency,
+	CURRENCIES_2026_11_26,
 	PaymentIntentStatus,
 	Product,
 	WebHookStatus,
@@ -13,7 +13,7 @@ import {
 describe("serialized domain values", () => {
 	it("preserves product and currency wire values", () => {
 		expect(Object.values(Product)).toEqual(["good", "service"]);
-		expect(Object.values(Currency)).toEqual(["KES", "USD"]);
+		expect(CURRENCIES_2026_11_26).toEqual(["KES", "USD"]);
 	});
 
 	it("preserves webhook status, trigger, and event-shape values", () => {

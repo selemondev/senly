@@ -28,7 +28,14 @@ function matches(
 		previous.customer?.lastName !== customer?.lastName
 	)
 		return false;
-	if ("id" in selection) return "id" in prior && prior.id === selection.id;
+	if ("type" in selection && selection.type === "free")
+		return "type" in prior && prior.type === "free";
+	if ("id" in selection)
+		return (
+			"id" in prior &&
+			"type" in prior === "type" in selection &&
+			prior.id === selection.id
+		);
 	return (
 		"type" in prior &&
 		prior.type === "mobile_money" &&
@@ -51,6 +58,44 @@ export function createCheckoutSubmission() {
 		release = undefined;
 	}
 
+	function watchAttempt(
+		client: CheckoutClient,
+		controller: AbortController,
+		notify: Notify,
+	) {
+		const previous = client.getSnapshot().attempt;
+		const unsubscribe = client.subscribe(() => {
+			const view = client.getSnapshot().attempt;
+			if (
+				controller.signal.aborted ||
+				!view ||
+				view === previous ||
+				view.type === "stablecoin" ||
+				view.stage === "pending" ||
+				view.stage === "awaiting_approval"
+			)
+				return;
+			stop();
+			retryable = null;
+			if (view.stage === "succeeded")
+				notify({ type: "HOST_SUCCEEDED", reference: view.reference });
+			else
+				notify({
+					type: "HOST_FAILED",
+					promptEnded: view.type === "mobile_money",
+				});
+		});
+		release = unsubscribe;
+		const endPoll = client.pollAttempt();
+		if (controller.signal.aborted) {
+			endPoll();
+			return;
+		}
+		release = () => {
+			unsubscribe();
+			endPoll();
+		};
+	}
 	async function submit(attempt: Attempt, notify: Notify) {
 		stop();
 		retryable = attempt;
@@ -61,6 +106,19 @@ export function createCheckoutSubmission() {
 		try {
 			const result = await client.transport.pay(input, controller.signal);
 			if (controller.signal.aborted) return;
+			if (result.nextAction.type === "failed") {
+				active = null;
+				retryable = null;
+				notify({ type: "HOST_FAILED", promptEnded: false });
+				return;
+			}
+			if (result.nextAction.type === "redirect") {
+				const url = new URL(result.nextAction.url);
+				if (url.protocol !== "https:")
+					throw new Error("Expected a secure checkout URL.");
+				window.location.assign(url.href);
+				return;
+			}
 			if (result.nextAction.type === "complete") {
 				active = null;
 				retryable = null;
@@ -71,33 +129,7 @@ export function createCheckoutSubmission() {
 				});
 				return;
 			}
-			const previous = client.getSnapshot().attempt;
-			const unsubscribe = client.subscribe(() => {
-				const view = client.getSnapshot().attempt;
-				if (
-					controller.signal.aborted ||
-					!view ||
-					view === previous ||
-					view.type !== "mobile_money" ||
-					view.stage === "awaiting_approval"
-				)
-					return;
-				stop();
-				retryable = null;
-				if (view.stage === "succeeded")
-					notify({ type: "HOST_SUCCEEDED", reference: view.reference });
-				else notify({ type: "HOST_FAILED", promptEnded: true });
-			});
-			release = unsubscribe;
-			const endPoll = client.pollAttempt();
-			if (controller.signal.aborted) {
-				endPoll();
-				return;
-			}
-			release = () => {
-				unsubscribe();
-				endPoll();
-			};
+			watchAttempt(client, controller, notify);
 		} catch {
 			if (controller.signal.aborted) return;
 			stop();
@@ -106,6 +138,12 @@ export function createCheckoutSubmission() {
 	}
 
 	return {
+		resume(client: CheckoutClient, notify: Notify) {
+			if (active || !client.getSnapshot().options.pending) return;
+			active = new AbortController();
+			notify({ type: "HOST_PROCESSING" });
+			watchAttempt(client, active, notify);
+		},
 		pay(
 			client: CheckoutClient,
 			payment: CheckoutPayment,
@@ -116,6 +154,21 @@ export function createCheckoutSubmission() {
 			const customer = { email, firstName, lastName };
 			let selection: CheckoutPayInput["selection"];
 			if (savedId !== null) selection = { id: savedId };
+			else if (
+				client
+					.getSnapshot()
+					.options.value.some((option) => option.type === "free")
+			)
+				selection = { type: "free" };
+			else if (
+				client
+					.getSnapshot()
+					.options.value.some(
+						(option) =>
+							option.type === "hosted" && option.id === payment.paymentMethod,
+					)
+			)
+				selection = { type: "hosted", id: payment.paymentMethod };
 			else if (network)
 				selection = {
 					type: "mobile_money",

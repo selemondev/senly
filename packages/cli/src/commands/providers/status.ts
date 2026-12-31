@@ -1,14 +1,27 @@
 import { inspectProviders, type ProvidersReport } from "@senly/core";
 
-import { discoverConfig } from "../../core/config";
-import { nextStep } from "../../core/errors";
+import { discoverConfig, providerSettings } from "../../core/config";
+import { CliError, nextStep } from "../../core/errors";
 import { cli, projectFlags } from "../../core/runner";
 import { defineCommand } from "../../framework/command";
 import { t } from "../../framework/schema";
-import { projectResolvesPackage, requireProjectPackages } from "../doctor";
+import {
+	projectResolvesPackage,
+	providerFailureMessage,
+	registerProviderHint,
+	requireProjectPackages,
+} from "../doctor";
 
 type Network = ProvidersReport["providers"][number]["networks"][number];
+const callbackFields = {
+	provider: t.string(),
+	registration: t.string(),
+	name: t.string(),
+	method: t.enum(["GET", "POST"]),
+};
+
 const stateLabels = {
+	simulated: "Test clocks only",
 	active: "Configured",
 	incomplete: "Missing settings",
 	unset: "Not configured",
@@ -16,10 +29,10 @@ const stateLabels = {
 	mode_blocked: "Mode conflict",
 	peer_missing: "Missing package",
 	account_pending: "Review account",
-} satisfies Record<Network["state"], string>;
+} satisfies Record<Network["state"] | "simulated", string>;
 
 const reasonLabel = (reason: Network["reasons"][number]): string => {
-	switch (reason.kind) {
+	switch (reason.type) {
 		case "missing_variable":
 			return [reason.variable, ...(reason.alternatives ?? [])].join(" or ");
 		case "invalid_variable":
@@ -45,7 +58,7 @@ export default defineCommand({
 		"npx @senly/cli providers status --json",
 	],
 	notes: [
-		"Checks environment settings and installed packages. Run doctor to check connectivity and stored accounts.",
+		"Shows callback URLs and checks local settings and packages. Run doctor to check connectivity and stored accounts.",
 	],
 	result: t.object({
 		mode: t.string(),
@@ -59,11 +72,29 @@ export default defineCommand({
 				issues: t.array(t.string()),
 			}),
 		),
+		callbacks: t.array({
+			anyOf: [
+				t.object({ ...callbackFields, url: t.string() }),
+				t.object({
+					...callbackFields,
+					automatic: t.enum([true], "No setup required"),
+				}),
+			],
+		}),
 	}),
 	run: async ({ cwd, options, output, mode }) => {
 		const config = await discoverConfig({ cwd, config: options.config });
+		let inspected: ProvidersReport;
+		try {
+			inspected = await inspectProviders(providerSettings(config));
+		} catch (error) {
+			throw new CliError({
+				reason: "invalid_config",
+				message: providerFailureMessage(error instanceof Error ? error : null),
+			});
+		}
 		const report = requireProjectPackages(
-			await inspectProviders({ baseURL: config.baseURL }),
+			inspected,
 			projectResolvesPackage(cwd),
 		);
 		const networks = report.providers.flatMap((provider) =>
@@ -72,8 +103,19 @@ export default defineCommand({
 				network: network.name,
 				slug: network.slug,
 				mode: network.mode,
-				state: network.state,
-				issues: [...network.reasons, ...network.warnings].map(reasonLabel),
+				state: provider.testClockOnly ? ("simulated" as const) : network.state,
+				issues: provider.testClockOnly
+					? []
+					: [...network.reasons, ...network.warnings].map(reasonLabel),
+			})),
+		);
+		const callbacks = report.providers.flatMap((provider) =>
+			(provider.callbacks ?? []).map(({ name, method, url, automatic }) => ({
+				provider: provider.name,
+				registration: provider.key,
+				name,
+				method,
+				...(automatic ? { automatic } : { url }),
 			})),
 		);
 		const active = networks.filter((n) => n.state === "active").length;
@@ -84,17 +126,28 @@ export default defineCommand({
 		]);
 		if (shown.length === 0)
 			output.info(
-				"No payment network is configured. Use --debug to list the available networks.",
+				report.providers.length === 0
+					? registerProviderHint
+					: "No payment network is configured. Use --debug to list the available networks.",
 			);
 		for (const n of shown) {
 			const details = [stateLabels[n.state], ...n.issues].join(" · ");
 			output.rows(
 				[[`${n.provider} / ${n.slug}`, details]],
-				n.state === "unset"
+				n.state === "unset" || n.state === "simulated"
 					? undefined
 					: n.state === "active" && !n.issues.length
 						? "ok"
 						: "warn",
+			);
+		}
+		if (callbacks.length) {
+			output.info("Callbacks");
+			output.rows(
+				callbacks.map((callback) => [
+					`${callback.registration} / ${callback.name} (${callback.method})`,
+					"url" in callback ? callback.url : "Automatic (no setup required)",
+				]),
 			);
 		}
 		if (mode.interactive)
@@ -102,7 +155,7 @@ export default defineCommand({
 				"Local settings only. Connectivity and stored accounts are checked by doctor.",
 			);
 		return {
-			json: { mode: report.mode, networks },
+			json: { mode: report.mode, networks, callbacks },
 			next: [
 				nextStep(
 					"Check the full setup",

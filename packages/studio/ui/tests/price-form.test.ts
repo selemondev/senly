@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { PriceDetail } from "../../src/lanes/domain/contract";
 import { ConnectorError } from "../src/lib/connector";
 import { DomainLaneError } from "../src/lib/domain-client";
+import { toMinorUnits } from "../src/lib/money-input";
 import {
 	addMetadataRow,
 	editMetadataRow,
@@ -19,7 +20,6 @@ import {
 	tierErrorsAfterAdd,
 	tierErrorsAfterRemove,
 	tierRangeLabel,
-	toMinorUnits,
 	validatePriceCreate,
 	validatePriceDraft,
 	visibleFields,
@@ -150,7 +150,7 @@ describe("toMinorUnits", () => {
 		[" 20 ", 2000],
 		["1,000,000", 100000000],
 	] as const)("reads %j as %i", (text, minor) => {
-		expect(toMinorUnits(text)).toBe(minor);
+		expect(toMinorUnits(text, "KES")).toBe(minor);
 	});
 
 	it.each([
@@ -166,7 +166,7 @@ describe("toMinorUnits", () => {
 		"1e3",
 		"99999999999999999999",
 	])("refuses %j", (text) => {
-		expect(toMinorUnits(text)).toBeNull();
+		expect(toMinorUnits(text, "KES")).toBeNull();
 	});
 });
 
@@ -241,6 +241,31 @@ describe("tier table", () => {
 });
 
 describe("validatePriceCreate", () => {
+	it.each([
+		["JPY", "1,500", 1500],
+		["KWD", "1.005", 1005],
+		["UYW", "0.0001", 1],
+	] as const)("submits exact %s minor units", (currency, amount, minor) => {
+		expect(
+			validatePriceCreate(form({ currency, amount }), PRODUCT_ID),
+		).toMatchObject({
+			state: "ready",
+			input: { currency, unit_amount: minor },
+		});
+	});
+
+	it("rejects fractional yen instead of changing the charge", () => {
+		expect(
+			validatePriceCreate(
+				form({ currency: "JPY", amount: "1.50" }),
+				PRODUCT_ID,
+			),
+		).toMatchObject({
+			state: "invalid",
+			errors: { amount: "Enter a whole amount, like 1,500" },
+		});
+	});
+
 	it("sends a standard one-time price as the amount alone", () => {
 		expect(
 			validatePriceCreate(form({ amount: "1,500.50" }), PRODUCT_ID),

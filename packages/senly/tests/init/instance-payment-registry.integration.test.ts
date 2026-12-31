@@ -1,5 +1,6 @@
 import { setDefaultTimeout } from "bun:test";
 
+import { daraja } from "@senly/provider/daraja";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 import {
@@ -14,11 +15,8 @@ import {
 } from "vitest";
 
 import { createSenly } from "@/core/init";
-import {
-	DARAJA_PROVIDER_ID,
-	requireDarajaAdapter,
-} from "@/core/providers/daraja";
 import { closeRunningSenly } from "@/core/runtime/instance";
+import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import { NO_CANCEL } from "@/test-support/daraja";
@@ -38,7 +36,7 @@ const emptyAdapterFactory = () => ({
 		return null;
 	},
 	async findMany() {
-		return { rows: [], total: 0 };
+		return [];
 	},
 	async count() {
 		return 0;
@@ -73,6 +71,7 @@ describeRedis("payment provider registry per Senly instance", () => {
 			version: "2026-11-26",
 			appName: "registry-test",
 			baseURL,
+			providers: { daraja: daraja() },
 			database: emptyAdapterFactory,
 			redis: ioRedisAdapter({ client: client as never }),
 			telemetry: { enabled: false },
@@ -99,6 +98,10 @@ describeRedis("payment provider registry per Senly instance", () => {
 		vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
 		vi.stubEnv("DARAJA_PASS_KEY", "pass");
+		vi.stubEnv(
+			"DARAJA_CALLBACK_TOKEN_SECRET",
+			"registry-test-only-callback-token",
+		);
 		vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 		vi.stubEnv("SENLY_STUDIO", undefined);
@@ -130,28 +133,60 @@ describeRedis("payment provider registry per Senly instance", () => {
 		vi.unstubAllGlobals();
 	});
 
-	it("keeps each instance's own Daraja client when two instances start in one process", async () => {
+	const reverse = async (ctx: PaymentContext, transactionId: string) => {
+		const configured = ctx.paymentRegistry.configured;
+		if (!configured) throw new Error("Missing configured registry");
+		const { payments } = configured;
+		const quote = {
+			sessionId: "purchase",
+			money: { amount: 10000, currency: "KES" as const },
+		};
+		const plan = await payments.prepare({
+			...quote,
+			optionId: payments.options(quote)[0]!.id,
+			reference: "payment",
+			idempotencyKey: "payment",
+			payer: { phone: "+254712345678" },
+		});
+		if (plan.type !== "ready") throw new Error("Could not prepare a payment");
+		const prepared = await payments.refund.prepare({
+			payment: plan.attempt,
+			receipt: {
+				reference: "payment",
+				providerReference: "checkout",
+				channel: "mpesa",
+				money: quote.money,
+				account: configured.sources[0]!.account,
+				occurredAt: new Date(),
+				status: "succeeded",
+				transactionId,
+			},
+			reference: "refund-" + transactionId,
+			idempotencyKey: "refund-" + transactionId,
+			money: quote.money,
+		});
+		if (prepared.type !== "ready")
+			throw new Error("Could not prepare a reversal");
+		expect(
+			await payments.refund.send(prepared.attempt, NO_CANCEL.signal),
+		).toMatchObject({ type: "started" });
+	};
+	it("keeps each instance’s reversal callbacks isolated when one replaces the other", async () => {
 		const first = await boot("https://first.test");
+		await reverse(first, "QKA1234567");
 		const second = await boot("https://second.test");
-
 		expect(first.paymentRegistry).not.toBe(second.paymentRegistry);
-
-		await requireDarajaAdapter(
-			first.paymentRegistry.adapter(DARAJA_PROVIDER_ID),
-		).directClient.reversalRequest(
-			{ transaction_id: "QKA1234567", amount: 10000 },
-			NO_CANCEL,
-		);
-		await requireDarajaAdapter(
-			second.paymentRegistry.adapter(DARAJA_PROVIDER_ID),
-		).directClient.reversalRequest(
-			{ transaction_id: "QKA7654321", amount: 10000 },
-			NO_CANCEL,
-		);
-
-		expect(reversalBodies.map((body) => body.ResultURL)).toEqual([
-			"https://first.test/api/billing/payment_intents/callback",
-			"https://second.test/api/billing/payment_intents/callback",
-		]);
+		await reverse(second, "QKA7654321");
+		expect(
+			reversalBodies.map((body) => new URL(body.ResultURL).origin),
+		).toEqual(["https://first.test", "https://second.test"]);
+		for (const [index, ctx] of [first, second].entries()) {
+			const own = ctx.paymentRegistry.configured?.callbacks.find(
+				(entry) => entry.name === "reversal",
+			);
+			expect(own?.url).toBe(reversalBodies[index]!.ResultURL.split("?")[0]);
+		}
+		await expect(reverse(first, "QKA1234568")).rejects.toThrow("closed");
+		expect(reversalBodies).toHaveLength(2);
 	});
 });

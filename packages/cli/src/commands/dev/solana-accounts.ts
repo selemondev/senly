@@ -1,8 +1,8 @@
-export const SOLANA_DEFAULT_RPC_PORT = 8899;
-export const SOLANA_DEFAULT_RPC_URL = `http://127.0.0.1:${SOLANA_DEFAULT_RPC_PORT}`;
-
-export const SOLANA_LOCAL_MERCHANT_ADDRESS =
-	"HXBndpArF5bEbw9Us9Ef6gTJgLubWLD32C6fo3i6Ruxy" as const;
+export {
+	SOLANA_DEFAULT_RPC_PORT,
+	SOLANA_DEFAULT_RPC_URL,
+	SOLANA_LOCAL_MERCHANT_ADDRESS,
+} from "@senly/provider/stablecoins/catalog";
 
 export const SOLANA_LOCAL_BUYERS = [
 	{

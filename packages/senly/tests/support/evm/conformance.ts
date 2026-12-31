@@ -3,7 +3,7 @@ import {
 	createEvmFamily,
 	EVM_NETWORKS,
 	type ViemModule,
-} from "@/core/providers/stablecoins";
+} from "@senly/provider/stablecoins";
 
 import type {
 	AdapterConformanceHarness,

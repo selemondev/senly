@@ -6,6 +6,7 @@ export const OFFICIAL_PACKAGES = [
 	"@senly/logger",
 	"@senly/mcp",
 	"@senly/nuxt",
+	"@senly/provider",
 	"@senly/react",
 	"@senly/redis",
 	"@senly/sandbox",

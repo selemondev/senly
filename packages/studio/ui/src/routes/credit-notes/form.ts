@@ -12,10 +12,11 @@ import type {
 } from "../../../../src/lanes/domain/contract";
 import { formatMoney } from "../../lib/domain-format";
 import {
-	AMOUNT_TOO_LARGE,
+	amountFormat,
+	amountTooLarge,
 	INTEGER_MAX,
 	toMinorUnits,
-} from "../prices/price-form";
+} from "../../lib/money-input";
 
 export type CreditNoteMode = "amount" | "lines";
 
@@ -110,22 +111,20 @@ export const creditLeft = (
 };
 
 const AMOUNT_REQUIRED = "Enter an amount";
-const AMOUNT_FORMAT =
-	"Enter an amount with at most two decimals, like 1,500.50";
 const AMOUNT_ZERO = "Enter an amount above 0";
 const LINE_REQUIRED = "Enter an amount on at least one line";
 const MEMO_TOO_LONG = `Use ${CREDIT_NOTE_MEMO_MAX} characters or fewer`;
 
 const amountError = (
 	text: string,
-	cap: number | null,
+	cap: number,
 	currency: string,
 ): { error: string } | { minor: number } => {
-	const minor = toMinorUnits(text);
+	const minor = toMinorUnits(text, currency);
 	if (text.startsWith("-") || minor === 0) return { error: AMOUNT_ZERO };
-	if (minor === null) return { error: AMOUNT_FORMAT };
-	if (minor > INTEGER_MAX) return { error: AMOUNT_TOO_LARGE };
-	if (cap !== null && minor > cap) {
+	if (minor === null) return { error: amountFormat(currency) };
+	if (minor > INTEGER_MAX) return { error: amountTooLarge(currency) };
+	if (minor > cap) {
 		return { error: `Enter at most ${formatMoney(cap, currency)}` };
 	}
 	return { minor };
@@ -147,7 +146,7 @@ export const validateCreditNote = (
 		lines,
 		currency,
 	}: {
-		left: number | null;
+		left: number;
 		lines: readonly CreditableLine[];
 		currency: string;
 	},
@@ -184,10 +183,7 @@ export const validateCreditNote = (
 			errors.linesTotal = LINE_REQUIRED;
 		} else if (entered.length > CREDIT_NOTE_LINES_MAX) {
 			errors.linesTotal = `Credit at most ${CREDIT_NOTE_LINES_MAX} lines at once`;
-		} else if (
-			left !== null &&
-			entered.reduce((total, line) => total + line.amount, 0) > left
-		) {
+		} else if (entered.reduce((total, line) => total + line.amount, 0) > left) {
 			errors.linesTotal = `Credit at most ${formatMoney(left, currency)} in total`;
 		} else {
 			credited = entered;

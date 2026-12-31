@@ -24,9 +24,8 @@ import {
 	processPayout,
 	retrievePayout,
 } from "@/core/api/routes/payouts/index";
+import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import type { LastAccountBalance } from "@/core/providers/daraja/last-account-balance";
-import { recordLastAccountBalance } from "@/core/providers/daraja/last-account-balance";
 import {
 	payoutListResponseSchema,
 	payoutResponseSchema,
@@ -39,14 +38,9 @@ import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { PaymentJobData } from "@/core/types/queues.interface";
 import type { RateLimiters, RedisClient } from "@/core/types/redis";
-import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
-import {
-	createInactivePaymentRegistry,
-	inactiveRefusal,
-} from "@/test-support/inactive-payment-registry";
 import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
+import { payoutRegistry, payoutSecret } from "@/test-support/payout-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -66,8 +60,6 @@ type PayoutBody = z.output<typeof payoutResponseSchema>;
 type PayoutCreateBody = z.output<typeof payoutCreateRequestSchema>;
 
 type PayoutOptions = NonNullable<SenlyOptions["payouts"]>;
-
-const B2C_FLOAT_KEY = "provider:daraja:account_balance:b2c";
 
 const memoryRedis = (): RedisClient => {
 	const values = new Map<string, unknown>();
@@ -120,6 +112,11 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 
 	beforeAll(async () => {
 		kit = await createTestDatabase();
+		const paymentRegistry = await payoutRegistry();
+		kit.internalAdapter = createInternalAdapter(kit.adapter, {
+			paymentRegistry: () => paymentRegistry,
+			instanceSecret: payoutSecret,
+		});
 		context = partialFake<PaymentContext & { requestId: string }>({
 			options: { version: "2026-11-26" },
 			version: "2026-11-26",
@@ -128,7 +125,8 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 			tunnelURL: "",
 			adapter: kit.adapter,
 			internalAdapter: kit.internalAdapter,
-			paymentRegistry: createTestPaymentRegistry(),
+			paymentRegistry,
+			secret: payoutSecret,
 			internalQueues: {
 				payment: {
 					add: async (name, data, opts) => {
@@ -158,19 +156,9 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 		enqueuedJobs.length = 0;
 		redis = memoryRedis();
 		configure();
-		stubDarajaCollectEnv();
-		vi.stubEnv("DARAJA_INITIATOR_NAME", "senly-initiator");
-		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "encrypted-credential");
-		vi.stubEnv("DARAJA_INITIATOR_PASSWORD", "");
-		vi.stubEnv("DARAJA_B2C_CONSUMER_KEY", "");
-		vi.stubEnv("DARAJA_B2C_INITIATOR_NAME", "");
-		vi.stubEnv("DARAJA_B2C_SECURITY_CREDENTIAL", "");
-		vi.stubEnv("DARAJA_B2C_INITIATOR_PASSWORD", "");
-		vi.stubEnv("DARAJA_B2C_SHORT_CODE", "");
 	}, 60_000);
 
 	afterEach(() => {
-		vi.unstubAllEnvs();
 		vi.restoreAllMocks();
 	});
 
@@ -275,7 +263,7 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 			`insert into payouts
 				   (currency, id, customer_id, amount, status, recipient_identifier, provider, originator_conversation_id,
 				    succeeded_at, failed_at, canceled_at, created_at, updated_at)
-				 values ('KES', $1, $2, $3, $4, '254700000001', 'DARAJA', $5, $6, $7, $8, $9, $9)`,
+				 values ('KES', $1, $2, $3, $4, '254700000001', 'treasury', $5, $6, $7, $8, $9, $9)`,
 			[
 				id,
 				stripPrefix(args.customerId),
@@ -334,11 +322,6 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 			job.data.type === "payout_send" ? [{ ...job, data: job.data }] : [],
 		);
 
-	const recordFloat = (available: number) =>
-		recordLastAccountBalance(redis, "b2c", {
-			accounts: [{ name: "Utility Account", currency: "KES", available }],
-		});
-
 	describe("POST /payouts", () => {
 		test("creates a PENDING payout with the normalised phone of the stored customer and a committed originator conversation id", async () => {
 			const customer = await seedCustomer({ phone: "0700000001" });
@@ -356,7 +339,7 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 				amount: 15_000,
 				currency: "KES",
 				status: "PENDING",
-				provider: "DARAJA",
+				provider: "treasury",
 				phone_number: "254700000001",
 				description: "Weekly pay",
 				test_clock_id: null,
@@ -708,32 +691,6 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 			return { customer, payout: created.body };
 		};
 
-		test("answers the operator PAYMENT_METHOD_INACTIVE while M-PESA is inactive and leaves the payout PENDING with no job", async () => {
-			const { payout } = await pending();
-
-			const refusal = await inactiveRefusal(() =>
-				processPayout(rateLimiters)({
-					body: {},
-					params: { id: payout.id },
-					context: {
-						...context,
-						paymentRegistry: createInactivePaymentRegistry(),
-					},
-					request: new Request("https://merchant.example.com", {
-						method: "POST",
-					}),
-				}),
-			);
-
-			expect(refusal).toEqual({
-				status: 400,
-				code: "PAYMENT_METHOD_INACTIVE",
-				audience: "operator",
-			});
-			expect(await payoutStatus(payout.id)).toBe(PayoutStatus.PENDING);
-			expect(initiationJobs()).toHaveLength(0);
-		});
-
 		test("moves a PENDING payout to PROCESSING with one event and one initiation job", async () => {
 			const { payout } = await pending();
 
@@ -818,79 +775,6 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 			expect(malformed.errorCode).toBe("VALIDATION_ERROR");
 		});
 
-		test("is refused with PAYMENT_CAPABILITY_UNSUPPORTED when no B2C initiator exists", async () => {
-			const { payout } = await pending();
-			vi.stubEnv("DARAJA_INITIATOR_NAME", "");
-			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "");
-
-			const error = await expectApiError(() => process(payout.id));
-
-			expect(error.errorCode).toBe("PAYMENT_CAPABILITY_UNSUPPORTED");
-			expect(Number(error.statusCode)).toBe(409);
-			expect(await payoutStatus(payout.id)).toBe(PayoutStatus.PENDING);
-			expect(enqueuedJobs).toEqual([]);
-		});
-
-		test("is refused when the initiator name is set without a credential", async () => {
-			const { payout } = await pending();
-			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "");
-
-			const error = await expectApiError(() => process(payout.id));
-
-			expect(error.errorCode).toBe("PAYMENT_CAPABILITY_UNSUPPORTED");
-		});
-
-		test("is refused with PAYOUT_PROVIDER_BALANCE_INSUFFICIENT when the last B2C float is below the amount", async () => {
-			const { payout } = await pending(10_000);
-			await recordFloat(9_900);
-
-			const error = await expectApiError(() => process(payout.id));
-
-			expect(error.errorCode).toBe("PAYOUT_PROVIDER_BALANCE_INSUFFICIENT");
-			expect(Number(error.statusCode)).toBe(409);
-			expect(await payoutStatus(payout.id)).toBe(PayoutStatus.PENDING);
-			expect(enqueuedJobs).toEqual([]);
-			expect(await eventTypes("payout.processing")).toEqual([]);
-		});
-
-		test("passes when the last B2C float equals the amount", async () => {
-			const { payout } = await pending(10_000);
-			await recordFloat(10_000);
-
-			expect((await process(payout.id)).status).toBe("PROCESSING");
-		});
-
-		test("passes when no balance was ever read", async () => {
-			const { payout } = await pending(10_000);
-
-			expect((await process(payout.id)).status).toBe("PROCESSING");
-		});
-
-		test("passes on a float older than 15 minutes even when it is below the amount", async () => {
-			const { payout } = await pending(10_000);
-			const stale: LastAccountBalance = {
-				app: "b2c",
-				recorded_at: Date.now() - 16 * 60_000,
-				accounts: [
-					{ name: "Utility Account", currency: "KES", available: 100 },
-				],
-			};
-			await redis.set(B2C_FLOAT_KEY, stale);
-
-			expect((await process(payout.id)).status).toBe("PROCESSING");
-		});
-
-		test("ignores a low float on an account other than the Utility Account", async () => {
-			const { payout } = await pending(10_000);
-			await recordLastAccountBalance(redis, "b2c", {
-				accounts: [
-					{ name: "Working Account", currency: "KES", available: 100 },
-				],
-			});
-
-			expect((await process(payout.id)).status).toBe("PROCESSING");
-		});
-
 		test("authorize({action: process}) returning false answers 403 and leaves the payout PENDING", async () => {
 			const { payout } = await pending(10_000);
 			const authorize = vi.fn(
@@ -923,28 +807,22 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 			});
 		});
 
-		test("a payout on a test clock skips the initiator and float checks", async () => {
+		test("does not send configured payouts using test-clock customers", async () => {
 			const clock = await kit.internalAdapter.createTestClock({
 				name: "payout clock",
 				frozen_time: new Date("2030-01-01T00:00:00Z"),
 			});
 			const customer = await seedCustomer({ testClockId: clock.id });
-			const created = await create({
-				customer_id: customer.id,
-				amount: 10_000,
-			});
-			vi.stubEnv("DARAJA_INITIATOR_NAME", "");
-			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "");
-			await recordFloat(100);
-
-			const processed = await process(created.body.id);
-
-			expect(created.body.test_clock_id).toBe(clock.id);
-			expect(processed.status).toBe("PROCESSING");
-			expect(initiationJobs()).toHaveLength(1);
+			expect(
+				(
+					await expectApiError(() =>
+						create({ customer_id: customer.id, amount: 10000 }),
+					)
+				).errorCode,
+			).toBe("PAYMENT_CAPABILITY_UNSUPPORTED");
+			expect(initiationJobs()).toHaveLength(0);
 		});
 	});
-
 	describe("POST /payouts/:id/cancel", () => {
 		const pending = async () => {
 			const customer = await seedCustomer();

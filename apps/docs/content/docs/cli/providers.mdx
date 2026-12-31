@@ -1,13 +1,13 @@
 ---
 title: "providers"
-description: "Accept a rotated provider receiving account and update the pinned account in the database."
+description: "Check the provider registration, callback URL and receiving account on your billing server, and confirm any new receiving account so payments go to the right account."
 ---
 
-Use `providers` to inspect local payment provider settings with `providers status` or to accept a rotated receiving account in the database with `providers accept-account`. Running `providers` without a subcommand in an interactive terminal opens a menu with `Check provider configuration` (`providers status`) and `Review account change instructions` (`providers accept-account --help`).
+Run `providers status` to inspect the provider settings on your billing server, and when the receiving account changes, run `providers accept-account` to confirm the new account. If you run `providers` in an interactive terminal, the CLI opens a menu with both options.
 
 ## Check local provider status
 
-Run `providers status` to inspect local environment variables and installed optional provider packages without opening the database or making network calls:
+When you run `providers status`, the command checks your environment variables and installed packages while reading local files only.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli providers status
@@ -25,7 +25,9 @@ yarn dlx @senlys/cli providers status
 bunx @senlys/cli providers status
 ```
 
-By default, `providers status` prints `Provider mode`, the count of configured networks, and only networks whose state is not `unset`. Pass `--debug` to include unconfigured (`Not configured`) networks in terminal output, or pass `--json` to emit every network in structured JSON regardless of `--debug`:
+For each [registered provider](/docs/payments#register-providers), the status report displays the mode, networks, and callbacks it finds. If the JSON report shows `peer_missing` for Stripe, [install the Stripe SDK](/docs/payments/stripe) in your billing server project and check the report again.
+
+Pass `--debug` when you want the terminal output to include networks labeled **Not configured**, and pass `--json` when you need the CLI to return every network in JSON format.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli providers status --debug
@@ -47,29 +49,37 @@ bunx @senlys/cli providers status --debug
 bunx @senlys/cli providers status --json
 ```
 
-```txt title="Terminal output"
-Provider mode   none
-Configured      0 of 17 networks
-No payment network is configured. Use --debug to list the available networks.
+When you pass `--json`, inspect the `mode`, `networks`, and `callbacks` fields in the returned output. Each callback entry reports the provider, registration name, callback name, and HTTP method, and automatic callbacks require no manual setup.
+
+When configuring Paystack, Stripe, Bachs, or Flutterwave, copy the full `url` from the `webhook` entry into the matching provider environment and include the `/scopes/` segment in test mode. This live example uses the default merchant, route prefix, and registration name.
+
+```json title="Live Paystack callback"
+{
+	"provider": "Paystack",
+	"registration": "paystack",
+	"name": "webhook",
+	"method": "POST",
+	"url": "https://shop.example.com/api/billing/providers/paystack/webhook"
+}
 ```
 
-With `--json`, the output includes `mode`, all networks with their `provider`, `network`, `slug`, `mode`, `state`, and `issues` fields, and `next` pointing to `doctor`.
+When Paybill callbacks are enabled for [Daraja Paybill](/docs/cli/paybill), the status report includes both `c2bValidation` and `c2bConfirmation` in the callback list.
 
 ### When to use `providers status`, `doctor`, or `providers accept-account`
 
-| Command                      | Scope                                                                                                                               | Database or network calls   |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| `providers status`           | Inspects `.env` variables and installed optional provider packages.                                                                 | None (local settings only). |
-| [`doctor`](/docs/cli/doctor) | Runs all 22 diagnostics, including provider RPC checks, stored unhealthy networks, paybill URLs, local chains, and pinned accounts. | Yes (read-only).            |
-| `providers accept-account`   | Updates a rotated receiving account pin in `provider_network_accounts` and writes audit records.                                    | Yes (writes to database).   |
+| Command                      | Scope                                                                                            | Database or network calls   |
+| ---------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------- |
+| `providers status`           | Inspects `.env` variables and installed optional provider packages.                              | None (local settings only). |
+| [`doctor`](/docs/cli/doctor) | Checks provider connections, network health, Paybill URLs, local chains and saved accounts.      | Yes (read-only).            |
+| `providers accept-account`   | Updates a rotated receiving account pin in `provider_network_accounts` and writes audit records. | Yes (writes to database).   |
 
 ## Accept a rotated receiving account
 
-Senly pins each provider network receiving account in the `provider_network_accounts` table. Examples include EVM USDC or USDT treasury addresses, Solana or Tron addresses, and M-PESA business short codes. When an operator changes the receiving account environment variable, Senly pauses that network until the operator executes `providers accept-account`.
+Senly stores the receiving account for each network in `provider_network_accounts` as a provider account ID, a wallet address, or an M-PESA business short code. Whenever the configured account changes, Senly pauses payments on that network until an operator confirms the update.
 
 ## Usage
 
-Interactive terminal invocation:
+Run this command to inspect the new Base address in your terminal before you approve the change.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli providers accept-account base --actor alice
@@ -87,65 +97,83 @@ yarn dlx @senlys/cli providers accept-account base --actor alice
 bunx @senlys/cli providers accept-account base --actor alice
 ```
 
-Non-interactive invocation (for scripts and CI):
+Before running this update in scripts or CI, independently verify the new wallet you control, assign that address to `VERIFIED_BASE_ADDRESS` and confirm it matches the server setting. Then pass `--account "$VERIFIED_BASE_ADDRESS"` with `--yes` so the command proceeds without prompting interactively.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli providers accept-account base --actor alice --yes --account 0x70997970C51812dc3A010C7d01b50e0d17dc79C8
+npx @senlys/cli providers accept-account base --actor alice --yes --account "$VERIFIED_BASE_ADDRESS"
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli providers accept-account base --actor alice --yes --account 0x70997970C51812dc3A010C7d01b50e0d17dc79C8
+pnpm dlx @senlys/cli providers accept-account base --actor alice --yes --account "$VERIFIED_BASE_ADDRESS"
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli providers accept-account base --actor alice --yes --account 0x70997970C51812dc3A010C7d01b50e0d17dc79C8
+yarn dlx @senlys/cli providers accept-account base --actor alice --yes --account "$VERIFIED_BASE_ADDRESS"
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli providers accept-account base --actor alice --yes --account 0x70997970C51812dc3A010C7d01b50e0d17dc79C8
+bunx @senlys/cli providers accept-account base --actor alice --yes --account "$VERIFIED_BASE_ADDRESS"
 ```
 
-The `providers accept-account` command accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--json`, and `--non-interactive`.
+### Flutterwave M-PESA
+
+When multiple registrations share the same network, pass the registration key reported by `providers status` so the command targets the right entry. For example, to rotate the M-PESA account on Flutterwave, update `FLUTTERWAVE_ACCOUNT_ID` to the new account ID and compare the old and new IDs before confirming the change.
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senlys/cli providers accept-account mpesa --registration flutterwave --actor alice
+```
+
+```bash tab="pnpm"
+pnpm dlx @senlys/cli providers accept-account mpesa --registration flutterwave --actor alice
+```
+
+```bash tab="yarn"
+yarn dlx @senlys/cli providers accept-account mpesa --registration flutterwave --actor alice
+```
+
+```bash tab="bun"
+bunx @senlys/cli providers accept-account mpesa --registration flutterwave --actor alice
+```
+
+You can also pass [global flags](/docs/cli/global-flags) including `--cwd`, `--config`, `--json`, and `--non-interactive` when running this command.
 
 ## Arguments and flags
 
 | Name                    | Required           | Default         | Description                                                                                          |
 | ----------------------- | ------------------ | --------------- | ---------------------------------------------------------------------------------------------------- |
 | `<slug>`                | Yes                |                 | Provider network slug or network ID whose receiving account changed (for example `base`).            |
+| `--registration <KEY>`  | Shared networks    |                 | Provider registration key when several registrations use the same network.                           |
 | `--actor <ID>`          | Yes                |                 | Operator identifier recorded in the audit log (`3` to `64` characters). Cannot start with `studio:`. |
-| `--account <ADDRESS>`   | With `--yes` or CI |                 | Exact new receiving account address. Compared against the network environment variable.              |
+| `--account <ADDRESS>`   | With `--yes` or CI |                 | The new account ID, short code or wallet address in the provider settings.                           |
 | `--yes`, `-y`           | In CI              | `false`         | Skip the interactive prompt. Requires `--account <ADDRESS>`.                                         |
 | `--runtime <node\|bun>` | No                 | Project runtime | Execute in `node` or `bun` instead of the detected application runtime.                              |
 
 ## Confirmation and audit trail
 
-Before changing the database, `providers accept-account` prints the target network, current pinned account (or `(none)`), new environment account, and `--actor`. When you target a non-local database, the command emits a `database_not_local` warning.
+Before updating the database, `providers accept-account` prints the registration, network, saved account, new account, and actor so you can verify them. If the database lives on another host, the CLI outputs a `database_not_local` warning.
 
 | Mode                                   | Behavior                                                                                                                                                               |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Interactive terminal (without `--yes`) | Prompts for the last 6 characters of the new account address. Any other value cancels the command with exit `130` and writes no changes.                               |
+| Interactive terminal (without `--yes`) | Enter the last six characters of the new account. For a shorter ID, enter the full ID. A mismatch cancels the change with exit code `130`.                             |
 | Non-interactive mode or `--yes`        | Requires both `--yes` and `--account <ADDRESS>`. The `--account` value must match the environment variable using canonical address matching for EVM, Solana, and Tron. |
 
-After approval, the command executes a single database transaction:
+If the saved account changes while you are reviewing it, the CLI stops the update so you can inspect the latest account and run the command again.
 
-1. Upserts the new account, acceptance timestamp, and actor into `provider_network_accounts`.
-2. Inserts a `provider.account_changed` event into `events`.
-3. Writes an `audit_logs` record with `action: "update"` and `actor_id` set to `--actor`.
-4. Writes a structured error-level JSON log entry to `stderr` for alerting pipelines.
+Once you confirm the change, the CLI saves the new account, timestamp, and actor in a single transaction. It records a `provider.account_changed` event and an `audit_logs` entry for each account record it updates, and it writes a JSON alert to `stderr`.
 
-Restart the application server after accepting a receiving account so the active process loads the new pin.
+After you confirm the change, restart your billing server so it starts using the new receiving account.
 
 ## JSON output
 
-With `--json`, `providers accept-account` returns the accepted pin metadata, emitted event ID, and audit log ID:
+Pass `--json` when you need the output to include the previous and new accounts alongside the event ID and audit log ID.
 
 ```json title="JSON output"
 {
 	"provider": "EVM",
 	"network": "base",
 	"slug": "base",
-	"previousAccount": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
-	"newAccount": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+	"previousAccount": "<PREVIOUS_BASE_ADDRESS>",
+	"newAccount": "<VERIFIED_BASE_ADDRESS>",
 	"actor": "alice",
 	"acceptedAt": "2026-11-26T10:15:30.000Z",
 	"eventId": "019a5d3b-4c2e-7b8a-9f1d-2e3c4b5a6d7e",
@@ -153,16 +181,16 @@ With `--json`, `providers accept-account` returns the accepted pin metadata, emi
 }
 ```
 
-When no previous pin exists, `previousAccount` is `null`.
+If no previous account pin exists for that network, the CLI returns `null` for the `previousAccount` field.
 
 ## Common errors
 
-| Code                    | Exit  | Cause                                                                                                            |
-| ----------------------- | ----- | ---------------------------------------------------------------------------------------------------------------- |
-| `invalid_arguments`     | `2`   | Invalid `--actor`, unknown `<slug>`, missing or invalid receiving account env variable, or `--account` mismatch. |
-| `confirmation_required` | `2`   | Non-interactive invocation or `--yes` omitted `--yes` or `--account <ADDRESS>`.                                  |
-| `canceled`              | `130` | Interactive 6-character confirmation did not match or you canceled the prompt.                                   |
-| `config_not_found`      | `1`   | No billing file matched default paths and you omitted `--config`.                                                |
-| `invalid_config`        | `1`   | The billing file threw during import or exported no `createSenly(...)` instance.                                 |
-| `database_unreachable`  | `1`   | The CLI cannot reach the database configured in the billing file.                                                |
-| `internal_error`        | `1`   | The database transaction failed while saving the updated receiving account.                                      |
+| Code                    | Exit  | Details                                                                                                              |
+| ----------------------- | ----- | -------------------------------------------------------------------------------------------------------------------- |
+| `invalid_arguments`     | `2`   | Check the actor, network, registration and account. If the network has several registrations, pass `--registration`. |
+| `confirmation_required` | `2`   | For scripts and CI, pass both `--yes` and `--account <ADDRESS>`.                                                     |
+| `canceled`              | `130` | The confirmation did not match or you canceled the prompt.                                                           |
+| `config_not_found`      | `1`   | No billing file matched default paths and you omitted `--config`.                                                    |
+| `invalid_config`        | `1`   | Check the billing file, provider registration and receiving account settings.                                        |
+| `database_unreachable`  | `1`   | The CLI cannot reach the database configured in the billing file.                                                    |
+| `internal_error`        | `1`   | The database transaction failed while saving the updated receiving account.                                          |

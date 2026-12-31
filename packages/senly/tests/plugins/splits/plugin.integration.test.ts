@@ -1,5 +1,5 @@
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
-import { buildSchema, generateSQL } from "@senly/schema/engine";
+import { buildSchema, diffSchema, introspect } from "@senly/schema/engine";
 import {
 	CollectionMethod,
 	PaymentIntentStatus,
@@ -16,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 import * as z from "zod";
 
 import { router } from "@/core/api";
+import { senlyTables } from "@/core/db/schema";
 import { createSenly, createSenlyEndpoint } from "@/core/init";
 import { defineSenlyPlugin } from "@/core/plugins";
 import {
@@ -42,22 +43,17 @@ import {
 import { resolveSplitsOptions } from "@/core/plugins/splits/types";
 import type { PluginNamespacesFromPlugins } from "@/core/plugins/types";
 import { validatePluginGraph } from "@/core/plugins/validate";
-import "@/core/providers/daraja";
-import { signCallbackToken } from "@/core/providers/daraja/callback-token";
-import {
-	installDarajaSettings,
-	parseDarajaSettings,
-} from "@/core/providers/daraja/settings";
-import {
-	SPLIT_B2C_RESULT_PATH,
-	SPLIT_B2C_TIMEOUT_PATH,
-} from "@/core/providers/daraja/split-transport";
 import { resetRedis } from "@/core/redis";
 import type { PaymentContext } from "@/core/types/context";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import type { JsonValue } from "@/core/utils/metadata";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import {
+	createDarajaRegistry,
+	darajaFixtureEnv,
+	testDarajaProvider,
+} from "@/test-support/daraja";
 import { partialFake } from "@/test-support/partial-fake";
 import {
 	createTestDatabase,
@@ -69,13 +65,21 @@ import { testClockUnavailable } from "@/test-support/test-clock-harness";
 type TestCell = JsonValue | Date | undefined;
 type TestRow = Record<string, TestCell>;
 
-const BASE_URL = "http://localhost:3000";
+const BASE_URL = "https://merchant.example";
 const INSTANCE_SECRET =
 	"7a9c1e3b5d7f9a1c3e5b7d9f1a3c5e7b9d1f3a5c7e9b1d3f5a7c9e1b3d5f7a9c";
 const CALLBACK_TOKEN_SECRET =
 	"b2c4e6f8a0c2e4f6a8b0c2d4e6f8a0b2c4d6e8f0a2b4c6d8e0f2a4b6c8d0e2f4";
 const ALLOWED_CALLBACK_IP = "203.0.113.10";
 const UNLISTED_CALLBACK_IP = "198.51.100.99";
+
+const splitEnv = {
+	...darajaFixtureEnv(),
+	DARAJA_CALLBACK_SOURCE_IPS: ALLOWED_CALLBACK_IP,
+	DARAJA_CALLBACK_TOKEN_SECRET: CALLBACK_TOKEN_SECRET,
+	DARAJA_B2C_INITIATOR_NAME: "testapi",
+	DARAJA_B2C_SECURITY_CREDENTIAL: "test-security-credential",
+};
 
 const stringSchema = z.string();
 const numberOrBooleanSchema = z.union([z.number(), z.boolean()]);
@@ -217,6 +221,11 @@ const createB2cResultPayload = (input: {
 			ResultParameter: [
 				{ Key: "TransactionReceipt", Value: input.transactionId },
 				{ Key: "TransactionAmount", Value: input.amountMajor },
+				{
+					Key: "ReceiverPartyPublicName",
+					Value: "254712345678 - Test Partner",
+				},
+				{ Key: "TransactionCompletedDateTime", Value: "10.12.2026 13:05:00" },
 				{ Key: "B2CUtilityAccountAvailableFunds", Value: 50000 },
 				{ Key: "B2CWorkingAccountAvailableFunds", Value: 120000 },
 			],
@@ -359,17 +368,7 @@ describe("splits plugin manifest and callback HTTP security", () => {
 	});
 
 	it("rejects unlisted IPs with HTTP 403 and invalid callback tokens with HTTP 401 before touching split_payouts", async () => {
-		const env = {
-			NODE_ENV: "test",
-			DARAJA_CONSUMER_KEY: "test-consumer-key",
-			DARAJA_CONSUMER_SECRET: "test-consumer-secret",
-			DARAJA_BUSINESS_SHORT_CODE: "174379",
-			DARAJA_PASS_KEY: "test-pass-key",
-			DARAJA_CALLBACK_SOURCE_IPS: ALLOWED_CALLBACK_IP,
-			DARAJA_CALLBACK_TOKEN_SECRET: CALLBACK_TOKEN_SECRET,
-		};
-		const parsedSettings = parseDarajaSettings(env, { baseURL: BASE_URL });
-		const uninstallSettings = installDarajaSettings(env, parsedSettings);
+		const paymentRegistry = await createDarajaRegistry(splitEnv);
 
 		try {
 			const adapter = createInMemoryAdapter();
@@ -397,11 +396,7 @@ describe("splits plugin manifest and callback HTTP security", () => {
 					},
 					findWebhookDeliveriesByEvent: async () => [],
 				},
-				paymentRegistry: {
-					router: () => ({
-						byInboundPath: () => null,
-					}),
-				},
+				paymentRegistry,
 				runtimeEvents: {
 					emit: (event) => event,
 				},
@@ -456,11 +451,11 @@ describe("splits plugin manifest and callback HTTP security", () => {
 				idempotencyKey: `reserve:${payout.id}`,
 			});
 
-			const validToken = signCallbackToken(
-				payout.id,
-				CALLBACK_TOKEN_SECRET,
-				new Date(),
-			);
+			const validToken = paymentRegistry.configured!.payoutSources[0]!
+				.splitPayout!({
+				resultCallbackPath: SPLIT_MOBILE_MONEY_RESULT_PATH,
+				timeoutCallbackPath: SPLIT_MOBILE_MONEY_TIMEOUT_PATH,
+			}).signCallbackToken(payout.id, new Date())!;
 			const payload = createB2cResultPayload({
 				originatorConversationId: "orig_sec_1",
 				conversationId: "conv_sec_1",
@@ -472,7 +467,7 @@ describe("splits plugin manifest and callback HTTP security", () => {
 
 			const unlistedResponse = await handler(
 				new Request(
-					`${BASE_URL}/api/billing${SPLIT_B2C_RESULT_PATH}?t=${encodeURIComponent(validToken)}`,
+					`${BASE_URL}/api/billing${SPLIT_MOBILE_MONEY_RESULT_PATH}?t=${encodeURIComponent(validToken)}`,
 					{
 						method: "POST",
 						headers: {
@@ -490,7 +485,7 @@ describe("splits plugin manifest and callback HTTP security", () => {
 
 			const missingIpResponse = await handler(
 				new Request(
-					`${BASE_URL}/api/billing${SPLIT_B2C_RESULT_PATH}?t=${encodeURIComponent(validToken)}`,
+					`${BASE_URL}/api/billing${SPLIT_MOBILE_MONEY_RESULT_PATH}?t=${encodeURIComponent(validToken)}`,
 					{
 						method: "POST",
 						headers: {
@@ -507,7 +502,7 @@ describe("splits plugin manifest and callback HTTP security", () => {
 
 			const badTokenResponse = await handler(
 				new Request(
-					`${BASE_URL}/api/billing${SPLIT_B2C_RESULT_PATH}?t=invalid-token`,
+					`${BASE_URL}/api/billing${SPLIT_MOBILE_MONEY_RESULT_PATH}?t=invalid-token`,
 					{
 						method: "POST",
 						headers: {
@@ -525,7 +520,7 @@ describe("splits plugin manifest and callback HTTP security", () => {
 
 			const unlistedTimeoutResponse = await handler(
 				new Request(
-					`${BASE_URL}/api/billing${SPLIT_B2C_TIMEOUT_PATH}?t=${encodeURIComponent(validToken)}`,
+					`${BASE_URL}/api/billing${SPLIT_MOBILE_MONEY_TIMEOUT_PATH}?t=${encodeURIComponent(validToken)}`,
 					{
 						method: "POST",
 						headers: {
@@ -544,9 +539,43 @@ describe("splits plugin manifest and callback HTTP security", () => {
 				"processing",
 			);
 
+			for (const [key, value] of [
+				["TransactionAmount", 51],
+				["ReceiverPartyPublicName", "254712345679 - Different partner"],
+				["TransactionCompletedDateTime", "31.02.2026 12:00:00"],
+				["Currency", "USD"],
+			] as const) {
+				const invalid = structuredClone(payload);
+				const params: { Key: string; Value: string | number }[] =
+					invalid.Result.ResultParameters.ResultParameter;
+				const index = params.findIndex((item) => item.Key === key);
+				params[index === -1 ? params.length : index] = {
+					Key: key,
+					Value: value,
+				};
+				const ignored = await handler(
+					new Request(
+						`${BASE_URL}/api/billing${SPLIT_MOBILE_MONEY_RESULT_PATH}?t=${encodeURIComponent(validToken)}`,
+						{
+							method: "POST",
+							headers: {
+								"content-type": "application/json",
+								"x-forwarded-for": ALLOWED_CALLBACK_IP,
+							},
+							body: JSON.stringify(invalid),
+						},
+					),
+				);
+				expect(ignored.status).toBe(200);
+				expect((await findSplitPayoutById(adapter, payout.id))?.status).toBe(
+					"processing",
+				);
+				expect(emittedEvents).toEqual([]);
+			}
+
 			const validResponse = await handler(
 				new Request(
-					`${BASE_URL}/api/billing${SPLIT_B2C_RESULT_PATH}?t=${encodeURIComponent(validToken)}`,
+					`${BASE_URL}/api/billing${SPLIT_MOBILE_MONEY_RESULT_PATH}?t=${encodeURIComponent(validToken)}`,
 					{
 						method: "POST",
 						headers: {
@@ -563,7 +592,7 @@ describe("splits plugin manifest and callback HTTP security", () => {
 			expect(settled?.providerTransactionId).toBe("RKTSEC001");
 			expect(emittedEvents).toContain("split.payout.succeeded");
 		} finally {
-			uninstallSettings();
+			await paymentRegistry.configured?.shutdown();
 		}
 	});
 
@@ -655,20 +684,7 @@ describe("splits plugin manifest and callback HTTP security", () => {
 	});
 
 	it("returns HTTP 400 across splits RPC and callback routes on USD currency, off-step payout amounts, duplicate shares, and malformed callback payloads", async () => {
-		expect(SPLIT_B2C_RESULT_PATH).toBe(SPLIT_MOBILE_MONEY_RESULT_PATH);
-		expect(SPLIT_B2C_TIMEOUT_PATH).toBe(SPLIT_MOBILE_MONEY_TIMEOUT_PATH);
-
-		const env = {
-			NODE_ENV: "test",
-			DARAJA_CONSUMER_KEY: "test-consumer-key",
-			DARAJA_CONSUMER_SECRET: "test-consumer-secret",
-			DARAJA_BUSINESS_SHORT_CODE: "174379",
-			DARAJA_PASS_KEY: "test-pass-key",
-			DARAJA_CALLBACK_SOURCE_IPS: ALLOWED_CALLBACK_IP,
-			DARAJA_CALLBACK_TOKEN_SECRET: CALLBACK_TOKEN_SECRET,
-		};
-		const parsedSettings = parseDarajaSettings(env, { baseURL: BASE_URL });
-		const uninstallSettings = installDarajaSettings(env, parsedSettings);
+		const paymentRegistry = await createDarajaRegistry(splitEnv);
 
 		try {
 			const adapter = createInMemoryAdapter();
@@ -692,11 +708,7 @@ describe("splits plugin manifest and callback HTTP security", () => {
 						}),
 					findWebhookDeliveriesByEvent: async () => [],
 				},
-				paymentRegistry: {
-					router: () => ({
-						byInboundPath: () => null,
-					}),
-				},
+				paymentRegistry,
 				runtimeEvents: {
 					emit: (event) => event,
 				},
@@ -750,11 +762,11 @@ describe("splits plugin manifest and callback HTTP security", () => {
 				splitPayoutId: payout.id,
 				idempotencyKey: `reserve:${payout.id}`,
 			});
-			const validToken = signCallbackToken(
-				payout.id,
-				CALLBACK_TOKEN_SECRET,
-				new Date(),
-			);
+			const validToken = paymentRegistry.configured!.payoutSources[0]!
+				.splitPayout!({
+				resultCallbackPath: SPLIT_MOBILE_MONEY_RESULT_PATH,
+				timeoutCallbackPath: SPLIT_MOBILE_MONEY_TIMEOUT_PATH,
+			}).signCallbackToken(payout.id, new Date())!;
 
 			const { handler } = router(ctx, { routeServerOnly: "all" });
 
@@ -837,7 +849,7 @@ describe("splits plugin manifest and callback HTTP security", () => {
 			);
 			expect(malformedBodyCallbackRes.status).toBe(400);
 		} finally {
-			uninstallSettings();
+			await paymentRegistry.configured?.shutdown();
 		}
 	});
 });
@@ -866,14 +878,6 @@ describe.skipIf(testClockUnavailable() !== null)(
 				NODE_ENV: "development",
 				SENLY_STUDIO: undefined,
 				SENLY_SECRET: INSTANCE_SECRET,
-				DARAJA_CONSUMER_KEY: "test-consumer-key",
-				DARAJA_CONSUMER_SECRET: "test-consumer-secret",
-				DARAJA_BUSINESS_SHORT_CODE: "174379",
-				DARAJA_PASS_KEY: "test-pass-key",
-				DARAJA_INITIATOR_NAME: "testapi",
-				DARAJA_SECURITY_CREDENTIAL: "test-security-credential",
-				DARAJA_CALLBACK_SOURCE_IPS: ALLOWED_CALLBACK_IP,
-				DARAJA_CALLBACK_TOKEN_SECRET: CALLBACK_TOKEN_SECRET,
 			} satisfies Record<string, string | undefined>;
 			for (const [key, value] of Object.entries(envOverrides)) {
 				savedEnv[key] = process.env[key];
@@ -920,15 +924,23 @@ describe.skipIf(testClockUnavailable() !== null)(
 
 			database = await createTestDatabase();
 			const splitsPlugin = splits();
-			const { sql } = generateSQL({
+			const pool = database.pool;
+			const plan = diffSchema({
+				live: await introspect({
+					dialect: "postgres",
+					query: async (sql, params) =>
+						pool.query(sql, params ? [...params] : []),
+				}),
+				acceptDataLoss: false,
 				dialect: "postgres",
 				schema: buildSchema({
-					tables: {},
+					tables: senlyTables,
 					plugins: pluginSchemasToSchemaPlugins([splitsPlugin]),
 				}),
 			});
-			for (const statement of sql) {
-				await database.pool.query(statement);
+			expect(plan.refusals).toEqual([]);
+			for (const statement of plan.statements) {
+				await database.pool.query(statement.sql);
 			}
 
 			testRedis = await createTestRedis();
@@ -943,6 +955,8 @@ describe.skipIf(testClockUnavailable() !== null)(
 
 			billing = createSenly<SenlyOptions>({
 				appName: "splits-e2e-test",
+				providers: { daraja: testDarajaProvider(splitEnv) },
+				mode: "test",
 				baseURL: BASE_URL,
 				version: DEFAULT_VERSION,
 				database: database.pool,
@@ -1102,7 +1116,7 @@ describe.skipIf(testClockUnavailable() !== null)(
 					),
 				).toBeTruthy();
 			});
-			expect(dispatched.resultUrl).toContain(SPLIT_B2C_RESULT_PATH);
+			expect(dispatched.resultUrl).toContain(SPLIT_MOBILE_MONEY_RESULT_PATH);
 
 			const callbackBody = createB2cResultPayload({
 				originatorConversationId: dispatched.originatorConversationId,
@@ -1310,18 +1324,12 @@ describe.skipIf(testClockUnavailable() !== null)(
 					customer_id: customer.id,
 					amount,
 					currency,
-					provider: "DARAJA",
+					provider: "daraja",
+					external_reversal: {
+						provider_reference: crypto.randomUUID(),
+						reversed_at: new Date(),
+					},
 				});
-				await adapter.updateRefundStatusIfCurrent(
-					row.id,
-					[RefundStatus.PENDING],
-					{ status: RefundStatus.PROCESSING },
-				);
-				await adapter.updateRefundStatusIfCurrent(
-					row.id,
-					[RefundStatus.PROCESSING],
-					{ status: RefundStatus.SUCCEEDED, succeeded_at: new Date() },
-				);
 				const refund = await adapter.findRefundById(row.id);
 				if (refund?.status !== RefundStatus.SUCCEEDED)
 					throw Error("Could not settle fixture refund");

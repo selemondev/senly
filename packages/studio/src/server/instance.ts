@@ -49,8 +49,9 @@ export const resolveInstance = async (input: {
 	});
 	const module = await jiti.import<BillingModuleExports>(path);
 	const instance =
-		Object.values(module).find(isSenlyInstance) ??
-		(await resolveBillingConfig(module, isSenlyInstance));
+		[module.billing, module.default, ...Object.values(module)].find(
+			isSenlyInstance,
+		) ?? (await resolveBillingConfig(module, isSenlyInstance));
 	if (instance) return { instance, path };
 	throw new StudioInstanceError(
 		`"${path}" must export a Senly instance or a default configuration from defineSenlyConfig. Studio recognizes an instance when it has both \`handler\` and \`options.database\`.`,

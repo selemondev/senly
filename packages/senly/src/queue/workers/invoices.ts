@@ -84,9 +84,8 @@ import { routeErrorSource } from "@/core/payments/provider-errors";
 import type { ProviderRegistry } from "@/core/payments/provider-registry";
 import {
 	currencySupportsPushPrompt,
-	PROVIDER_CATALOG,
+	catalogProviderOrUndefined,
 } from "@/core/providers/catalog";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import type {
 	CustomerResponse,
 	InvoiceResponse,
@@ -782,11 +781,7 @@ const autoChargeInvoice = async (
 			{ requireTransaction: true },
 		);
 		if (invoicePayment) {
-			await runInvoicePaymentEffects(
-				context,
-				invoicePayment,
-				DARAJA_PROVIDER_ACCOUNT_ID,
-			);
+			await runInvoicePaymentEffects(context, invoicePayment, "default");
 			return;
 		}
 	}
@@ -904,11 +899,10 @@ const autoChargeInvoice = async (
 		);
 		return;
 	}
-	const catalogProvider = PROVIDER_CATALOG.some(
-		(entry) => entry.adapterId === paymentRoute.provider,
-	)
-		? paymentRoute.provider
-		: undefined;
+	const catalogProvider = catalogProviderOrUndefined(
+		paymentRoute.provider,
+		context.paymentRegistry.catalog,
+	);
 
 	const shouldCreatePaymentIntent =
 		!paymentIntent ||
@@ -1274,19 +1268,6 @@ const settleExhaustedAutoCharge = async (
 	// SAFETY: only settleExhaustedInvoiceAutoCharge calls this, with an auto_charge job.
 	const { data } = job.data as Extract<InvoiceJobData, { type: "auto_charge" }>;
 	const requestId = `job:${job.id}`;
-	const error = paymentErrorFromCause(
-		context,
-		{ provider: "DARAJA" },
-		cause,
-		now(),
-		"payment_initiation_failed",
-	);
-	const failureOptions = {
-		apiVersion: context.version,
-		requestId,
-		error: { code: error.code, message: error.message },
-		dunning: dunningPolicyOf(context),
-	};
 	const settled = await runWithTransaction(
 		adapter,
 		async () => {
@@ -1303,6 +1284,22 @@ const settleExhaustedAutoCharge = async (
 					stripPrefix(intent.id) ===
 					stripPrefix(invoice.payment_intent_id ?? ""),
 			);
+			const payer = linked
+				? await internalAdapter.findPaymentIntentPayer(linked.id)
+				: null;
+			const error = paymentErrorFromCause(
+				context,
+				payer?.provider ? { provider: payer.provider } : null,
+				cause,
+				now(),
+				"payment_initiation_failed",
+			);
+			const failureOptions = {
+				apiVersion: context.version,
+				requestId,
+				error: { code: error.code, message: error.message },
+				dunning: dunningPolicyOf(context),
+			};
 			if (linked) {
 				if (!(await isUnsentPaymentIntent(internalAdapter, linked))) {
 					return null;

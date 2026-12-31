@@ -112,9 +112,10 @@ export const payoutSchema: any = pgTable(
 		uniqueIndex("payouts_originator_conversation_idx").on(
 			table.originatorConversationId,
 		),
-		uniqueIndex("payouts_provider_reference_idx")
-			.on(table.providerReference)
-			.where(sql.raw('"provider_reference" IS NOT NULL')),
+		uniqueIndex("payouts_provider_reference_key").on(
+			table.provider,
+			table.providerReference,
+		),
 		check("payouts_amount_check", sql.raw('"amount" > 0')),
 		check("payouts_fee_check", sql.raw('("fee" IS NULL) OR ("fee" >= 0)')),
 		check(

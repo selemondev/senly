@@ -294,7 +294,7 @@ describe("init", () => {
 		expect(route).toContain("export const POST = billing.handler;");
 		const billing = await read("lib/billing.ts");
 		expect(billing).toContain("export const billing = createSenly({");
-		expect(billing).toContain('version: "2026-11-26",');
+		expect(billing).toContain('version: "2026-12-27",');
 		expect(billing).toContain('appName: "Acme Shop",');
 		expect(billing).toContain('basePath: "/api/billing",');
 		expect(billing).toContain(
@@ -331,6 +331,14 @@ describe("init", () => {
 		expect(env).toMatch(/^# DARAJA_CONSUMER_KEY=$/m);
 		expect(env).toMatch(/^# DARAJA_BUSINESS_SHORT_CODE=174379$/m);
 		expect(env).not.toMatch(/^DARAJA_/m);
+		expect(env).toMatch(/^# DARAJA_C2B_ENABLED=$/m);
+		expect(env).toMatch(/^# DARAJA_C2B_VERIFICATION=$/m);
+		expect(env).not.toContain("DARAJA_PULL_");
+		expect(env).toMatch(/^# PAYSTACK_SECRET_KEY=$/m);
+		expect(env).toMatch(/^# PAYSTACK_INTEGRATION_ID=$/m);
+		expect(env).toMatch(/^# PAYSTACK_WEBHOOK_SECRET=$/m);
+		expect(env).toMatch(/^# PAYSTACK_CALLBACK_URL=$/m);
+		expect(env).not.toMatch(/^PAYSTACK_/m);
 		expect(printed(result)).toContain("Fill in DATABASE_URL");
 	});
 
@@ -1180,7 +1188,7 @@ describe("init", () => {
 
 			expect(result.code).toBe(0);
 			expect(asked.map((question) => question.message)).toEqual([
-				"Add the dev tunnel? It gives payment callbacks a public URL to this machine.",
+				"Add Cloudflare for Studio and HTTPS payment callbacks?",
 				"Review setup",
 				expect.stringMatching(/^Write \d+ files\?$/),
 			]);
@@ -1696,7 +1704,7 @@ exit 0
 			expect(commands(result)).toContain("npm install");
 			expect(await read("shop/.env")).toMatch(/^SENLY_SECRET=/m);
 			expect(await read("shop/src/billing.ts")).toContain(
-				'version: "2026-11-26",',
+				'version: "2026-12-27",',
 			);
 			expect(await snapshot()).not.toHaveProperty(".env");
 		});

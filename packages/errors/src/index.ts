@@ -13,6 +13,7 @@ import type {
 import { initializeError } from "./utils";
 
 export type { ErrorContext, ErrorContextValue };
+export { defineErrorCodes, type RawError } from "./types/error-codes";
 
 export {
 	API_ERROR_GUIDANCE,
@@ -30,16 +31,11 @@ export {
 	rateLimitGuidance,
 } from "./api-error-agent";
 export {
-	DARAJA_ACCOUNT_BALANCE_ERROR_CODES,
-	DARAJA_B2C_ERROR_CODES,
-	DARAJA_ERROR_CODES as DARAJA_COLLECT_ERROR_CODES,
-	DARAJA_REVERSAL_ERROR_CODES,
-} from "./providers/daraja/error-codes";
-export {
 	SERVED_PAYMENT_ERROR_CODES,
 	type ServedPaymentErrorCode,
 } from "./served-payment-error-codes";
 export {
+	apiGuidanceForErrorCode,
 	customerPaymentMessage,
 	guidanceForErrorCode,
 	paymentErrorDefinitionFor,
@@ -57,13 +53,6 @@ export {
 	type ProviderErrors,
 	renderPaymentErrorDefinition,
 } from "./payment-error-definitions";
-export {
-	MPESA_ERROR_DEFINITIONS,
-	MPESA_ERROR_SOURCE,
-	MPESA_NETWORK,
-	MPESA_PROVIDER_ERRORS,
-	type MpesaErrorCode,
-} from "./providers/daraja/provider-errors";
 
 export class ApiError extends Error {
 	errorCode: string;
@@ -73,6 +62,12 @@ export class ApiError extends Error {
 	timestamp?: number;
 	headers?: Record<string, string>;
 	guidance?: ErrorGuidance;
+	providerId?: string;
+
+	forProvider(id: string): this {
+		this.providerId = id;
+		return this;
+	}
 
 	constructor(
 		message: string,
@@ -562,7 +557,7 @@ export class TestClockAccountNotOnClockError extends ApiError {
 		customerId: string;
 	}) {
 		super(
-			"This paybill account belongs to a customer outside this clock. Use an account on this clock, or an unknown account to test unmatched payments.",
+			"This payment account belongs to a customer outside this clock. Use an account on this clock, or an unknown account to test unmatched payments.",
 			"TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK",
 			400,
 			{

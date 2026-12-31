@@ -13,16 +13,15 @@ import {
 } from "vitest";
 
 import { runWithTransaction } from "@/core/context";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { cancelUnsentPaymentIntentInTransaction } from "@/core/invoices/void-invoice";
 import {
 	currentPromptRound,
 	readAttemptRound,
-	wasStkPromptSent,
+	wasPromptSent,
 } from "@/core/payments/attempts/attempt-rounds";
 import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
-import { unverifiedStkReceipt } from "@/core/providers/daraja/reversal-requests";
 import type { PaymentAttemptRecord } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { MIGRATED_ENGINES } from "@/test-support/migrated-database";
@@ -46,7 +45,7 @@ const prompt = (status: string, reference: string | null, phone = PHONE) => ({
 	status,
 	flow: "PUSH_PROMPT",
 	provider_reference: reference,
-	payer_identifier: phone.replace(/^\+/, ""),
+	payer_identifier: phone,
 });
 
 describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
@@ -56,7 +55,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		let h: StkHarness;
 
 		beforeAll(async () => {
-			h = await startStkHarness(engine, "attempt-writers");
+			h = await startStkHarness(engine);
 		}, 300_000);
 
 		afterAll(async () => {
@@ -138,7 +137,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			if (!confirmed) throw new Error("the intent could not be confirmed");
 			const route = await resolveConfirm(h.context, {
 				intent: { ...confirmed, id: null },
-				paymentMethod: { provider: "DARAJA", phone: PHONE },
+				paymentMethod: { provider: "daraja", phone: PHONE },
 			});
 			refuseQueueing();
 
@@ -243,18 +242,24 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			);
 			await h.deliverStkCallback(first);
 			const [settled] = await h.attemptsOf(id);
-			const candidate = unverifiedStkReceipt(settled?.raw);
-			expect(candidate?.provider_receipt_number).toBe("TKDATE0001");
-			expect(candidate?.transaction_date).toBeUndefined();
+			expect(settled?.status).toBe("PENDING");
+			expect(settled?.receipt_id).toBeNull();
+			expect(settled?.reconciliation_required_at).toBeInstanceOf(Date);
 
 			await h.deliverStkCallback(
 				stkCallbackBody(reference, 0, PHONE, "TKDATE0001"),
 			);
 			const attempts = await h.attemptsOf(id);
 			expect(attempts.map(rowOf)).toEqual([prompt("SUCCEEDED", reference)]);
-			expect(unverifiedStkReceipt(attempts[0]?.raw)).toMatchObject({
-				provider_receipt_number: "TKDATE0001",
-				transaction_date: "20261120090000",
+			const receipt =
+				await h.db.internal.findPaymentReceiptByProviderTransactionId(
+					"daraja",
+					"mpesa",
+					"TKDATE0001",
+				);
+			expect(receipt).toMatchObject({
+				status: "SETTLED",
+				provider_transaction_time: "20261120060000",
 			});
 		});
 
@@ -291,7 +296,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			});
 		});
 
-		test("a late payment on a canceled payment settles its attempt as succeeded late", async () => {
+		test("a verified late payment after cancellation preserves the receipt for review without reopening the intent", async () => {
 			const id = await canceledWhilePrompting("ws_CO_LATEPAY_1");
 
 			await h.deliverStkCallback(
@@ -302,12 +307,35 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				status: (await h.intentOf(id)).status,
 				attempts: (await h.attemptsOf(id)).map(rowOf),
 			}).toEqual({
-				status: PaymentIntentStatus.SUCCEEDED,
-				attempts: [prompt("SUCCEEDED_LATE", "ws_CO_LATEPAY_1")],
+				status: PaymentIntentStatus.CANCELED,
+				attempts: [prompt("SUPERSEDED", "ws_CO_LATEPAY_1")],
 			});
+			const receipt =
+				await h.db.internal.findPaymentReceiptByProviderTransactionId(
+					"daraja",
+					"mpesa",
+					"TKLATEPAY1",
+				);
+			expect(receipt).toMatchObject({
+				status: "NEEDS_REVIEW",
+				amount: 150000,
+				currency: "KES",
+			});
+			await h.deliverStkCallback(
+				stkCallbackBody("ws_CO_LATEPAY_1", 0, PHONE, "TKLATEPAY1"),
+			);
+			expect(
+				await h.db.select("payment_receipts", {
+					payment_intent_id: stripPrefix(id),
+				}),
+			).toHaveLength(1);
+			expect((await h.intentOf(id)).amount_received).toBe(0);
+			expect((await h.attemptsOf(id))[0]?.receipt_id).toBe(
+				addPrefix("payment_receipts", receipt!.id),
+			);
 		});
 
-		test("a success callback for a prompt whose send outcome was unknown when the payment was canceled settles it once", async () => {
+		test("a duplicate callback without a provider acknowledgment cannot settle a canceled payment", async () => {
 			const phone = "+254722000333";
 			const id = await h.createIntent(phone);
 			await h.confirm(id);
@@ -340,14 +368,14 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				booked,
 				afterRepeat: await ledger(),
 			}).toEqual({
-				status: PaymentIntentStatus.SUCCEEDED,
-				attempts: [prompt("SUCCEEDED_LATE", "ws_CO_UNKNOWN_CANCEL_1", phone)],
-				booked: 2,
-				afterRepeat: 2,
+				status: PaymentIntentStatus.CANCELED,
+				attempts: [prompt("SUPERSEDED", null, phone)],
+				booked: 0,
+				afterRepeat: 0,
 			});
 		});
 
-		test("a success callback for an unrecorded prompt settles the processing payment once when a canceled payment shares its phone and amount", async () => {
+		test("two payments sharing a phone and amount cannot authorize an unacknowledged prompt", async () => {
 			const phone = "+254722000444";
 			const canceled = await h.createIntent(phone);
 			await h.confirm(canceled);
@@ -380,12 +408,14 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			expect({
 				processing: (await h.intentOf(processing)).status,
 				processingBooked: await ledger(processing),
+				review: (await h.attemptsOf(processing))[0]?.reconciliation_required_at,
 				canceled: (await h.intentOf(canceled)).status,
 				canceledAttempts: (await h.attemptsOf(canceled)).map(rowOf),
 				canceledBooked: await ledger(canceled),
 			}).toEqual({
-				processing: PaymentIntentStatus.SUCCEEDED,
-				processingBooked: 2,
+				processing: PaymentIntentStatus.PROCESSING,
+				processingBooked: 0,
+				review: expect.any(Date),
 				canceled: PaymentIntentStatus.CANCELED,
 				canceledAttempts: [prompt("SUPERSEDED", null, phone)],
 				canceledBooked: 0,
@@ -401,13 +431,13 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					await h.cancel(id);
 				},
 			});
-			await h.runInitiations().catch(() => {});
+			await h.runInitiations();
 
 			const intent = await h.intentOf(id);
 			expect({
 				status: intent.status,
 				sentAt: (await h.attemptsOf(id)).map((attempt) => attempt.sent_at),
-				promptSent: await wasStkPromptSent(h.db.internal, intent),
+				promptSent: await wasPromptSent(h.db.internal, intent),
 			}).toEqual({
 				status: PaymentIntentStatus.CANCELED,
 				sentAt: [null],
@@ -468,8 +498,8 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					(intent) => intent.id === invoiceIntentId,
 				),
 			}).toEqual({
-				invoicePayers: ["254708374149"],
-				retryPayer: "254708374149",
+				invoicePayers: [PHONE],
+				retryPayer: PHONE,
 				invoicePromptInFlight: true,
 			});
 		});

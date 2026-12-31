@@ -7,7 +7,7 @@ The `paybill register-urls` command registers M-PESA C2B validation and confirma
 
 ## Prerequisites
 
-- A billing file with M-PESA Daraja configured (`DARAJA_*` environment variables set and valid).
+- Configure a [Daraja registration](/docs/payments/daraja) for your Paybill account with `DARAJA_C2B_ENABLED=true`, and enable [Pull Transactions](/docs/payments/daraja#paybill) when you need scheduled reconciliation.
 - A public `https://` address in `baseURL` inside `createSenly(...)` or `SENLY_URL` in `.env` (for example `SENLY_URL=https://shop.example.com`). M-PESA rejects `http://`, `localhost`, and `127.0.0.1` addresses.
 
 ## Usage
@@ -69,7 +69,7 @@ If writing the registration entry to `audit_logs` fails, the command prints a wa
 
 ## JSON output
 
-With `--json`, `paybill register-urls` returns the registration payload under `registration`:
+When you pass `--json`, `paybill register-urls` returns the registration payload under `registration`, and this example uses `mode: "live"`, the default merchant and `providers: [daraja()]`. Test URLs include a `/scopes/` segment, so use the complete URLs from [provider status](/docs/cli/providers).
 
 ```json title="JSON output"
 {

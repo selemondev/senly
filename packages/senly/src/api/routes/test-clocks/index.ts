@@ -24,19 +24,16 @@ import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi } from "@/core/api/utils/openapi";
+import { idempotencyKeyParameter, openapi } from "@/core/api/utils/openapi";
 import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { fixedClock, runWithClock } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
-import { addPrefix } from "@/core/db/utils";
+import { readIdempotencyKey } from "@/core/idempotency";
 import type { VoidInvoiceWriter } from "@/core/invoices/void-invoice";
 import { toBaseUnits } from "@/core/payments/asset-amount";
-import {
-	deliverToSenly,
-	simulatePaybill,
-} from "@/core/providers/daraja/simulator";
+import { ClockPrompt } from "@/core/payments/clock-prompt";
 import { enqueueTestClockAdvance } from "@/core/queue/queues/jobs";
 import type {
 	EventResponse,
@@ -64,6 +61,7 @@ import {
 	runTestClockDeletionEffects,
 } from "@/core/test-clocks";
 import { settleTestClock } from "@/core/test-clocks/events";
+import { simulateIncomingTransfer } from "@/core/test-clocks/incoming-transfer";
 import { findNextBillingEvent } from "@/core/test-clocks/next-event";
 import {
 	TEST_CLOCK_OUTCOMES,
@@ -767,15 +765,38 @@ export const simulateTestClockTransfer = (r: RateLimiters) =>
 				$Infer: { body: {} as TestClockTransfer },
 				openapi: openapi({
 					summary: "Simulate a transfer",
+					parameters: [
+						{
+							...idempotencyKeyParameter(false),
+							description:
+								"For inbound transfers, a retry with the same key and details on this clock returns the original result within 24 hours. Changing the details returns 422.",
+						},
+					],
 					tags: ["Test Clocks"],
 					description:
 						"Simulate a transfer on the given network at the clock's time. `amount` is in minor units. An inbound transfer pays into the merchant's account. An outbound transfer with `direction: \"outbound\"` and a `destination` scripts a chain transfer from the merchant's account, such as a recorded refund.",
 					responses: {
 						...responses("Transfer simulated"),
+						"409": errorResponseOpenApi(
+							409,
+							"Clock advancing or idempotency conflict",
+							[
+								"TEST_CLOCK_ADVANCING",
+								"IDEMPOTENCY_IN_PROGRESS",
+								"IDEMPOTENCY_OWNERSHIP_LOST",
+								"IDEMPOTENCY_RECORD_EXPIRED",
+							],
+						),
+						"422": errorResponseOpenApi(
+							422,
+							"The key was used for a different transfer on this clock",
+							["IDEMPOTENCY_KEY_REUSE"],
+						),
 						"400": errorResponseOpenApi(
 							400,
 							"Invalid request body, unsupported network, invalid payer, or the account belongs to a customer outside the clock",
 							[
+								"IDEMPOTENCY_KEY_TOO_LONG",
 								"PAYMENT_METHOD_INACTIVE",
 								"PAYMENT_PAYER_INVALID",
 								"PAYMENT_CAPABILITY_UNSUPPORTED",
@@ -798,7 +819,7 @@ export const simulateTestClockTransfer = (r: RateLimiters) =>
 			if (ctx.body.direction === "outbound") {
 				return ctx.json(scriptOutboundTransfer(ctx.context, clock, ctx.body));
 			}
-			const { network, account, amount, payer } = ctx.body;
+			const { network, account, payer } = ctx.body;
 
 			const owner = ctx.context.paymentRegistry
 				.router()
@@ -813,7 +834,7 @@ export const simulateTestClockTransfer = (r: RateLimiters) =>
 						: null;
 				if (!normalizedPayer) {
 					throw new ApiError(
-						`${owner.network.name} needs the payer's phone number in international format, such as 254712345678.`,
+						`${owner.network.name} needs the payer's phone number with its country code.`,
 						"PAYMENT_PAYER_INVALID",
 						400,
 						{
@@ -842,6 +863,19 @@ export const simulateTestClockTransfer = (r: RateLimiters) =>
 				}
 			}
 
+			if (owner.adapter instanceof ClockPrompt && normalizedPayer) {
+				const codes = owner.adapter.transfer(network);
+				if (codes)
+					return ctx.json(
+						await simulateIncomingTransfer(ctx.context, clock, {
+							provider: owner.adapter,
+							codes,
+							input: ctx.body,
+							payer: normalizedPayer,
+							key: readIdempotencyKey(ctx),
+						}),
+					);
+			}
 			const invoice = await internalAdapter.findInvoiceByNumber(account);
 			const accountOwner = invoice
 				? { clockId: invoice.test_clock_id, customerId: invoice.customer_id }
@@ -863,42 +897,11 @@ export const simulateTestClockTransfer = (r: RateLimiters) =>
 				});
 			}
 
-			if (owner.adapter.id !== "DARAJA") {
-				throw new ApiError(
-					`Simulated inbound transfers are not supported for network '${network}'.`,
-					"PAYMENT_CAPABILITY_UNSUPPORTED",
-					400,
-					{ network },
-				);
-			}
-
-			const payment = await runWithClock(
-				fixedClock(clock.id, new Date(clock.frozen_time * 1000)),
-				() =>
-					simulatePaybill({
-						deliver: deliverToSenly(ctx.context),
-						baseURL: ctx.context.baseURL,
-						account,
-						amount,
-						phone: normalizedPayer!.replace(/^\+/, ""),
-					}),
+			throw new ApiError(
+				`Simulated inbound transfers are not supported for network '${network}'.`,
+				"PAYMENT_CAPABILITY_UNSUPPORTED",
+				400,
+				{ network },
 			);
-			const receipt = payment.accepted
-				? await internalAdapter.findPaymentReceiptByProviderTransactionId(
-						owner.adapter.id,
-						network,
-						payment.trans_id,
-					)
-				: null;
-			const invoiceId = receipt?.matched_invoice_id ?? null;
-			return ctx.json({
-				network,
-				trans_id: payment.trans_id,
-				accepted: payment.accepted,
-				provider_code: payment.result_code,
-				matched: invoiceId !== null,
-				invoice_id:
-					invoiceId === null ? null : addPrefix("invoices", invoiceId),
-			});
 		},
 	);

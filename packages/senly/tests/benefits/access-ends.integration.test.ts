@@ -195,7 +195,7 @@ describe.skipIf(skip !== null)(
 			const method = await created<Resource>("/payment_methods", {
 				customer_id: customer.id,
 				phone_number: customer.phone_number,
-				provider: "DARAJA",
+				provider: "mobile",
 			});
 			return { customer, methodId: method.id };
 		};

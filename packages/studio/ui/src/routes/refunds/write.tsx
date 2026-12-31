@@ -38,6 +38,8 @@ import { useId, useMemo, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import {
+	allowsRefundMode,
+	allowsRefundStep,
 	operatorActorSchema,
 	refundReasonInputSchema,
 } from "../../../../src/lanes/domain/contract";
@@ -59,13 +61,17 @@ import { WriteForm } from "../../components/write-form";
 import { formatDateTime, formatMoney } from "../../lib/domain-format";
 import { REFUND_REASON_LABELS } from "../../lib/domain-labels";
 import {
+	majorText,
+	positiveAmountFormat,
+	toMinorUnits,
+} from "../../lib/money-input";
+import {
 	useAttachRefundTransaction,
 	useCreateRefund,
 	useStartRefund,
 } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { DiscardGuard } from "../customers/write";
-import { majorText, toMinorUnits } from "../prices/price-form";
 import { RefundStatusBadge } from "./state";
 
 export const EXCHANGE_WARNING =
@@ -121,17 +127,29 @@ export type RefundFormContext = {
 	existingRefunds: ReadonlyArray<RefundSummary>;
 };
 
+export const REFUND_UNAVAILABLE =
+	"The payment provider has no configured refund option";
+
 export const refundDisabledReason = (
 	target: RefundTarget | null,
 ): string | null => {
-	if (target?.mode === "none") return "This network does not take refunds";
-	if (target?.refundable === 0) return "This payment is fully refunded";
+	if (target === null) return REFUND_UNAVAILABLE;
+	if (target.refundable === 0) return "This payment is fully refunded";
+	if (target.strictStep && target.refundable < target.step)
+		return "The remaining amount is below the provider’s refund increment";
 	return null;
 };
 
-export const emptyRefundForm = (target: RefundTarget): RefundFormValues => ({
-	mode: target.mode === "recorded" ? "recorded" : "provider",
-	amount: target.refundable > 0 ? majorText(target.refundable) : "",
+export const emptyRefundForm = (
+	target: RefundTarget,
+	currency: string,
+): RefundFormValues => ({
+	mode: target.mode,
+	amount:
+		target.refundable > 0 &&
+		allowsRefundStep(target, target.mode, target.refundable)
+			? majorText(target.refundable, currency)
+			: "",
 	reason: "",
 	reference: "",
 	providerReference: "",
@@ -172,7 +190,7 @@ export const lookAlikeRefunds = (
 	values: Pick<RefundFormValues, "mode" | "amount" | "destination">,
 	context: Pick<RefundFormContext, "currency" | "existingRefunds">,
 ): RefundSummary[] => {
-	const amount = toMinorUnits(values.amount);
+	const amount = toMinorUnits(values.amount, context.currency);
 	if (amount === null) return [];
 	const destination = values.destination.trim();
 	return context.existingRefunds.filter(
@@ -193,17 +211,23 @@ export const validateRefundForm = (
 	| { state: "ready"; input: RefundCreateInput } => {
 	const errors: RefundFormErrors = {};
 	const { target, currency } = context;
-	const amount = toMinorUnits(values.amount);
+	if (!allowsRefundMode(target, values.mode))
+		return {
+			state: "invalid",
+			errors: { amount: "This refund mode is no longer available." },
+		};
+	const amount = toMinorUnits(values.amount, currency);
 	if (amount === null || amount <= 0) {
-		errors.amount = "Enter an amount above 0 with at most two decimals";
+		errors.amount = positiveAmountFormat(currency);
 	} else if (amount > target.refundable) {
 		errors.amount = `Enter at most ${formatMoney(target.refundable, currency)}, the amount left to refund`;
-	} else if (
-		values.mode !== "external_reversal" &&
-		amount % target.step !== 0 &&
-		amount !== target.refundable
-	) {
-		errors.amount = `Enter a multiple of ${formatMoney(target.step, currency)}, or the full ${formatMoney(target.refundable, currency)}`;
+	} else if (!target.partialRefunds && amount !== target.refundable) {
+		errors.amount = "Only a full refund is available.";
+	} else if (!allowsRefundStep(target, values.mode, amount)) {
+		const step = formatMoney(target.step, currency);
+		errors.amount = target.strictStep
+			? `Enter a multiple of ${step}`
+			: `Enter a multiple of ${step}, or the full ${formatMoney(target.refundable, currency)}`;
 	}
 	if (values.description.trim().length > 500)
 		errors.description = "Use 500 characters or fewer.";
@@ -256,8 +280,8 @@ export const validateRefundForm = (
 	const input: RefundCreateInput = {
 		paymentIntentId: context.paymentIntentId,
 		mode: values.mode,
-		amount,
 	};
+	if (target.partialRefunds) input.amount = amount;
 	if (values.reason !== "") input.reason = values.reason;
 	const description = values.description.trim();
 	if (description !== "") input.description = description;
@@ -292,7 +316,29 @@ const REASON_ITEMS: Record<RefundReasonInput, string> = {
 	OTHER: REFUND_REASON_LABELS.OTHER ?? "",
 };
 
+type RefundSheetProps = {
+	paymentIntentId: string;
+	currency: string;
+	target: RefundTarget | null;
+	existingRefunds: ReadonlyArray<RefundSummary>;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	onRecorded: (refund: RefundFull) => void;
+};
+
 export const RefundCreateSheet = ({
+	target,
+	...props
+}: RefundSheetProps): ReactElement | null =>
+	target === null || refundDisabledReason(target) ? null : (
+		<RefundForm
+			key={`${props.paymentIntentId}:${target.mode}`}
+			{...props}
+			target={target}
+		/>
+	);
+
+const RefundForm = ({
 	paymentIntentId,
 	currency,
 	target,
@@ -300,27 +346,17 @@ export const RefundCreateSheet = ({
 	open,
 	onOpenChange,
 	onRecorded,
-}: {
-	paymentIntentId: string;
-	currency: string;
-	target: RefundTarget;
-	existingRefunds: ReadonlyArray<RefundSummary>;
-	open: boolean;
-	onOpenChange: (open: boolean) => void;
-	onRecorded: (refund: RefundFull) => void;
-}): ReactElement => {
+}: RefundSheetProps & { target: RefundTarget }): ReactElement => {
 	const client = useDomainClient();
 	const navigate = useNavigate();
 	const create = useCreateRefund(client, open ? "inline" : "toast");
 	const start = useStartRefund(client);
-	const [values, setValues] = useState<RefundFormValues>(() =>
-		emptyRefundForm(target),
-	);
 	const context = useMemo<RefundFormContext>(
 		() => ({ paymentIntentId, currency, target, existingRefunds }),
 		[paymentIntentId, currency, target, existingRefunds],
 	);
-	const initial = emptyRefundForm(target);
+	const initial = emptyRefundForm(target, currency);
+	const [values, setValues] = useState<RefundFormValues>(initial);
 	const dirty =
 		values.mode !== initial.mode ||
 		values.repeatChecked ||
@@ -344,8 +380,8 @@ export const RefundCreateSheet = ({
 		check,
 		noErrors: {},
 		resetRequests: create.reset,
-		seed: () => setValues(emptyRefundForm(target)),
-		clearForm: () => setValues(emptyRefundForm(target)),
+		seed: () => setValues(initial),
+		clearForm: () => setValues(initial),
 	});
 	const { errors, setErrors, pending } = dialog;
 	const modeLabel = useId();
@@ -394,7 +430,19 @@ export const RefundCreateSheet = ({
 					);
 					if (values.mode === "recorded") {
 						toast.success({ title: "Refund created", description: money });
-						dialog.succeeded(() => onRecorded(detail.refund));
+						dialog.succeeded(() => {
+							if (
+								detail.refund.supportedMode === "recorded" &&
+								(detail.refund.transferStatus === "awaiting_transfer" ||
+									detail.refund.transferStatus === "awaiting_approval")
+							)
+								onRecorded(detail.refund);
+							else
+								void navigate({
+									to: "/refunds/$id",
+									params: { id: detail.refund.id },
+								});
+						});
 						return;
 					}
 					if (values.mode === "external_reversal") {
@@ -441,7 +489,7 @@ export const RefundCreateSheet = ({
 				<WriteForm submit={submit} explicit>
 					<div className="customer-sheet__body">
 						<div className="customer-sheet__section">
-							{target.mode === "provider" ? (
+							{target.externalReversal ? (
 								<div className="domain-write__choice">
 									<span id={modeLabel} className="domain-write__choice-label">
 										Refund mode
@@ -477,7 +525,12 @@ export const RefundCreateSheet = ({
 										render={<InputGroupInput />}
 										id={amountId}
 										inputMode="decimal"
-										value={values.amount}
+										readOnly={!target.partialRefunds}
+										value={
+											target.partialRefunds
+												? values.amount
+												: "Full remaining balance"
+										}
 										disabled={pending}
 										autoComplete="off"
 										spellCheck={false}
@@ -490,9 +543,11 @@ export const RefundCreateSheet = ({
 									</InputGroupAddon>
 								</InputGroup>
 								<FieldDescription>
-									{target.step > 1 && values.mode !== "external_reversal"
-										? `${formatMoney(target.refundable, currency)} left to refund. A partial refund is a multiple of ${formatMoney(target.step, currency)}.`
-										: `${formatMoney(target.refundable, currency)} left to refund.`}
+									{!target.partialRefunds
+										? `Up to ${formatMoney(target.refundable, currency)}, after credits and previous refunds.`
+										: target.step > 1 && values.mode !== "external_reversal"
+											? `${formatMoney(target.refundable, currency)} left to refund. ${target.strictStep ? "Each refund" : "A partial refund"} is a multiple of ${formatMoney(target.step, currency)}.`
+											: `${formatMoney(target.refundable, currency)} left to refund.`}
 								</FieldDescription>
 								<FieldError match={errors.amount !== undefined}>
 									{errors.amount}

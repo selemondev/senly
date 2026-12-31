@@ -6,7 +6,7 @@ import type { ProvidersReport, Reason } from "./types";
 const terminal = createLogger({ level: "info" });
 
 const reasonText = (reason: Reason): string => {
-	switch (reason.kind) {
+	switch (reason.type) {
 		case "missing_variable":
 			return `missing_variable ${[reason.variable, ...(reason.alternatives ?? [])].join(" or ")}`;
 		case "invalid_variable":
@@ -33,13 +33,20 @@ export const providersStartupLine = (
 	report: ProvidersReport,
 	run: { production: boolean; studio: boolean },
 ): ProvidersStartupLine => {
+	if (!report.providers.length)
+		return { level: "info", message: "No payment providers registered." };
 	let anyActive = false;
+	let simulation = false;
 	let anyReason = false;
 	let anyWarning = false;
 	const anyConfigured = report.providers.some((provider) =>
 		provider.networks.some((network) => network.state !== "unset"),
 	);
 	const parts = report.providers.flatMap((provider) => {
+		if (provider.testClockOnly) {
+			simulation = true;
+			return [`${provider.name} (test clocks only)`];
+		}
 		if (
 			anyConfigured &&
 			provider.networks.every((network) => network.state === "unset")
@@ -94,7 +101,8 @@ export const providersStartupLine = (
 	const message = `Payment providers: ${parts.join("; ")}.`;
 	if (run.studio && !run.production) return { level: "info", message };
 	const level =
-		!anyActive || (run.production && anyReason)
+		(!anyActive && (!simulation || run.production || anyReason)) ||
+		(run.production && anyReason)
 			? "error"
 			: anyReason || anyWarning
 				? "warn"

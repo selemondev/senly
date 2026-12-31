@@ -1,6 +1,6 @@
+import { isAllowedDarajaCallbackIp } from "@senly/provider/daraja/protocol";
 import { describe, expect, it } from "vitest";
 
-import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
 import { getTrustedRequestIp } from "@/core/utils/request-ip";
 
 const OFFICIAL_GATEWAY_IPS = [

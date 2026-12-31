@@ -100,6 +100,22 @@ afterEach(() => {
 });
 
 describe("domain client phase 3 reads", () => {
+	it("routes balance reads and refreshes to the selected registration", async () => {
+		const client = createDomainClient(CONNECTOR, PAIRING);
+		const url =
+			"http://127.0.0.1:4983/api/studio/domain/payouts/balance?app=north";
+		const reads = stubFetch(
+			answer({ app: "north", accounts: [], readAt: null, completedAt: null }),
+		);
+		await client.getAccountBalance(undefined, "north");
+		expect(onlyCall(reads)[0]).toBe(url);
+		const requests = stubFetch(
+			answer({ requestedAt: "2026-09-01T09:00:00.000Z" }, 202),
+		);
+		await client.requestAccountBalance(undefined, "north");
+		expect(onlyCall(requests)[0]).toBe(url);
+	});
+
 	it("parses a payment intent list through the lane contract", async () => {
 		const calls = stubFetch(answer({ data: [INTENT], hasMore: false }));
 		const client = createDomainClient(CONNECTOR, PAIRING);

@@ -2,7 +2,11 @@ import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
-import { Currency, PaymentIntentStatus, RefundStatus } from "@senly/shared";
+import { definePaymentProvider, type RefundInput } from "@senly/provider";
+import { createProviderSandbox } from "@senly/provider/testing";
+import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { RefundStatus } from "@senly/shared";
+import { Redis } from "ioredis";
 import {
 	afterAll,
 	beforeAll,
@@ -20,35 +24,29 @@ import {
 	processRefund,
 } from "@/core/api/routes/refunds/index";
 import { stripPrefix } from "@/core/db/utils";
-import { postLedgerGroup } from "@/core/ledger/ledger-writer";
-import { paymentCapturedPosting } from "@/core/ledger/postings";
-import type { DarajaClient } from "@/core/providers/daraja/types";
-import { handleRefundInitiation } from "@/core/queue/workers/refunds";
-import type {
-	PaymentContext,
-	PaymentRequestContext,
-} from "@/core/types/context";
-import type { PaymentJobData } from "@/core/types/queues.interface";
+import { createSenly } from "@/core/init";
+import { refundSendJobId } from "@/core/queue/queues/jobs";
+import { handleRefundSend } from "@/core/queue/workers/neutral-refunds";
+import type { PaymentContext } from "@/core/types/context";
+import type { SenlyOptions } from "@/core/types/init";
 import type { RateLimiters } from "@/core/types/redis";
-import {
-	createDarajaRegistry,
-	createPassThroughBreakers,
-	createTestDarajaAdapter,
-	testDarajaAdapterFor,
-} from "@/test-support/daraja";
-import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import type { JsonValue } from "@/core/utils/metadata";
+import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
-import { KES_MPESA } from "@/test-support/ledger-network";
+import { buy } from "@/test-support/hosted-checkout";
 import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
-import type { JsonObject } from "@/test-support/test-clock-harness";
+import {
+	createTestRedis,
+	redisUnavailableReason,
+	type TestRedis,
+} from "@/test-support/redis-harness";
 
-const skip = integrationUnavailableReason();
-const VERSION = "2026-11-26" as const;
+const skip = integrationUnavailableReason() ?? redisUnavailableReason();
 const REFUND_AMOUNT = 100_000;
 const RUNS = 20;
 const passthrough = createPaymentMiddleware(async () => ({}));
@@ -65,10 +63,6 @@ type RefundEndpoint =
 	| ReturnType<typeof cancelRefund>;
 
 type Outcome = { status: number; code: string | null; refundId: string | null };
-
-type ReversalRequest = Parameters<DarajaClient["reversalRequest"]>[0];
-
-type QueuedJob = { data: PaymentJobData };
 
 const settle = async (operation: () => Promise<Response>): Promise<Outcome> => {
 	try {
@@ -90,75 +84,87 @@ const settle = async (operation: () => Promise<Response>): Promise<Outcome> => {
 };
 
 describe.skipIf(skip !== null)(
-	"process and cancel of one pending refund sent together (real PostgreSQL)",
+	"process and cancel of one pending refund sent together (real PostgreSQL and Redis)",
 	() => {
 		setDefaultTimeout(180_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
-		const jobs: QueuedJob[] = [];
-		const reversalRequests: ReversalRequest[] = [];
-
-		beforeAll(async () => {
-			stubDarajaCollectEnv();
-			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
-			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
-			kit = await createTestDatabase();
-			const fakeDaraja: Partial<DarajaClient> = {
-				reversalRequest: async (request: ReversalRequest) => {
-					reversalRequests.push(request);
-					const originator = `oc_${randomUUID()}`;
-					return {
-						ResponseCode: "0",
-						ResponseDescription: "Accept the service request successfully.",
-						OriginatorConversationID: originator,
-						ConversationID: `AG_${originator}`,
-					};
+		let billing: ReturnType<typeof createSenly<SenlyOptions>>;
+		let redis: TestRedis;
+		let client: Redis;
+		const reversalRequests: RefundInput[] = [];
+		const account = "merchant-account";
+		const sandbox = createProviderSandbox({
+			account,
+			nextAction: { type: "redirect", url: "https://pay.example/checkout" },
+		});
+		const gateway = definePaymentProvider({
+			id: "gateway",
+			name: "Gateway",
+			version: 1,
+			methods: {
+				card: {
+					type: "card",
+					name: "Card",
+					flow: "HOSTED",
+					currencies: ["KES"],
 				},
-			};
-			context = partialFake<PaymentRequestContext>({
-				options: {
-					version: VERSION,
-					redis: { get: async () => null, set: async () => {} },
-				},
-				version: VERSION,
-				appName: "test",
-				baseURL: "https://merchant.example.com",
-				tunnelURL: "",
-				adapter: kit.adapter,
-				internalAdapter: kit.internalAdapter,
-				internalQueues: {
-					payment: {
-						add: async (name: string, data: PaymentJobData) => {
-							jobs.push({ data });
-							return { id: name };
+			},
+			create() {
+				return {
+					account,
+					collect: sandbox.collect,
+					refund: {
+						async send(input) {
+							reversalRequests.push(input);
+							return {
+								type: "started",
+								providerReference: "return-" + input.reference,
+							};
+						},
+						async query() {
+							return { status: "pending" };
 						},
 					},
-				},
-				runtimeEvents: { emit: <T>(value: T) => value },
-				requestId: "refund-process-cancel-race",
-				plugins: [],
-				pluginEvents: {},
-				logger: {
-					info: () => {},
-					warn: () => {},
-					error: () => {},
-				},
-				paymentRegistry: createDarajaRegistry(
-					createTestDarajaAdapter(fakeDaraja),
-				),
-			});
-		}, 180_000);
-
-		afterAll(async () => {
-			vi.unstubAllEnvs();
-			await kit?.teardown();
+				};
+			},
 		});
 
+		beforeAll(async () => {
+			vi.stubEnv("NODE_ENV", "development");
+			vi.stubEnv("SENLY_STUDIO", "1");
+			vi.stubEnv("SENLY_SECRET", randomUUID() + randomUUID());
+			[kit, redis] = await Promise.all([
+				createTestDatabase(),
+				createTestRedis(),
+			]);
+			client = new Redis({
+				host: redis.host,
+				port: redis.port,
+				lazyConnect: true,
+			});
+			await client.connect();
+			billing = createSenly<SenlyOptions>({
+				version: DEFAULT_VERSION,
+				baseURL: "https://merchant.example",
+				basePath: "/billing",
+				database: () => kit.adapter,
+				redis: ioRedisAdapter({ client }),
+				providers: { shop: gateway() },
+				telemetry: { enabled: false },
+			});
+			context = await billing.$context;
+		}, 180000);
+		afterAll(async () => {
+			await billing?.close();
+			client?.disconnect();
+			await Promise.allSettled([kit?.teardown(), redis?.teardown()]);
+			vi.unstubAllEnvs();
+		});
 		beforeEach(async () => {
 			await kit.reset();
-			jobs.length = 0;
 			reversalRequests.length = 0;
-		}, 120_000);
+		});
 
 		const request = (method: string) =>
 			new Request("https://merchant.example.com", {
@@ -168,7 +174,7 @@ describe.skipIf(skip !== null)(
 
 		const callRefund = (
 			endpoint: RefundEndpoint,
-			input: { body: JsonObject; params?: { id: string } },
+			input: { body: Record<string, JsonValue>; params?: { id: string } },
 		) =>
 			settle(async () => {
 				// SAFETY: better-call endpoints accept direct-call input objects in integration tests.
@@ -182,7 +188,7 @@ describe.skipIf(skip !== null)(
 				})) as Response;
 			});
 
-		const create = (body: JsonObject) =>
+		const create = (body: Record<string, JsonValue>) =>
 			callRefund(createRefund(rateLimiters), { body });
 
 		const processRequest = (refundId: string) =>
@@ -197,40 +203,25 @@ describe.skipIf(skip !== null)(
 				params: { id: refundId },
 			});
 
-		let seededCustomers = 0;
 		const seedPendingRefund = async () => {
-			seededCustomers += 1;
-			const phone = `+2547000${String(seededCustomers).padStart(5, "0")}`;
-			const customer = await kit.internalAdapter.createCustomer({
-				email: `refund-race-${randomUUID()}@example.com`,
-				first_name: "Wanjiru",
-				phone_number: phone,
+			const order = await buy(billing, randomUUID(), "KES", REFUND_AMOUNT / 2);
+			await order.pay();
+			const session = await billing.checkout.sessions.retrieve({
+				id: order.id,
 			});
-			const intent = await kit.internalAdapter.createPaymentIntent({
-				amount: REFUND_AMOUNT,
-				currency: Currency.KES,
-				phone_number: phone,
-				customer_id: customer.id,
-				provider: "DARAJA",
-			});
-			const providerTransactionId = `MPESA_${randomUUID().slice(0, 8)}`;
-			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
-				intent.id,
-				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
-				{
-					status: PaymentIntentStatus.SUCCEEDED,
-					provider_transaction_id: providerTransactionId,
-					completed_at: new Date(),
-				},
+			const intent = await context.internalAdapter.findPaymentIntentById(
+				session.payment_intent_id!,
 			);
-			await postLedgerGroup(
-				kit.adapter,
-				paymentCapturedPosting({
-					...KES_MPESA,
-					amount: REFUND_AMOUNT,
-					sourceId: stripPrefix(intent.id),
-				}),
+			if (!intent?.latest_attempt)
+				throw new Error("Expected a checkout attempt.");
+			const attempt = await context.internalAdapter.findPaymentAttempt(
+				intent.latest_attempt.id,
 			);
+			if (!attempt?.reference)
+				throw new Error("Missing checkout attempt reference.");
+			const providerTransactionId = randomUUID();
+			sandbox.confirm(attempt.reference, providerTransactionId, new Date());
+			await order.check();
 			const refund = await create({
 				payment_intent_id: intent.id,
 				amount: REFUND_AMOUNT,
@@ -246,34 +237,20 @@ describe.skipIf(skip !== null)(
 			return { intentId: intent.id, refundId, providerTransactionId };
 		};
 
-		const runQueuedReversals = async () => {
-			const queued = jobs.splice(0);
-			for (const job of queued) {
-				if (
-					job.data.type !== "refund_send" &&
-					job.data.type !== "refund_initiation"
-				) {
-					continue;
-				}
-				const refundData =
-					job.data.type === "refund_send"
-						? {
-								refund_id: job.data.data.refund_id,
-								provider: "DARAJA" as const,
-								provider_account_id: "default",
-							}
-						: job.data.data;
-				await handleRefundInitiation(
-					refundData,
-					context,
-					kit.internalAdapter,
-					kit.adapter,
-					VERSION,
-					createPassThroughBreakers(),
-					testDarajaAdapterFor({}),
-				);
-			}
-			return queued.length;
+		const runQueuedReversals = async (id: string) => {
+			const job = await context.internalQueues!.payment.getJob(
+				refundSendJobId(id),
+			);
+			if (!job) return 0;
+			if (job.data.type !== "refund_send")
+				throw new Error("Expected refund job.");
+			await handleRefundSend(job.data.data, {
+				context,
+				internalAdapter: context.internalAdapter,
+				adapter: context.adapter,
+				apiVersion: DEFAULT_VERSION,
+			});
+			return 1;
 		};
 
 		// Postgres emits no event when a request starts waiting on a row lock, so this polls pg_stat_activity.
@@ -335,7 +312,6 @@ describe.skipIf(skip !== null)(
 
 			for (let run = 0; run < RUNS; run += 1) {
 				const { refundId, providerTransactionId } = await seedPendingRefund();
-				jobs.length = 0;
 				reversalRequests.length = 0;
 
 				const [processed, canceled] =
@@ -352,8 +328,7 @@ describe.skipIf(skip !== null)(
 							).reverse();
 
 				const final = await storedStatus(refundId);
-				const queuedJobs = jobs.length;
-				await runQueuedReversals();
+				const queuedJobs = await runQueuedReversals(refundId);
 				runs.push({
 					final,
 					processStatus: processed!.status,
@@ -364,7 +339,8 @@ describe.skipIf(skip !== null)(
 							: processed!.code,
 					queuedJobs,
 					reversalsSent: reversalRequests.length,
-					reversedTransaction: reversalRequests[0]?.transaction_id ?? null,
+					reversedTransaction:
+						reversalRequests[0]?.originalTransactionId ?? null,
 					ownTransaction: providerTransactionId,
 				});
 			}
@@ -408,15 +384,13 @@ describe.skipIf(skip !== null)(
 		test("a process request that reached the refund first wins over a cancel waiting behind it, and one reversal request leaves the worker", async () => {
 			const { intentId, refundId, providerTransactionId } =
 				await seedPendingRefund();
-			jobs.length = 0;
 
 			const [processed, canceled] = await lineUpBehindLock(
 				intentId,
 				() => processRequest(refundId),
 				() => cancelRequest(refundId),
 			);
-			const queuedJobs = jobs.length;
-			await runQueuedReversals();
+			const queuedJobs = await runQueuedReversals(refundId);
 
 			expect({
 				processed: { status: processed.status, code: processed.code },
@@ -424,8 +398,8 @@ describe.skipIf(skip !== null)(
 				final: await storedStatus(refundId),
 				queuedJobs,
 				reversalRequests: reversalRequests.map((sent) => ({
-					transaction_id: sent.transaction_id,
-					amount: sent.amount,
+					transaction_id: sent.originalTransactionId,
+					amount: sent.money.amount,
 				})),
 			}).toEqual({
 				processed: { status: 200, code: null },
@@ -440,15 +414,13 @@ describe.skipIf(skip !== null)(
 
 		test("a cancel request that reached the refund first wins over a process waiting behind it, and no reversal request leaves the worker", async () => {
 			const { intentId, refundId } = await seedPendingRefund();
-			jobs.length = 0;
 
 			const [canceled, processed] = await lineUpBehindLock(
 				intentId,
 				() => cancelRequest(refundId),
 				() => processRequest(refundId),
 			);
-			const queuedJobs = jobs.length;
-			await runQueuedReversals();
+			const queuedJobs = await runQueuedReversals(refundId);
 
 			expect({
 				canceled: { status: canceled.status, code: canceled.code },

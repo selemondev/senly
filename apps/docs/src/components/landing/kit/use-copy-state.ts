@@ -68,11 +68,13 @@ export function createCopyController(
 }
 
 export function useCopyState({ persistFailure = false } = {}): [
-	CopyState,
+	CopyState | "initializing",
 	(text: string) => void,
 	() => void,
 ] {
-	const [state, setState] = useState<CopyState>("idle");
+	const [state, setState] = useState<CopyState | "initializing">(
+		"initializing",
+	);
 	const controller = useRef<CopyController | null>(null);
 
 	useEffect(() => {
@@ -86,6 +88,7 @@ export function useCopyState({ persistFailure = false } = {}): [
 				),
 		);
 		controller.current = next;
+		setState("idle");
 		return () => {
 			next.stop();
 			controller.current = null;

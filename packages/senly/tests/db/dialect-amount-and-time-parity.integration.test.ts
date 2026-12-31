@@ -30,6 +30,7 @@ import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import type { RateLimiters } from "@/core/types/redis";
+import { databasePaymentRegistry } from "@/test-support/database-payment-registry";
 import type {
 	DirectEndpoint,
 	DirectEndpointInput,
@@ -108,7 +109,9 @@ const bindMysql = async (pool: MySqlPoolHandle): Promise<Backend> => {
 		portableSchema: senlySchema,
 	});
 	const adapter = drizzleAdapter(runtime)(options);
-	const internal = createInternalAdapter(adapter);
+	const internal = createInternalAdapter(adapter, {
+		paymentRegistry: databasePaymentRegistry(),
+	});
 	return { adapter, internal, context: contextFor(adapter, internal) };
 };
 

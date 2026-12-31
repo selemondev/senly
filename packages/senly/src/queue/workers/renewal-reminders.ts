@@ -34,7 +34,7 @@ type RenewalReminder = Extract<
 	{ type: "invoice.payment_retry_upcoming" }
 >;
 
-const DELIVERY_WINDOW_MS = 24 * 60 * 60_000;
+export const RENEWAL_DELIVERY_WINDOW_MS = 24 * 60 * 60_000;
 
 export const reminderOwner = (id: string, attempt: number) =>
 	`!senly/reminder/${stripPrefix(id)}/${attempt}`;
@@ -82,7 +82,7 @@ export const reminderStillDue = async (
 						work.created_at.getTime(),
 						work.scheduled_for?.getTime() ?? 0,
 					)) >=
-				DELIVERY_WINDOW_MS
+				RENEWAL_DELIVERY_WINDOW_MS
 		)
 			throw unrecoverableError(
 				"Renewal reminder delivery window expired. Check delivery before resending.",
@@ -156,7 +156,7 @@ export const dispatchRenewalReminder = async <T>(
 	context: PaymentContext,
 	store: InternalAdapter,
 	reminder: RenewalReminder,
-	send: () => Promise<T>,
+	prepare: () => Promise<() => Promise<T>>,
 	defer: (at: Date) => Promise<never>,
 	supportsIdempotency = false,
 ): Promise<T | undefined> => {
@@ -206,6 +206,7 @@ export const dispatchRenewalReminder = async <T>(
 	let delivery: Promise<T> | undefined;
 	let decision: "send" | "skip" | Date = "send";
 	try {
+		const send = await prepare();
 		decision = await locked(async () => {
 			if (delivery) return "send";
 			const due = await deliveryDecision(

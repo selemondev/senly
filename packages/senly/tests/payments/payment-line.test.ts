@@ -1,4 +1,5 @@
-import { describe, expect, test, vi } from "vitest";
+import { daraja } from "@senly/provider/daraja";
+import { beforeAll, describe, expect, test, vi } from "vitest";
 
 import {
 	type DocumentContext,
@@ -44,6 +45,15 @@ import type {
 	InternalQueues,
 } from "@/core/types/queues.interface";
 import { partialFake } from "@/test-support/partial-fake";
+import { installCatalog } from "@/test-support/provider-scope";
+
+beforeAll(() =>
+	installCatalog({
+		providers: { DARAJA: daraja() },
+		transfers: [],
+		mode: "test",
+	}),
+);
 
 const GOLDEN = new URL("./golden/", import.meta.url);
 const TIME_ZONE = "Africa/Nairobi";
@@ -130,7 +140,9 @@ const paidAttemptMap = (
 
 const context: DocumentContext = {
 	appName: "Acme Cloud",
-	networkDirectory: readNetworkDirectory(),
+	get networkDirectory() {
+		return readNetworkDirectory();
+	},
 	options: {
 		billingTimeZone: TIME_ZONE,
 		invoices: {
@@ -227,7 +239,25 @@ const twoNetworks = [
 ];
 
 describe("paymentLines", () => {
-	test("lists settled payments oldest first and names the provider's single network when no network is stored", async () => {
+	test("a missing provider never borrows the historical default network or an unrelated explorer", () => {
+		const networkDirectory = [
+			{
+				provider: "DARAJA",
+				id: "mpesa",
+				name: "M-PESA",
+				explorerTxTemplate: "https://example.test/{tx}",
+			},
+		];
+		for (const receipt of [{}, { provider: "other", network: "mpesa" }]) {
+			expect(
+				paymentLineForReceipt(
+					{ ...receipt, provider_transaction_id: "receipt1" },
+					{ networkDirectory },
+				),
+			).toEqual({ text: "Payment network receipt1", explorer_url: null });
+		}
+	});
+	test("names only payments with a known provider and lists them oldest first", async () => {
 		const lines = await paymentLines(
 			{
 				networkDirectory: readNetworkDirectory(),
@@ -250,7 +280,7 @@ describe("paymentLines", () => {
 
 		expect(lines).toEqual([
 			{
-				text: "M-PESA",
+				text: "Payment network",
 				amount: { amount: 20_000, currency: "KES" },
 				paidAt: unix("2026-11-01T12:00:00Z"),
 				recipient: null,

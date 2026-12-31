@@ -1,13 +1,12 @@
 import { ApiError } from "@senly/errors";
-import * as z from "zod";
-
 import {
 	NAME_KEYS,
 	normalizeRedactionKey,
 	PAYER_IDENTIFIER_KEYS,
 	REDACTED,
 	SECRET_KEYS,
-} from "./redaction-keys";
+} from "@senly/logger/redaction-keys";
+import * as z from "zod";
 
 export interface SenlyRequestEventMeta {
 	requestId: string | null;

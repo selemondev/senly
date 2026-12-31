@@ -30,10 +30,15 @@ jobs:
         uses: ./.github/actions/setup
 
       - name: Build docs
+        env:
+          GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
         run: |
           SENLY_CHANGELOG_REFS="$(git rev-parse origin/main origin/dev)"
           export SENLY_CHANGELOG_REFS
           bunx turbo build --filter=@senly/docs
+
+      - name: Verify search metadata and internal links
+        run: bun --cwd apps/docs run test:seo
 
       - name: Check deploy token
         id: token

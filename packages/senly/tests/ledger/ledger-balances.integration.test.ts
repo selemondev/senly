@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { generateSQL, generateTriggers } from "@senly/schema/engine";
 import { LedgerAccount } from "@senly/shared";
 import { Kysely, PostgresDialect } from "kysely";
-import type { RowDataPacket } from "mysql2/promise";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
@@ -25,6 +24,8 @@ import {
 	createTestDatabase,
 	integrationUnavailableReason as pgUnavailableReason,
 } from "@/test-support/pg-harness";
+
+import { resetLedgerMysql } from "./reset-mysql";
 
 const skip = pgUnavailableReason() ?? mysqlUnavailableReason();
 
@@ -134,18 +135,6 @@ describe.skipIf(skip !== null)(
 			const mysqlAdapter = drizzleAdapter(
 				await createMySqlRuntime(mysql.pool, { portableSchema: senlySchema }),
 			)(options);
-			const resetMysql = async () => {
-				const [tables] = await mysql.connection.query<
-					(RowDataPacket & { table_name: string })[]
-				>(
-					"select table_name as table_name from information_schema.tables where table_schema = database() and table_type = 'BASE TABLE'",
-				);
-				await mysql.connection.query("set foreign_key_checks = 0");
-				for (const { table_name } of tables) {
-					await mysql.connection.query(`truncate table \`${table_name}\``);
-				}
-				await mysql.connection.query("set foreign_key_checks = 1");
-			};
 			backends.push(
 				{
 					name: "PostgreSQL",
@@ -165,7 +154,7 @@ describe.skipIf(skip !== null)(
 					name: "MySQL",
 					adapter: mysqlAdapter,
 					writes: mysqlAdapter,
-					reset: resetMysql,
+					reset: () => resetLedgerMysql(mysql),
 				},
 			);
 		}, 240_000);

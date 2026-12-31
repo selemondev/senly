@@ -9,17 +9,21 @@ Customers assigned to a clock live at the clock's frozen time. All other custome
 
 ## Turn on test clocks
 
-Set `testClocks: true` when creating the Senly instance. Test clocks work only when `NODE_ENV` is `development`.
+When you create a development instance, set `testClocks: true`, and if you need local M-PESA tests without credentials, [install the provider package](/docs/payments#install-the-package) and register `simulator(daraja())`. Use this setup only when running with `NODE_ENV=development` and a test database.
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senlys/core";
+import { daraja } from "@senlys/provider/daraja";
+import { simulator } from "@senlys/provider/testing";
 
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	appName: "Acme",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
-	testClocks: process.env.NODE_ENV === "development",
+	mode: "test",
+	testClocks: true,
+	providers: [simulator(daraja())],
 });
 ```
 

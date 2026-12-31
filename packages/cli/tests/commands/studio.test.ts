@@ -63,6 +63,11 @@ afterEach(async () => {
 });
 
 describe("studioArguments", () => {
+	it("forwards explicit production mode to the connector", () => {
+		expect(
+			studioArguments("billing.ts", { ...defaults, production: true }),
+		).toEqual(["billing.ts", "--production"]);
+	});
 	it("passes only the billing file by default", () => {
 		expect(studioArguments("/app/src/billing.ts", defaults)).toEqual([
 			"/app/src/billing.ts",

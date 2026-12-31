@@ -49,6 +49,7 @@ describe("@senly/mcp protocol integration", () => {
 					JSON.stringify({
 						data: [{ id: "cus_01", name: "Sam Ortega" }],
 						leaked: secretKey,
+						SENLY_BASE_RPC_URLS: "https://rpc.example.test/private-service-key",
 					}),
 					{ status: 200, headers: { "content-type": "application/json" } },
 				),
@@ -108,6 +109,7 @@ describe("@senly/mcp protocol integration", () => {
 			const callText = JSON.stringify(callResult);
 			expect(callText).toContain("Sam Ortega");
 			expect(callText).not.toContain(secretKey);
+			expect(callText).not.toContain("private-service-key");
 
 			// 5. Over-cap refund is blocked by per-currency policy gate
 			const blockedRefund = await client.callTool({

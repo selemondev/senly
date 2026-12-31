@@ -1,6 +1,8 @@
 import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+import type { CallbackRelayPolicy, CallbackRoute } from "@senly/provider";
+
 export const RELAY_PATH = "/__senly/relay";
 export const CONNECT_HEADER = "x-senly-relay-auth";
 export const CONNECT_SKEW_MS = 30_000;
@@ -11,16 +13,63 @@ export const NOTICE_BATCH = 20;
 export const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 export const VALIDATION_TIMEOUT_MS = 5_000;
 export const WEBSOCKET_OPEN_TIMEOUT_MS = 10_000;
-export const MAX_CALLBACK_BYTES = 1024 * 1024;
+
 export const BODY_CHUNK_BYTES = 64 * 1024;
 
 export type HeaderPairs = [string, string][];
 
-export type CallbackKind =
-	| "stk"
-	| "c2b_confirmation"
-	| "c2b_validation"
-	| "plugin";
+export type RelayCallback = {
+	readonly path: string;
+	readonly kind: CallbackRoute["type"];
+	readonly relay: CallbackRelayPolicy;
+};
+
+export type CallbackKind = string;
+
+export function callbackKey({ kind, path }: RelayCallback) {
+	return (kind === "return" ? "GET " : "POST ") + path;
+}
+
+const studioMethods = new Set([
+	"GET",
+	"HEAD",
+	"POST",
+	"PUT",
+	"PATCH",
+	"DELETE",
+]);
+const studioHeaders = new Set([
+	"content-type",
+	"accept",
+	"idempotency-key",
+	"last-event-id",
+	"senly-version",
+]);
+
+export function isStudioRequest(method: string, target: string) {
+	if (!studioMethods.has(method) || !target.startsWith("/api/studio/"))
+		return false;
+	const path = target.split("?")[0];
+	if (!path || path.includes("\\") || /%2f|%5c/i.test(path)) return false;
+	const parsed = new URL(target, "http://127.0.0.1");
+	return parsed.pathname + parsed.search === target;
+}
+
+export function studioRequestHeaders(
+	target: string,
+	headers: HeaderPairs,
+): HeaderPairs {
+	const reference = target.split("?")[0] === "/api/studio/reference/proxy";
+	return headers.filter(([key]) => {
+		const name = key.toLowerCase();
+		return (
+			studioHeaders.has(name) ||
+			(reference &&
+				name !== CONNECT_HEADER &&
+				(name === "authorization" || name.startsWith("x-senly-")))
+		);
+	});
+}
 
 export type NoticeEvent =
 	| "callback.queued"
@@ -36,7 +85,10 @@ export type NoticeDetails = {
 	kind?: CallbackKind;
 };
 
+type ReplayPage = { t: "next"; after: number; through: number };
+
 export type RelayToApp =
+	| ReplayPage
 	| {
 			t: "req";
 			id: string;
@@ -80,6 +132,7 @@ export type RelayToApp =
 	  } & NoticeDetails);
 
 export type RelayToRelay =
+	| ReplayPage
 	| { t: "ready" }
 	| {
 			t: "res";
@@ -157,38 +210,4 @@ export const fromBase64 = (text: string): Uint8Array<ArrayBuffer> => {
 	const copy = new Uint8Array(bytes.byteLength);
 	copy.set(bytes);
 	return copy;
-};
-
-const MAPPED_DOTTED = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i;
-
-export const isAllowedIp = (
-	allowed: readonly string[],
-	ip: string | null,
-): boolean => {
-	if (!ip) return false;
-	const trimmed = ip.trim();
-	const dotted = MAPPED_DOTTED.exec(trimmed);
-	return allowed.includes(dotted?.[1] ?? trimmed);
-};
-
-const KIND_BY_SUFFIX: [string, CallbackKind][] = [
-	["/payment_intents/callback", "stk"],
-	["/providers/daraja/c2b/confirmation", "c2b_confirmation"],
-	["/providers/daraja/c2b/validation", "c2b_validation"],
-];
-
-export const callbackKind = (
-	paths: readonly string[],
-	method: string,
-	pathname: string,
-): CallbackKind | null => {
-	if (method !== "POST") return null;
-	const path =
-		pathname.length > 1 && pathname.endsWith("/")
-			? pathname.slice(0, -1)
-			: pathname;
-	if (!paths.includes(path)) return null;
-	return (
-		KIND_BY_SUFFIX.find(([suffix]) => path.endsWith(suffix))?.[1] ?? "plugin"
-	);
 };

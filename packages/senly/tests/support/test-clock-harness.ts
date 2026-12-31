@@ -7,7 +7,6 @@ import { stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
 import type { Violation } from "@/core/invariants";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
-import { drainDeliveries } from "@/core/providers/daraja/simulator";
 import * as webhookRequest from "@/core/queue/workers/webhook-request";
 import { resetRedis } from "@/core/redis";
 import { tunnelEventsToken } from "@/core/security";
@@ -15,6 +14,7 @@ import type { PaymentContext, TestClockResponse } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { darajaFixtureEnv, testDarajaProvider } from "@/test-support/daraja";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -30,7 +30,7 @@ import { answerSafaricom, callsSafaricomApi } from "@/test-support/safaricom";
 export const testClockUnavailable = (): string | null =>
 	integrationUnavailableReason() ?? redisUnavailableReason();
 
-export const BASE_URL = "http://localhost:3000";
+export const BASE_URL = "https://merchant.example";
 export const WEBHOOK_URL = "https://example.com/senly-test-webhooks";
 const SECRET =
 	"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
@@ -112,14 +112,16 @@ export const testClockEmail: NonNullable<SenlyOptions["email"]> = {
 
 export const createTestClockApp = async ({
 	binding = "adapter",
-	mpesa = "active",
+	providers,
+	baseURL = BASE_URL,
 	email = testClockEmail,
 	plugins,
 	env,
 	database: sharedDatabase,
 }: {
 	binding?: "adapter" | "pool";
-	mpesa?: "active" | "inactive";
+	providers?: SenlyOptions["providers"];
+	baseURL?: string;
 	plugins?: SenlyOptions["plugins"];
 	email?: SenlyOptions["email"];
 	env?: Record<string, string | undefined>;
@@ -128,10 +130,7 @@ export const createTestClockApp = async ({
 	const savedEnv: Record<string, string | undefined> = {};
 	for (const [key, value] of Object.entries(ENV_OVERRIDES)) {
 		savedEnv[key] = process.env[key];
-		if (
-			value === undefined ||
-			(mpesa === "inactive" && key.startsWith("DARAJA_"))
-		) {
+		if (value === undefined) {
 			delete process.env[key];
 		} else process.env[key] = value;
 	}
@@ -167,7 +166,10 @@ export const createTestClockApp = async ({
 	resetRedis();
 	const senly: Payment<SenlyOptions> = createSenly<SenlyOptions>({
 		appName: "test-clock-features",
-		baseURL: BASE_URL,
+		baseURL,
+		providers: providers ?? {
+			mobile: testDarajaProvider(darajaFixtureEnv()),
+		},
 		version: DEFAULT_VERSION,
 		database: binding === "pool" ? database.pool : () => database.adapter,
 		redis: ioRedisAdapter({ client }),
@@ -185,7 +187,7 @@ export const createTestClockApp = async ({
 		idempotencyKey?: string | null,
 	): Promise<ApiResult<T>> => {
 		const response = await senly.handler(
-			new Request(`${BASE_URL}/api/billing${path}`, {
+			new Request(`${baseURL}/api/billing${path}`, {
 				method,
 				headers: {
 					"content-type": "application/json",
@@ -240,7 +242,6 @@ export const createTestClockApp = async ({
 			to: toUnix(to),
 			timeoutMs: 60_000,
 		});
-		await drainDeliveries();
 		return ready;
 	};
 
@@ -251,7 +252,6 @@ export const createTestClockApp = async ({
 	) =>
 		vi.waitFor(
 			async () => {
-				await drainDeliveries();
 				const value = await read();
 				if (!done(value)) {
 					throw new Error(

@@ -14,7 +14,7 @@ import {
 } from "@senly/std-env";
 import { findWebhookSecretProblem } from "@senly/webhooks";
 
-import { resolveSenlyTablesAtVersion } from "@/core/schema-registry";
+import { SENLY_TABLES_VERSION, senlyTables } from "@/core/db/schema";
 
 import { getEndpoints, router, toCallError } from "../api";
 import { REQUEST_ID_HEADER, requestIdFor } from "../api/middlewares/request-id";
@@ -32,8 +32,10 @@ import {
 	startOnceSchemaServes,
 } from "../context/serving-gate";
 import { validateDiscountStacking } from "../discounts/stack";
+import { answerEmailWebhook } from "../emails/delivery";
 import type { ApiErrorEnvelope } from "../errors";
-import { resolveStkPromptLimits } from "../payments/stk-prompt-limit";
+import { configuredCallbacks } from "../payments/inbound/configured";
+import { resolvePromptLimits } from "../payments/phone-prompt-limit";
 import {
 	createX402Protect,
 	type X402ProtectOptions,
@@ -44,12 +46,15 @@ import type {
 	SenlyWrappedEndpoint,
 	SenlyWrappedEndpointTree,
 } from "../plugins/types";
-import { PROVIDER_CATALOG } from "../providers/catalog";
-import { isSimulatorRequest } from "../providers/daraja/simulator/deliver";
+import {
+	captureProviders,
+	type ConfiguredProviders,
+} from "../providers/configured";
 import {
 	isDevelopmentEnvironment,
 	readProviderEnvironment,
 } from "../providers/load";
+import { withProviderScope } from "../providers/scope";
 import type { EnvSnapshot } from "../providers/types";
 import { createRateLimiters } from "../redis/rate-limit";
 import { resolveRetentionOptions } from "../retention";
@@ -164,6 +169,7 @@ const toSdkCall = (endpoint: WrappedEndpoint) => {
 			}
 			return await endpoint({
 				...(params && { params }),
+				query: {},
 				body: rest,
 				headers: options?.idempotencyKey
 					? { "idempotency-key": options.idempotencyKey }
@@ -285,7 +291,7 @@ const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
 const BENEFIT_FILE_UPLOAD_PATH = /\/benefits\/[^/]+\/files$/;
 
 const boundRequestBody = async (request: Request): Promise<Request | null> => {
-	if (!request.body || isSimulatorRequest(request)) return request;
+	if (!request.body) return request;
 	if (
 		request.method === "POST" &&
 		BENEFIT_FILE_UPLOAD_PATH.test(new URL(request.url).pathname) &&
@@ -326,10 +332,11 @@ export const initSenly = <Options extends SenlyOptions>(
 	initFn: (
 		options: Options,
 		providerEnvironment: EnvSnapshot,
+		configured?: ConfiguredProviders,
 	) => Promise<PaymentContext<Options>>,
 ): Payment<Options> => {
 	if (options) guardSenlyOptions(options);
-	const version = assertSupportedApiVersion(options?.version);
+	assertSupportedApiVersion(options?.version);
 	const { timeoutMs, alertEmail, ed25519 } = options.webhooks ?? {};
 	if (
 		timeoutMs !== undefined &&
@@ -371,7 +378,7 @@ export const initSenly = <Options extends SenlyOptions>(
 
 	validateReminderLeadDays(options.subscriptions);
 	resolveDunningConfig(options.dunning);
-	resolveStkPromptLimits(options.promptLimits);
+	resolvePromptLimits(options.promptLimits);
 	resolveFinalizationGraceMs(options.metering);
 	resolveRetentionOptions(options.retention);
 	validateMoneyOptions(options);
@@ -402,12 +409,12 @@ export const initSenly = <Options extends SenlyOptions>(
 		throw new InvalidInstanceSecretError({ problem: secretProblem });
 	}
 
-	const providerEnvironment = readProviderEnvironment();
-	registerInstanceSecrets(
-		environmentSecret,
-		providerEnvironment,
-		PROVIDER_CATALOG,
-	);
+	const configured = isSchemaIntrospectionRun()
+		? undefined
+		: captureProviders(options);
+	const catalog = configured?.transfers.map((t) => t.catalog()) ?? [];
+	const providerEnvironment = readProviderEnvironment(catalog);
+	registerInstanceSecrets(environmentSecret, providerEnvironment, catalog);
 	if (!isSchemaIntrospectionRun() && !(isStudioRun() && !isProductionEnv())) {
 		if (
 			!mayDeriveBaseURLFromRequest(providerEnvironment) &&
@@ -443,8 +450,8 @@ export const initSenly = <Options extends SenlyOptions>(
 	}
 
 	const $schema = buildSchema({
-		schemaVersion: version,
-		tables: resolveSenlyTablesAtVersion(version).tables,
+		schemaVersion: SENLY_TABLES_VERSION,
+		tables: senlyTables,
 		plugins: pluginSchemasToSchemaPlugins(options.plugins ?? []),
 	});
 
@@ -452,7 +459,9 @@ export const initSenly = <Options extends SenlyOptions>(
 		? null
 		: startOnceSchemaServes(
 				() =>
-					loggingConfigured.then(() => initFn(options, providerEnvironment)),
+					loggingConfigured.then(() =>
+						initFn(options, providerEnvironment, configured),
+					),
 				SCHEMA_CHECK_INTERVAL_MS,
 				schemaHoldReport(logger),
 			);
@@ -496,6 +505,7 @@ export const initSenly = <Options extends SenlyOptions>(
 	);
 
 	const routers: Partial<Record<string, ReturnType<typeof router>>> = {};
+	let callbacks: ReturnType<typeof configuredCallbacks> | undefined;
 
 	type PaymentBase = {
 		handler: Payment["handler"];
@@ -535,7 +545,7 @@ export const initSenly = <Options extends SenlyOptions>(
 							code: "STARTUP_FAILED",
 							status: 500,
 							message:
-								isDevelopment() && error instanceof Error
+								!configured && isDevelopment() && error instanceof Error
 									? error.message
 									: "Billing failed to start. The server log has the cause.",
 							request_id: requestId,
@@ -546,62 +556,87 @@ export const initSenly = <Options extends SenlyOptions>(
 					{ status: 500, headers: { [REQUEST_ID_HEADER]: requestId } },
 				);
 			}
-			const basePath = ctx.options.basePath || "/api/billing";
-			if (!ctx.options.baseURL) {
-				if (!mayDeriveBaseURLFromRequest(providerEnvironment)) {
-					throw baseURLRequiredError(providerEnvironment);
+			return withProviderScope(ctx.paymentRegistry, async () => {
+				const basePath = ctx.options.basePath || "/api/billing";
+				if (!ctx.options.baseURL) {
+					if (!mayDeriveBaseURLFromRequest(providerEnvironment)) {
+						throw baseURLRequiredError(providerEnvironment);
+					}
+					const baseURL = getBaseURL(undefined, basePath, request, false);
+					if (baseURL) {
+						ctx.baseURL = baseURL;
+						ctx.options.baseURL = getOrigin(ctx.baseURL) || undefined;
+					} else {
+						throw new SenlyError(
+							"Could not get base URL from request. Please provide a valid base URL.",
+						);
+					}
 				}
-				const baseURL = getBaseURL(undefined, basePath, request, false);
-				if (baseURL) {
-					ctx.baseURL = baseURL;
-					ctx.options.baseURL = getOrigin(ctx.baseURL) || undefined;
-				} else {
-					throw new SenlyError(
-						"Could not get base URL from request. Please provide a valid base URL.",
+				const boundedRequest = await boundRequestBody(request);
+				if (!boundedRequest) {
+					const requestId = requestIdFor(request);
+					return Response.json(
+						{
+							error: {
+								type: "invalid_request_error",
+								code: "REQUEST_BODY_TOO_LARGE",
+								status: 413,
+								message: "Request body is larger than 1 MB.",
+								request_id: requestId,
+								timestamp: realClock.now().getTime(),
+								...API_ERROR_GUIDANCE.REQUEST_BODY_TOO_LARGE,
+							},
+						} satisfies ApiErrorEnvelope,
+						{ status: 413, headers: { [REQUEST_ID_HEADER]: requestId } },
 					);
 				}
-			}
-			const boundedRequest = await boundRequestBody(request);
-			if (!boundedRequest) {
-				const requestId = requestIdFor(request);
-				return Response.json(
-					{
-						error: {
-							type: "invalid_request_error",
-							code: "REQUEST_BODY_TOO_LARGE",
-							status: 413,
-							message: "Request body is larger than 1 MB.",
-							request_id: requestId,
-							timestamp: realClock.now().getTime(),
-							...API_ERROR_GUIDANCE.REQUEST_BODY_TOO_LARGE,
-						},
-					} satisfies ApiErrorEnvelope,
-					{ status: 413, headers: { [REQUEST_ID_HEADER]: requestId } },
+				rememberSocketAddress(request, boundedRequest, connection);
+				if (
+					ctx.paymentRegistry.configured &&
+					ctx.serving?.status !== "not_ready"
+				) {
+					const dispatch = (callbacks ??= configuredCallbacks(
+						ctx.paymentRegistry.configured,
+					));
+					const response = await runWithAdapter(ctx.adapter, () =>
+						dispatch(widenContext(ctx), boundedRequest),
+					);
+					if (response) return response;
+				}
+				const notServing = await answerUnlessServing(
+					boundedRequest,
+					ctx.serving ?? { status: "ready" },
+					() => answerIntakeRequest(widenContext(ctx), boundedRequest),
 				);
-			}
-			rememberSocketAddress(request, boundedRequest, connection);
-			const notServing = await answerUnlessServing(
-				boundedRequest,
-				ctx.serving ?? { status: "ready" },
-				() => answerIntakeRequest(widenContext(ctx), boundedRequest),
-			);
-			if (notServing) return notServing;
-			const routeServerOnly = isDevelopment()
-				? devApiAccess(
-						boundedRequest.headers.get("authorization"),
-						ctx.secret,
-						realClock.now(),
-					)
-				: null;
-			const { handler } = (routers[routeServerOnly ?? "none"] ??= router(ctx, {
-				routeServerOnly: routeServerOnly ?? undefined,
-			}));
-			return traceRequest(
-				ctx.tracing ?? noopTracing,
-				boundedRequest,
-				async () =>
-					await runWithAdapter(ctx.adapter, () => handler(boundedRequest)),
-			);
+				if (notServing) return notServing;
+				if (ctx.options.email?.verifyWebhook) {
+					const response = await answerEmailWebhook(
+						ctx.options,
+						boundedRequest,
+						new URL(ctx.baseURL).pathname,
+					);
+					if (response) return response;
+				}
+				const routeServerOnly = isDevelopment()
+					? devApiAccess(
+							boundedRequest.headers.get("authorization"),
+							ctx.secret,
+							realClock.now(),
+						)
+					: null;
+				const { handler } = (routers[routeServerOnly ?? "none"] ??= router(
+					ctx,
+					{
+						routeServerOnly: routeServerOnly ?? undefined,
+					},
+				));
+				return traceRequest(
+					ctx.tracing ?? noopTracing,
+					boundedRequest,
+					async () =>
+						await runWithAdapter(ctx.adapter, () => handler(boundedRequest)),
+				);
+			});
 		},
 		options,
 		$context: senlyContext,

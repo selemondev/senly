@@ -1,7 +1,11 @@
 import { SenlyError } from "@senly/errors";
-import { type Currency, DEFAULT_CURRENCY, isCurrency } from "@senly/shared";
 import { getEnvVar } from "@senly/std-env";
 
+import {
+	type PublishedCurrency as Currency,
+	PUBLISHED_CURRENCY,
+	publishedCurrencySchema,
+} from "@/core/schemas/versions/2026-12-27/api/published-currency";
 import type { JsonValue, Metadata } from "@/core/utils/metadata";
 
 export const WHATSAPP_DEFAULT_API_VERSION = "v21.0";
@@ -323,8 +327,9 @@ const validateTemplateConfig = (
 export const resolveWhatsAppOptions = (
 	options: WhatsAppPluginOptions = {},
 ): ResolvedWhatsAppOptions => {
-	const defaultCurrency = options.checkout?.defaultCurrency ?? DEFAULT_CURRENCY;
-	if (!isCurrency(defaultCurrency)) {
+	const defaultCurrency =
+		options.checkout?.defaultCurrency ?? PUBLISHED_CURRENCY;
+	if (!publishedCurrencySchema.safeParse(defaultCurrency).success) {
 		throw new SenlyError(
 			`whatsapp() checkout.defaultCurrency '${String(defaultCurrency)}' is not a valid currency.`,
 		);

@@ -1,5 +1,4 @@
 import {
-	CHECKOUT_DEFAULTS,
 	createCheckoutClient,
 	fill,
 	type CustomerPortalClient,
@@ -833,7 +832,7 @@ describe("CustomerPortal with a client", () => {
 		const errorId = input.getAttribute("aria-describedby");
 		expect(
 			errorId && document.getElementById(errorId)?.textContent?.trim(),
-		).toBe(CHECKOUT_DEFAULTS.kenyanPhoneMessage);
+		).toBe(defaultCustomerPortalLabels.phoneInvalid);
 		expect(fake.client.addPaymentMethod).not.toHaveBeenCalled();
 
 		await fireEvent.input(input, { target: { value: "0712345678" } });

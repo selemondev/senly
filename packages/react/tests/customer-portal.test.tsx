@@ -280,6 +280,29 @@ describe("CustomerPortal client features", () => {
 		expect(text).toContain("KES 4,500");
 	});
 
+	it("hides the built-in add action when the merchant has no phone prompt", () => {
+		const { client } = ready({ ...portalData, phoneConfirmation: null });
+		const host = renderPortal(
+			<CustomerPortal client={client} defaultSection="payment-methods" />,
+		);
+		expect(button(host, defaultCustomerPortalLabels.addNumber)).toBeUndefined();
+	});
+
+	it("shows the confirmation cost for a different network before sending", () => {
+		const { client } = ready({
+			...portalData,
+			phoneConfirmation: { label: "Bank prompt", amount: "GHS 1.50" },
+			paymentMethods: [
+				{ id: "pm_bank", label: "Bank prompt", currency: "GHS" },
+			],
+		});
+		const host = renderPortal(
+			<CustomerPortal client={client} defaultSection="payment-methods" />,
+		);
+		act(() => button(host, defaultCustomerPortalLabels.addNumber)?.click());
+		expect(host.querySelector("form")?.textContent).toContain("GHS 1.50");
+	});
+
 	it("adds an M-Pesa number through the client", () => {
 		const { client, emit } = ready();
 		const labels = defaultCustomerPortalLabels;

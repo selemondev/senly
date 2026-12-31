@@ -61,6 +61,7 @@ import {
 } from "./format";
 import { subscriptionQueryFromSearch } from "./search";
 import type { SubscriptionsSearch } from "./search";
+import { thresholdCurrency } from "./threshold-form";
 import {
 	SubscriptionCancelDialog,
 	SubscriptionKeepDialog,
@@ -293,24 +294,26 @@ export const SubscriptionsListPage = (): ReactElement => {
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 	const [dialog, setDialog] = useState<RowDialog | null>(null);
 	const rowItems = (row: SubscriptionListRow): DetailMenuItem[] =>
-		subscriptionActionsFor(row.status, row.cancelAtPeriodEnd).flatMap(
-			(offer) => {
-				const label = ROW_ACTION_LABELS[offer.action];
-				return label === undefined
-					? []
-					: [
-							{
-								id: offer.action,
-								label,
-								destructive:
-									offer.action === "cancel" || offer.action === "cancel_now",
-								disabledReason: readOnly ?? offer.disabledReason,
-								onSelect: () =>
-									setDialog({ row, action: offer.action, open: true }),
-							},
-						];
-			},
-		);
+		subscriptionActionsFor(
+			row.status,
+			row.cancelAtPeriodEnd,
+			thresholdCurrency(row.plan?.currency),
+		).flatMap((offer) => {
+			const label = ROW_ACTION_LABELS[offer.action];
+			return label === undefined
+				? []
+				: [
+						{
+							id: offer.action,
+							label,
+							destructive:
+								offer.action === "cancel" || offer.action === "cancel_now",
+							disabledReason: readOnly ?? offer.disabledReason,
+							onSelect: () =>
+								setDialog({ row, action: offer.action, open: true }),
+						},
+					];
+		});
 	const customerLabel = useCustomerLabel(search.customer);
 	const statusCounts = useFacetCounts(client, "subscriptions", "status");
 	const sort: SortState = {

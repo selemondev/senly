@@ -46,6 +46,7 @@ export const createStudioHandler = (
 	const readOnly = options.readOnly ?? false;
 	const appName = options.appName ?? instance.options.appName ?? "Senly";
 	const lanes = createStudioLanes({
+		environment: "development",
 		instance,
 		apiVersion,
 		readOnly,

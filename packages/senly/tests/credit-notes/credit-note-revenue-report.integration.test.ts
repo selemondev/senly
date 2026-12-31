@@ -55,7 +55,7 @@ describe.skipIf(skip !== null)(
 				{
 					customer_id: customer.id,
 					phone_number: customer.phone_number,
-					provider: "DARAJA",
+					provider: "mobile",
 				},
 			);
 			expect(method.status, JSON.stringify(method.json)).toBe(201);

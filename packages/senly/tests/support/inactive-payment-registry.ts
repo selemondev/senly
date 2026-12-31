@@ -1,29 +1,25 @@
 import { ApiError } from "@senly/errors";
+import { createProviderRegistry } from "@senly/provider";
 
-import { ProviderRegistry } from "@/core/payments/provider-registry";
-import { activate } from "@/core/providers/activation";
-import { PROVIDER_CATALOG } from "@/core/providers/catalog";
 import {
-	createInactiveDarajaAdapter,
-	DARAJA_PROVIDER_ID,
-} from "@/core/providers/daraja";
+	createPaymentRegistry,
+	type ProviderRegistry,
+} from "@/core/payments/provider-registry";
+import { inspectConfigured } from "@/core/providers/configured";
+
+import { testDarajaProvider } from "./daraja";
+
+const registry = await createProviderRegistry({
+	providers: {},
+	mode: "test",
+	baseURL: "https://merchant.example/api/billing",
+});
 
 export const createInactivePaymentRegistry = (): ProviderRegistry => {
-	const registry = new ProviderRegistry(
-		activate({
-			catalog: PROVIDER_CATALOG,
-			env: { NODE_ENV: "test" },
-			baseURL: null,
-			storedMode: null,
-			peers: {},
-			pins: {},
-		}),
-	);
-	return registry.registerWording(
-		createInactiveDarajaAdapter(() =>
-			registry.refusal(DARAJA_PROVIDER_ID, "operator"),
-		),
-	);
+	const { input, report } = inspectConfigured({
+		providers: { daraja: testDarajaProvider({}) },
+	});
+	return createPaymentRegistry({ report, registry }, input.providers);
 };
 
 export const inactiveRefusal = async <T>(

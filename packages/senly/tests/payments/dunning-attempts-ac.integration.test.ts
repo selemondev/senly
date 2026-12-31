@@ -39,7 +39,6 @@ import {
 	runInvoiceDunningAction,
 } from "@/core/queue/workers/invoices";
 import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import { handleSubscriptionDunning } from "@/core/queue/workers/subscriptions";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import { findSentPromptTimes } from "@/core/subscriptions/dunning";
@@ -56,11 +55,11 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import type {
 	DirectEndpoint,
 	DirectEndpointInput,
 } from "@/test-support/direct-endpoint";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -69,6 +68,8 @@ import {
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
 
+const { settlementRegistry, settleConfiguredPrompt, initiateConfiguredPrompt } =
+	await createSettlementFixture();
 const skip = integrationUnavailableReason();
 const AMOUNT = 150_000;
 const PHONE = "+254708374149";
@@ -96,7 +97,7 @@ const makeMockAdapter = (
 	const isProvider = refunds === "provider";
 	const networkId = "mpesa";
 	const adapter: PaymentProviderAdapter = {
-		id: "DARAJA",
+		id: "daraja",
 		describe: () => ({
 			networks: [
 				{
@@ -160,14 +161,14 @@ const makeMockAdapter = (
 		collect: {
 			normalizePayer: (_network, value) => value,
 			prepare: ({ expectedAmount }) => ({
-				kind: "prepared",
+				type: "prepared",
 				amount: expectedAmount,
 				account: "600000",
 				matchKeys: [],
 				nextAction: { type: "approve_on_phone" },
 			}),
 			send: async () => ({
-				kind: "started",
+				type: "started",
 				providerReference: `ref_${randomUUID().slice(0, 8)}`,
 			}),
 			query: async () => {
@@ -192,7 +193,7 @@ const makeMockAdapter = (
 			...adapter,
 			refund: {
 				start: async () => ({
-					kind: "started" as const,
+					type: "started" as const,
 					providerRefundReference: `rev_${randomUUID().slice(0, 8)}`,
 				}),
 				query: async () => ({ status: "pending" as const, raw: {} }),
@@ -214,7 +215,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			await loadBullmq();
-			kit = await createTestDatabase();
+			kit = await createTestDatabase(DEFAULT_VERSION, () => settlementRegistry);
 			redis = await createTestRedis();
 			queues = createQueues({
 				email: true,
@@ -255,7 +256,7 @@ describe.skipIf(skip !== null)(
 						uncollectibleAfterDays: 7,
 					},
 				}),
-				secret: "ac1583-test-secret-0123456789abcdef",
+				secret: "pg-harness-instance-secret-0123456789abcdef",
 				version: DEFAULT_VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -282,7 +283,7 @@ describe.skipIf(skip !== null)(
 			await Promise.all(
 				Object.values(queues).map((queue) => queue.obliterate({ force: true })),
 			);
-			context = buildContext(createTestPaymentRegistry());
+			context = buildContext(settlementRegistry);
 		});
 
 		const callConfirmRoute = (
@@ -321,7 +322,7 @@ describe.skipIf(skip !== null)(
 				await kit.internalAdapter.createPaymentMethod({
 					customer_id: customer.id,
 					payer: { type: "phone", value: PHONE },
-					provider: "DARAJA",
+					provider: "daraja",
 				});
 			}
 			return customer;
@@ -382,34 +383,17 @@ describe.skipIf(skip !== null)(
 			const latest = attempts.at(-1)!;
 			const key = stripPrefix(latest.id);
 			const checkoutRequestId = latest.provider_reference ?? `ws_CO_${key}`;
-			if (!latest.provider_reference) {
-				await kit.internalAdapter.updatePaymentAttemptStatusIfCurrent(
-					latest.id,
-					[latest.status],
-					{
-						status: "PENDING",
-						provider_reference: checkoutRequestId,
-						sent_at: new Date(),
-					},
-				);
-			}
-			await handlePaymentCallbackDurable(
-				{
-					provider: "DARAJA",
-					provider_account_id: "600000",
-					payment_intent_id: intentId,
-					provider_transaction_id: checkoutRequestId,
-					provider_event_id: `EVT_${key}`,
-					provider_event_payload_hash: `hash_${key}`,
-					result_code: 1032,
-					result_description: "Request cancelled by user",
-					amount: AMOUNT,
-				},
-				context,
-				kit.internalAdapter,
-				kit.adapter,
-				DEFAULT_VERSION,
-			);
+			await settleConfiguredPrompt(context, {
+				provider: "daraja",
+				provider_account_id: "600000",
+				payment_intent_id: intentId,
+				provider_transaction_id: checkoutRequestId,
+				provider_event_id: `EVT_${key}`,
+				provider_event_payload_hash: `hash_${key}`,
+				result_code: 1032,
+				result_description: "Request cancelled by user",
+				amount: AMOUNT,
+			});
 		};
 
 		test("AC1: KES 1,500 prompt failing leaves intent REQUIRES_CONFIRMATION and second confirm creates attempt 2 on the same intent", async () => {
@@ -419,7 +403,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: PHONE,
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 
 			await callConfirmRoute({
@@ -636,7 +620,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: PHONE,
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				invoice_id: invoiceId,
 			});
 			await kit.internalAdapter.updateInvoice(invoiceId, {
@@ -645,7 +629,7 @@ describe.skipIf(skip !== null)(
 
 			const attempt1 = await kit.internalAdapter.createPaymentAttempt({
 				payment_intent_id: intent.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				network: "mpesa",
 				flow: "PUSH_PROMPT",
 				status: "FAILED",
@@ -666,7 +650,7 @@ describe.skipIf(skip !== null)(
 			});
 			const attempt2 = await kit.internalAdapter.createPaymentAttempt({
 				payment_intent_id: intent.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				network: "mpesa",
 				flow: "PUSH_PROMPT",
 				status: "FAILED",
@@ -692,7 +676,7 @@ describe.skipIf(skip !== null)(
 			);
 			const attempt3 = await kit.internalAdapter.createPaymentAttempt({
 				payment_intent_id: intent.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				network: "mpesa",
 				flow: "PUSH_PROMPT",
 				status: "PENDING",
@@ -718,7 +702,7 @@ describe.skipIf(skip !== null)(
 				internalAdapter: kit.internalAdapter,
 				queues,
 				apiVersion: DEFAULT_VERSION,
-			};
+			} as const;
 
 			nextLookup = {
 				status: "succeeded",
@@ -742,7 +726,7 @@ describe.skipIf(skip !== null)(
 				amount: 50_000,
 				currency: Currency.KES,
 				reason: RefundReason.REQUESTED_BY_CUSTOMER,
-				provider: "DARAJA",
+				provider: "daraja",
 				description: "Merchant partial refund in flight",
 				idempotency_key: "merchant_refund_in_flight_ac5",
 			});
@@ -807,13 +791,13 @@ describe.skipIf(skip !== null)(
 
 			const receipt1 =
 				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
-					"DARAJA",
+					"daraja",
 					"mpesa",
 					"RCPT_AC3_LATE_1",
 				);
 			const receipt2 =
 				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
-					"DARAJA",
+					"daraja",
 					"mpesa",
 					"RCPT_AC6_LATE_2",
 				);
@@ -836,10 +820,16 @@ describe.skipIf(skip !== null)(
 
 			const ops = getAdapterOperations(kit.adapter);
 			const autoRefunds1 = await ops.findAll("refunds", [
-				{ field: "idempotency_key", value: "auto_refund_RCPT_AC3_LATE_1" },
+				{
+					field: "idempotency_key",
+					value: `receipt_refund_${stripPrefix(receipt1!.id)}`,
+				},
 			]);
 			const autoRefunds2 = await ops.findAll("refunds", [
-				{ field: "idempotency_key", value: "auto_refund_RCPT_AC6_LATE_2" },
+				{
+					field: "idempotency_key",
+					value: `receipt_refund_${stripPrefix(receipt2!.id)}`,
+				},
 			]);
 			expect(autoRefunds1).toHaveLength(1);
 			expect(autoRefunds2).toHaveLength(1);
@@ -879,7 +869,7 @@ describe.skipIf(skip !== null)(
 			const recordedLateAttempt =
 				await kit.internalAdapter.createPaymentAttempt({
 					payment_intent_id: recordedIntent.id,
-					provider: "DARAJA",
+					provider: "daraja",
 					network: "mpesa",
 					flow: "PUSH_PROMPT",
 					status: "FAILED",
@@ -905,7 +895,7 @@ describe.skipIf(skip !== null)(
 			);
 			await kit.internalAdapter.createPaymentAttempt({
 				payment_intent_id: recordedIntent.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				network: "mpesa",
 				flow: "PUSH_PROMPT",
 				status: "SUCCEEDED",
@@ -987,12 +977,12 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: PHONE,
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				invoice_id: invoiceId,
 			});
 			await kit.internalAdapter.createPaymentAttempt({
 				payment_intent_id: intent.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				network: "mpesa",
 				flow: "PUSH_PROMPT",
 				status: "FAILED",
@@ -1019,7 +1009,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: PHONE,
 					customer_id: customer.id,
-					provider: "DARAJA",
+					provider: "daraja",
 					invoice_id: invoiceId,
 				});
 			} catch (error) {
@@ -1057,7 +1047,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: PHONE,
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 
 			await callConfirmRoute({
@@ -1067,35 +1057,17 @@ describe.skipIf(skip !== null)(
 				query: {},
 				headers: { "idempotency-key": randomUUID() },
 			});
-			const firstAttempt = (
-				await kit.internalAdapter.listPaymentAttemptsForIntent(intent.id)
-			)[0]!;
-			await kit.internalAdapter.updatePaymentAttemptStatusIfCurrent(
-				firstAttempt.id,
-				[firstAttempt.status],
-				{
-					status: "PENDING",
-					provider_reference: "ws_CO_STALE_ATTEMPT_1",
-					sent_at: new Date(),
-				},
-			);
-			await handlePaymentCallbackDurable(
-				{
-					provider: "DARAJA",
-					provider_account_id: "600000",
-					payment_intent_id: intent.id,
-					provider_transaction_id: "ws_CO_STALE_ATTEMPT_1",
-					provider_event_id: "EVT_STALE_FAIL_1",
-					provider_event_payload_hash: "hash_stale_fail_1",
-					result_code: 1032,
-					result_description: "Request cancelled by user",
-					amount: AMOUNT,
-				},
-				context,
-				kit.internalAdapter,
-				kit.adapter,
-				DEFAULT_VERSION,
-			);
+			await settleConfiguredPrompt(context, {
+				provider: "daraja",
+				provider_account_id: "600000",
+				payment_intent_id: intent.id,
+				provider_transaction_id: "ws_CO_STALE_ATTEMPT_1",
+				provider_event_id: "EVT_STALE_FAIL_1",
+				provider_event_payload_hash: "hash_stale_fail_1",
+				result_code: 1032,
+				result_description: "Request cancelled by user",
+				amount: AMOUNT,
+			});
 
 			await callConfirmRoute({
 				method: "POST",
@@ -1104,36 +1076,28 @@ describe.skipIf(skip !== null)(
 				query: {},
 				headers: { "idempotency-key": randomUUID() },
 			});
-			const attemptsBeforeStale =
-				await kit.internalAdapter.listPaymentAttemptsForIntent(intent.id);
-			const secondAttempt = attemptsBeforeStale[1]!;
-			await kit.internalAdapter.updatePaymentAttemptStatusIfCurrent(
-				secondAttempt.id,
-				[secondAttempt.status],
-				{
-					status: "PENDING",
-					provider_reference: "ws_CO_LIVE_ATTEMPT_2",
-					sent_at: new Date(),
-				},
-			);
-
-			await handlePaymentCallbackDurable(
-				{
-					provider: "DARAJA",
-					provider_account_id: "600000",
-					payment_intent_id: intent.id,
-					provider_transaction_id: "ws_CO_STALE_ATTEMPT_1",
-					provider_event_id: "EVT_STALE_FAIL_1_DELAYED",
-					provider_event_payload_hash: "hash_stale_fail_1_delayed",
-					result_code: 1037,
-					result_description: "DS timeout user cannot be reached",
-					amount: AMOUNT,
-				},
-				context,
-				kit.internalAdapter,
-				kit.adapter,
-				DEFAULT_VERSION,
-			);
+			await initiateConfiguredPrompt(context, {
+				provider: "daraja",
+				provider_account_id: "600000",
+				payment_intent_id: intent.id,
+				provider_transaction_id: "ws_CO_LIVE_ATTEMPT_2",
+				provider_event_id: "EVT_LIVE_ATTEMPT_2",
+				provider_event_payload_hash: "hash_live_2",
+				result_code: 0,
+				result_description: "Accepted",
+				amount: AMOUNT,
+			});
+			await settleConfiguredPrompt(context, {
+				provider: "daraja",
+				provider_account_id: "600000",
+				payment_intent_id: intent.id,
+				provider_transaction_id: "ws_CO_STALE_ATTEMPT_1",
+				provider_event_id: "EVT_STALE_FAIL_1_DELAYED",
+				provider_event_payload_hash: "hash_stale_fail_1_delayed",
+				result_code: 1037,
+				result_description: "DS timeout user cannot be reached",
+				amount: AMOUNT,
+			});
 
 			const afterStale = await kit.internalAdapter.findPaymentIntentById(
 				intent.id,

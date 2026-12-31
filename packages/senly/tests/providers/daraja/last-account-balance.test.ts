@@ -1,381 +1,301 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-
-import { issuedRequestKey } from "@/core/providers/daraja/issued-requests";
+import { formatDarajaTimestamp } from "@senly/provider/daraja/protocol";
 import {
-	findLastAccountBalance,
-	findRefundBalanceShortfall,
-	REFUND_BALANCE_MAX_AGE_MS,
-	recordLastAccountBalance,
-	refundFundingAccount,
-} from "@/core/providers/daraja/last-account-balance";
-import { processDarajaCallback } from "@/core/providers/daraja/process";
-import type { ParsedAccountBalanceResult } from "@/core/providers/daraja/types";
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+	vi,
+} from "vitest";
+import * as z from "zod";
 
-const NOW = new Date("2030-01-01T12:00:00.000Z");
+import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
+import {
+	latestProviderBalance,
+	requestProviderBalance,
+} from "@/core/payments/account-balance";
+import {
+	configuredCallbacks,
+	readConfiguredBalance,
+	replayConfiguredEvent,
+} from "@/core/payments/inbound/configured";
+import { sealSecret } from "@/core/security/secret-box";
+import type { PaymentContext } from "@/core/types/context";
+import { createDarajaRegistry, darajaFixtureEnv } from "@/test-support/daraja";
+import { partialFake } from "@/test-support/partial-fake";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+	type TestDatabase,
+} from "@/test-support/pg-harness";
 
-const redisStub = () => {
-	const store = new Map<string, unknown>();
-	return {
-		store,
-		redis: {
-			// SAFETY: in-memory test map returns the value stored under key for the caller's expected type T.
-			get: async <T>(key: string) => (store.get(key) ?? null) as T | null,
-			set: async <T>(key: string, value: T) => {
-				store.set(key, value);
+const requestSchema = z.object({
+	ResultURL: z.url(),
+	QueueTimeOutURL: z.url(),
+});
+const account = "Utility Account|KES|1500.00|1500.00|0.00|0.00";
+const working = "Working Account|KES|20.00|20.00|0.00|0.00";
+const overdrawn = "Charges Paid Account|KES|-10.00|-10.00|0.00|0.00";
+
+async function balanceRequest(database: TestDatabase) {
+	const env = darajaFixtureEnv();
+	const urls: URL[] = [];
+	vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+		if (init.method === "GET")
+			return Response.json({
+				access_token: "local-test-token",
+				expires_in: 3600,
+			});
+		if (!url.endsWith("/mpesa/accountbalance/v1/query"))
+			throw new Error("Unexpected payment request");
+		const body = requestSchema.parse(JSON.parse(String(init.body)));
+		urls.push(new URL(body.ResultURL));
+		return Response.json({
+			ResponseCode: "0",
+			ResponseDescription: "Accepted",
+			ConversationID: "AG_1",
+			OriginatorConversationID: "oc-1",
+		});
+	});
+	const paymentRegistry = await createDarajaRegistry(env);
+	const registry = paymentRegistry.configured;
+	if (!registry) throw new Error("Missing payment registry");
+	const secret = "local-balance-integration-store-secret";
+	const ctx = partialFake<PaymentContext>({
+		adapter: database.adapter,
+		internalAdapter: createInternalAdapter(database.adapter, {
+			instanceSecret: secret,
+			paymentRegistry: () => paymentRegistry,
+		}),
+		paymentRegistry,
+		options: { trustedIpHeaders: ["x-real-ip"], rateLimit: { enabled: false } },
+		logger: { warn() {} },
+		secret,
+	});
+	const ack = await requestProviderBalance(ctx, "daraja");
+	expect(ack.conversation_id).toBe("AG_1");
+	const [first] = urls;
+	if (!first) throw new Error("Missing callback URL");
+	const url = first;
+	const receivedAt = new Date();
+	function callback(
+		input: {
+			accounts?: string;
+			at?: number;
+			type?: number;
+			code?: number;
+			url?: URL;
+			source?: string;
+		} = {},
+	) {
+		return new Request(input.url ?? url, {
+			method: "POST",
+			headers: {
+				"x-real-ip": input.source ?? "203.0.113.8",
+				"content-type": "application/json",
 			},
-		},
-	};
-};
-
-const parsed = (
-	accounts: Array<[name: string, available: number, currency?: string]>,
-	completed_at?: number,
-): ParsedAccountBalanceResult => ({
-	conversation_id: "AG_1",
-	originator_conversation_id: "oc-1",
-	result_code: 0,
-	result_desc: "ok",
-	result_type: 0,
-	success: true,
-	accounts: accounts.map(([name, available, currency]) => ({
-		name,
-		currency: currency ?? "KES",
-		current: available,
-		available,
-		reserved: 0,
-		uncleared: 0,
-	})),
-	completed_at,
-	result_parameters: {},
-});
-
-beforeEach(() => {
-	vi.useFakeTimers();
-	vi.setSystemTime(NOW);
-});
-
-afterEach(() => {
-	vi.useRealTimers();
-});
-
-describe("the last known Account Balance", () => {
-	test("keeps the available amount of each account with the time it was read", async () => {
-		const { redis } = redisStub();
-
-		await recordLastAccountBalance(
-			redis,
-			"primary",
-			parsed([["Utility Account", 150_000]], 1_700_000_000_000),
-		);
-
-		await expect(findLastAccountBalance(redis, "primary")).resolves.toEqual({
-			app: "primary",
-			recorded_at: NOW.getTime(),
-			completed_at: 1_700_000_000_000,
-			accounts: [
-				{ name: "Utility Account", currency: "KES", available: 150_000 },
-			],
-		});
-	});
-
-	test("keeps each app apart", async () => {
-		const { redis } = redisStub();
-
-		await recordLastAccountBalance(
-			redis,
-			"b2c",
-			parsed([["Utility Account", 5]]),
-		);
-
-		await expect(findLastAccountBalance(redis, "primary")).resolves.toBeNull();
-		await expect(findLastAccountBalance(redis, "b2c")).resolves.not.toBeNull();
-	});
-
-	test("reads nothing from a damaged record", async () => {
-		const { redis, store } = redisStub();
-		store.set("provider:daraja:account_balance:primary", { accounts: "none" });
-
-		await expect(findLastAccountBalance(redis, "primary")).resolves.toBeNull();
-	});
-});
-
-describe("the refund balance check", () => {
-	const record = async (
-		accounts: Array<[string, number, string?]>,
-		ageMs = 0,
-	) => {
-		const { redis } = redisStub();
-		vi.setSystemTime(new Date(NOW.getTime() - ageMs));
-		await recordLastAccountBalance(redis, "primary", parsed(accounts));
-		vi.setSystemTime(NOW);
-		return redis;
-	};
-
-	test("names the Utility Account as the account of a paybill refund", () => {
-		expect(refundFundingAccount(undefined)).toBe("Utility Account");
-		expect(
-			refundFundingAccount({
-				transactionType: "paybill",
-				callbackSourceIps: [],
-			}),
-		).toBe("Utility Account");
-	});
-
-	test("names the Working Account as the account of a till refund", () => {
-		expect(
-			refundFundingAccount({
-				transactionType: "till",
-				tillNumber: "123456",
-				callbackSourceIps: [],
-			}),
-		).toBe("Working Account");
-	});
-
-	test("reports the shortfall when the account holds less than the refund", async () => {
-		const redis = await record([["Utility Account", 99_900]], 60_000);
-
-		await expect(
-			findRefundBalanceShortfall(redis, {
-				amount: 100_000,
-				options: undefined,
-			}),
-		).resolves.toEqual({
-			account: "Utility Account",
-			available: 99_900,
-			recorded_at: NOW.getTime() - 60_000,
-		});
-	});
-
-	test("lets a refund equal to the balance through", async () => {
-		const redis = await record([["Utility Account", 100_000]]);
-
-		await expect(
-			findRefundBalanceShortfall(redis, {
-				amount: 100_000,
-				options: undefined,
-			}),
-		).resolves.toBeNull();
-	});
-
-	test("lets a refund below the balance through", async () => {
-		const redis = await record([["Utility Account", 5_000_000]]);
-
-		await expect(
-			findRefundBalanceShortfall(redis, {
-				amount: 100_000,
-				options: undefined,
-			}),
-		).resolves.toBeNull();
-	});
-
-	test("treats an overdrawn account as a shortfall", async () => {
-		const redis = await record([["Utility Account", -154_000]]);
-
-		await expect(
-			findRefundBalanceShortfall(redis, { amount: 100, options: undefined }),
-		).resolves.toMatchObject({ available: -154_000 });
-	});
-
-	test("ignores a read older than the maximum age", async () => {
-		const redis = await record(
-			[["Utility Account", 0]],
-			REFUND_BALANCE_MAX_AGE_MS + 1,
-		);
-
-		await expect(
-			findRefundBalanceShortfall(redis, {
-				amount: 100_000,
-				options: undefined,
-			}),
-		).resolves.toBeNull();
-	});
-
-	test("still uses a read exactly at the maximum age", async () => {
-		const redis = await record(
-			[["Utility Account", 0]],
-			REFUND_BALANCE_MAX_AGE_MS,
-		);
-
-		await expect(
-			findRefundBalanceShortfall(redis, {
-				amount: 100_000,
-				options: undefined,
-			}),
-		).resolves.not.toBeNull();
-	});
-
-	test("ignores the other accounts", async () => {
-		const redis = await record([
-			["Working Account", 0],
-			["Utility Account", 5_000_000],
-		]);
-
-		await expect(
-			findRefundBalanceShortfall(redis, {
-				amount: 100_000,
-				options: undefined,
-			}),
-		).resolves.toBeNull();
-	});
-
-	test("uses the Working Account for a till", async () => {
-		const redis = await record([
-			["Working Account", 10],
-			["Utility Account", 5_000_000],
-		]);
-
-		await expect(
-			findRefundBalanceShortfall(redis, {
-				amount: 100_000,
-				options: {
-					transactionType: "till",
-					tillNumber: "123456",
-					callbackSourceIps: [],
+			body: JSON.stringify({
+				Result: {
+					ResultType: input.type ?? 0,
+					ResultCode: input.code ?? 0,
+					ResultDesc: "The service request is processed successfully.",
+					OriginatorConversationID: "oc-1",
+					ConversationID: "AG_1",
+					TransactionID: "QBL0000000",
+					ResultParameters: {
+						ResultParameter: [
+							{ Key: "AccountBalance", Value: input.accounts ?? account },
+							{
+								Key: "BOCompletedTime",
+								Value: Number(
+									formatDarajaTimestamp(input.at ?? receivedAt.getTime()),
+								),
+							},
+						],
+					},
 				},
 			}),
-		).resolves.toMatchObject({ account: "Working Account", available: 10 });
-	});
+		});
+	}
+	return {
+		ctx,
+		callback,
+		url,
+		receivedAt,
+		registry,
+		handle: configuredCallbacks(registry),
+	};
+}
 
-	test("ignores an account in another currency", async () => {
-		const redis = await record([["Utility Account", 0, "USD"]]);
+afterEach(() => vi.unstubAllGlobals());
 
-		await expect(
-			findRefundBalanceShortfall(redis, {
-				amount: 100_000,
-				options: undefined,
-			}),
-		).resolves.toBeNull();
-	});
-
-	test("knows nothing when no balance was read", async () => {
-		const { redis } = redisStub();
-
-		await expect(
-			findRefundBalanceShortfall(redis, {
-				amount: 100_000,
-				options: undefined,
-			}),
-		).resolves.toBeNull();
-	});
-
-	test("does not read the balance of the b2c app", async () => {
-		const { redis } = redisStub();
-		await recordLastAccountBalance(
-			redis,
-			"b2c",
-			parsed([["Utility Account", 0]]),
-		);
-
-		await expect(
-			findRefundBalanceShortfall(redis, {
-				amount: 100_000,
-				options: undefined,
-			}),
-		).resolves.toBeNull();
-	});
-});
-
-describe("recording from the shared callback route", () => {
-	const result = (overrides?: {
-		ResultType?: number;
-		ResultCode?: number;
-	}) => ({
-		Result: {
-			ResultType: 0,
-			ResultCode: 0,
-			ResultDesc: "The service request is processed successfully.",
-			OriginatorConversationID: "oc-1",
-			ConversationID: "AG_1",
-			TransactionID: "QBL0000000",
-			ResultParameters: {
-				ResultParameter: [
+describe.skipIf(integrationUnavailableReason() !== null)(
+	"last known provider balance",
+	() => {
+		let database: TestDatabase;
+		let fixture: Awaited<ReturnType<typeof balanceRequest>>;
+		beforeAll(async () => {
+			database = await createTestDatabase();
+		}, 60000);
+		beforeEach(async () => {
+			await database.reset();
+			fixture = await balanceRequest(database);
+		});
+		afterEach(async () => {
+			await fixture?.registry.shutdown();
+		});
+		afterAll(async () => {
+			await database?.teardown();
+		});
+		test.each([
+			{ name: "an unsigned URL", query: "" },
+			{ name: "a forged callback token", query: "?t=invalid" },
+		])("rejects $name before accepting a balance", async ({ query }) => {
+			const { ctx, url, callback, handle } = fixture;
+			url.search = query;
+			expect((await handle(ctx, callback({ url })))?.status).toBe(403);
+		});
+		const latest = () => latestProviderBalance(fixture.ctx, "daraja");
+		async function deliver(input: Parameters<typeof fixture.callback>[0]) {
+			const response = await fixture.handle(
+				fixture.ctx,
+				fixture.callback(input),
+			);
+			return response?.status;
+		}
+		test("persists available minor units by account and currency with the provider completion time", async () => {
+			expect(await latest()).toMatchObject({ accounts: [], read_at: null });
+			const accounts = [account, working, overdrawn].join("&");
+			expect(await deliver({ accounts })).toBe(200);
+			expect(await deliver({ accounts })).toBe(200);
+			expect(await latest()).toMatchObject({
+				app: "daraja",
+				read_at: expect.any(Number),
+				completed_at: Math.floor(fixture.receivedAt.getTime() / 1000),
+				accounts: [
+					{ name: "Charges Paid Account", currency: "KES", available: -1000 },
+					{ name: "Utility Account", currency: "KES", available: 150000 },
+					{ name: "Working Account", currency: "KES", available: 2000 },
+				],
+			});
+		});
+		test.each([
+			{ name: "an interim result", type: 1 },
+			{ name: "an unsuccessful request", code: 2001 },
+			{ name: "a future result", at: Date.now() + 86400000 },
+			{ name: "an expired observation", at: Date.now() - 86401000 },
+		])("ignores $name", async (input) => {
+			expect(await deliver(input)).toBe(200);
+			expect(await latest()).toMatchObject({ accounts: [] });
+		});
+		test.each([
+			{ name: "a duplicate account", accounts: account + "&" + account },
+			{
+				name: "an unregistered currency",
+				accounts: account.replace("KES", "ZZZ"),
+			},
+			{ name: "a damaged row", accounts: account + "&broken" },
+		])("rejects an entire report containing $name", async ({ accounts }) => {
+			expect(await deliver({ accounts })).toBe(403);
+			expect(await latest()).toMatchObject({ accounts: [] });
+		});
+		test("a conflicting replay cannot replace an accepted balance", async () => {
+			expect(await deliver({})).toBe(200);
+			expect(await deliver({ accounts: working })).toBe(409);
+			expect(await latest()).toMatchObject({
+				accounts: [
+					{ name: "Utility Account", currency: "KES", available: 150000 },
+				],
+			});
+		});
+		test("a legacy callback without confirmation evidence cannot set a balance", async () => {
+			const { ctx, registry } = fixture;
+			const source = registry.balanceSources[0]!;
+			const payload = JSON.stringify({
+				source,
+				route: "balance",
+				reference: "legacy",
+				eventId: "before-upgrade",
+				evidence: null,
+				facts: [
 					{
-						Key: "AccountBalance",
-						Value:
-							"Utility Account|KES|1500.00|1500.00|0.00|0.00&Working Account|KES|20.00|20.00|0.00|0.00",
+						kind: "balance",
+						account: source.account,
+						name: "Utility Account",
+						asOf: new Date(Date.now() - 1000),
+						money: { amount: 12345, currency: "KES" },
 					},
 				],
+			});
+			await replayConfiguredEvent(
+				{ ...ctx, serving: { ...ctx.serving, status: "ready" } },
+				sealSecret(payload, ctx.secret, "callback-intake"),
+			);
+			expect(await latest()).toMatchObject({ accounts: [] });
+		});
+		test("funding uses the report time when confirmation predates the freshness window", async () => {
+			await database.pool.query(
+				"UPDATE provider_event_records SET created_at = now() - interval '20 minutes' WHERE event_type = 'provider.request.balance'",
+			);
+			expect(await deliver({})).toBe(200);
+			const source = fixture.registry.balanceSources[0]!;
+			expect(
+				await readConfiguredBalance(fixture.ctx, source, {
+					name: "Utility Account",
+					currency: "KES",
+					maxAgeMs: 15 * 60000,
+				}),
+			).toMatchObject({ accounts: [{ currency: "KES", available: 150000 }] });
+		});
+		test("finds the matching request and report past the first database page", async () => {
+			expect(await deliver({})).toBe(200);
+			await database.pool.query(
+				`insert into provider_event_records (
+					id, provider, provider_account_id, event_id, event_type, raw_payload, payload_hash, status
+				)
+				select ('00000000-0000-0000-0000-' || lpad((row_number() over ())::text, 12, '0'))::uuid,
+					provider, provider_account_id, event_id || '-' || n, event_type, raw_payload, payload_hash, status
+				from provider_event_records cross join generate_series(1, 500) as n
+				where provider = 'daraja'`,
+			);
+			await fixture.registry.shutdown();
+			fixture = await balanceRequest(database);
+			expect(await deliver({ accounts: working })).toBe(200);
+			expect(await latest()).toMatchObject({
+				accounts: expect.arrayContaining([
+					{ name: "Working Account", currency: "KES", available: 2000 },
+				]),
+			});
+		});
+		test.each(["provider.balance", "provider.request.balance"])(
+			"rejects a modified stored %s record",
+			async (type) => {
+				expect(await deliver({})).toBe(200);
+				await database.pool.query(
+					"UPDATE provider_event_records SET payload_hash = repeat('0', 64) WHERE provider = 'daraja' AND event_type = $1",
+					[type],
+				);
+				await expect(latest()).rejects.toThrow("integrity check failed");
 			},
-			...overrides,
-		},
-	});
-
-	const setup = (app: "primary" | "b2c" = "primary") => {
-		const { redis, store } = redisStub();
-		store.set(issuedRequestKey("oc-1"), {
-			kind: "account_balance",
-			conversation_id: "AG_1",
-			app,
+		);
+		test("a different merchant account cannot read the previous account's report", async () => {
+			expect(await deliver({})).toBe(200);
+			const other = await createDarajaRegistry({
+				...darajaFixtureEnv(),
+				DARAJA_BUSINESS_SHORT_CODE: "600001",
+			});
+			try {
+				expect(
+					await latestProviderBalance(
+						{ ...fixture.ctx, paymentRegistry: other },
+						"daraja",
+					),
+				).toMatchObject({ accounts: [] });
+			} finally {
+				await other.configured?.shutdown();
+			}
 		});
-		// SAFETY: processDarajaCallback only accesses internalAdapter.createEvent and options.redis for matched account balance results.
-		const context = {
-			internalAdapter: { createEvent: async () => ({ id: "evt_1" }) },
-			options: { redis },
-		} as never;
-		return { context, redis };
-	};
-
-	test("stores the accounts of a matched final Result under its app", async () => {
-		const { context, redis } = setup("b2c");
-
-		await processDarajaCallback(context, result());
-
-		await expect(findLastAccountBalance(redis, "b2c")).resolves.toMatchObject({
-			accounts: [
-				{ name: "Utility Account", available: 150_000 },
-				{ name: "Working Account", available: 2_000 },
-			],
-		});
-		await expect(findLastAccountBalance(redis, "primary")).resolves.toBeNull();
-	});
-
-	test("stores nothing for an interim Result", async () => {
-		const { context, redis } = setup();
-
-		await processDarajaCallback(context, result({ ResultType: 1 }));
-
-		await expect(findLastAccountBalance(redis, "primary")).resolves.toBeNull();
-	});
-
-	test("stores nothing for a failed Result", async () => {
-		const { context, redis } = setup();
-
-		await processDarajaCallback(context, result({ ResultCode: 2001 }));
-
-		await expect(findLastAccountBalance(redis, "primary")).resolves.toBeNull();
-	});
-
-	test("stores nothing for a Result whose ConversationID differs", async () => {
-		const { redis, store } = redisStub();
-		store.set(issuedRequestKey("oc-1"), {
-			kind: "account_balance",
-			conversation_id: "AG_other",
-		});
-
-		// SAFETY: processDarajaCallback only accesses options.redis when ConversationID mismatches.
-		await processDarajaCallback({ options: { redis } } as never, result());
-
-		await expect(findLastAccountBalance(redis, "primary")).resolves.toBeNull();
-	});
-
-	test("stores nothing for an ID that was never issued", async () => {
-		const { redis } = redisStub();
-		// SAFETY: processDarajaCallback only accesses these internalAdapter, internalQueues, and options.redis members for unissued results.
-		const context = {
-			internalAdapter: {
-				findRefundByProviderReference: async () => null,
-				findRefundById: async () => null,
-				findTransactionByProviderReference: async () => null,
-				findProviderEventRecord: async () => null,
-				updateTransactionStatusIfCurrent: async () => null,
-				createProviderEventRecord: async () => null,
-			},
-			internalQueues: { payment: { add: async () => ({ id: "job" }) } },
-			options: { redis },
-		} as never;
-
-		await processDarajaCallback(context, result());
-
-		await expect(findLastAccountBalance(redis, "primary")).resolves.toBeNull();
-	});
-});
+	},
+);

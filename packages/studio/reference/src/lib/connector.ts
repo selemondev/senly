@@ -75,7 +75,10 @@ const request = async <T>(
 	search?: URLSearchParams,
 ): Promise<T> => {
 	const query = search === undefined ? "" : `?${search.toString()}`;
-	const base = import.meta.env.DEV ? "" : `http://127.0.0.1:${pairing.port}`;
+	const base =
+		pairing.port === null || import.meta.env.DEV
+			? ""
+			: `http://127.0.0.1:${pairing.port}`;
 	const url = `${base}${path}${query}`;
 
 	let response: Response;

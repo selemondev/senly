@@ -1,4 +1,6 @@
 import { isApiError } from "@senly/errors";
+import { daraja } from "@senly/provider/daraja";
+import { simulator } from "@senly/provider/testing";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Currency, PaymentIntentStatus } from "@senly/shared";
 import { Redis } from "ioredis";
@@ -13,11 +15,12 @@ import {
 } from "vitest";
 
 import { createSenly } from "@/core/init";
+import { attemptSendJobId } from "@/core/queue/queues/jobs";
+import { handleAttemptSend } from "@/core/queue/workers/neutral-payment-jobs";
 import { resetRedis } from "@/core/redis";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -48,9 +51,6 @@ describeIntegration("instance in-process api surface", () => {
 			"SENLY_SECRET",
 			"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
 		);
-		stubDarajaCollectEnv();
-		vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
-		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 
 		database = await createTestDatabase();
 		redis = await createTestRedis();
@@ -65,6 +65,8 @@ describeIntegration("instance in-process api surface", () => {
 		senly = createSenly<SenlyOptions>({
 			appName: "instance-api-surface-test",
 			baseURL: "http://127.0.0.1:0",
+			testClocks: true,
+			providers: { mobile: simulator(daraja()) },
 			version: DEFAULT_VERSION,
 			database: () => database.adapter,
 			redis: ioRedisAdapter({ client }),
@@ -231,19 +233,53 @@ describeIntegration("instance in-process api surface", () => {
 
 	describe("refunds", () => {
 		const seedSucceededIntent = async () => {
-			const { customer_id } = await seedCheckout();
-			const intent = await database.internalAdapter.createPaymentIntent({
-				amount: 30_000,
-				currency: Currency.KES,
-				phone_number: "+254700000002",
-				customer_id,
-				provider: "DARAJA",
+			seq += 1;
+			const store = (await senly.$context).internalAdapter;
+			const clock = await store.createTestClock({
+				name: "Flat refund",
+				frozen_time: new Date("2030-01-01T00:00:00Z"),
 			});
-			await database.internalAdapter.updatePaymentIntentStatusIfCurrent(
-				intent.id,
-				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
-				{ status: PaymentIntentStatus.SUCCEEDED, completed_at: new Date() },
+			const phone = "+254700000002";
+			const customer = await senly.customers.create({
+				email: `refund-${seq}@example.com`,
+				first_name: "Ada",
+				phone_number: phone,
+				test_clock_id: clock.id,
+			});
+			const method = await store.createPaymentMethod({
+				customer_id: customer.id,
+				provider: "mobile",
+				payer: { type: "phone", value: phone },
+			});
+			const intent = await senly.paymentIntents.create(
+				{ amount: 30_000, currency: Currency.KES, customer_id: customer.id },
+				{ idempotencyKey: `intent-${seq}` },
 			);
+			await senly.paymentIntents.confirm(
+				{ id: intent.id, payment_method: { id: method.id } },
+				{ idempotencyKey: `confirm-${seq}` },
+			);
+			const context = await senly.$context;
+			const row = await store.findPaymentIntentById(intent.id);
+			const attempt = row?.latest_attempt;
+			if (!attempt) throw new Error("Expected an issued payment attempt");
+			const job = await context.internalQueues?.payment.getJob(
+				attemptSendJobId(attempt.id),
+			);
+			if (job?.data.type !== "attempt_send")
+				throw new Error("Missing prompt job");
+			await handleAttemptSend(job.data.data, {
+				context,
+				adapter: context.adapter,
+				internalAdapter: context.internalAdapter,
+				apiVersion: DEFAULT_VERSION,
+			});
+			expect(await store.findPaymentIntentById(intent.id)).toMatchObject({
+				status: PaymentIntentStatus.SUCCEEDED,
+				amount_received: 30_000,
+				currency: Currency.KES,
+				test_clock_id: clock.id,
+			});
 			return intent;
 		};
 

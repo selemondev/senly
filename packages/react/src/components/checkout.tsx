@@ -12,8 +12,9 @@ import {
 	type CheckoutSubmissionSuccess,
 	type CheckoutSubmissionUpdate,
 	checkoutMethodLabel,
+	hostedCheckoutMethod,
 	type CheckoutPaymentOption,
-	checkoutApproveText,
+	checkoutProcessingMessage,
 	checkoutClockOffset,
 	checkoutPromptWait,
 	type CheckoutPromptWait,
@@ -50,6 +51,7 @@ import {
 	validateCheckoutFields,
 } from "@senly/billing-core";
 import { cn } from "@senly/ui/react";
+import { RadioGroup, RadioGroupItem } from "@senly/ui/react/radio-group";
 import {
 	Select,
 	SelectContent,
@@ -483,11 +485,50 @@ function usePromptWait(
 		: checkoutPromptWait({ expiresAt, clockOffsetMs, now });
 }
 
+function ProviderMark({
+	provider,
+}: {
+	provider: NonNullable<CheckoutPaymentMethod["provider"]>;
+}) {
+	return (
+		<span
+			className="senly-checkout__provider"
+			data-provider={provider.id}
+			data-method-icon={provider.methodIcon}
+		>
+			<span className="senly-checkout__provider-copy">
+				<span>{provider.title}</span>
+				<span>{provider.description}</span>
+			</span>
+			{provider.cards ? (
+				<span
+					className="senly-checkout__cards"
+					role="img"
+					aria-label="Visa and Mastercard"
+				/>
+			) : null}
+		</span>
+	);
+}
+
 function clientPaymentMethods(
 	options: readonly CheckoutPaymentOption[],
 ): CheckoutPaymentMethod[] {
 	const methods: CheckoutPaymentMethod[] = [];
 	for (const option of options) {
+		if (option.type === "free") {
+			methods.push({
+				id: "free",
+				kind: "free",
+				label: CHECKOUT_DEFAULTS.noPaymentRequiredTitle,
+				currency: option.currency,
+			});
+			continue;
+		}
+		if (option.type === "hosted") {
+			methods.push(hostedCheckoutMethod(option));
+			continue;
+		}
 		const kind = option.type === "mobile_money" ? "mobile-money" : "stablecoin";
 		if (methods.some((method) => method.kind === kind)) continue;
 		const label = checkoutMethodLabel(
@@ -864,6 +905,10 @@ export function Checkout({
 	useLayoutEffect(() => {
 		if (!client) sendFlow(PAYMENT_FLOW_STATUS_EVENT[status]);
 	}, [client, status, sendFlow]);
+	useEffect(() => {
+		if (client && clientOptions?.pending)
+			submission.resume(client, updateSubmission);
+	}, [client, clientOptions?.pending, submission]);
 	const mobileAttempt =
 		clientSnapshot?.attempt?.type === "mobile_money"
 			? clientSnapshot.attempt
@@ -989,9 +1034,14 @@ export function Checkout({
 		payLabel ??
 		(subscription
 			? CHECKOUT_DEFAULTS.subscribeLabel
-			: CHECKOUT_DEFAULTS.payLabel);
-	const approveText = processingLabel ?? checkoutApproveText(phone);
-	const promptPending = processing && selectedMethod.kind === "mobile-money";
+			: (selectedMethod.provider?.action ?? CHECKOUT_DEFAULTS.payLabel));
+	const processingMessage = checkoutProcessingMessage(
+		selectedMethod.kind,
+		phone,
+		clientSnapshot,
+	);
+	const approveText = processingLabel ?? processingMessage.text;
+	const promptPending = processing && processingMessage.phonePrompt;
 	const promptWindow = !promptPending
 		? null
 		: client
@@ -1717,6 +1767,36 @@ export function Checkout({
 											</p>
 										</div>
 									</div>
+								) : methods.length > 0 &&
+								  methods.every((method) => method.provider) ? (
+									<RadioGroup
+										className="senly-checkout__methods"
+										aria-label={CHECKOUT_DEFAULTS.paymentHeading}
+										value={switchingTo ?? selectedMethod.id}
+										disabled={locked || switchingTo !== null}
+										onValueChange={(value) => {
+											const method = methods.find((item) => item.id === value);
+											if (method) chooseMethod(method);
+										}}
+									>
+										{methods.map(
+											(method) =>
+												method.provider && (
+													<label
+														key={method.id}
+														className="senly-checkout__method senly-checkout__method-header"
+														data-selected={
+															method.id === (switchingTo ?? selectedMethod.id)
+																? ""
+																: undefined
+														}
+													>
+														<RadioGroupItem value={method.id} />
+														<ProviderMark provider={method.provider} />
+													</label>
+												),
+										)}
+									</RadioGroup>
 								) : (
 									<div className="senly-checkout__methods">
 										{methods.map((method) => {
@@ -1771,9 +1851,13 @@ export function Checkout({
 																{icon}
 															</span>
 														) : null}
-														<span className="senly-checkout__method-label">
-															{method.label}
-														</span>
+														{method.provider ? (
+															<ProviderMark provider={method.provider} />
+														) : (
+															<span className="senly-checkout__method-label">
+																{method.label}
+															</span>
+														)}
 														{method.detail ? (
 															<span className="senly-checkout__method-detail">
 																{method.detail}
@@ -1800,7 +1884,9 @@ export function Checkout({
 															</span>
 														) : null}
 													</label>
-													{method.kind === "saved" ? null : method.kind ===
+													{method.kind === "saved" ||
+													method.kind === "hosted" ||
+													method.kind === "free" ? null : method.kind ===
 													  "stablecoin" ? (
 														client ? (
 															<MethodCollapse open={open}>
@@ -1875,6 +1961,11 @@ export function Checkout({
 										<span
 											className="senly-checkout__pay-label"
 											data-pay-label="idle"
+											data-handoff={
+												!payLabel && !subscription && selectedMethod.provider
+													? ""
+													: undefined
+											}
 											aria-hidden={phase !== "idle"}
 										>
 											{payText}
@@ -2022,6 +2113,7 @@ export function Checkout({
 												{paymentMethodLabel ??
 													stablecoinReceipt?.paidWith ??
 													paidWith ??
+													clientOptions?.pending?.label ??
 													selectedMethod.label}
 											</dd>
 										</div>

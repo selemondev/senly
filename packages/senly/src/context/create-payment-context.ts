@@ -15,12 +15,17 @@ import type {
 } from "@/core/db/adapters/internal/adapter-event-types";
 import { getTables } from "@/core/db/get-tables";
 import { resolveDiscountStacking } from "@/core/discounts/stack";
+import { invoiceEmailReader } from "@/core/emails/delivery";
 import { enqueueInvoicePaidEmail } from "@/core/invoices/paid-email";
 import {
 	getVatBasis,
 	lineTaxCalculator,
 	resolveVatBasis,
 } from "@/core/ledger/tax-allocation";
+import {
+	prepareConfiguredRefund,
+	readRefundChannels,
+} from "@/core/payments/configured-refund";
 import {
 	pluginsHandleEvent,
 	queuePluginLifecycleHookForEvent,
@@ -325,6 +330,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 		vatBasis: resolvedVatBasis,
 		paymentErrorRegistry: () => ctx.paymentRegistry,
 		paymentRegistry: () => ctx.paymentRegistry,
+		prepareRefund: (input) => prepareConfiguredRefund(widenContext(ctx), input),
 		onInternalEventCreated: async (created) => {
 			await queuePluginLifecycleHookForEvent(
 				ctx.plugins,
@@ -348,6 +354,8 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 
 	const ctx: PaymentContext<Options> = {
 		paymentRegistry: new ProviderRegistry(),
+		emailDeliveries: invoiceEmailReader(options),
+		readRefundChannels: (ids) => readRefundChannels(widenContext(ctx), ids),
 		networkDirectory: readNetworkDirectory(),
 		x402Facilitator: null,
 		appName: options.appName || "Senly",
@@ -441,4 +449,16 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 	};
 
 	return ctx;
+};
+
+type RuntimePaymentContext<Options extends SenlyOptions> = Omit<
+	PaymentContext<Options>,
+	"adapter"
+> & { adapter: DBAdapter };
+
+export const widenContext = <Options extends SenlyOptions>(
+	ctx: PaymentContext<Options>,
+): PaymentContext => {
+	// SAFETY: `Options extends SenlyOptions` only narrows `options` and `adapter.createSchema(options)`, which runtime helpers do not invoke with widened options.
+	return ctx as RuntimePaymentContext<Options>;
 };

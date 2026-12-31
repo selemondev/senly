@@ -1,5 +1,5 @@
 import { ApiError } from "@senly/errors";
-import { parseCurrency, SubscriptionStatus } from "@senly/shared";
+import { SubscriptionStatus } from "@senly/shared";
 
 import { DUE_RENEWAL_PAGE } from "@/core/db/adapters/internal/adapter-constants";
 import type {
@@ -23,7 +23,6 @@ import type { Where } from "@/core/types/db/adapter";
 import type {
 	DbMeter,
 	DbPrice,
-	DbPriceTier,
 	DbSubscription,
 	DbSubscriptionItem,
 	DbUsageRecord,
@@ -34,6 +33,7 @@ export const createUsageHelpers = (ctx: BaseHelpers) => {
 		adapter,
 		create,
 		finalizationGraceMs,
+		findAll,
 		findMany,
 		findOne,
 		pricesById,
@@ -67,27 +67,23 @@ export const createUsageHelpers = (ctx: BaseHelpers) => {
 		meterIds: ReadonlySet<string>,
 	): Promise<DbSubscriptionItem | undefined> => {
 		const closedSubscriptions = (
-			await findMany(
+			await findAll(
 				"subscriptions",
 				[{ field: "customer_id", value: customerId }],
-				{ limit: 1000, lock: "share" },
+				{ lock: "share" },
 			)
 		).filter((subscription) => timestamp < openUsageBoundary(subscription));
 		if (closedSubscriptions.length === 0 || meterIds.size === 0) {
 			return undefined;
 		}
 		const items = (
-			await findMany(
-				"subscription_items",
-				[
-					{
-						field: "subscription_id",
-						value: closedSubscriptions.map((subscription) => subscription.id),
-						operator: "in",
-					},
-				],
-				{ limit: 1000 },
-			)
+			await findAll("subscription_items", [
+				{
+					field: "subscription_id",
+					value: closedSubscriptions.map((subscription) => subscription.id),
+					operator: "in",
+				},
+			])
 		).filter((item) => item.ended_at === null || timestamp < item.ended_at);
 		const priceMeterIds = new Map(
 			[...(await pricesById(items.map((item) => item.price_id)))].map(
@@ -410,7 +406,7 @@ export const createUsageHelpers = (ctx: BaseHelpers) => {
 	};
 
 	const usageAlerts = createUsageAlertMethods({
-		ops: { create, findOne, findMany, update, remove },
+		ops: { create, findOne, findMany, findAll, update, remove },
 		measuredMeterUsage,
 		reportedItemUsage: async (price, item, periodStart, periodEnd) =>
 			(
@@ -427,7 +423,7 @@ export const createUsageHelpers = (ctx: BaseHelpers) => {
 	});
 
 	const liveMeterCredits = createLiveMeterCredits({
-		ops: { findMany },
+		ops: { findMany, findAll },
 		measuredMeterUsage,
 		openUsageBoundary,
 	});
@@ -447,17 +443,8 @@ export const createUsageHelpers = (ctx: BaseHelpers) => {
 				{ currency: targetCurrency },
 			);
 		}
-		const resolvedCurrency = parseCurrency(targetCurrency);
 		if (resolved.kind === "tiered") {
-			const tiers: DbPriceTier[] = resolved.tiers.map((tier) => ({
-				id: tier.id,
-				price_id: price.id,
-				up_to: tier.up_to,
-				unit_amount: tier.unit_amount,
-				flat_amount: tier.flat_amount,
-				currency: resolvedCurrency,
-			}));
-			return meteredLineAmount(price, quantity, tiers);
+			return meteredLineAmount(price, quantity, resolved.tiers);
 		}
 		return unitLineAmount(price, quantity, resolved.unit_amount);
 	};

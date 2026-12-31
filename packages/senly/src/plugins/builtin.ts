@@ -57,6 +57,15 @@ export type {
 	TelegramWebhookEvents,
 } from "./telegram/types";
 export type { CloudflarePluginOptions, TunnelPermissionCheck } from "./tunnel";
+export { startStudioRelay } from "./tunnel/client";
+export { RELAY_COMPATIBILITY as relayCompatibility } from "./tunnel/cloudflare";
+export {
+	deriveStudioRelayKey,
+	sharedRelayTarget,
+	studioWorkerName,
+} from "./tunnel/reconcile";
+export { RELAY_WORKER_SOURCE as studioRelaySource } from "./tunnel/relay-worker.generated";
+export type { RelayCallback } from "./tunnel/worker/protocol";
 export type {
 	WhatsAppCatalogResolutionInput,
 	WhatsAppCheckoutItem,
@@ -78,8 +87,8 @@ export {
 	cloudflare,
 	discord,
 	github,
-	slack,
 	SPLIT_ERROR_CODES,
+	slack,
 	splits,
 	TELEGRAM_ERROR_CODES,
 	telegram,

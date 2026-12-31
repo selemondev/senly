@@ -2,7 +2,7 @@ import {
 	SOLANA_LOCAL_NETWORK_ID,
 	SOLANA_LOCAL_NETWORK_SLUG,
 	SOLANA_LOCAL_USDC_MINT,
-} from "@senly/core/dev-chains";
+} from "@senly/provider/dev-chains";
 
 import { reportCancel } from "../../core/abort";
 import { CliError } from "../../core/errors";

@@ -5,14 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import * as token from "@solana-program/token";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-
 import {
 	createSolanaAdapter,
 	SOLANA_LOCAL_NETWORK_ID,
 	SOLANA_NETWORKS,
-} from "../../../senly/src/providers/stablecoins";
+} from "@senly/provider/stablecoins";
+import * as token from "@solana-program/token";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
 import {
 	solanaValidatorBinary,
 	solanaValidatorUnavailableReason,
@@ -133,7 +133,7 @@ describe.skipIf(unavailable !== null)(
 				offset: 0n,
 				entropy: new Uint8Array(16).fill(42),
 			});
-			if (prepared.kind !== "prepared") throw new Error("expected prepared");
+			if (prepared.type !== "prepared") throw new Error("expected prepared");
 			const action = prepared.nextAction;
 			if (action.type !== "send_transfer") throw new Error("expected transfer");
 
@@ -204,7 +204,7 @@ describe.skipIf(unavailable !== null)(
 					);
 					matched = scanned.facts.some(
 						(fact) =>
-							fact.kind === "transfer" &&
+							fact.type === "transfer" &&
 							fact.trust === "final" &&
 							fact.transaction === paid.txHash &&
 							fact.amount === 10_350_000n &&

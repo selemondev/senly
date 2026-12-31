@@ -20,17 +20,16 @@ import {
 	it,
 	vi,
 } from "vitest";
-import * as z from "zod";
 
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import { markSimulatorRequest } from "@/core/providers/daraja/simulator";
-import * as simulatorFetch from "@/core/providers/daraja/simulator/fetch";
+import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import {
-	createTestClockApp,
 	testClockUnavailable,
 	type TestClockApp,
 } from "@/test-support/test-clock-harness";
+
+import { createClockBillingApp } from "./clock-prompts";
 
 const skip = testClockUnavailable();
 const PRO = 150_000;
@@ -58,27 +57,6 @@ type InvoiceRow = {
 	next_payment_attempt: Date | null;
 };
 
-const BUSY_RESULT = {
-	ResultCode: 1001,
-	ResultDesc:
-		"Unable to lock subscriber, a transaction is already in process for the current subscriber.",
-};
-const STK_PUSH_PATH = "/mpesa/stkpush/v1/processrequest";
-const STK_QUERY_PATH = "/mpesa/stkpushquery/v1/query";
-
-const StkCallbackEnvelopeSchema = z.object({
-	Body: z.object({
-		stkCallback: z.object({
-			MerchantRequestID: z.string().optional(),
-			CheckoutRequestID: z.string(),
-		}),
-	}),
-});
-
-const StkPushDataSchema = z.object({
-	CheckoutRequestID: z.string().optional(),
-});
-
 describe.skipIf(skip !== null)(
 	"renewals and recovery after a subscription becomes unpaid (real PostgreSQL + Redis + worker)",
 	() => {
@@ -87,102 +65,78 @@ describe.skipIf(skip !== null)(
 		let planSeq = 0;
 		const pushes: Push[] = [];
 		const heldIds = new Set<string>();
-		const heldDeliveries = new Map<string, () => Promise<Response>>();
+		const heldDeliveries = new Map<string, () => Promise<void>>();
+		let restoreQuery: (() => void) | undefined;
 		let busyCallbacks = 0;
 		let holdNext = false;
 
 		beforeAll(async () => {
-			app = await createTestClockApp();
-			const original = simulatorFetch.createSimulatorFetch;
-			vi.spyOn(simulatorFetch, "createSimulatorFetch").mockImplementation(
-				(deps) => {
-					const inner = original({
-						...deps,
-						deliver: async (request) => {
-							const body: unknown = await request
-								.clone()
-								.json()
-								.catch(() => null);
-							const parsed = StkCallbackEnvelopeSchema.safeParse(body);
-							const callback = parsed.success
-								? parsed.data.Body.stkCallback
-								: null;
-							const checkoutId = callback?.CheckoutRequestID;
-							if (checkoutId !== undefined && heldIds.has(checkoutId)) {
-								heldDeliveries.set(checkoutId, () => deps.deliver(request));
-								return new Response("held");
-							}
-							if (checkoutId !== undefined && busyCallbacks > 0) {
-								busyCallbacks -= 1;
-								const push = pushes.find((p) => p.checkoutId === checkoutId);
-								if (push) push.busy = true;
-								const busyBody = {
-									Body: {
-										stkCallback: {
-											MerchantRequestID: callback?.MerchantRequestID,
-											CheckoutRequestID: checkoutId,
-											...BUSY_RESULT,
-										},
-									},
-								};
-								return deps.deliver(
-									markSimulatorRequest(
-										new Request(request.url, {
-											method: "POST",
-											headers: { "content-type": "application/json" },
-											body: JSON.stringify(busyBody),
-										}),
-									),
-								);
-							}
-							return deps.deliver(request);
-						},
-					});
-					const wrapped = async (path: string, init?: { body?: string }) => {
-						const payload = JSON.parse(init?.body ?? "{}");
-						if (path === STK_PUSH_PATH) {
-							const result = await inner(path, init);
-							const parsedData = StkPushDataSchema.safeParse(result.data);
-							const checkoutRequestId = parsedData.success
-								? parsedData.data.CheckoutRequestID
-								: undefined;
-							pushes.push({
-								phone: String(payload.PhoneNumber),
-								shillings: Number(payload.Amount),
-								busy: false,
-								checkoutId: checkoutRequestId ?? null,
-							});
-							if (holdNext && checkoutRequestId) {
-								heldIds.add(checkoutRequestId);
-								holdNext = false;
-							}
-							return result;
-						}
-						if (
-							path === STK_QUERY_PATH &&
-							heldIds.has(payload.CheckoutRequestID)
-						) {
-							return {
-								data: {
-									ResponseCode: "0",
-									ResponseDescription:
-										"The service request has been accepted successfully",
-									MerchantRequestID: crypto.randomUUID(),
-									CheckoutRequestID: payload.CheckoutRequestID,
-									ResultCode: "1037",
-									ResultDesc: "DS timeout user cannot be reached",
-								},
-								error: null,
-							};
-						}
-						return inner(path, init);
-					};
-					return wrapped;
-				},
+			app = await createClockBillingApp(({ phone, amount }) =>
+				pushes.push({
+					phone,
+					shillings: amount,
+					checkoutId: null,
+					busy: false,
+				}),
 			);
+			const port = app.context.paymentRegistry.adapter(
+				"daraja",
+				"clock",
+			).collect;
+			if (!port?.query) throw new Error("Expected the simulated payment port");
+			const query = port.query;
+			const spy = vi
+				.spyOn(port, "query")
+				.mockImplementation(async (input, signal) => {
+					const ref = input.providerReference;
+					if (!ref) return query(input, signal);
+					const push =
+						pushes.find((record) => record.checkoutId === ref) ??
+						pushes.find((record) => record.checkoutId === null);
+					if (push) push.checkoutId = ref;
+					if (holdNext) {
+						holdNext = false;
+						heldIds.add(ref);
+						heldDeliveries.set(ref, async () => {
+							const attempt =
+								await app.context.internalAdapter.findPaymentAttemptByProviderReference(
+									"daraja",
+									ref,
+								);
+							if (!attempt) throw new Error("Missing simulated attempt");
+							await handleAttemptCheck(
+								{ attempt_id: attempt.id, network: attempt.network },
+								{
+									context: app.context,
+									internalAdapter: app.context.internalAdapter,
+									adapter: app.context.adapter,
+									apiVersion: app.context.options.version,
+								},
+							);
+						});
+					}
+					if (heldIds.has(ref))
+						return {
+							status: "failed" as const,
+							providerCode: "1037",
+							raw: null,
+						};
+					if (busyCallbacks > 0 && push) {
+						busyCallbacks--;
+						push.busy = true;
+						return {
+							status: "failed" as const,
+							providerCode: "1001",
+							raw: null,
+						};
+					}
+					return query(input, signal);
+				});
+			restoreQuery = () => spy.mockRestore();
 		}, 120_000);
 
 		afterAll(async () => {
+			restoreQuery?.();
 			await app?.teardown();
 		}, 120_000);
 
@@ -264,7 +218,7 @@ describe.skipIf(skip !== null)(
 				{
 					customer_id: customer.id,
 					phone_number: phone,
-					provider: "DARAJA",
+					provider: "daraja",
 				},
 			);
 			expect(method.status, JSON.stringify(method.json)).toBeLessThan(300);

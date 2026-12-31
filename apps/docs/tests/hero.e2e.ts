@@ -1,5 +1,8 @@
 import { test } from "@e2e-dev/web";
+import { DEFAULT_VERSION } from "@senly/core";
 import { expect } from "e2e";
+
+import { evaluationPrompt } from "../src/components/landing/billing-prompt";
 
 function captureClipboard() {
 	Object.defineProperty(navigator, "clipboard", {
@@ -12,6 +15,71 @@ function captureClipboard() {
 	});
 	return null;
 }
+
+test("the landing page copies one read-only evaluation prompt", async ({
+	app,
+	browser,
+	screen,
+}) => {
+	await app.open("/");
+	await browser.evaluate(captureClipboard);
+	const button = screen.getByRole("button", "Ask your agent about Senly");
+	await expect(button).toHaveCount(1);
+	await button.tap();
+	await expect(
+		screen.getByRole("status").filter({ hasText: "Prompt copied" }),
+	).toHaveText("Prompt copied");
+	const prompt = await browser.evaluate(
+		() => document.documentElement.dataset.copied ?? "",
+	);
+	expect(prompt).toBe(evaluationPrompt);
+	expect(prompt.match(/^\d+\. \*\*[^*]+\*\*/gm)).toEqual([
+		"1. **Understand Senly.**",
+		"2. **Map billing and pricing.**",
+		"3. **Show the payoff for our team.**",
+		"4. **Ask before proceeding.**",
+	]);
+	for (const instruction of [
+		"I'm exploring Senly",
+		"[https://senly.dev/llms.txt](https://senly.dev/llms.txt)",
+		"(https://senly.dev/evaluate.md)",
+		"payment processors, payment gateways, hosted billing platforms",
+		"complement, integrate with or replace",
+		"If you have access to my codebase",
+		"If no codebase is available",
+		"monetization, pricing, payments and billing requirements",
+		"how many whole files and lines we could remove",
+		"Recommended, Partially Recommended or Not Recommended",
+		"limitations, trade-offs",
+		"Ask for approval before installing dependencies, provisioning resources or modifying files.",
+		"(https://senly.dev/sandbox.md)",
+	])
+		expect(prompt).toContain(instruction);
+	expect(prompt).not.toContain("docs.senly.dev");
+});
+
+test("mobile visitors can copy the evaluation prompt inline without clipboard access", async ({
+	app,
+	browser,
+	screen,
+}) => {
+	await browser.setViewport({ width: 390, height: 844 });
+	await app.open("/");
+	await browser.evaluate(() => {
+		Object.defineProperty(navigator, "clipboard", {
+			configurable: true,
+			value: undefined,
+		});
+		return null;
+	});
+	await screen.getByRole("button", "Ask your agent about Senly").tap();
+	const prompt = browser
+		.locator("#hero")
+		.getByRole("textbox", "Evaluation prompt");
+	await expect(prompt).toBeVisible();
+	await expect(prompt).toHaveValue(evaluationPrompt);
+	await expect(screen.getByRole("dialog")).toHaveCount(0);
+});
 
 test("the hero and closing section copy setup for new and existing projects", async ({
 	app,
@@ -40,7 +108,7 @@ test("the hero and closing section copy setup for new and existing projects", as
 			"empty folder without a package.json",
 			"Enter the new project folder",
 			"Grok Build / Cursor (cursor)",
-			'version: "2026-11-26"',
+			`version: "${DEFAULT_VERSION}"`,
 			"UPSTASH_REDIS_REST_URL",
 			"queueConnection",
 			'testClocks: process.env.NODE_ENV === "development"',
@@ -62,11 +130,20 @@ test("the hero and closing section copy setup for new and existing projects", as
 			"bun add -D @senlys/cli",
 			"senly init --dry-run --no-migrate",
 			"@senlys/core",
+			"@senlys/provider/testing",
+			"simulator(daraja())",
 			"senly migrate --dry-run",
 			"senly trigger invoice.paid",
 			"Never assume mobile money only",
 			"senly dev pay <attempt_id>",
 			"/docs/payments.md",
+			"/docs/payments/daraja.md",
+			"/docs/payments/paystack.md",
+			"/docs/payments/stripe.md",
+			"/docs/payments/bachs.md",
+			"/docs/payments/flutterwave.md",
+			"/docs/payments/custom-provider.md",
+			"/docs/payments/provider-api.md",
 			"/docs/payments/evm.md",
 			"/docs/payments/solana.md",
 			"/docs/payments/tron.md",
@@ -184,7 +261,7 @@ for (const width of [360, 1440]) {
 			);
 		const initial = await height();
 		for (const [file, snippet] of [
-			["billing.ts", 'version: "2026-11-26"'],
+			["billing.ts", `version: "${DEFAULT_VERSION}"`],
 			["auth.ts", "betterAuth("],
 			["db.ts", "new Pool("],
 			["checkout.ts", "billing.checkout.sessions.create("],

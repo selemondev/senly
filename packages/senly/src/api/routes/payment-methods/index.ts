@@ -27,7 +27,9 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
 import { phonePayer } from "@/core/payments/payer-identifier";
+import { normalizePromptPhone } from "@/core/payments/phone";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
+import { promptProvider } from "@/core/providers/catalog";
 import type {
 	PaymentMethodAttachRequest,
 	PaymentMethodCreateRequest,
@@ -237,9 +239,7 @@ export const createPaymentMethod = (rateLimiter: RateLimiters) =>
 					summary: "Create a payment method",
 					tags: ["Payment Methods"],
 					description:
-						"Create a new payment method and attach it to a customer. " +
-						"Payment methods are created attached; use the attach endpoint to re-attach a previously detached payment method. " +
-						"Currently supports Daraja phone-number payments.",
+						"Create a phone payment method and attach it to a customer. Use the attach endpoint to reconnect a detached payment method.",
 					responses: {
 						"201": {
 							description: "Payment method created successfully",
@@ -270,8 +270,12 @@ export const createPaymentMethod = (rateLimiter: RateLimiters) =>
 			const route = "/payment_methods";
 
 			try {
-				const { customer_id, phone_number, provider, metadata } = ctx.body;
-
+				const {
+					customer_id,
+					phone_number: phone,
+					provider: requested,
+					metadata,
+				} = ctx.body;
 				const customer =
 					await ctx.context.internalAdapter.findCustomerById(customer_id);
 
@@ -280,6 +284,38 @@ export const createPaymentMethod = (rateLimiter: RateLimiters) =>
 						`No customer found with id: '${customer_id}'`,
 						"CUSTOMER_NOT_FOUND",
 						404,
+					);
+				}
+
+				const catalog = ctx.context.paymentRegistry.catalog;
+				const provider =
+					requested ??
+					promptProvider(undefined, catalog, customer.test_clock_id);
+				const registration = catalog.filter(
+					(entry) => entry.adapterId === provider,
+				);
+				if (
+					!registration.some((entry) =>
+						entry.networks.some((network) => network.flow === "PUSH_PROMPT"),
+					)
+				) {
+					throw new ApiError(
+						"Choose a provider that supports phone payments.",
+						"PAYMENT_PROVIDER_NOT_SUPPORTED",
+						400,
+					);
+				}
+				const phone_number = normalizePromptPhone(
+					phone,
+					undefined,
+					registration,
+					customer.test_clock_id,
+				);
+				if (!phone_number) {
+					throw new ApiError(
+						"This provider does not support the phone number.",
+						"INVALID_PHONE_NUMBER",
+						400,
 					);
 				}
 

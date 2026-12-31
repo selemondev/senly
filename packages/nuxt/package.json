@@ -1,6 +1,6 @@
 {
   "name": "@senly/nuxt",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Senly billing for Nuxt with server routes, checkout and customer portal pages.",
   "license": "MIT",
   "repository": {
@@ -54,6 +54,7 @@
   "devDependencies": {
     "@nuxt/module-builder": "^1.0.4",
     "@nuxt/schema": "^4.7.1",
+    "@senly/provider": "workspace:*",
     "@types/pg": "^8.23.1",
     "nitro": "3.0.261221-rc",
     "nitropack": "^2.14.0",

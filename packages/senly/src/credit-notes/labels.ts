@@ -10,6 +10,6 @@ export const CREDIT_NOTE_REASON_LABEL: Record<CreditNoteReason, string> = {
 
 export const CREDIT_NOTE_OUTCOME_LABEL: Record<CreditNoteOutcome, string> = {
 	[CreditNoteOutcome.REDUCE_AMOUNT_DUE]: "Lowers the amount due on the invoice",
-	[CreditNoteOutcome.REFUND]: "Refunded to the customer over M-PESA",
+	[CreditNoteOutcome.REFUND]: "Refunded to the customer",
 	[CreditNoteOutcome.CUSTOMER_BALANCE]: "Added to the customer balance",
 };

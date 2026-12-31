@@ -1,11 +1,5 @@
 import { spawnSync } from "node:child_process";
-import {
-	copyFileSync,
-	mkdirSync,
-	mkdtempSync,
-	rmSync,
-	symlinkSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -102,8 +96,12 @@ const isPluginSource = (file: string): boolean =>
 
 const stagedTree = (root: string, files: readonly string[]): string => {
 	const tree = mkdtempSync(join(tmpdir(), "anti-slop-gate-"));
-	git(["checkout-index", `--prefix=${tree}/`, "--", ...files], root);
-	copyFileSync(join(root, "oxlint.config.ts"), join(tree, "oxlint.config.ts"));
+	const inputs = new Set([
+		"oxlint.config.ts",
+		"packages/cli/package.json",
+		...files,
+	]);
+	git(["checkout-index", `--prefix=${tree}/`, "--", ...inputs], root);
 	mkdirSync(join(tree, "tools", "oxlint"), { recursive: true });
 	for (const folder of PLUGIN_FOLDERS) {
 		symlinkSync(join(root, folder), join(tree, folder.slice(0, -1)));

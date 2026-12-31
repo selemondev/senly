@@ -24,6 +24,7 @@ import type {
 	InvoiceResponse,
 	VatBadDebtReliefResponse,
 } from "@/core/schemas";
+import { parsePublishedCurrency } from "@/core/schemas/versions/2026-12-27/api/published-currency";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { DbVatBadDebtRelief } from "@/core/types/db/schema/db";
@@ -71,7 +72,7 @@ export const toVatBadDebtReliefResponse = (
 	id: addPrefix("vat_bad_debt_reliefs", row.id),
 	object: "vat_bad_debt_relief",
 	invoice_id: addPrefix("invoices", row.invoice_id),
-	currency: row.currency,
+	currency: parsePublishedCurrency(row.currency),
 	amount: exactInteger(row.amount),
 	actor: row.actor,
 	note: row.note,

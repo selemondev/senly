@@ -1,31 +1,23 @@
-import { describe, expect, it } from "vitest";
-
-import { activate } from "@/core/providers/activation";
-import {
-	describeProviders,
-	loadCatalogPeer,
-	PROVIDER_CATALOG,
-	tronCatalogEntry,
-} from "@/core/providers/catalog";
 import {
 	createConfiguredStablecoinAdapters,
 	createStablecoinAdapterForCheck,
-} from "@/core/providers/stablecoins";
-import {
 	checkTronRegistryRow,
 	findTronNetworkById,
 	TRON_NETWORKS,
 	tronHexNetworkId,
 	type TronRegistryNetwork,
-} from "@/core/providers/stablecoins/registry";
-import {
 	TRON_ASSET_EVIDENCE,
 	TRON_NETWORK_EVIDENCE,
-} from "@/core/providers/stablecoins/registry-evidence";
+} from "@senly/provider/stablecoins";
 import {
-	tronChainReference,
-	tronSimulatedAccount,
-} from "@/core/providers/stablecoins/tron/address";
+	STABLECOIN_CATALOG,
+	tronCatalogEntry,
+} from "@senly/provider/stablecoins/catalog";
+import { tronChainReference, tronSimulatedAccount } from "@senly/provider/tron";
+import { describe, expect, it } from "vitest";
+
+import { activate } from "@/core/providers/activation";
+import { describeProviders, loadCatalogPeer } from "@/core/providers/catalog";
 import type { NetworkReport } from "@/core/providers/types";
 
 const MAINNET = "tron:728126428";
@@ -37,7 +29,7 @@ const report = (
 	pins: Readonly<Record<string, string>> = {},
 ) =>
 	activate({
-		catalog: PROVIDER_CATALOG,
+		catalog: STABLECOIN_CATALOG,
 		env: Object.freeze({ NODE_ENV: "test", ...env }),
 		baseURL: null,
 		storedMode: null,
@@ -187,7 +179,7 @@ describe("tron catalogue entry", () => {
 			NILE,
 		);
 		expect(nile?.state).not.toBe("active");
-		expect(nile?.reasons).toEqual([{ kind: "test_network_on_live_instance" }]);
+		expect(nile?.reasons).toEqual([{ type: "test_network_on_live_instance" }]);
 	});
 
 	it("makes tron inactive with STABLECOIN_ASSET_NOT_ISSUED_ON_NETWORK for SENLY_TRON_ASSETS=USDC", () => {
@@ -198,7 +190,7 @@ describe("tron catalogue entry", () => {
 		expect(mainnet?.state).not.toBe("active");
 		expect(mainnet?.reasons).toContainEqual(
 			expect.objectContaining({
-				kind: "invalid_variable",
+				type: "invalid_variable",
 				variable: "SENLY_TRON_ASSETS",
 				code: "STABLECOIN_ASSET_NOT_ISSUED_ON_NETWORK",
 			}),
@@ -218,7 +210,7 @@ describe("tron catalogue entry", () => {
 		expect(mainnet?.state).not.toBe("active");
 		expect(mainnet?.reasons).toContainEqual(
 			expect.objectContaining({
-				kind: "invalid_variable",
+				type: "invalid_variable",
 				variable: "SENLY_TRON_ASSETS",
 				code,
 			}),
@@ -235,7 +227,9 @@ describe("tron catalogue entry", () => {
 	});
 
 	it("describes every SENLY_TRON_* and SENLY_TRON_NILE_* variable with a summary", () => {
-		const tron = describeProviders().find((entry) => entry.key === "tron");
+		const tron = describeProviders(STABLECOIN_CATALOG).find(
+			(entry) => entry.key === "tron",
+		);
 		expect(tron?.variables.map(({ name, secret }) => [name, secret])).toEqual([
 			["SENLY_TRON_ADDRESS", false],
 			["SENLY_TRON_API_KEY", true],
@@ -261,7 +255,7 @@ describe("tron catalogue entry", () => {
 describe("tron runtime adapters", () => {
 	const env = { NODE_ENV: "test", ...MAINNET_ENV };
 	const loadPeer = (providerKey: string, peerName?: string) =>
-		loadCatalogPeer(providerKey, undefined, peerName);
+		loadCatalogPeer(providerKey, STABLECOIN_CATALOG, peerName);
 	const node =
 		(genesisBlockId: string | null) =>
 		async (_url: string | URL | Request, init?: RequestInit) => {

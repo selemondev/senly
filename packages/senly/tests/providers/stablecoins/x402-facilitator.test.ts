@@ -3,6 +3,15 @@ import type { AddressInfo } from "node:net";
 
 import { ApiError, ProviderUnavailableError } from "@senly/errors";
 import type { PublicLogger } from "@senly/logger";
+import {
+	createEvmAdapter,
+	EVM_PROVIDER_ID,
+	type HexString,
+	type ViemModule,
+	type ViemPublicClient,
+} from "@senly/provider/evm";
+import { findEvmNetworkById } from "@senly/provider/stablecoins";
+import { STABLECOIN_CATALOG } from "@senly/provider/stablecoins/catalog";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { runWithClock } from "@/core/context/clock";
@@ -30,15 +39,6 @@ import {
 	X402_HEALTH_PROVIDER,
 } from "@/core/payments/x402/network-health";
 import { activate } from "@/core/providers/activation";
-import { PROVIDER_CATALOG } from "@/core/providers/catalog";
-import { createEvmAdapter } from "@/core/providers/stablecoins/evm";
-import { EVM_PROVIDER_ID } from "@/core/providers/stablecoins/evm/settings";
-import type {
-	HexString,
-	ViemModule,
-	ViemPublicClient,
-} from "@/core/providers/stablecoins/evm/viem-types";
-import { findEvmNetworkById } from "@/core/providers/stablecoins/registry";
 import { providersStartupLine } from "@/core/providers/startup-line";
 import { type NeutralJobDependencies } from "@/core/queue/workers/neutral-payment-jobs";
 import { handleNetworkCheck } from "@/core/queue/workers/neutral-receipts";
@@ -63,7 +63,7 @@ const activation = (
 	storedMode: "live" | "test" | null = null,
 ) =>
 	activate({
-		catalog: PROVIDER_CATALOG,
+		catalog: STABLECOIN_CATALOG,
 		env: Object.freeze({ ...env }),
 		baseURL: null,
 		storedMode,
@@ -187,7 +187,7 @@ describe("x402 facilitator settings (#1608)", () => {
 			origin: null,
 			reasons: [
 				{
-					kind: "invalid_variable",
+					type: "invalid_variable",
 					variable: "SENLY_X402_FACILITATOR_URL",
 					code: "X402_FACILITATOR_URL_NOT_HTTPS",
 					fix: expect.stringContaining("https://"),
@@ -283,7 +283,7 @@ describe("x402 facilitator settings (#1608)", () => {
 				origin: null,
 				reasons: [
 					{
-						kind: "invalid_variable",
+						type: "invalid_variable",
 						variable: "SENLY_X402_FACILITATOR_TOKEN",
 						code: "X402_FACILITATOR_TOKEN_INVALID",
 						fix: expect.any(String),

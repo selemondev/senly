@@ -35,45 +35,25 @@ import {
 	invoiceArithmetic,
 	taxLiability,
 } from "@/core/invariants";
-import { quantizeToShillingMinorUnits } from "@/core/providers/daraja/money-scale";
 import { handleInvoiceDunningSweep } from "@/core/queue/workers/invoices";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
-import {
-	handleRefundInitiation,
-	handleRefundResult,
-} from "@/core/queue/workers/refunds";
 import { resolveDunningConfig } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import {
-	createDarajaRegistry,
-	createPassThroughBreakers,
-	createTestDarajaAdapter,
-	shutdownBreakers,
-	testDarajaAdapterFor,
-} from "@/test-support/daraja";
-import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
-import {
-	createTestDatabase,
-	integrationUnavailableReason,
-} from "@/test-support/pg-harness";
+import { integrationUnavailableReason } from "@/test-support/pg-harness";
 import type { JsonObject } from "@/test-support/test-clock-harness";
 
-const mpesa = createTestDarajaAdapter({
-	reversalRequest: async () => ({
-		OriginatorConversationID: `oc_${randomUUID()}`,
-		ConversationID: `c_${randomUUID()}`,
-		ResponseCode: "0",
-		ResponseDescription: "Accept the service request successfully.",
-	}),
-});
-const paymentRegistry = createDarajaRegistry(mpesa);
-const breakers = createPassThroughBreakers();
+const {
+	settlementRegistry: paymentRegistry,
+	createSettlementDatabase,
+	settleConfiguredPrompt,
+	settleConfiguredRefund,
+} = await createSettlementFixture("wallet");
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
@@ -84,7 +64,8 @@ const rateLimiters = partialFake<RateLimiters>({
 	delete: passthrough,
 });
 const HOUR_MS = 60 * 60 * 1000;
-const WAVES = 100;
+const RANDOM_WAVES = 200;
+type Operation = [name: string, run: () => Promise<void>];
 
 const seededRandom = (seed: number) => {
 	let state = seed >>> 0;
@@ -119,10 +100,8 @@ describe.skipIf(skip !== null)(
 		let context: PaymentContext;
 
 		beforeAll(async () => {
-			stubDarajaCollectEnv();
-			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
-			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
-			kit = await createTestDatabase();
+			const secret = randomUUID();
+			kit = await createSettlementDatabase(() => context, secret);
 			await kit.internalAdapter.ensureInvoiceNumberSequence();
 			const queue = { add: async () => ({ id: randomUUID() }) };
 			context = partialFake<PaymentContext & { requestId: string }>({
@@ -136,7 +115,7 @@ describe.skipIf(skip !== null)(
 				},
 				version: DEFAULT_VERSION,
 				appName: "test",
-				secret: "test-instance-secret-0123456789abcdef",
+				secret,
 				dunning: resolveDunningConfig(undefined),
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
@@ -164,8 +143,7 @@ describe.skipIf(skip !== null)(
 
 		afterAll(async () => {
 			vi.restoreAllMocks();
-			vi.unstubAllEnvs();
-			shutdownBreakers(breakers);
+
 			await kit?.teardown();
 		});
 
@@ -212,6 +190,7 @@ describe.skipIf(skip !== null)(
 			const invoices = (
 				await kit.pool.query<{
 					id: string;
+					currency: string;
 					status: string;
 					subtotal: number;
 					tax: number;
@@ -222,27 +201,31 @@ describe.skipIf(skip !== null)(
 					payment_intent_id: string | null;
 					collection_method: string;
 				}>(
-					"select id, status, subtotal::int, tax::int, discount::int, total::int, amount_paid::int, amount_due::int, payment_intent_id, collection_method from invoices",
+					"select id, currency, status, subtotal::int, tax::int, discount::int, total::int, amount_paid::int, amount_due::int, payment_intent_id, collection_method from invoices",
 				)
 			).rows;
 			const intents = (
 				await kit.pool.query<{
 					id: string;
+					currency: string;
 					status: string;
 					amount: number;
 					invoice_id: string | null;
-				}>("select id, status, amount, invoice_id from payment_intents")
+				}>(
+					"select id, currency, status, amount, invoice_id from payment_intents",
+				)
 			).rows;
 			const refunds = (
 				await kit.pool.query<{
 					id: string;
 					payment_intent_id: string;
+					currency: string;
 					amount: number;
 					status: string;
 					idempotency_key: string | null;
 					provider_reference: string | null;
 				}>(
-					"select id, payment_intent_id, amount, status, idempotency_key, provider_reference from refunds",
+					"select id, currency, payment_intent_id, amount, status, idempotency_key, provider_reference from refunds",
 				)
 			).rows;
 			const ledgerLegs = (
@@ -266,6 +249,11 @@ describe.skipIf(skip !== null)(
 				sourceType: row.source_type,
 				sourceId: row.source_id,
 			}));
+			expect(
+				[...invoices, ...intents, ...refunds, ...ledgerLegs].filter(
+					(row) => row.currency !== Currency.KES,
+				),
+			).toEqual([]);
 			return { invoices, intents, refunds, ledgerLegs };
 		};
 
@@ -292,7 +280,7 @@ describe.skipIf(skip !== null)(
 				const method = await kit.internalAdapter.createPaymentMethod({
 					customer_id: customer.id,
 					payer: { type: "phone", value: phone },
-					provider: "DARAJA",
+					provider: "wallet",
 				});
 				customers.push({ customer, methodId: method.id });
 			}
@@ -302,32 +290,35 @@ describe.skipIf(skip !== null)(
 
 			const createDraft = async () => {
 				const owner = pick(customers)!;
-				const sendInvoice = random() < 0.5;
+				const hasDueDate = random() < 0.5;
 				const input: Parameters<
 					TestDatabase["internalAdapter"]["createInvoice"]
 				>[0] = {
 					currency: "KES",
 					customer_id: owner.customer.id,
-					collection_method: sendInvoice
-						? CollectionMethod.SEND_INVOICE
-						: CollectionMethod.SEND_INVOICE,
+					collection_method: CollectionMethod.SEND_INVOICE,
 				};
-				if (sendInvoice) {
+				if (hasDueDate) {
 					input.days_until_due = 1 + Math.floor(random() * 3);
 				}
 				await kit.internalAdapter.createInvoice(input);
 			};
 
-			const addLine = async (invoiceId: string) => {
+			const addLine = async (
+				invoiceId: string,
+				item = {
+					quantity: 1 + Math.floor(random() * 3),
+					unit_amount:
+						random() < 0.75
+							? (1 + Math.floor(random() * 600)) * 100
+							: 1 + Math.floor(random() * 60_000),
+				},
+			) => {
 				try {
 					await kit.internalAdapter.createInvoiceItem({
 						invoice_id: invoiceId,
 						description: "Service",
-						quantity: 1 + Math.floor(random() * 3),
-						unit_amount:
-							random() < 0.75
-								? (1 + Math.floor(random() * 600)) * 100
-								: 1 + Math.floor(random() * 60_000),
+						...item,
 						currency: Currency.KES,
 					});
 				} catch (error) {
@@ -358,6 +349,10 @@ describe.skipIf(skip !== null)(
 			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
 			const voidInvoiceRoute = voidInvoice(rateLimiters) as DirectEndpoint;
 
+			const invoiceAction = (route: DirectEndpoint, id: string) => async () => {
+				await call(route, { params: { id: addPrefix("invoices", id) } });
+			};
+
 			const pay = async (invoiceId: string) => {
 				const { rows } = await kit.pool.query<{ customer_id: string }>(
 					"select customer_id from invoices where id = $1",
@@ -373,43 +368,41 @@ describe.skipIf(skip !== null)(
 				});
 			};
 
-			const callback = async (intent: { id: string; amount: number }) => {
+			const callback = async (
+				intent: { id: string; amount: number },
+				outcome?: "ok" | "ko",
+			) => {
 				const previous = usedEvents.get(intent.id) ?? [];
 				eventSeq += 1;
 				const finalEventId =
 					previous.length > 0 && random() < 0.25
 						? pick(previous)!
-						: `EVT_${intent.id}_${eventSeq}_${random() < 0.65 ? "ok" : "ko"}`;
+						: `EVT_${intent.id}_${eventSeq}_${outcome ?? (random() < 0.65 ? "ok" : "ko")}`;
 				usedEvents.set(intent.id, [...previous, finalEventId]);
 				const success = finalEventId.endsWith("_ok");
-				await handlePaymentCallbackDurable(
-					{
-						provider: "DARAJA",
-						provider_account_id: "600000",
-						payment_intent_id: intent.id,
-						provider_transaction_id: `ws_CO_${intent.id}`,
-						provider_event_id: finalEventId,
-						provider_event_payload_hash: `hash_${finalEventId}`,
-						result_code: success ? 0 : 1032,
-						result_description: success ? "Success" : "Cancelled",
-						amount: quantizeToShillingMinorUnits(intent.amount),
-					},
-					context,
-					kit.internalAdapter,
-					kit.adapter,
-					DEFAULT_VERSION,
-				);
+				await settleConfiguredPrompt(context, {
+					provider: "wallet",
+					provider_account_id: "600000",
+					payment_intent_id: intent.id,
+					provider_transaction_id: `ws_CO_${intent.id}`,
+					provider_event_id: finalEventId,
+					provider_event_payload_hash: `hash_${finalEventId}`,
+					result_code: success ? 0 : 1032,
+					result_description: success ? "Success" : "Cancelled",
+					amount: intent.amount,
+				});
 			};
 
 			const refund = async (
 				intent: { id: string; amount: number },
 				consumed: number,
+				mode: "full" | "random" = "random",
 			) => {
 				const remaining = intent.amount - consumed;
 				if (remaining <= 0) return;
 				const wholeShillings = Math.floor(remaining / 100);
 				const amount =
-					random() < 0.4 || wholeShillings === 0
+					mode === "full" || random() < 0.4 || wholeShillings === 0
 						? remaining
 						: (1 + Math.floor(random() * wholeShillings)) * 100;
 				const created = await call(createRefundRoute, {
@@ -425,40 +418,14 @@ describe.skipIf(skip !== null)(
 				});
 			};
 
-			const settleRefund = async (refundId: string) => {
-				await handleRefundInitiation(
-					{
-						refund_id: refundId,
-						provider: "DARAJA",
-						provider_account_id: "600000",
-					},
-					context,
-					kit.internalAdapter,
-					kit.adapter,
-					DEFAULT_VERSION,
-					breakers,
-					testDarajaAdapterFor(mpesa),
-				);
-				const success = random() < 0.7;
-				const eventId = `REV_${refundId}_${success ? "ok" : randomUUID()}`;
-				await handleRefundResult(
-					{
-						refund_id: refundId,
-						provider: "DARAJA",
-						provider_account_id: "600000",
-						provider_event_id: eventId,
-						provider_event_payload_hash: `hash_${eventId}`,
-						result_code: success ? 0 : 1,
-						result_description: success ? "Success" : "Declined",
-						provider_transaction_id: success ? `REV_${refundId}` : undefined,
-					},
-					context,
-					kit.internalAdapter,
-					kit.adapter,
-					DEFAULT_VERSION,
-				);
+			const settleRefund = async (
+				refundId: string,
+				outcome: "succeeded" | "failed" = random() < 0.7
+					? "succeeded"
+					: "failed",
+			) => {
+				await settleConfiguredRefund(context, refundId, outcome);
 			};
-
 			const sweep = async () => {
 				await handleInvoiceDunningSweep(
 					context,
@@ -470,13 +437,8 @@ describe.skipIf(skip !== null)(
 			};
 
 			const statusHistory = new Map<string, string>();
-			const operationCounts: Record<string, number> = {};
-
-			for (let wave = 0; wave < WAVES; wave += 1) {
-				vi.setSystemTime(
-					new Date(Date.now() + Math.floor(random() * 4) * HOUR_MS),
-				);
-				const state = await readState();
+			let state = await readState();
+			const randomWave = (): Operation[] => {
 				const drafts = state.invoices.filter((row) => row.status === "DRAFT");
 				const open = state.invoices.filter((row) => row.status === "OPEN");
 				const linked = state.intents.filter((row) => row.invoice_id);
@@ -499,12 +461,7 @@ describe.skipIf(skip !== null)(
 					menu.push([
 						"finalize",
 						1.5,
-						async () => {
-							await call(finalizeInvoiceRoute, {
-								params: { id: addPrefix("invoices", draft.id) },
-								body: {},
-							});
-						},
+						invoiceAction(finalizeInvoiceRoute, draft.id),
 					]);
 				}
 				for (const invoice of open) {
@@ -512,23 +469,11 @@ describe.skipIf(skip !== null)(
 					menu.push([
 						"uncollectible",
 						0.2,
-						async () => {
-							await call(markUncollectibleRoute, {
-								params: { id: addPrefix("invoices", invoice.id) },
-							});
-						},
+						invoiceAction(markUncollectibleRoute, invoice.id),
 					]);
 				}
 				for (const invoice of [...drafts, ...open]) {
-					menu.push([
-						"void",
-						0.3,
-						async () => {
-							await call(voidInvoiceRoute, {
-								params: { id: addPrefix("invoices", invoice.id) },
-							});
-						},
-					]);
+					menu.push(["void", 0.3, invoiceAction(voidInvoiceRoute, invoice.id)]);
 				}
 				for (const intent of inFlight) {
 					menu.push(["callback", 4, () => callback(intent)]);
@@ -552,7 +497,7 @@ describe.skipIf(skip !== null)(
 				menu.push(["sweep", 1, sweep]);
 
 				const totalWeight = menu.reduce((sum, [, weight]) => sum + weight, 0);
-				const operations: Array<[string, () => Promise<void>]> = [];
+				const operations: Operation[] = [];
 				const width = 1 + Math.floor(random() * 4);
 				for (let slot = 0; slot < width; slot += 1) {
 					let roll = random() * totalWeight;
@@ -564,9 +509,13 @@ describe.skipIf(skip !== null)(
 					operations.push([chosen[0], chosen[2]]);
 				}
 
-				for (const [name] of operations) {
-					operationCounts[name] = (operationCounts[name] ?? 0) + 1;
-				}
+				return operations;
+			};
+
+			const runWave = async (
+				wave: number | string,
+				operations: Operation[],
+			) => {
 				const outcomes = await Promise.allSettled(
 					operations.map(([, run]) => run()),
 				);
@@ -617,12 +566,12 @@ describe.skipIf(skip !== null)(
 						}
 					}
 				}
-				for (const intent of succeeded.concat(
-					after.intents.filter(
-						(row) => row.status === PaymentIntentStatus.SUCCEEDED,
-					),
-				)) {
-					if (!intent.invoice_id) continue;
+				for (const intent of [...state.intents, ...after.intents]) {
+					if (
+						!intent.invoice_id ||
+						intent.status !== PaymentIntentStatus.SUCCEEDED
+					)
+						continue;
 					const invoice = after.invoices.find(
 						(row) => row.id === intent.invoice_id,
 					);
@@ -663,34 +612,98 @@ describe.skipIf(skip !== null)(
 					operations: operations.map(([name]) => name),
 					problems: [],
 				});
+				state = after;
+			};
+
+			for (let wave = 0; wave < RANDOM_WAVES; wave += 1) {
+				vi.setSystemTime(
+					new Date(Date.now() + Math.floor(random() * 4) * HOUR_MS),
+				);
+				await runWave(wave, randomWave());
 			}
 
-			const finalState = await readState();
-			expect(
-				new Set(finalState.invoices.map((row) => row.status)).size,
-			).toBeGreaterThan(3);
-			expect(
-				finalState.intents.filter(
-					(row) => row.status === PaymentIntentStatus.SUCCEEDED,
-				).length,
-			).toBeGreaterThan(5);
-			expect(
-				finalState.refunds.filter(
-					(row) => row.status === RefundStatus.SUCCEEDED,
-				).length,
-			).toBeGreaterThan(2);
-			expect(Object.keys(operationCounts).sort()).toEqual([
-				"callback",
+			const priorInvoices = new Set(state.invoices.map(({ id }) => id));
+			await runWave(
 				"create",
-				"finalize",
+				Array.from({ length: 9 }, () => ["create", createDraft]),
+			);
+			const freshIds = state.invoices
+				.filter(({ id }) => !priorInvoices.has(id))
+				.map(({ id }) => id);
+			expect(freshIds).toHaveLength(9);
+			const charge = { amount: 10_000, currency: Currency.KES };
+			const billable = freshIds.slice(0, 8);
+			await runWave(
 				"line",
-				"pay",
-				"refund",
-				"settle_refund",
-				"sweep",
-				"uncollectible",
-				"void",
+				billable.map((id) => [
+					"line",
+					() => addLine(id, { quantity: 1, unit_amount: charge.amount }),
+				]),
+			);
+			await runWave(
+				"finalize",
+				billable.map((id) => [
+					"finalize",
+					invoiceAction(finalizeInvoiceRoute, id),
+				]),
+			);
+			const payments = new Set(billable.slice(0, 6));
+			await runWave("pay", [
+				...Array.from(payments, (id): Operation => ["pay", () => pay(id)]),
+				["void", invoiceAction(voidInvoiceRoute, billable[6]!)],
+				["uncollectible", invoiceAction(markUncollectibleRoute, billable[7]!)],
 			]);
+			const intents = state.intents.filter(
+				(intent) => intent.invoice_id && payments.has(intent.invoice_id),
+			);
+			expect(intents).toHaveLength(6);
+			await runWave(
+				"callback",
+				intents.map((intent) => ["callback", () => callback(intent, "ok")]),
+			);
+			const refundable = intents.slice(0, 3);
+			await runWave(
+				"refund",
+				refundable.map((intent) => ["refund", () => refund(intent, 0, "full")]),
+			);
+			const refunds = state.refunds.filter((row) =>
+				refundable.some((intent) => intent.id === row.payment_intent_id),
+			);
+			expect(refunds).toHaveLength(3);
+			await runWave("settle_refund", [
+				...refunds.map(({ id }): Operation => [
+					"settle_refund",
+					() => settleRefund(id, "succeeded"),
+				]),
+				["sweep", sweep],
+			]);
+
+			const invoiceById = new Map(
+				state.invoices.map((invoice) => [invoice.id, invoice]),
+			);
+			for (const id of payments) {
+				const invoice = invoiceById.get(id);
+				expect(invoice).toMatchObject({
+					status: InvoiceStatus.PAID,
+					currency: charge.currency,
+					amount_paid: charge.amount,
+				});
+				expect(
+					state.intents.find((row) => row.id === invoice?.payment_intent_id),
+				).toMatchObject({
+					...charge,
+					invoice_id: id,
+					status: PaymentIntentStatus.SUCCEEDED,
+				});
+			}
+			expect(invoiceById.get(freshIds[6]!)?.status).toBe("VOID");
+			expect(invoiceById.get(freshIds[7]!)?.status).toBe("UNCOLLECTIBLE");
+			expect(invoiceById.get(freshIds[8]!)?.status).toBe("DRAFT");
+			for (const { id } of refunds)
+				expect(state.refunds.find((row) => row.id === id)).toMatchObject({
+					...charge,
+					status: RefundStatus.SUCCEEDED,
+				});
 		});
 	},
 );

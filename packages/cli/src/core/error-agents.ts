@@ -68,7 +68,7 @@ export const CLI_ERROR_AGENT = {
 		"Wait 5 seconds, then run the same command again.",
 	),
 	tunnel_error: none(
-		"Correct the SENLY_TUNNEL_CLOUDFLARE_* value named in why in .env, restart the dev server, then run the command again.",
+		"Check the Cloudflare setting named in the error. If the environment changed, restart the connector before retrying the command.",
 	),
 	command_not_found: none(
 		"Install the program named in message, then run the command again.",

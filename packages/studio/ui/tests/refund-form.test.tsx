@@ -32,6 +32,7 @@ import {
 } from "../src/lib/connector";
 import { capturePairing } from "../src/lib/pairing";
 import {
+	emptyRefundForm,
 	EXCHANGE_WARNING,
 	lookAlikeRefunds,
 	RefundCreateSheet,
@@ -67,6 +68,8 @@ const CONNECTOR: ConnectorClient = {
 };
 
 const MPESA: RefundTarget = {
+	partialRefunds: true,
+	externalReversal: true,
 	mode: "provider",
 	network: "mpesa",
 	networkName: "M-PESA",
@@ -76,6 +79,8 @@ const MPESA: RefundTarget = {
 };
 
 const USDC: RefundTarget = {
+	partialRefunds: false,
+	externalReversal: false,
 	mode: "recorded",
 	network: "base",
 	networkName: "Base",
@@ -108,6 +113,7 @@ const detail = (
 ): RefundDetail => ({
 	refund: {
 		...summary(),
+		supportedMode: "provider",
 		customerId: "cus_0199a0a0-0000-7000-8000-000000000092",
 		customerName: "Amina Achieng",
 		transactionId: null,
@@ -291,7 +297,8 @@ afterEach(async () => {
 
 describe("refund create form", () => {
 	it("prevents opening a refund for an unsupported or fully refunded payment", () => {
-		expect(refundDisabledReason({ ...USDC, mode: "none" })).toBeTruthy();
+		expect(refundDisabledReason(null)).toBeTruthy();
+
 		expect(refundDisabledReason({ ...MPESA, refundable: 0 })).toBeTruthy();
 		expect(refundDisabledReason(USDC)).toBeNull();
 	});
@@ -304,6 +311,7 @@ describe("refund create form", () => {
 					detail({
 						mode: "recorded",
 						destination: OTHER,
+						supportedMode: "recorded",
 						transferStatus: "awaiting_transfer",
 					}).refund
 				}
@@ -350,6 +358,97 @@ describe("refund create form", () => {
 			mode: "provider",
 			amount: 150_000,
 		});
+	});
+
+	it("uses the payment currency for full refunds, partial steps and repeat checks", () => {
+		const target: RefundTarget = {
+			partialRefunds: true,
+			externalReversal: false,
+			mode: "provider",
+			network: null,
+			networkName: null,
+			payer: null,
+			step: 5,
+			refundable: 1_234,
+		};
+		const context = {
+			paymentIntentId: INTENT_ID,
+			currency: "KWD",
+			target,
+			existingRefunds: [summary({ amount: 1_230, currency: "KWD" })],
+		};
+		const values = emptyRefundForm(target, "KWD");
+		expect(values.amount).toBe("1.234");
+		expect(validateRefundForm(values, context)).toMatchObject({
+			state: "ready",
+			input: { amount: 1234 },
+		});
+		expect(
+			validateRefundForm({ ...values, amount: "1.231" }, context),
+		).toMatchObject({
+			state: "invalid",
+			errors: { amount: expect.stringContaining("multiple") },
+		});
+		const strict = { ...target, strictStep: true as const };
+		expect(emptyRefundForm(strict, "KWD").amount).toBe("");
+		expect(
+			validateRefundForm(values, { ...context, target: strict }),
+		).toMatchObject({
+			state: "invalid",
+			errors: { amount: expect.stringContaining("multiple") },
+		});
+		const partial = { ...values, amount: "1.230" };
+		expect(validateRefundForm(partial, context)).toMatchObject({
+			state: "invalid",
+			errors: { repeatChecked: expect.any(String) },
+		});
+		expect(
+			validateRefundForm({ ...partial, repeatChecked: true }, context),
+		).toMatchObject({ state: "ready", input: { amount: 1230 } });
+	});
+
+	it("leaves the refund blank and refuses to submit an unknown currency", () => {
+		const values = emptyRefundForm(MPESA, "ZZZ");
+		expect(values.amount).toBe("");
+		expect(
+			validateRefundForm(
+				{ ...values, amount: "1500" },
+				{
+					paymentIntentId: INTENT_ID,
+					target: MPESA,
+					currency: "ZZZ",
+					existingRefunds: [],
+				},
+			),
+		).toMatchObject({
+			state: "invalid",
+			errors: { amount: expect.any(String) },
+		});
+	});
+
+	it("rejects partial amounts on full-only targets and forged changes of mode", () => {
+		const context = {
+			paymentIntentId: INTENT_ID,
+			currency: "KES",
+			target: { ...MPESA, partialRefunds: false, externalReversal: false },
+			existingRefunds: [],
+		};
+		const values = emptyRefundForm(context.target, "KES");
+		expect(
+			validateRefundForm({ ...values, amount: "100" }, context).state,
+		).toBe("invalid");
+		expect(
+			validateRefundForm(
+				{
+					...values,
+					mode: "external_reversal",
+					providerReference: "123",
+					actor: "Admin",
+				},
+				context,
+			).state,
+		).toBe("invalid");
+		expect(validateRefundForm(values, context).state).toBe("ready");
 	});
 
 	it("refuses a partial M-PESA amount off the asset's step and accepts the full remaining amount", () => {
@@ -414,9 +513,9 @@ describe("refund create form", () => {
 		);
 		expect(allowed.state).toBe("ready");
 		if (allowed.state === "ready") {
+			expect(allowed.input.amount).toBeUndefined();
 			expect(allowed.input).toMatchObject({
 				mode: "recorded",
-				amount: 775,
 				destination: OTHER,
 				destinationOverride: true,
 				actor: "ops-wanjiku",
@@ -443,6 +542,8 @@ describe("refund create form", () => {
 		);
 		expect(document.body.textContent).toContain(PAYER);
 		expect(document.body.textContent).toContain(EXCHANGE_WARNING);
+		expect(inputLabelled("Amount").readOnly).toBe(true);
+		expect(inputLabelled("Amount").value).toBe("Full remaining balance");
 		const destination = inputLabelled("Destination address");
 		expect(destination.value).toBe("");
 		await type(destination, OTHER);

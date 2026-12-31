@@ -2,6 +2,7 @@ import type { PaymentError } from "@senly/errors/types";
 import { ProviderRequestStatus } from "@senly/machines";
 import { RefundStatus } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
+import * as z from "zod";
 
 import { realClock } from "@/core/context/clock";
 import { REFUND_PAGE_SIZE } from "@/core/db/adapters/internal/adapter-constants";
@@ -14,7 +15,9 @@ import {
 	hydrateReportingMap,
 } from "@/core/db/adapters/internal/responses/reporting";
 import { getAdapterOperations } from "@/core/db/hooks";
+import { joinSql, sqlQuery } from "@/core/db/sql-query";
 import { addPrefix } from "@/core/db/utils";
+import { formatSqlTimestamp } from "@/core/ledger/ledger-reconciliation";
 import { minorUnitsToStepUnits } from "@/core/payments/money-scale";
 import { payerHash } from "@/core/security/instance-key";
 import type { InternalAdapter, ProviderMetadata } from "@/core/types/context";
@@ -31,7 +34,7 @@ type RefundsMethodKeys =
 	| "findRefundByProviderReference"
 	| "findRefundsByPaymentIntent"
 	| "sumRefundAmountByPaymentIntent"
-	| "sumReversedShillingsByPaymentIntent"
+	| "sumReversedStepUnitsByPaymentIntent"
 	| "lockRefund"
 	| "findStaleProcessingRefunds"
 	| "findCheckingRecordedRefunds"
@@ -57,6 +60,7 @@ export const createRefundsMethods = (
 		updateMany,
 	} = ctx;
 
+	const configuredState = z.object({ configured_refund: z.string().min(1) });
 	const toRefund = (row: Parameters<typeof refundResponse>[0]) =>
 		refundResponse(row, ctx.options.runningPaymentMode);
 
@@ -92,6 +96,7 @@ export const createRefundsMethods = (
 				currency,
 				provider,
 				reason,
+				configured_refund,
 				external_reversal,
 				resolution_correction,
 				reference,
@@ -101,12 +106,24 @@ export const createRefundsMethods = (
 			const timestamps = createTimestampPair();
 			const id = uuidv7();
 
+			const prepared =
+				!configured_refund &&
+				!external_reversal &&
+				!resolution_correction &&
+				!recorded
+					? await ctx.options.prepareRefund?.({
+							intentId: refund.payment_intent_id,
+							provider,
+							amount: refund.amount,
+						})
+					: undefined;
+			const sealed = configured_refund ?? prepared?.configured_refund;
 			const result = await create("refunds", {
 				id,
 				...rest,
 				test_clock_id: await customerTestClockId(refund.customer_id),
 				currency,
-				reference: reference ?? addPrefix("refunds", id),
+				reference: prepared?.reference ?? reference ?? addPrefix("refunds", id),
 				reason: external_reversal
 					? (external_reversal.reason ?? "EXTERNAL_REVERSAL")
 					: resolution_correction
@@ -133,6 +150,7 @@ export const createRefundsMethods = (
 								sent_at: null,
 							}),
 				provider,
+				provider_metadata: sealed ? { configured_refund: sealed } : null,
 				...recorded,
 				payer_type: recorded === undefined ? null : "address",
 				payer_hash:
@@ -166,6 +184,8 @@ export const createRefundsMethods = (
 				// SAFETY: refunds.send_status is constrained to provider_request_status enum values.
 				send_status: result.send_status as ProviderRequestStatus,
 				sent_at: result.sent_at ?? null,
+				configured: configuredState.safeParse(result.provider_metadata).data
+					?.configured_refund,
 				reference: result.reference ?? addPrefix("refunds", result.id),
 			};
 		},
@@ -186,9 +206,10 @@ export const createRefundsMethods = (
 			return hydrateOne(result);
 		},
 
-		findRefundByProviderReference: async (providerReference: string) => {
+		findRefundByProviderReference: async ({ provider, reference }) => {
 			const result = await findOne("refunds", [
-				{ field: "provider_reference", value: providerReference },
+				{ field: "provider", value: provider },
+				{ field: "provider_reference", value: reference },
 			]);
 			if (!result) return null;
 			return hydrateOne(result);
@@ -231,10 +252,10 @@ export const createRefundsMethods = (
 			return exactInteger(group?.sum ?? 0);
 		},
 
-		sumReversedShillingsByPaymentIntent: async (
+		sumReversedStepUnitsByPaymentIntent: async (
 			paymentIntentId,
 			excludeRefundId,
-			step = 100,
+			step,
 		) => {
 			const groups = await countBy("refunds", "amount", [
 				{ field: "payment_intent_id", value: paymentIntentId },
@@ -261,23 +282,40 @@ export const createRefundsMethods = (
 			return row ? toRefund(row) : null;
 		},
 
-		findStaleProcessingRefunds: async (before, limit) => {
-			const results = await findMany(
-				"refunds",
-				[
-					{ field: "status", value: RefundStatus.PROCESSING },
-					{ field: "updated_at", value: before, operator: "lte" },
-					{ field: "test_clock_id", value: null },
-					{ field: "transfer_status", value: null },
-				],
-				{
-					limit,
-					sortBy: { field: "updated_at", direction: "asc" },
-				},
+		findStaleProcessingRefunds: async (before, limit, providers) => {
+			if (limit <= 0 || !providers.length) return [];
+			const registrations = joinSql(
+				providers.map((provider) => sqlQuery`${provider}`),
+				", ",
 			);
-			return results.map(toRefund);
+			const rows = await getAdapterOperations(adapter).selectRows((dialect) => {
+				const configured =
+					dialect === "postgres"
+						? sqlQuery`jsonb_typeof(provider_metadata -> 'configured_refund') = 'string'
+						AND length(provider_metadata ->> 'configured_refund') > 0`
+						: sqlQuery`json_type(json_extract(provider_metadata,'$.configured_refund')) = 'STRING'
+						AND length(json_unquote(json_extract(provider_metadata,'$.configured_refund'))) > 0`;
+				return sqlQuery`SELECT id, send_status
+					FROM refunds
+					WHERE status = ${RefundStatus.PROCESSING}
+						AND provider IN (${registrations})
+						AND updated_at <= ${formatSqlTimestamp(before, dialect)}
+						AND test_clock_id IS NULL
+						AND transfer_status IS NULL
+						AND review_required_at IS NULL
+						AND send_status <> ${ProviderRequestStatus.EXHAUSTED}
+						AND ${configured}
+					ORDER BY updated_at ASC, id ASC
+					LIMIT ${limit}`;
+			});
+			return rows.map((row) => ({
+				id: addPrefix("refunds", z.string().parse(row.id)),
+				action:
+					row.send_status === ProviderRequestStatus.NOT_SENT
+						? ("send" as const)
+						: ("check" as const),
+			}));
 		},
-
 		findCheckingRecordedRefunds: async (limit) => {
 			const results = await findMany(
 				"refunds",

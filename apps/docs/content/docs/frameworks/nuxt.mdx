@@ -53,7 +53,7 @@ Create `billing.ts` at the project root and export `defineSenlyConfig` from `@se
 import { defineSenlyConfig } from "@senlys/nuxt/config";
 
 export default defineSenlyConfig({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	appName: "Acme",
 	basePath: "/api/billing",
 	database: "postgres",
@@ -175,11 +175,11 @@ With `--redis upstash` in manual setup, `.env` also includes `UPSTASH_REDIS_REST
 
 The Nuxt dev server sets `NODE_ENV=development` automatically. Startup behavior depends on `NODE_ENV`:
 
-| `NODE_ENV`                | Behavior                                                                                                                                                  |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `development`             | Turns on test clocks and the local payment simulator through `testClocks`. If `SENLY_URL` is unset, Senly derives the base URL from the incoming request. |
-| `test`                    | Disables test clocks. If `SENLY_URL` is unset, Senly derives the base URL from the incoming request.                                                      |
-| Any other value, or unset | Enforces production rules. Startup fails if `SENLY_URL` (or `baseURL`) is missing, or if you do not configure a client IP source.                         |
+| `NODE_ENV`                | Behavior                                                                                                                                                                              |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `development`             | Enables test clocks. [Register a simulator](/docs/test-clocks#turn-on-test-clocks) for local payments. If `SENLY_URL` is unset, Senly derives the base URL from the incoming request. |
+| `test`                    | Disables test clocks. If `SENLY_URL` is unset, Senly derives the base URL from the incoming request.                                                                                  |
+| Any other value, or unset | Enforces production rules. Startup fails if `SENLY_URL` (or `baseURL`) is missing, or if you do not configure a client IP source.                                                     |
 
 After you set the environment variables, run [`senly migrate`](/docs/cli/migrate) to create the billing tables. If `DATABASE_URL` is present during `init`, the CLI applies migrations automatically.
 
@@ -275,7 +275,7 @@ import { Redis } from "ioredis";
 import { Pool } from "pg";
 
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	appName: "Acme",
 	basePath: "/api/billing",
 	database: new Pool({ connectionString: process.env.DATABASE_URL }),

@@ -24,7 +24,10 @@ describe("pairing token", () => {
 
 describe("studio guard", () => {
 	const token = generatePairingToken();
-	const guard = createStudioGuard(token, studioOriginAllowlist(4983));
+	const guard = createStudioGuard(
+		token,
+		studioOriginAllowlist(4983, undefined, "https://studio.acme.test"),
+	);
 
 	it("accepts a valid token with no origin (curl, localhost fetch)", () => {
 		const result = guard.authorize(stubRequest({ "x-studio-token": token }));
@@ -35,7 +38,7 @@ describe("studio guard", () => {
 		const result = guard.authorize(
 			stubRequest({
 				"x-studio-token": token,
-				origin: "https://studio.senly.dev",
+				origin: "https://studio.acme.test",
 			}),
 		);
 		expect(result.ok).toBe(true);
@@ -100,7 +103,6 @@ describe("studio host", () => {
 
 	it("adds the bound host origin to the allowlist", () => {
 		expect(studioOriginAllowlist(4983)).toEqual([
-			"https://studio.senly.dev",
 			"http://127.0.0.1:4983",
 			"http://localhost:4983",
 		]);

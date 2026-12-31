@@ -318,8 +318,8 @@
 
 :where(.senly-prepaid-credits__preset:has(:focus-visible)) {
 	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
-	outline: 1px solid var(--senly-color-ring, #c94600);
-	outline-offset: -2px;
+	outline: var(--senly-focus-width, 2px) solid var(--senly-color-ring, #c94600);
+	outline-offset: var(--senly-focus-offset, 2px);
 	transition-property: background-color, transform;
 }
 
@@ -356,8 +356,8 @@
 :where(.senly-prepaid-credits__input-wrap:has(:focus)) {
 	background-color: var(--senly-prepaid-panel);
 	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
-	outline: 1px solid var(--senly-color-ring, #c94600);
-	outline-offset: -2px;
+	outline: var(--senly-focus-width, 2px) solid var(--senly-color-ring, #c94600);
+	outline-offset: var(--senly-focus-offset, 2px);
 	transition-property: background-color;
 }
 
@@ -412,8 +412,8 @@
 :where(.senly-prepaid-credits__input--boxed:focus) {
 	background-color: var(--senly-prepaid-panel);
 	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
-	outline: 1px solid var(--senly-color-ring, #c94600);
-	outline-offset: -2px;
+	outline: var(--senly-focus-width, 2px) solid var(--senly-color-ring, #c94600);
+	outline-offset: var(--senly-focus-offset, 2px);
 	transition-property: background-color;
 }
 
@@ -453,8 +453,8 @@
 	) {
 	background-color: var(--senly-prepaid-panel);
 	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
-	outline: 1px solid var(--senly-color-ring, #c94600);
-	outline-offset: -2px;
+	outline: var(--senly-focus-width, 2px) solid var(--senly-color-ring, #c94600);
+	outline-offset: var(--senly-focus-offset, 2px);
 	transition-property: background-color;
 }
 
@@ -1000,8 +1000,8 @@
 	.senly-prepaid-credits__done:focus-visible,
 	.senly-prepaid-credits__retry:focus-visible
 ) {
-	outline: 2px solid var(--senly-color-ring, #c94600);
-	outline-offset: 2px;
+	outline: var(--senly-focus-width, 2px) solid var(--senly-color-ring, #c94600);
+	outline-offset: var(--senly-focus-offset, 2px);
 }
 
 @media (forced-colors: active) {

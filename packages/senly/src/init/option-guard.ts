@@ -1,8 +1,17 @@
 import { SecretInOptionsError } from "@senly/errors";
+import * as z from "zod";
 
 import type { SenlyOptions } from "../types/init";
 
+const environmentField = z.strictObject({
+	name: z.string().regex(/^[A-Z][A-Z0-9_]*$/),
+	secret: z.boolean(),
+	optional: z.boolean(),
+});
+
 const KNOWN_OPTIONS = {
+	providers: true,
+	mode: true,
 	appName: true,
 	baseURL: true,
 	basePath: true,
@@ -63,8 +72,11 @@ const SECRET_NAME_SUFFIXES = [
 	"facilitatorurl",
 ];
 
+const normalizeName = (key: string) =>
+	key.toLowerCase().replaceAll(/[_-]/g, "");
+
 const isSecretName = (key: string) => {
-	const normalized = key.toLowerCase().replaceAll(/[_-]/g, "");
+	const normalized = normalizeName(key);
 	return SECRET_NAME_SUFFIXES.some((suffix) => normalized.endsWith(suffix));
 };
 
@@ -75,35 +87,42 @@ const hasUserinfo = (value: string) => {
 };
 
 const ENV_FOR_SECRET_NAME = new Map([
-	["consumerkey", "DARAJA_CONSUMER_KEY"],
-	["consumersecret", "DARAJA_CONSUMER_SECRET"],
-	["passkey", "DARAJA_PASS_KEY"],
-	["callbacktokensecret", "DARAJA_CALLBACK_TOKEN_SECRET"],
-	["securitycredential", "DARAJA_B2C_SECURITY_CREDENTIAL"],
-	["initiatorpassword", "DARAJA_B2C_INITIATOR_PASSWORD"],
 	["webhooksecret", "SENLY_SECRET"],
 	["facilitatorurl", "SENLY_X402_FACILITATOR_URL"],
 	["facilitatortoken", "SENLY_X402_FACILITATOR_TOKEN"],
 ]);
 
-const envNameFor = (names: readonly string[]) =>
-	ENV_FOR_SECRET_NAME.get(
-		(names.at(-1) ?? "").toLowerCase().replaceAll(/[_-]/g, ""),
-	) ?? null;
+const envNameFor = (key: string, providers: SenlyOptions["providers"]) => {
+	const normalized = normalizeName(key);
+	const builtIn = ENV_FOR_SECRET_NAME.get(normalized);
+	if (builtIn) return builtIn;
+	let found: string | null = null;
+	for (const provider of Object.values(providers ?? {})) {
+		for (const [name, field] of Object.entries(provider?.config ?? {})) {
+			if (normalizeName(name) !== normalized) continue;
+			const parsed = environmentField.safeParse(field);
+			if (!parsed.success || !parsed.data.secret) continue;
+			if (found && found !== parsed.data.name) return null;
+			found = parsed.data.name;
+		}
+	}
+	return found;
+};
 
-type OptionPath = { display: string; names: string[] };
+type OptionPath = { display: string; name: string };
 
 // STRUCTURAL: the guard walks merchant-written options before any schema has parsed them.
 const inspectValue = (
 	value: unknown,
 	path: OptionPath,
 	seen: WeakSet<object>,
+	providers: SenlyOptions["providers"],
 ): void => {
-	if (value !== undefined && isSecretName(path.names.at(-1) ?? "")) {
+	if (value !== undefined && isSecretName(path.name)) {
 		throw new SecretInOptionsError({
 			path: path.display,
 			reason: "secret_name",
-			env: envNameFor(path.names),
+			env: envNameFor(path.name, providers),
 		});
 	}
 	const container: object = Object(value);
@@ -123,8 +142,9 @@ const inspectValue = (
 		value.forEach((item, index) => {
 			inspectValue(
 				item,
-				{ display: `${path.display}[${index}]`, names: path.names },
+				{ display: `${path.display}[${index}]`, name: path.name },
 				seen,
+				providers,
 			);
 		});
 		return;
@@ -134,8 +154,9 @@ const inspectValue = (
 	for (const [key, child] of Object.entries(container)) {
 		inspectValue(
 			child,
-			{ display: `${path.display}.${key}`, names: [...path.names, key] },
+			{ display: `${path.display}.${key}`, name: key },
 			seen,
+			providers,
 		);
 	}
 };
@@ -150,28 +171,48 @@ export const guardSenlyOptions = (options: SenlyOptions): void => {
 				env: "SENLY_SECRET",
 			});
 		}
-		if (key === "daraja") {
-			throw new SecretInOptionsError({
-				path: key,
-				reason: "unknown_option",
-				env: [
-					"DARAJA_TRANSACTION_TYPE",
-					"DARAJA_TILL_NUMBER",
-					"DARAJA_CALLBACK_SOURCE_IPS",
-				],
-			});
-		}
 		if (!Object.hasOwn(KNOWN_OPTIONS, key)) {
 			const secretName = isSecretName(key);
 			if (!secretName)
-				inspectValue(value, { display: key, names: [key] }, seen);
+				inspectValue(
+					value,
+					{ display: key, name: key },
+					seen,
+					options.providers,
+				);
 			throw new SecretInOptionsError({
 				path: key,
 				reason: secretName ? "secret_name" : "unknown_option",
-				env: secretName ? envNameFor([key]) : null,
+				env: secretName ? envNameFor(key, options.providers) : null,
 			});
 		}
+		if (key === "providers" && options.providers) {
+			for (const [registration, provider] of Object.entries(
+				options.providers,
+			)) {
+				if (!provider) continue;
+				const path = Array.isArray(options.providers)
+					? `providers[${registration}]`
+					: `providers.${registration}`;
+				const { config, ...definition } = provider;
+				inspectValue(
+					definition,
+					{ display: path, name: key },
+					seen,
+					options.providers,
+				);
+				for (const [name, field] of Object.entries(config ?? {})) {
+					if (!environmentField.safeParse(field).success)
+						throw new SecretInOptionsError({
+							path: `${path}.config.${name}`,
+							reason: "secret_name",
+							env: null,
+						});
+				}
+			}
+			continue;
+		}
 		if (Object.hasOwn(MERCHANT_BUILT_OPTIONS, key)) continue;
-		inspectValue(value, { display: key, names: [key] }, seen);
+		inspectValue(value, { display: key, name: key }, seen, options.providers);
 	}
 };

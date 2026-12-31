@@ -4,12 +4,14 @@ import * as z from "zod";
 
 import * as CURRENT_SCHEMA_MODULE from "../schemas";
 import type { RegisteredSchemaModule } from "../schemas/registry";
-import { resolveSchemaVersion } from "../schemas/registry";
+import {
+	resolveSchemaVersion,
+	SCHEMA_VERSION_REGISTRY,
+} from "../schemas/registry";
 import type { ApiVersion } from "./version";
 import { API_VERSIONS, isDeprecated, isValidVersion } from "./version";
 
-type RegisteredSchemaName = keyof RegisteredSchemaModule;
-
+type RegisteredSchemaName = keyof typeof CURRENT_SCHEMA_MODULE;
 const schemaExportNameByValue = new Map<unknown, RegisteredSchemaName>();
 const responseSchemaNameByComponentName = new Map<
 	string,
@@ -51,12 +53,17 @@ const registerSchemaModule = (schemaModule: RegisteredSchemaModule) => {
 	}
 };
 
-registerSchemaModule(CURRENT_SCHEMA_MODULE);
+for (const { schema } of Object.values(SCHEMA_VERSION_REGISTRY)) {
+	registerSchemaModule(schema);
+}
 
-export const getSchema = <T extends RegisteredSchemaName>(
-	version: ApiVersion,
+export const getSchema = <
+	Version extends ApiVersion,
+	T extends RegisteredSchemaName,
+>(
+	version: Version,
 	schemaName: T,
-): RegisteredSchemaModule[T] => {
+): RegisteredSchemaModule<Version>[T] => {
 	if (!isValidVersion(version)) {
 		throw new SenlyError(
 			`Invalid API version: ${version}. Available versions: ${Object.keys(API_VERSIONS).join(", ")}`,
@@ -74,7 +81,8 @@ export const getSchema = <T extends RegisteredSchemaName>(
 		);
 	}
 
-	const versionSchemas = resolveSchemaVersion(version);
+	const versionSchemas: RegisteredSchemaModule<Version> =
+		resolveSchemaVersion(version);
 	if (!versionSchemas) {
 		throw new ApiError(
 			"The requested schema version doesn't exist",
@@ -123,64 +131,112 @@ export const resolveSchemaValueForVersion = (
 };
 
 type OpenApiResponseSchemaTarget =
+	| { kind: "discountDetail" }
 	| { kind: "direct"; componentName: string }
 	| { kind: "list"; componentName: string };
 
-const directRefSchema = z.object({ $ref: z.string() });
+const inlineResponse = z.object({
+	properties: z.object({
+		object: z.object({ enum: z.tuple([z.string()]) }),
+		currency: z.object({ enum: z.unknown().optional() }).optional(),
+		product_ids: z.unknown().optional(),
+		price_ids: z.unknown().optional(),
+		customer_ids: z.unknown().optional(),
+	}),
+});
+const directRefSchema = z.union([
+	z.object({ $ref: z.string() }),
+	inlineResponse,
+]);
+const componentRef = "#/components/schemas/";
+const componentName = (schema: z.infer<typeof directRefSchema>) => {
+	if ("$ref" in schema) {
+		const start = schema.$ref.indexOf(componentRef);
+		if (start < 0) return;
+		return schema.$ref.slice(start + componentRef.length);
+	}
+	if (schema.properties.object.enum[0] === "operator_approval")
+		return "OperatorApproval";
+	if (
+		schema.properties.currency?.enum !==
+		CURRENT_SCHEMA_MODULE.publishedCurrencySchema.options
+	)
+		return;
+	return toPascalCase(schema.properties.object.enum[0]);
+};
 const listItemRefSchema = z.object({
 	properties: z.object({
 		data: z.object({
-			items: z.object({
-				$ref: z.string(),
-			}),
+			items: directRefSchema,
 		}),
 	}),
 });
 
 const getOpenApiResponseTarget = (
 	options: EndpointOptions,
+	status: number,
 ): OpenApiResponseSchemaTarget | null => {
-	const responses = options.metadata?.openapi?.responses;
-	if (!responses) {
-		return null;
+	if (status < 200 || status >= 300) return null;
+	const response = options.metadata?.openapi?.responses?.[String(status)];
+	if (!response) return null;
+
+	const rawSchema = response.content?.["application/json"]?.schema;
+	const directParsed = directRefSchema.safeParse(rawSchema);
+	const directComponentName = directParsed.success
+		? componentName(directParsed.data)
+		: undefined;
+	if (directComponentName) {
+		if (
+			directComponentName === "Discount" &&
+			directParsed.success &&
+			"properties" in directParsed.data
+		) {
+			const { product_ids, price_ids, customer_ids } =
+				directParsed.data.properties;
+			if (product_ids && price_ids && customer_ids)
+				return { kind: "discountDetail" };
+		}
+		return { kind: "direct", componentName: directComponentName };
 	}
 
-	for (const [statusCode, response] of Object.entries(responses)) {
-		if (!statusCode.startsWith("2")) {
-			continue;
-		}
-
-		const rawSchema = response.content?.["application/json"]?.schema;
-		const directParsed = directRefSchema.safeParse(rawSchema);
-		const directComponentName = directParsed.success
-			? directParsed.data.$ref.match(/#\/components\/schemas\/(.+)$/)?.[1]
-			: undefined;
-		if (directComponentName) {
-			return { kind: "direct", componentName: directComponentName };
-		}
-
-		const listParsed = listItemRefSchema.safeParse(rawSchema);
-		const listItemComponentName = listParsed.success
-			? listParsed.data.properties.data.items.$ref.match(
-					/#\/components\/schemas\/(.+)$/,
-				)?.[1]
-			: undefined;
-		if (listItemComponentName) {
-			return { kind: "list", componentName: listItemComponentName };
-		}
+	const listParsed = listItemRefSchema.safeParse(rawSchema);
+	const listItemComponentName = listParsed.success
+		? componentName(listParsed.data.properties.data.items)
+		: undefined;
+	if (listItemComponentName) {
+		return { kind: "list", componentName: listItemComponentName };
 	}
 
 	return null;
 };
 
+const discountDetailSchema = (version: ApiVersion) => {
+	const { product_ids, price_ids, customer_ids } = getSchema(
+		version,
+		"discountCreateRequestSchema",
+	).shape;
+	return getSchema(version, "discountResponseSchema").extend({
+		product_ids: product_ids.unwrap(),
+		price_ids: price_ids.unwrap(),
+		customer_ids: customer_ids.unwrap(),
+	});
+};
+
+type VersionedResponseSchema =
+	| RegisteredSchemaModule[RegisteredSchemaName]
+	| ReturnType<typeof discountDetailSchema>;
+
 export const resolveResponseSchemaForVersion = (
 	version: ApiVersion,
 	options: EndpointOptions,
-): RegisteredSchemaModule[RegisteredSchemaName] | null => {
-	const target = getOpenApiResponseTarget(options);
+	status: number,
+): VersionedResponseSchema | null => {
+	const target = getOpenApiResponseTarget(options, status);
 	if (!target) {
 		return null;
 	}
+
+	if (target.kind === "discountDetail") return discountDetailSchema(version);
 
 	const schemaName = responseSchemaNameByComponentName.get(
 		target.kind === "list"

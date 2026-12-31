@@ -1,6 +1,6 @@
 {
   "name": "@senly/svelte",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Billing components for Senly in Svelte 5: checkout, pricing table, customer portal, invoices and usage.",
   "keywords": [
     "billing",

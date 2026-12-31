@@ -114,6 +114,32 @@ describe("appendEnv with provider blocks", () => {
 		).toBe("");
 	});
 
+	it("renders a new provider with a SENLY_ setting and no template", () => {
+		const blocks = providerBlocks([
+			{
+				key: "acquirer",
+				name: "Acquirer",
+				variables: [{ name: "SENLY_ACQUIRER_PROOF", secret: true }],
+			},
+		]);
+		expect(appendEnv("", [], {}, blocks).content).toBe(
+			"# Acquirer\n# SENLY_ACQUIRER_PROOF=\n",
+		);
+		expect(providerBlocks([])).toEqual([]);
+	});
+
+	it("includes all 10,001 settings for a provider with no template", () => {
+		const variables = Array.from({ length: 10_001 }, (_, index) => ({
+			name: `ACQUIRER_${index}`,
+			secret: true,
+		}));
+		const [block] = providerBlocks([
+			{ key: "acquirer", name: "Acquirer", variables },
+		]);
+		expect(block?.keys).toHaveLength(10_001);
+		expect(block?.keys.at(-1)).toEqual({ key: "ACQUIRER_10000", value: "" });
+	});
+
 	it("includes the EVM block with local and Base variables commented out", () => {
 		const evmBlock = providerBlocks().find((block) => block.title === "EVM");
 		expect(evmBlock).toBeDefined();

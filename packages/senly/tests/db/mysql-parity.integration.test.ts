@@ -17,7 +17,7 @@ import {
 	UsageAggregation,
 } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import type { RateLimitResult } from "@/core/api/middlewares/rate-limit";
@@ -41,7 +41,6 @@ import {
 	webhookDeliveryJobData,
 } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import { buildRevenueReport } from "@/core/reports/build";
 import {
 	discountCreateRequestSchema,
@@ -62,7 +61,7 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import type {
 	DirectEndpoint,
 	DirectEndpointInput,
@@ -76,7 +75,6 @@ import {
 	integrationUnavailableReason as mysqlUnavailableReason,
 } from "@/test-support/mysql-harness";
 import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -87,6 +85,9 @@ import {
 	createTestRedis,
 	redisUnavailableReason,
 } from "@/test-support/redis-harness";
+
+const { settlementRegistry, initiateConfiguredPrompt, settleConfiguredPrompt } =
+	await createSettlementFixture();
 
 const describeLive =
 	(pgUnavailableReason() ??
@@ -138,8 +139,10 @@ const bind = (runtime: DatabaseRuntime, queues: InternalQueues): Backend => {
 	});
 	// SAFETY: drizzleAdapter builds a DBAdapter for this DatabaseRuntime and SenlyOptions.
 	const adapter = drizzleAdapter(runtime)(options) as DBAdapter<SenlyOptions>;
+	const secret = "mysql-parity-instance-secret-0123456789abcdef";
 	const internal = createInternalAdapter(adapter, {
-		instanceSecret: "mysql-parity-instance-secret-0123456789abcdef",
+		instanceSecret: secret,
+		paymentRegistry: () => settlementRegistry,
 	});
 	const context = partialFake<PaymentContext>({
 		options,
@@ -155,7 +158,8 @@ const bind = (runtime: DatabaseRuntime, queues: InternalQueues): Backend => {
 		plugins: [],
 		pluginEvents: {},
 		logger: silent,
-		paymentRegistry: createTestPaymentRegistry(),
+		paymentRegistry: settlementRegistry,
+		secret,
 	});
 	return { adapter, internal, context };
 };
@@ -169,9 +173,6 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 	const backends = {} as Record<DialectName, Backend>;
 
 	beforeAll(async () => {
-		stubDarajaCollectEnv();
-		vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
-		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 		[pg, mysql, redis] = await Promise.all([
 			createTestDatabase(),
 			createMySQLHarness(),
@@ -204,7 +205,6 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 	}, 240_000);
 
 	afterAll(async () => {
-		vi.unstubAllEnvs();
 		await Promise.allSettled(
 			queues.flatMap((set) => Object.values(set).map((queue) => queue.close())),
 		);
@@ -300,7 +300,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		intentId: string,
 		amount: number,
 	): PaymentCallbackJobData => ({
-		provider: "DARAJA",
+		provider: "daraja",
 		provider_account_id: "600000",
 		payment_intent_id: intentId,
 		provider_transaction_id: `ws_CO_${intentId}`,
@@ -478,7 +478,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: stripPrefix(customer.id),
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			await internal.updateCheckoutSession(stripPrefix(session.id), {
 				discount_id: discount.id,
@@ -522,7 +522,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			const receiptFor = (transactionId: string) =>
 				internal.createPaymentReceipt({
 					currency: "KES",
-					provider: "DARAJA",
+					provider: "daraja",
 					provider_transaction_id: transactionId,
 					payment_reference: "NO-SUCH-REF",
 					amount: 7_500,
@@ -561,7 +561,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 					currency: Currency.KES,
 					phone_number: "+254700000001",
 					customer_id: stripPrefix(customer.id),
-					provider: "DARAJA",
+					provider: "daraja",
 				});
 			const [firstIntent, secondIntent] = [
 				await intentFor(),
@@ -607,7 +607,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			const again = await announceLinkedPaymentReceipt(
 				context,
 				(await internal.findPaymentReceiptByProviderTransactionId(
-					"DARAJA",
+					"daraja",
 					"mpesa",
 					announced.provider_transaction_id,
 				))!,
@@ -682,21 +682,16 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			currency: Currency.KES,
 			phone_number: customer.phone_number ?? "+254700000000",
 			customer_id: customer.id,
-			provider: "DARAJA",
+			provider: "daraja",
 			invoice_id: invoice.id,
 		});
 		await internal.updateInvoice(invoice.id, { payment_intent_id: intent.id });
 		await internal.confirmPaymentIntent(intent.id);
 		const callback = success(stripPrefix(intent.id), intent.amount);
+		await initiateConfiguredPrompt(context, callback);
 		const outcomes = await Promise.allSettled(
 			Array.from({ length: 40 }, () =>
-				handlePaymentCallbackDurable(
-					callback,
-					context,
-					internal,
-					adapter,
-					DEFAULT_VERSION,
-				),
+				settleConfiguredPrompt(context, callback),
 			),
 		);
 		const settled = await internal.findInvoiceById(invoice.id);
@@ -729,6 +724,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			settleFlow("pg"),
 			settleFlow("mysql"),
 		]);
+		expect(onPg.rejected).toEqual([]);
 		expect(onPg.invoice).toEqual({
 			status: InvoiceStatus.PAID,
 			subtotal: 60_000,
@@ -1029,7 +1025,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		const paymentMethod = await internal.createPaymentMethod({
 			customer_id: customer.id,
 			payer: { type: "phone", value: customer.phone_number! },
-			provider: "DARAJA",
+			provider: "daraja",
 		});
 		const subscription = await internal.createSubscription({
 			customer_id: stripPrefix(customer.id),
@@ -1064,15 +1060,11 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			result_code: 1032,
 			result_description: "Request cancelled by user",
 		};
+		await initiateConfiguredPrompt(context, failure);
+		expect((await internal.findInvoiceById(draft.id))?.attempt_count).toBe(1);
 		const outcomes = await Promise.allSettled(
 			Array.from({ length: 20 }, () =>
-				handlePaymentCallbackDurable(
-					failure,
-					context,
-					internal,
-					adapter,
-					DEFAULT_VERSION,
-				),
+				settleConfiguredPrompt(context, failure),
 			),
 		);
 		const invoice = await internal.findInvoiceById(draft.id);
@@ -1103,7 +1095,11 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			intent: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 			subscription: SubscriptionStatus.PAST_DUE,
 			dunningAttempts: 1,
-			invoice: { status: InvoiceStatus.OPEN, attempt_count: 0 },
+			invoice: {
+				status: InvoiceStatus.OPEN,
+				attempt_count: 1,
+				amount_due: 4_500,
+			},
 		});
 		expect(onMysql).toEqual(onPg);
 	}, 60_000);
@@ -1116,15 +1112,12 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			currency: Currency.KES,
 			phone_number: customer.phone_number ?? "+254700000000",
 			customer_id: customer.id,
-			provider: "DARAJA",
+			provider: "daraja",
 		});
 		await internal.confirmPaymentIntent(intent.id);
-		await handlePaymentCallbackDurable(
-			success(stripPrefix(intent.id), 50_000),
+		await settleConfiguredPrompt(
 			context,
-			internal,
-			adapter,
-			DEFAULT_VERSION,
+			success(stripPrefix(intent.id), 50_000),
 		);
 		const create = async (key: string) => {
 			try {
@@ -1181,22 +1174,19 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 	}, 60_000);
 
 	const processFlow = async (dialect: DialectName) => {
-		const { adapter, internal, context } = backends[dialect];
+		const { internal, context } = backends[dialect];
 		const customer = await seedCustomer(internal);
 		const intent = await internal.createPaymentIntent({
 			amount: 20_000,
 			currency: Currency.KES,
 			phone_number: customer.phone_number ?? "+254700000000",
 			customer_id: customer.id,
-			provider: "DARAJA",
+			provider: "daraja",
 		});
 		await internal.confirmPaymentIntent(intent.id);
-		await handlePaymentCallbackDurable(
-			success(stripPrefix(intent.id), 20_000),
+		await settleConfiguredPrompt(
 			context,
-			internal,
-			adapter,
-			DEFAULT_VERSION,
+			success(stripPrefix(intent.id), 20_000),
 		);
 		const call = async (
 			endpoint: DirectEndpoint,
@@ -1263,7 +1253,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			["PROVIDER_CLEARING", "CREDIT", 500, "2031-03-03 20:59:59.999999"],
 		] as const;
 		for (const [index, [account, direction, amount, at]] of entries.entries()) {
-			const provider = account === "PROVIDER_CLEARING" ? "DARAJA" : null;
+			const provider = account === "PROVIDER_CLEARING" ? "daraja" : null;
 			const id = `00000000-0000-4000-8000-0000000031${String(index).padStart(2, "0")}`;
 			const group = `00000000-0000-4000-8000-0000000032${String(index).padStart(2, "0")}`;
 			await pg.pool.query(

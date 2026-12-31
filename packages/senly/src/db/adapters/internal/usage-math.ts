@@ -1,11 +1,8 @@
 import { packageQuantity } from "@senly/shared";
 
 import { type MeteredCoverage } from "@/core/db/adapters/internal/billing-thresholds";
-import type {
-	DbPrice,
-	DbPriceTier,
-	DbUsageRecord,
-} from "@/core/types/db/schema/db";
+import type { ResolvedTiers } from "@/core/prices/currency-options";
+import type { DbPrice, DbUsageRecord } from "@/core/types/db/schema/db";
 import { exactInteger } from "@/core/utils/exact-integer";
 
 export const exactUsageAmount = (value: number, subject: string): number => {
@@ -57,7 +54,7 @@ export const unitLineAmount = (
 export const meteredLineAmount = (
 	price: DbPrice,
 	rawQuantity: number,
-	tiers: DbPriceTier[],
+	tiers: ResolvedTiers | undefined,
 ): MeteredLineAmount => {
 	const unitAmount = exactUsageAmount(price.unit_amount ?? 0, "Unit amount");
 	if (price.model === "PER_UNIT" || price.model === "PACKAGE") {
@@ -76,11 +73,11 @@ export const meteredLineAmount = (
 		return { quantity: 1, unitAmount, amount: unitAmount };
 	}
 
-	const ordered = [...tiers].sort(
-		(left, right) => (left.up_to ?? Infinity) - (right.up_to ?? Infinity),
-	);
+	if (!tiers?.length || tiers.at(-1)?.up_to !== null) {
+		throw new Error(`Price ${price.id} has incomplete tiers`);
+	}
 	if (quantity === 0) {
-		const first = ordered[0];
+		const first = tiers[0];
 		return {
 			quantity: 0,
 			unitAmount: price.model === "VOLUME" ? (first?.unit_amount ?? 0) : 0,
@@ -88,7 +85,7 @@ export const meteredLineAmount = (
 		};
 	}
 	if (price.model === "VOLUME") {
-		const tier = ordered.find(
+		const tier = tiers.find(
 			(candidate) => candidate.up_to === null || quantity <= candidate.up_to,
 		);
 		if (!tier) throw new Error(`Price ${price.id} has no volume tier`);
@@ -105,7 +102,7 @@ export const meteredLineAmount = (
 	let previousLimit = 0;
 	let remaining = quantity;
 	let amount = 0;
-	for (const tier of ordered) {
+	for (const tier of tiers) {
 		if (remaining === 0) break;
 		const capacity =
 			tier.up_to === null ? remaining : tier.up_to - previousLimit;
@@ -126,7 +123,7 @@ export const meteredLineAmount = (
 
 export const meteredRemainder = (
 	price: DbPrice,
-	tiers: DbPriceTier[],
+	tiers: ResolvedTiers | undefined,
 	covered: MeteredCoverage,
 	newUsage: number,
 	credits: number,

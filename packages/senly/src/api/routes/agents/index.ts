@@ -103,6 +103,7 @@ import {
 	agentQuoteListRequestSchema,
 	agentQuoteRetrieveRequestSchema,
 } from "@/core/schemas";
+import { PUBLISHED_PROVIDER } from "@/core/schemas/versions/2026-11-26/api/published-provider";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type {
 	AgentOrderRecord,
@@ -119,6 +120,36 @@ type AgentRouteContext = {
 	context: PaymentContext & { requestId?: string };
 	request?: Request;
 };
+
+function defaultAgentProvider(
+	ctx: PaymentContext,
+	currencies: readonly Currency[],
+	allowed?: readonly string[],
+	testClock = false,
+) {
+	if (ctx.version === "2026-11-26") return PUBLISHED_PROVIDER;
+	const [currency, ...alternateCurrencies] = currencies;
+	if (currency) {
+		const providers = new Set(
+			ctx.paymentRegistry
+				.router()
+				.options({ currency, alternateCurrencies, testClock })
+				.filter(
+					(option) =>
+						option.flow === "PUSH_PROMPT" &&
+						(!allowed || allowed.includes(option.provider)),
+				)
+				.map((option) => option.provider),
+		);
+		const [provider, other] = providers;
+		if (provider && !other) return provider;
+	}
+	throw new ApiError(
+		"Choose a payment provider for this agent purchase.",
+		"PAYMENT_METHOD_INACTIVE",
+		409,
+	);
+}
 
 const getAgentRequestMeta = (
 	ctx: AgentRouteContext,
@@ -572,6 +603,12 @@ export const createAgentAuthorizationPolicy = (rateLimiter: RateLimiters) =>
 						execute: () =>
 							ctx.context.internalAdapter.createAgentAuthorizationPolicy({
 								...ctx.body,
+								allowed_providers: ctx.body.allowed_providers ?? [
+									defaultAgentProvider(
+										ctx.context,
+										ctx.body.limits.map((limit) => limit.currency),
+									),
+								],
 								agent_identity_id: stripPrefix(ctx.body.agent_identity_id),
 							}),
 						event: (policy) => ({
@@ -939,7 +976,6 @@ export const createAgentQuote = (rateLimiter: RateLimiters) =>
 								400,
 							);
 						}
-						const provider = ctx.body.provider;
 
 						const snapshot = await buildAgentQuoteSnapshot(
 							ctx.context,
@@ -947,6 +983,14 @@ export const createAgentQuote = (rateLimiter: RateLimiters) =>
 							ctx.body.currency,
 						);
 
+						const provider =
+							ctx.body.provider ??
+							defaultAgentProvider(
+								ctx.context,
+								[snapshot.currency],
+								policy.allowed_providers,
+								!!customer.test_clock_id,
+							);
 						const policyLimits =
 							await ctx.context.internalAdapter.findAgentAuthorizationPolicyLimits(
 								stripPrefix(policy.id),
@@ -2488,7 +2532,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 						},
 						"400": errorResponseOpenApi(
 							400,
-							"Invalid request, the authorization policy refuses the payment, a payment method or provider mismatch, a payment method inactive on this server, or an order total not in whole shillings or above the M-PESA limit",
+							"Invalid request, the authorization policy refuses the payment, a payment method or provider mismatch, a payment method inactive on this server, or an order total outside the provider’s supported amounts",
 							[
 								"AGENT_AUTHORIZATION_POLICY_REQUIRED",
 								"AGENT_ORDER_PAYMENT_METHOD_REQUIRED",

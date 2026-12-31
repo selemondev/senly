@@ -26,9 +26,12 @@ import {
 	receiptRefundIdempotencyKey,
 	runAutomaticRefundEffects,
 } from "@/core/invoices/settle-invoice";
-import { readIntentProviderState } from "@/core/payments/attempts/intent-provider-state";
+import {
+	readIntentProviderState,
+	requireIntentProvider,
+} from "@/core/payments/attempts/intent-provider-state";
 import type { ProviderRegistry } from "@/core/payments/provider-registry";
-import { PROVIDER_CATALOG } from "@/core/providers/catalog";
+import { catalogProviderOrUndefined } from "@/core/providers/catalog";
 import type {
 	EventResponse,
 	PaymentIntentResponse,
@@ -78,11 +81,6 @@ export const shouldAutoRefundDuplicate = (
 	);
 };
 
-const catalogProviderOrUndefined = (provider: string): string | undefined =>
-	PROVIDER_CATALOG.some((entry) => entry.adapterId === provider)
-		? provider
-		: undefined;
-
 const receiptMetadataSchema = z
 	.looseObject({
 		provider_receipt_number: z.string().min(1).optional().catch(undefined),
@@ -101,7 +99,7 @@ const createDuplicatePaymentTransaction = async (
 	input: {
 		provider: string;
 		providerReference: string;
-		checkoutRequestId: string;
+		checkoutRequestId?: string | null;
 		duplicateOf: string;
 	},
 	writer: { apiVersion: string; requestId?: string | null },
@@ -115,7 +113,9 @@ const createDuplicatePaymentTransaction = async (
 		status: TransactionStatus.COMPLETED,
 		provider: input.provider,
 		provider_reference: input.providerReference,
-		provider_metadata: { checkout_request_id: input.checkoutRequestId },
+		provider_metadata: input.checkoutRequestId
+			? { checkout_request_id: input.checkoutRequestId }
+			: undefined,
 		description: `Duplicate payment ${input.providerReference} for payment intent ${input.duplicateOf}`,
 	});
 	const event = await internalAdapter.createEvent({
@@ -200,17 +200,22 @@ export const bookDuplicateSuccess = async (
 			}
 			const paidState = await readIntentProviderState(internalAdapter, paid.id);
 			const receiptNumber = lockedReceipt.provider_transaction_id;
-			if (
-				receiptNumberFromMetadata(paidState.provider_metadata) ===
+			const receiptProvider = requireIntentProvider(lockedReceipt.provider);
+			const samePayment =
+				paidState.provider === receiptProvider &&
+				(receiptNumberFromMetadata(paidState.provider_metadata) ===
 					receiptNumber ||
-				paidState.provider_transaction_id === receiptNumber ||
+					paidState.provider_transaction_id === receiptNumber);
+			if (
+				samePayment ||
 				(await internalAdapter.findPaymentIntentByProviderTransactionId(
-					lockedReceipt.provider,
+					receiptProvider,
 					receiptNumber,
 				)) ||
-				(await internalAdapter.findTransactionByProviderReference(
-					receiptNumber,
-				))
+				(await internalAdapter.findTransactionByProviderReference({
+					provider: receiptProvider,
+					reference: receiptNumber,
+				}))
 			) {
 				return null;
 			}
@@ -231,7 +236,6 @@ export const bookDuplicateSuccess = async (
 			if (input.checkoutRequestId) {
 				intentMetadata.checkout_request_id = input.checkoutRequestId;
 			}
-			const receiptProvider = lockedReceipt.provider || paidState.provider;
 			const created = await internalAdapter.createPaymentIntent(
 				{
 					amount: Number(lockedReceipt.amount),
@@ -241,7 +245,10 @@ export const bookDuplicateSuccess = async (
 						lockedReceipt.normalized_payer_phone_number ??
 						paidState.phone_number,
 					customer_id: paid.customer_id,
-					provider: catalogProviderOrUndefined(receiptProvider),
+					provider: catalogProviderOrUndefined(
+						receiptProvider,
+						stores.paymentRegistry?.catalog,
+					),
 					description: `Duplicate payment ${receiptNumber} for payment intent ${paid.id}`,
 					metadata: intentMetadata,
 				},
@@ -292,7 +299,7 @@ export const bookDuplicateSuccess = async (
 					paymentIntent,
 					{
 						provider: receiptProvider,
-						checkoutRequestId: input.checkoutRequestId ?? receiptNumber,
+						checkoutRequestId: input.checkoutRequestId,
 						providerReference: receiptNumber,
 						duplicateOf: paid.id,
 					},
@@ -423,7 +430,7 @@ export const bookDuplicateSuccess = async (
 						duplicate_of: paid.id,
 						provider_receipt_number: receiptNumber,
 					},
-					idempotencyKey: receiptRefundIdempotencyKey(receiptNumber),
+					idempotencyKey: receiptRefundIdempotencyKey({ id: rawReceiptId }),
 				});
 				const debit = await debitBalance(
 					internalAdapter,

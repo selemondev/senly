@@ -259,7 +259,7 @@ export interface CheckIR {
 	metadata?: JsonRecord | undefined;
 }
 
-export type MutationGuardOperation = "update" | "delete";
+export type MutationGuardOperation = "insert" | "update" | "delete";
 
 /** `old_column_in` holds physical column names so the trigger can read `OLD.<column>` directly; `writable` columns may still change on a frozen row. */
 export type MutationGuardPredicate =
@@ -306,6 +306,7 @@ export interface TableIR<
 	foreignKeys: ForeignKeyIR[];
 	checks: CheckIR[];
 	mutationGuard?: MutationGuardIR | undefined;
+	initialRows?: readonly Readonly<Record<string, JsonPrimitive>>[] | undefined;
 	owner?: SchemaOwner | undefined;
 	ownership?: TableOwnershipIR | undefined;
 	metadata?: JsonRecord | undefined;

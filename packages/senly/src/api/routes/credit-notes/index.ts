@@ -41,6 +41,7 @@ import {
 	settleIdempotencyFailure,
 	violatesConstraint,
 } from "@/core/idempotency";
+import { prepareConfiguredRefund } from "@/core/payments/configured-refund";
 import type {
 	CreditNoteCreateRequest,
 	CreditNoteListRequest,
@@ -49,7 +50,7 @@ import {
 	creditNoteCreateRequestSchema,
 	creditNoteListRequestSchema,
 	creditNoteRetrieveRequestSchema,
-	PUBLISHED_CURRENCIES,
+	publishedCurrencySchema,
 } from "@/core/schemas";
 import { runSubscriptionRestoredEffects } from "@/core/subscriptions/dunning";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
@@ -98,6 +99,7 @@ const writerFor = (ctx: CreditNoteRouteContext): CreditNoteWriter => {
 		apiVersion: ctx.context.version,
 		requestId: ctx.context.requestId,
 		paymentRegistry: ctx.context.paymentRegistry,
+		prepareRefund: (input) => prepareConfiguredRefund(ctx.context, input),
 		audit,
 	};
 };
@@ -151,13 +153,15 @@ const creditNoteOpenApiSchema: BetterCallOpenAPISchema = {
 		reason: { type: "string", enum: Object.values(CreditNoteReason) },
 		amount: {
 			type: "integer",
-			description: "Credited amount in KES minor units, VAT included",
+			description:
+				"Credited amount in minor units of the invoice currency, including VAT",
 		},
 		tax: {
 			type: "integer",
-			description: "VAT inside the credited amount, in KES minor units",
+			description:
+				"VAT included in the credit, in minor units of the invoice currency",
 		},
-		currency: { type: "string", enum: [...PUBLISHED_CURRENCIES] },
+		currency: { type: "string", enum: publishedCurrencySchema.options },
 		lines: {
 			type: "array",
 			items: {
@@ -197,7 +201,7 @@ export const createCreditNote = (rateLimiter: RateLimiters) =>
 					description:
 						"Issues a numbered credit note against an OPEN or PAID invoice, by amount or by invoice item. " +
 						"On an OPEN invoice the outcome REDUCE_AMOUNT_DUE lowers amount_due. " +
-						"On a PAID invoice the outcome REFUND creates a PENDING refund of the M-PESA payment, and CUSTOMER_BALANCE adds the amount to the customer balance. " +
+						"On a PAID invoice the outcome REFUND creates a PENDING refund of the original payment, and CUSTOMER_BALANCE adds the amount to the customer balance. " +
 						"Requires an Idempotency-Key header.",
 					parameters: [idempotencyKeyParameter(true)],
 					requestBodyExample: {

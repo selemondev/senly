@@ -3,19 +3,16 @@ import type { PaymentError } from "@senly/errors/types";
 import { subscribeToLogs } from "@senly/logger";
 import {
 	ProviderEventRecordStatus,
-	ProviderRequestStatus,
 	ProviderWatchCursorStatus,
 } from "@senly/machines";
-import { PaymentIntentStatus, PayoutStatus, RefundStatus } from "@senly/shared";
+import { PaymentIntentStatus } from "@senly/shared";
 import type { JobsOptions } from "bullmq";
-import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import * as z from "zod";
 
 import { runWithClock } from "@/core/context/clock";
 import type {
 	PaymentProviderAdapter,
-	PayoutStartInput,
-	RefundStartInput,
 	SendInput,
 } from "@/core/payments/contract";
 import {
@@ -23,10 +20,6 @@ import {
 	paymentLineOptionsFor,
 } from "@/core/payments/payment-line";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
-import { createDarajaAdapter } from "@/core/providers/daraja";
-import type { DarajaSettings } from "@/core/providers/daraja/settings";
-import { findIssuedTransactionStatusQuery } from "@/core/providers/daraja/status-query";
-import type { DarajaClient } from "@/core/providers/daraja/types";
 import { loadBullmq } from "@/core/queue/bullmq";
 import { UNRESOLVABLE_NETWORK_DELAY_MS } from "@/core/queue/constant";
 import {
@@ -36,17 +29,16 @@ import {
 } from "@/core/queue/queues/jobs";
 import {
 	type DelayableJob,
+	type NeutralJobDependencies,
 	handleAttemptCheck,
 	handleAttemptExpire,
 	handleAttemptSend,
 } from "@/core/queue/workers/neutral-payment-jobs";
-import { handlePayoutSend } from "@/core/queue/workers/neutral-payouts";
 import {
 	handleNetworkCheck,
 	handleObserve,
 	handleReceiptVerify,
 } from "@/core/queue/workers/neutral-receipts";
-import { handleRefundSend } from "@/core/queue/workers/neutral-refunds";
 import type {
 	InternalAdapter,
 	PaymentAttemptRecord,
@@ -60,6 +52,8 @@ import type {
 	PaymentJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+
+import { ack, promptJob } from "./configured-prompt";
 
 const createTestLogger = (): PaymentContext["logger"] => ({
 	info: () => {},
@@ -77,19 +71,6 @@ const TEST_ASSET = "kes";
 type StoredIntent = NonNullable<
 	Awaited<ReturnType<InternalAdapter["updatePaymentIntentStatusIfCurrent"]>>
 >;
-type StoredRefund = NonNullable<
-	Awaited<ReturnType<InternalAdapter["findRefundById"]>>
-> & {
-	reference: string;
-	send_status: ProviderRequestStatus;
-	sent_at: Date | null;
-};
-type StoredPayout = NonNullable<
-	Awaited<ReturnType<InternalAdapter["findPayoutById"]>>
-> & {
-	send_status: ProviderRequestStatus;
-	sent_at: Date | null;
-};
 type CreatedEventInput = Parameters<InternalAdapter["createEvent"]>[0];
 type CreatedEventResult = Awaited<ReturnType<InternalAdapter["createEvent"]>>;
 
@@ -172,33 +153,19 @@ const createTestAdapter = (
 	collect: {
 		normalizePayer: (_network, value) => value,
 		prepare: () => ({
-			kind: "prepared",
+			type: "prepared",
 			amount: 10_000n,
 			account: "174379",
 			matchKeys: ["ref"],
 			nextAction: { type: "approve_on_phone" },
 		}),
-		send: async () => ({ kind: "started", providerReference: "ws_CO_1" }),
+		send: async () => ({ type: "started", providerReference: "ws_CO_1" }),
 		query: async () => ({ status: "pending", raw: {} }),
 		lookup: async () => ({ status: "not_found" }),
 	},
 	inbound: {
 		routes: {},
 		verify: async () => "trusted",
-	},
-	refund: {
-		start: async () => ({
-			kind: "started",
-			providerRefundReference: "rev_1",
-		}),
-		query: async () => ({ status: "pending", raw: {} }),
-	},
-	payout: {
-		start: async () => ({
-			kind: "started",
-			providerPayoutReference: "b2c_1",
-		}),
-		query: async () => ({ status: "pending", raw: {} }),
 	},
 	...overrides,
 });
@@ -228,7 +195,7 @@ const heldNetworkAdapter = (): PaymentProviderAdapter => {
 				status: "final",
 				transfers: [
 					{
-						kind: "transfer",
+						type: "transfer",
 						transaction: "TX_HELD_1",
 						origin: null,
 						network: TEST_NETWORK,
@@ -270,43 +237,12 @@ const makeStoredIntent = (
 	const partial: Partial<StoredIntent> = {
 		id,
 		status,
+		currency: "KES",
+		amount: 10000,
+		amount_received: 0,
 	};
 	// SAFETY: test double only reads id and status on payment intent rows.
 	return partial as StoredIntent;
-};
-
-const makeStoredRefund = (
-	fields: Partial<StoredRefund> & {
-		id: string;
-		payment_intent_id: string;
-		provider: string;
-		amount: number;
-		status: RefundStatus;
-		reference: string;
-		send_status: ProviderRequestStatus;
-		sent_at: Date | null;
-	},
-): StoredRefund => {
-	// SAFETY: test double supplies every field accessed by refund send handlers.
-	return fields as StoredRefund;
-};
-
-const makeStoredPayout = (
-	fields: Partial<StoredPayout> & {
-		id: string;
-		provider: string;
-		amount: number;
-		currency: StoredPayout["currency"];
-		phone_number: string;
-		status: PayoutStatus;
-		originator_conversation_id: string;
-		conversation_id: string | null;
-		send_status: ProviderRequestStatus;
-		sent_at: Date | null;
-	},
-): StoredPayout => {
-	// SAFETY: test double supplies every field accessed by payout send handlers.
-	return fields as StoredPayout;
 };
 
 const makeStoredReceipt = (
@@ -332,8 +268,6 @@ const createInMemoryHarness = (adapterInstance?: PaymentProviderAdapter) => {
 					row.network === network &&
 					row.provider_transaction_id === txId,
 			) ?? null;
-	const refunds = new Map<string, StoredRefund>();
-	const payouts = new Map<string, StoredPayout>();
 	const events: CreatedEventInput[] = [];
 
 	const partialDbAdapter: Partial<DBAdapter> = {
@@ -343,6 +277,14 @@ const createInMemoryHarness = (adapterInstance?: PaymentProviderAdapter) => {
 	const dbAdapter = partialDbAdapter as DBAdapter;
 
 	const partialInternalAdapter: Partial<InternalAdapter> = {
+		findPaymentIntentById: async (id) => intents.get(id) ?? null,
+		addPaymentIntentAmountReceived: async (id, delta) => {
+			const intent = intents.get(id);
+			if (!intent) throw new Error("Missing payment intent");
+			const amount_received = intent.amount_received + delta;
+			intents.set(id, { ...intent, amount_received });
+			return amount_received;
+		},
 		findPaymentAttempt: async (id) => attempts.get(id) ?? null,
 		listPaymentAttemptsForIntent: async (intentId) =>
 			[...attempts.values()].filter(
@@ -444,125 +386,6 @@ const createInMemoryHarness = (adapterInstance?: PaymentProviderAdapter) => {
 			receipts.set(id, updated);
 			return updated;
 		},
-		findRefundById: async (id) => refunds.get(id) ?? null,
-		lockRefund: async (id) => refunds.get(id) ?? null,
-		findRefundSendState: async (id) => {
-			const row = refunds.get(id);
-			if (!row) return null;
-			return {
-				id: row.id,
-				reference: row.reference,
-				send_status: row.send_status,
-				sent_at: row.sent_at,
-			};
-		},
-		updateRefund: async (id, data) => {
-			const row = refunds.get(id);
-			if (!row) throw new Error(`Refund ${id} not found`);
-			const updated: StoredRefund = {
-				...row,
-				send_status: data.send_status ?? row.send_status,
-				sent_at: data.sent_at !== undefined ? data.sent_at : row.sent_at,
-				provider_reference:
-					data.provider_reference !== undefined
-						? data.provider_reference
-						: row.provider_reference,
-				provider_metadata:
-					data.provider_metadata !== undefined
-						? data.provider_metadata
-						: row.provider_metadata,
-				last_error:
-					data.last_error !== undefined ? data.last_error : row.last_error,
-			};
-			refunds.set(id, updated);
-			return updated;
-		},
-		updateRefundStatusIfCurrent: async (id, statuses, data) => {
-			const row = refunds.get(id);
-			if (!row || !statuses.includes(row.status)) return null;
-			const updated: StoredRefund = {
-				...row,
-				status: data.status,
-				send_status: data.send_status ?? row.send_status,
-				sent_at: data.sent_at !== undefined ? data.sent_at : row.sent_at,
-				provider_reference:
-					data.provider_reference !== undefined
-						? data.provider_reference
-						: row.provider_reference,
-				provider_metadata:
-					data.provider_metadata !== undefined
-						? data.provider_metadata
-						: row.provider_metadata,
-				last_error:
-					data.last_error !== undefined ? data.last_error : row.last_error,
-			};
-			refunds.set(id, updated);
-			return updated;
-		},
-		lockCustomer: async () => {},
-		findPayoutById: async (id) => payouts.get(id) ?? null,
-		lockPayout: async (id) => payouts.get(id) ?? null,
-		findPayoutSendState: async (id) => {
-			const row = payouts.get(id);
-			if (!row) return null;
-			return {
-				id: row.id,
-				reference: row.originator_conversation_id,
-				send_status: row.send_status,
-				sent_at: row.sent_at,
-			};
-		},
-		updatePayout: async (id, data) => {
-			const row = payouts.get(id);
-			if (!row) throw new Error(`Payout ${id} not found`);
-			const updated: StoredPayout = {
-				...row,
-				send_status: data.send_status ?? row.send_status,
-				sent_at: data.sent_at !== undefined ? data.sent_at : row.sent_at,
-				conversation_id:
-					data.conversation_id !== undefined
-						? data.conversation_id
-						: row.conversation_id,
-				provider_reference:
-					data.provider_reference !== undefined
-						? data.provider_reference
-						: row.provider_reference,
-				provider_metadata:
-					data.provider_metadata !== undefined
-						? data.provider_metadata
-						: row.provider_metadata,
-				last_error:
-					data.last_error !== undefined ? data.last_error : row.last_error,
-			};
-			payouts.set(id, updated);
-			return updated;
-		},
-		updatePayoutStatusIfCurrent: async (id, statuses, data) => {
-			const row = payouts.get(id);
-			if (!row || !statuses.includes(row.status)) return null;
-			const updated: StoredPayout = {
-				...row,
-				status: data.status,
-				send_status: data.send_status ?? row.send_status,
-				sent_at: data.sent_at !== undefined ? data.sent_at : row.sent_at,
-				conversation_id:
-					data.conversation_id !== undefined
-						? data.conversation_id
-						: row.conversation_id,
-				provider_reference:
-					data.provider_reference !== undefined
-						? data.provider_reference
-						: row.provider_reference,
-				provider_metadata:
-					data.provider_metadata !== undefined
-						? data.provider_metadata
-						: row.provider_metadata,
-				last_error:
-					data.last_error !== undefined ? data.last_error : row.last_error,
-			};
-			payouts.set(id, updated);
-			return updated;
-		},
 	};
 	// SAFETY: test double implements every InternalAdapter method called by neutral payment job handlers.
 	const internalAdapter = partialInternalAdapter as InternalAdapter;
@@ -581,8 +404,6 @@ const createInMemoryHarness = (adapterInstance?: PaymentProviderAdapter) => {
 		attempts,
 		intents,
 		receipts,
-		refunds,
-		payouts,
 		events,
 		dbAdapter,
 		internalAdapter,
@@ -690,131 +511,32 @@ const failFirstReferenceWrite = (internalAdapter: InternalAdapter) => {
 
 afterEach(() => {
 	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
 });
 
 describe("neutral payment job handlers", () => {
-	test("send, refund.start, and payout.start run exactly once; a throw is stored as outcome_unknown and never resent", async () => {
-		const sendSpy = vi.fn(async (_input: SendInput, _signal: AbortSignal) => {
+	test("a send that throws keeps the original outcome unknown on retry", async () => {
+		const send = vi.fn(async () => {
 			throw new ProviderUnavailableError({ source: 503 });
 		});
-		const refundSpy = vi.fn(
-			async (_input: RefundStartInput, _signal: AbortSignal) => {
-				throw new ProviderUnavailableError({ source: 503 });
-			},
+		const harness = createInMemoryHarness(
+			createTestAdapter({ collect: { ...createTestAdapter().collect!, send } }),
 		);
-		const payoutSpy = vi.fn(
-			async (_input: PayoutStartInput, _signal: AbortSignal) => {
-				throw new ProviderUnavailableError({ source: 503 });
-			},
-		);
-
-		const adapter = createTestAdapter({
-			collect: {
-				...createTestAdapter().collect!,
-				send: sendSpy,
-			},
-			refund: {
-				start: refundSpy,
-				query: async () => ({ status: "pending", raw: {} }),
-			},
-			payout: {
-				start: payoutSpy,
-				query: async () => ({ status: "pending", raw: {} }),
-			},
-		});
-
-		const harness = createInMemoryHarness(adapter);
 		harness.intents.set(
 			"pi_1",
 			makeStoredIntent("pi_1", PaymentIntentStatus.PROCESSING),
 		);
 		harness.attempts.set("pa_1", sampleAttempt());
-		harness.receipts.set(
-			"rcpt_re_1",
-			makeStoredReceipt({
-				id: "rcpt_re_1",
-				provider: TEST_PROVIDER,
-				network: TEST_NETWORK,
-				asset_id: TEST_ASSET,
-				asset_amount: "10000",
-				provider_transaction_id: "RE_1_RCPT_1",
-				payment_reference: "pi_1",
-				amount: 10_000,
-				status: "SETTLED",
-				payment_intent_id: "pi_1",
-				matched_invoice_id: null,
-				raw: {},
-			}),
-		);
-		harness.refunds.set(
-			"re_1",
-			makeStoredRefund({
-				id: "re_1",
-				payment_intent_id: "pi_1",
-				provider: TEST_PROVIDER,
-				amount: 5_000,
-				status: RefundStatus.PROCESSING,
-				reference: "re_1",
-				send_status: ProviderRequestStatus.NOT_SENT,
-				sent_at: null,
-				provider_reference: null,
-				last_error: null,
-			}),
-		);
-		harness.payouts.set(
-			"po_1",
-			makeStoredPayout({
-				id: "po_1",
-				provider: TEST_PROVIDER,
-				amount: 5_000,
-				currency: "KES",
-				phone_number: "254712345678",
-				status: PayoutStatus.PROCESSING,
-				originator_conversation_id: "po_ref_1",
-				conversation_id: null,
-				send_status: ProviderRequestStatus.NOT_SENT,
-				sent_at: null,
-				last_error: null,
-			}),
-		);
-
-		const deps = {
+		const deps: NeutralJobDependencies = {
 			context: harness.context,
 			adapter: harness.dbAdapter,
 			internalAdapter: harness.internalAdapter,
 			apiVersion: DEFAULT_VERSION,
 		};
-
-		const attemptRes1 = await handleAttemptSend({ attempt_id: "pa_1" }, deps);
-		const attemptRes2 = await handleAttemptSend({ attempt_id: "pa_1" }, deps);
-		expect(attemptRes1.status).toBe("outcome_unknown");
-		expect(attemptRes2.status).toBe("already_sent");
+		await handleAttemptSend({ attempt_id: "pa_1" }, deps);
+		await handleAttemptSend({ attempt_id: "pa_1" }, deps);
 		expect(harness.attempts.get("pa_1")?.status).toBe("OUTCOME_UNKNOWN");
-		expect(sendSpy).toHaveBeenCalledTimes(1);
-
-		const refundRes1 = await handleRefundSend({ refund_id: "re_1" }, deps);
-		const refundRes2 = await handleRefundSend({ refund_id: "re_1" }, deps);
-		expect(refundRes1.status).toBe("outcome_unknown");
-		expect(refundRes2.status).toBe("skipped");
-		expect(harness.refunds.get("re_1")).toMatchObject({
-			send_status: ProviderRequestStatus.OUTCOME_UNKNOWN,
-			last_error: { code: "reversal_outcome_unknown" },
-			provider_metadata: {
-				reversal_requested_at_ms: expect.any(Number),
-				reversal_attempts: 1,
-				initiation_outcome: "unknown",
-			},
-		});
-		expect(refundSpy).toHaveBeenCalledTimes(1);
-
-		const payoutRes1 = await handlePayoutSend({ payout_id: "po_1" }, deps);
-		const payoutRes2 = await handlePayoutSend({ payout_id: "po_1" }, deps);
-		expect(payoutRes1.status).toBe("outcome_unknown");
-		expect(payoutRes2.status).toBe("skipped");
-		expect(harness.payouts.get("po_1")?.send_status).toBe(
-			ProviderRequestStatus.OUTCOME_UNKNOWN,
-		);
-		expect(payoutSpy).toHaveBeenCalledTimes(1);
+		expect(send).toHaveBeenCalledTimes(1);
 	});
 
 	test("an STK send aborted by core's signal is stored as OUTCOME_UNKNOWN, never resent, and fails after 300_000 ms", async () => {
@@ -847,7 +569,7 @@ describe("neutral payment job handlers", () => {
 			}),
 		);
 
-		const deps = {
+		const deps: NeutralJobDependencies = {
 			context: harness.context,
 			adapter: harness.dbAdapter,
 			internalAdapter: harness.internalAdapter,
@@ -891,140 +613,6 @@ describe("neutral payment job handlers", () => {
 		);
 	});
 
-	test("a retried refund or payout job passes the same reference and causes at most one effect", async () => {
-		const refundReferences: string[] = [];
-		const refundEffects = new Set<string>();
-		let refundCalls = 0;
-
-		const payoutReferences: string[] = [];
-		const payoutEffects = new Set<string>();
-		let payoutCalls = 0;
-
-		const adapter = createTestAdapter({
-			refund: {
-				start: async (input) => {
-					refundCalls += 1;
-					refundReferences.push(input.reference);
-					expect(input.idempotencyKey).toBe(input.reference);
-					if (refundCalls === 1) {
-						return { kind: "not_sent", reason: "request_not_sent" };
-					}
-					refundEffects.add(input.reference);
-					return { kind: "started", providerRefundReference: "rev_ok_1" };
-				},
-				query: async () => ({ status: "pending", raw: {} }),
-			},
-			payout: {
-				start: async (input) => {
-					payoutCalls += 1;
-					payoutReferences.push(input.reference);
-					expect(input.idempotencyKey).toBe(input.reference);
-					if (payoutCalls === 1) {
-						return { kind: "not_sent", reason: "request_not_sent" };
-					}
-					payoutEffects.add(input.reference);
-					return { kind: "started", providerPayoutReference: "b2c_ok_1" };
-				},
-				query: async () => ({ status: "pending", raw: {} }),
-			},
-		});
-
-		const harness = createInMemoryHarness(adapter);
-		harness.receipts.set(
-			"rcpt_re_retry",
-			makeStoredReceipt({
-				id: "rcpt_re_retry",
-				provider: TEST_PROVIDER,
-				network: TEST_NETWORK,
-				asset_id: TEST_ASSET,
-				asset_amount: "5000",
-				provider_transaction_id: "RE_RETRY_RCPT_1",
-				payment_reference: "pi_1",
-				amount: 5_000,
-				status: "SETTLED",
-				payment_intent_id: "pi_1",
-				matched_invoice_id: null,
-				raw: {},
-			}),
-		);
-		harness.refunds.set(
-			"re_retry",
-			makeStoredRefund({
-				id: "re_retry",
-				payment_intent_id: "pi_1",
-				provider: TEST_PROVIDER,
-				amount: 5_000,
-				status: RefundStatus.PROCESSING,
-				reference: "re_stable_ref_1",
-				send_status: ProviderRequestStatus.NOT_SENT,
-				sent_at: null,
-				provider_reference: null,
-				last_error: null,
-			}),
-		);
-		harness.payouts.set(
-			"po_retry",
-			makeStoredPayout({
-				id: "po_retry",
-				provider: TEST_PROVIDER,
-				amount: 5_000,
-				currency: "KES",
-				phone_number: "254712345678",
-				status: PayoutStatus.PROCESSING,
-				originator_conversation_id: "po_stable_ref_1",
-				conversation_id: null,
-				send_status: ProviderRequestStatus.NOT_SENT,
-				sent_at: null,
-				last_error: null,
-			}),
-		);
-
-		const deps = {
-			context: harness.context,
-			adapter: harness.dbAdapter,
-			internalAdapter: harness.internalAdapter,
-			apiVersion: DEFAULT_VERSION,
-		};
-
-		await expect(
-			handleRefundSend({ refund_id: "re_retry" }, deps),
-		).rejects.toThrow();
-		const released = harness.refunds.get("re_retry");
-		expect(released).toMatchObject({
-			send_status: ProviderRequestStatus.NOT_SENT,
-			sent_at: null,
-			provider_metadata: { reversal_attempts: 1 },
-		});
-		expect(released?.provider_metadata).not.toMatchObject({
-			reversal_requested_at_ms: expect.anything(),
-		});
-		const refundSecond = await handleRefundSend(
-			{ refund_id: "re_retry" },
-			deps,
-		);
-		const refundThird = await handleRefundSend({ refund_id: "re_retry" }, deps);
-		expect(refundSecond.status).toBe("started");
-		expect(refundThird.status).toBe("skipped");
-		expect(refundReferences).toEqual(["re_stable_ref_1", "re_stable_ref_1"]);
-		expect(refundEffects.size).toBe(1);
-
-		await expect(
-			handlePayoutSend({ payout_id: "po_retry" }, deps),
-		).rejects.toThrow();
-		expect(harness.payouts.get("po_retry")?.send_status).toBe(
-			ProviderRequestStatus.NOT_SENT,
-		);
-		const payoutSecond = await handlePayoutSend(
-			{ payout_id: "po_retry" },
-			deps,
-		);
-		const payoutThird = await handlePayoutSend({ payout_id: "po_retry" }, deps);
-		expect(payoutSecond.status).toBe("started");
-		expect(payoutThird.status).toBe("skipped");
-		expect(payoutReferences).toEqual(["po_stable_ref_1", "po_stable_ref_1"]);
-		expect(payoutEffects.size).toBe(1);
-	});
-
 	test("a pending lookup with seen transfers keeps them on record and does not settle the attempt", async () => {
 		const seenTime = new Date("2026-11-26T10:02:00.000Z");
 		const adapter = createTestAdapter({
@@ -1034,7 +622,7 @@ describe("neutral payment job handlers", () => {
 					status: "pending",
 					transfers: [
 						{
-							kind: "transfer",
+							type: "transfer",
 							transaction: "TX_SEEN_1",
 							origin: null,
 							network: TEST_NETWORK,
@@ -1080,7 +668,7 @@ describe("neutral payment job handlers", () => {
 			}),
 		);
 
-		const deps = {
+		const deps: NeutralJobDependencies = {
 			context: harness.context,
 			adapter: harness.dbAdapter,
 			internalAdapter: harness.internalAdapter,
@@ -1264,6 +852,10 @@ describe("neutral payment job handlers", () => {
 	test("a job for an unresolvable network is delayed by 60 s without consuming a retry and logs at error", async () => {
 		await loadBullmq();
 		const harness = createInMemoryHarness();
+		harness.intents.set(
+			"pi_1",
+			makeStoredIntent("pi_1", PaymentIntentStatus.PROCESSING),
+		);
 		harness.attempts.set(
 			"pa_unknown_net",
 			sampleAttempt({ id: "pa_unknown_net", network: "solana:mainnet" }),
@@ -1446,7 +1038,9 @@ describe("neutral payment job handlers", () => {
 			name: "payment:attempt_expire",
 			moveToDelayed,
 		};
-		const deps = (internalAdapter: Partial<InternalAdapter>) => ({
+		const deps = (
+			internalAdapter: Partial<InternalAdapter>,
+		): NeutralJobDependencies => ({
 			context: harness.context,
 			adapter: harness.dbAdapter,
 			// SAFETY: extends the harness internalAdapter with the reads attempt expiry makes.
@@ -1521,7 +1115,7 @@ describe("neutral payment job handlers", () => {
 		// SAFETY: extends the harness internalAdapter with the reads attempt check and expiry make.
 		const internalAdapter = extendedInternal as InternalAdapter;
 		const { jobs, queues } = recordingPaymentQueue();
-		const deps = {
+		const deps: NeutralJobDependencies = {
 			context: harness.context,
 			adapter: harness.dbAdapter,
 			internalAdapter,
@@ -1555,74 +1149,6 @@ describe("neutral payment job handlers", () => {
 		expect(harness.attempts.get("pa_backfilled")?.status).toBe("FAILED");
 	});
 
-	test("handleRefundSend passes settled receipt provider_transaction_id rather than attempt CheckoutRequestID", async () => {
-		const seenReceipts: string[] = [];
-		const adapter = createTestAdapter({
-			refund: {
-				start: async (input) => {
-					seenReceipts.push(input.receipt);
-					return { kind: "started", providerRefundReference: "rev_orig_1" };
-				},
-				query: async () => ({ status: "pending", raw: {} }),
-			},
-		});
-		const harness = createInMemoryHarness(adapter);
-		harness.attempts.set(
-			"pa_settled_1",
-			sampleAttempt({
-				id: "pa_settled_1",
-				payment_intent_id: "pi_settled_1",
-				status: "SUCCEEDED",
-				provider_reference: "ws_CO_CHECKOUT_NOT_RECEIPT",
-				receipt_id: "rcpt_settled_1",
-			}),
-		);
-		harness.receipts.set(
-			"rcpt_settled_1",
-			makeStoredReceipt({
-				id: "rcpt_settled_1",
-				provider: TEST_PROVIDER,
-				network: TEST_NETWORK,
-				asset_id: TEST_ASSET,
-				asset_amount: "10000",
-				provider_transaction_id: "NLJ7RT61SV",
-				payment_reference: "pi_settled_1",
-				amount: 10_000,
-				status: "SETTLED",
-				payment_intent_id: "pi_settled_1",
-				matched_invoice_id: null,
-				raw: {},
-			}),
-		);
-		harness.refunds.set(
-			"re_receipt_test",
-			makeStoredRefund({
-				id: "re_receipt_test",
-				payment_intent_id: "pi_settled_1",
-				provider: TEST_PROVIDER,
-				amount: 10_000,
-				status: RefundStatus.PROCESSING,
-				reference: "ref_receipt_test",
-				send_status: ProviderRequestStatus.NOT_SENT,
-				sent_at: null,
-				provider_reference: null,
-				last_error: null,
-			}),
-		);
-
-		const res = await handleRefundSend(
-			{ refund_id: "re_receipt_test" },
-			{
-				context: harness.context,
-				adapter: harness.dbAdapter,
-				internalAdapter: harness.internalAdapter,
-				apiVersion: DEFAULT_VERSION,
-			},
-		);
-		expect(res.status).toBe("started");
-		expect(seenReceipts).toEqual(["NLJ7RT61SV"]);
-	});
-
 	test("handleAttemptSend records next_check_at during the pre-send claim transaction", async () => {
 		const start = new Date("2026-11-26T12:00:00.000Z");
 		let observedNextCheckAt: Date | null | undefined;
@@ -1632,7 +1158,7 @@ describe("neutral payment job handlers", () => {
 				...createTestAdapter().collect!,
 				send: async () => {
 					observedNextCheckAt = harness.attempts.get("pa_claim")?.next_check_at;
-					return { kind: "started", providerReference: "ws_CO_claim" };
+					return { type: "started", providerReference: "ws_CO_claim" };
 				},
 			},
 		});
@@ -1656,58 +1182,6 @@ describe("neutral payment job handlers", () => {
 		);
 
 		expect(observedNextCheckAt).toEqual(new Date(start.getTime() + 30_000));
-	});
-
-	test("handleRefundSend parks as awaiting_receipt instead of passing payment_intent_id when no settled receipt exists", async () => {
-		const startFn = vi.fn(async () => ({
-			kind: "started" as const,
-			providerRefundReference: "rev_never",
-		}));
-		const adapter = createTestAdapter({
-			refund: {
-				start: startFn,
-				query: async () => ({ status: "pending", raw: {} }),
-			},
-		});
-		const harness = createInMemoryHarness(adapter);
-		harness.refunds.set(
-			"re_no_receipt",
-			makeStoredRefund({
-				id: "re_no_receipt",
-				payment_intent_id: "pi_no_receipt",
-				provider: TEST_PROVIDER,
-				amount: 5_000,
-				status: RefundStatus.PROCESSING,
-				reference: "ref_no_receipt",
-				send_status: ProviderRequestStatus.NOT_SENT,
-				sent_at: null,
-				provider_reference: null,
-				provider_metadata: {},
-				last_error: null,
-			}),
-		);
-
-		const res = await handleRefundSend(
-			{ refund_id: "re_no_receipt" },
-			{
-				context: harness.context,
-				adapter: harness.dbAdapter,
-				internalAdapter: harness.internalAdapter,
-				apiVersion: DEFAULT_VERSION,
-			},
-		);
-		expect(res).toEqual({
-			status: "awaiting_receipt",
-			refundId: "re_no_receipt",
-		});
-		expect(startFn).not.toHaveBeenCalled();
-		expect(harness.refunds.get("re_no_receipt")?.send_status).toBe(
-			ProviderRequestStatus.NOT_SENT,
-		);
-		expect(harness.refunds.get("re_no_receipt")?.provider_metadata).toEqual({
-			awaiting_receipt: true,
-			awaiting_receipt_since_ms: expect.any(Number),
-		});
 	});
 
 	test("handleAttemptCheck scopes stored callback facts to the current attempt provider_reference", async () => {
@@ -1791,107 +1265,18 @@ describe("neutral payment job handlers", () => {
 		]);
 	});
 
-	test("Daraja collect.lookup records issued TSQ in Redis and ignores unverified STK callbacks", async () => {
-		const redisStore = new Map<string, string>();
-		const fakeRedis = {
-			get: async <T>(key: string): Promise<T | null> => {
-				const raw = redisStore.get(key);
-				if (raw === undefined) return null;
-				// SAFETY: fakeRedis stores JSON written by set<T> under the same key.
-				return JSON.parse(raw) as T;
-			},
-			set: async <T>(key: string, value: T): Promise<void> => {
-				redisStore.set(key, JSON.stringify(value));
-			},
-		};
-		const tsqCalls: string[] = [];
-		const partialClient: Partial<DarajaClient> = {
-			transactionStatusQuery: async (request) => {
-				tsqCalls.push(request.transaction_id ?? "");
-				return {
-					OriginatorConversationID: "orig_tsq_lookup_1",
-					ConversationID: "AG_tsq_lookup_1",
-					ResponseCode: "0",
-					ResponseDescription: "Accept the service request successfully.",
-				};
-			},
-		};
-		// SAFETY: collect.lookup only calls transactionStatusQuery on DarajaClient.
-		const client = partialClient as DarajaClient;
-		const settings: DarajaSettings = {
-			environment: "sandbox",
-			stkTarget: { transactionType: "paybill" },
-			callbackSourceIps: ["196.201.214.200"],
-			callbackTokenSecret: "test-secret",
-			collect: {
-				consumerKey: "ck",
-				consumerSecret: "cs",
-				businessShortCode: "174379",
-				passKey: "pk",
-			},
-			refund: {
-				initiator: {
-					name: "init",
-					securityCredential: "sc",
-					password: undefined,
-				},
-			},
-		};
-		const daraja = createDarajaAdapter({ client, settings, redis: fakeRedis });
-		const at = new Date("2026-11-26T10:00:00.000Z");
-
-		const unverifiedRes = await daraja.collect!.lookup!(
-			{
-				network: "mpesa",
-				transaction: "STK_RCPT_UNVERIFIED",
-				purpose: "settle",
-				prior: null,
-				events: [
-					{
-						route: "/providers/daraja/stk/callback",
-						receivedAt: at,
-						facts: {
-							callback_kind: "stk",
-							provider_code: "0",
-							receipt: "STK_RCPT_UNVERIFIED",
-							amount: 10_000,
-						},
-					},
-				],
-				now: at,
-			},
-			new AbortController().signal,
-		);
-		expect(unverifiedRes.status).toBe("pending");
-		expect(tsqCalls).toEqual(["STK_RCPT_UNVERIFIED"]);
-		expect(
-			await findIssuedTransactionStatusQuery(fakeRedis, "orig_tsq_lookup_1"),
-		).toEqual({ original_conversation_id: null });
-
-		const verifiedRes = await daraja.collect!.lookup!(
-			{
-				network: "mpesa",
-				transaction: "STK_RCPT_UNVERIFIED",
-				purpose: "settle",
-				prior: null,
-				events: [
-					{
-						route: "/providers/daraja/callback",
-						receivedAt: at,
-						facts: {
-							callback_kind: "transaction_status",
-							provider_code: "0",
-							receipt: "STK_RCPT_UNVERIFIED",
-							amount: 10_000,
-						},
-					},
-				],
-				now: at,
-			},
-			new AbortController().signal,
-		);
-		expect(verifiedRes.status).toBe("final");
-		expect(tsqCalls).toEqual(["STK_RCPT_UNVERIFIED"]);
+	test("a successful Daraja query without signed callback evidence leaves a prompt for review", async () => {
+		const { send, check, attempt, queries } = await promptJob({
+			query: () => Response.json({ ...ack, ResultCode: "0" }),
+		});
+		await send();
+		await check();
+		expect(queries).toEqual(["checkout-1"]);
+		expect(attempt).toMatchObject({
+			status: "PENDING",
+			receipt_id: null,
+			reconciliation_required_at: expect.any(Date),
+		});
 	});
 
 	test("neutral collect.query and observe/PAYER_TRANSFER settlements persist receipt and transaction in attempt.raw for payment_line and explorer_url", async () => {
@@ -1939,7 +1324,7 @@ describe("neutral payment job handlers", () => {
 			collect: {
 				normalizePayer: (_network, value) => value,
 				prepare: () => ({
-					kind: "prepared",
+					type: "prepared",
 					amount: 50_000_000n,
 					account: "0xmerchant",
 					matchKeys: ["ref_chain"],
@@ -1983,7 +1368,7 @@ describe("neutral payment job handlers", () => {
 				scan: async (input) => ({
 					facts: [
 						{
-							kind: "transfer",
+							type: "transfer",
 							transaction: "0xobservetx",
 							origin: null,
 							network: "base",
@@ -2007,10 +1392,11 @@ describe("neutral payment job handlers", () => {
 		const harness = createInMemoryHarness(baseAdapter);
 		const nowTime = new Date("2026-11-26T10:00:00Z");
 
-		harness.intents.set(
-			"pi_query_1",
-			makeStoredIntent("pi_query_1", PaymentIntentStatus.PROCESSING),
-		);
+		harness.intents.set("pi_query_1", {
+			...makeStoredIntent("pi_query_1", PaymentIntentStatus.PROCESSING),
+			currency: "USD",
+			amount: 5000,
+		});
 		harness.attempts.set("pa_query_1", {
 			id: "pa_query_1",
 			payment_intent_id: "pi_query_1",
@@ -2223,7 +1609,7 @@ describe("neutral payment job handlers", () => {
 				collect: {
 					...createTestAdapter().collect!,
 					send: async () => ({
-						kind: "started",
+						type: "started",
 						providerReference: "ws_CO_lost",
 					}),
 					query,
@@ -2251,7 +1637,7 @@ describe("neutral payment job handlers", () => {
 					),
 			};
 			const recorded = recordingPaymentQueue();
-			const deps = {
+			const deps: NeutralJobDependencies = {
 				context: { ...harness.context, internalAdapter },
 				adapter: harness.dbAdapter,
 				internalAdapter,

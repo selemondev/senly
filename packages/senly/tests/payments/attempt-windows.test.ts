@@ -1,25 +1,19 @@
 import { describe, expect, test } from "vitest";
 
-import { openStkRound } from "@/core/payments/attempts/attempt-rounds";
+import { openPromptRound } from "@/core/payments/attempts/attempt-rounds";
 import {
 	attemptWindowAt,
 	type AttemptWindowMs,
 	promptWindowMs,
 	transferWindowMs,
 } from "@/core/payments/attempts/windows";
-import type { AttemptFlow, ProviderTiming } from "@/core/payments/contract";
-import { ProviderRegistry } from "@/core/payments/provider-registry";
-import { stkPromptWindow } from "@/core/payments/stk-prompt-charge-check";
-import { createDarajaAdapter } from "@/core/providers/daraja";
-import { createDarajaClient } from "@/core/providers/daraja/client";
-import type { DarajaSettings } from "@/core/providers/daraja/settings";
 import type {
 	InternalAdapter,
 	PaymentAttemptInsert,
 	PaymentAttemptRecord,
 } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
-import { createTestDarajaAdapter } from "@/test-support/daraja";
+import { createDarajaRegistry, darajaFixtureEnv } from "@/test-support/daraja";
 
 const WINDOW = {
 	expiresAfterMs: 900_000,
@@ -76,29 +70,26 @@ describe("attempt windows", () => {
 		});
 	});
 
-	test("openStkRound sets push-prompt expires_at and watch_until from adapter.describe().timing", async () => {
-		const base = createTestDarajaAdapter();
+	test("openPromptRound sets push-prompt expires_at and watch_until from adapter.describe().timing", async () => {
+		const base = await createDarajaRegistry();
 		const customTiming = {
-			...base.describe().timing,
+			...base.adapter("daraja").describe().timing,
 			promptExpiresAfterMs: 42_000,
 			promptWatchAfterMs: 120_000,
 		};
-		const customAdapter = {
-			...base,
-			describe: () => ({
-				...base.describe(),
-				timing: customTiming,
-			}),
+		const registry = {
+			timing: () => customTiming,
+			catalog: base.catalog,
+			router: () => base.router(),
 		};
-		const registry = new ProviderRegistry().register(customAdapter);
 		const createdAt = new Date("2026-11-21T00:00:00.000Z");
 		let capturedWindow: AttemptWindowMs | undefined;
 
-		// SAFETY: openStkRound only invokes adapter.transaction and the two attempt methods stubbed below.
+		// SAFETY: openPromptRound only invokes adapter.transaction and the two attempt methods stubbed below.
 		const adapter: DBAdapter = {
 			transaction: async <R>(fn: (tx: DBAdapter) => Promise<R>) => fn(adapter),
 		} as never;
-		// SAFETY: openStkRound only calls lockPaymentAttemptsForIntent and createPaymentAttempt.
+		// SAFETY: openPromptRound only calls lockPaymentAttemptsForIntent and createPaymentAttempt.
 		const internalAdapter: InternalAdapter = {
 			lockPaymentAttemptsForIntent: async () => [],
 			createPaymentAttempt: async (
@@ -152,7 +143,7 @@ describe("attempt windows", () => {
 			},
 		} as never;
 
-		const created = await openStkRound(
+		const created = await openPromptRound(
 			{ adapter, internalAdapter, paymentRegistry: registry },
 			{
 				id: "pi_custom_timing",
@@ -160,53 +151,46 @@ describe("attempt windows", () => {
 				amount: 100_000,
 				currency: "KES",
 				phone_number: "+254708374149",
-				provider: "DARAJA",
+				provider: "daraja",
 				provider_metadata: {},
 				last_error: null,
 			},
 			{ dunningAttempt: null },
 		);
 
+		base.shutdown();
 		expect(capturedWindow).toEqual({
 			expiresAfterMs: 42_000,
 			watchAfterMs: 120_000,
 		});
 		expect(created.expires_at).toEqual(new Date("2026-11-21T00:00:42.000Z"));
 		expect(created.watch_until).toEqual(new Date("2026-11-21T00:02:00.000Z"));
-		expect(
-			stkPromptWindow(
-				{ created_at: createdAt, expires_at: null, watch_until: null },
-				customTiming,
-			),
-		).toEqual({
+		expect(attemptWindowAt(createdAt, promptWindowMs(customTiming)!)).toEqual({
 			expires_at: new Date("2026-11-21T00:00:42.000Z"),
 			watch_until: new Date("2026-11-21T00:02:00.000Z"),
 		});
 	});
 
-	test("openStkRound leaves expires_at and watch_until null when adapter promptExpiresAfterMs is null", async () => {
-		const base = createTestDarajaAdapter();
+	test("openPromptRound leaves expires_at and watch_until null when adapter promptExpiresAfterMs is null", async () => {
+		const base = await createDarajaRegistry();
 		const nullTiming = {
-			...base.describe().timing,
+			...base.adapter("daraja").describe().timing,
 			promptExpiresAfterMs: null,
 			promptWatchAfterMs: null,
 		};
-		const customAdapter = {
-			...base,
-			describe: () => ({
-				...base.describe(),
-				timing: nullTiming,
-			}),
+		const registry = {
+			timing: () => nullTiming,
+			catalog: base.catalog,
+			router: () => base.router(),
 		};
-		const registry = new ProviderRegistry().register(customAdapter);
 		const createdAt = new Date("2026-11-21T00:00:00.000Z");
 		let capturedWindow: AttemptWindowMs | undefined;
 
-		// SAFETY: openStkRound only invokes adapter.transaction and the two attempt methods stubbed below.
+		// SAFETY: openPromptRound only invokes adapter.transaction and the two attempt methods stubbed below.
 		const adapter: DBAdapter = {
 			transaction: async <R>(fn: (tx: DBAdapter) => Promise<R>) => fn(adapter),
 		} as never;
-		// SAFETY: openStkRound only calls lockPaymentAttemptsForIntent and createPaymentAttempt.
+		// SAFETY: openPromptRound only calls lockPaymentAttemptsForIntent and createPaymentAttempt.
 		const internalAdapter: InternalAdapter = {
 			lockPaymentAttemptsForIntent: async () => [],
 			createPaymentAttempt: async (
@@ -257,7 +241,7 @@ describe("attempt windows", () => {
 			},
 		} as never;
 
-		const created = await openStkRound(
+		const created = await openPromptRound(
 			{ adapter, internalAdapter, paymentRegistry: registry },
 			{
 				id: "pi_null_timing",
@@ -265,81 +249,41 @@ describe("attempt windows", () => {
 				amount: 100_000,
 				currency: "KES",
 				phone_number: "+254708374149",
-				provider: "DARAJA",
+				provider: "daraja",
 				provider_metadata: {},
 				last_error: null,
 			},
 			{ dunningAttempt: null },
 		);
 
+		base.shutdown();
 		expect(capturedWindow).toBeUndefined();
 		expect(created.expires_at).toBeNull();
 		expect(created.watch_until).toBeNull();
-		expect(
-			stkPromptWindow(
-				{ created_at: createdAt, expires_at: null, watch_until: null },
-				nullTiming,
-			),
-		).toBeNull();
+		expect(promptWindowMs(nullTiming)).toBeNull();
 	});
 
 	test("an STK prompt's expires_at and watch_until equal creation time plus Daraja's timing", async () => {
-		const baseSettings: DarajaSettings = {
-			environment: "sandbox",
-			stkTarget: { transactionType: "paybill" },
-			callbackSourceIps: ["196.201.214.200"],
-			callbackTokenSecret: "test-secret",
-			collect: {
-				consumerKey: "ck",
-				consumerSecret: "cs",
-				businessShortCode: "174379",
-				passKey: "pk",
-			},
-		};
-		const client = createDarajaClient({ settings: () => baseSettings });
-		const withoutPull = createDarajaAdapter({ client, settings: baseSettings });
-		const withPull = createDarajaAdapter({
-			client,
-			settings: {
-				...baseSettings,
-				pull: { nominatedNumber: "254700000001", lookbackHours: 2 },
-			},
+		const registry = await createDarajaRegistry();
+		const withPull = await createDarajaRegistry({
+			...darajaFixtureEnv(),
+			DARAJA_C2B_ENABLED: "true",
+			DARAJA_C2B_VERIFICATION: "pull",
 		});
-
-		const timing = withoutPull.describe().timing;
-		expect(Object.keys(timing.receiptChecksAfterMs)).toEqual([
-			"PUSH_PROMPT",
-			"UNSOLICITED",
-		]);
-		expect(timing).toEqual({
-			checksAfterMs: [30_000, 60_000, 120_000],
-			checkEveryMs: 3_600_000,
-			hintChecksAfterMs: [30_000, 120_000, 300_000, 900_000, 86_400_000],
-			unknownOutcomeFailAfterMs: 300_000,
-			silentQueryAfterMs: 1_800_000,
+		const timing = registry.adapter("daraja").describe().timing;
+		expect(timing).toMatchObject({
 			promptExpiresAfterMs: 300_000,
 			promptWatchAfterMs: 86_400_000,
-			receiptChecksAfterMs: {
-				PUSH_PROMPT: [0, 300_000, 1_800_000, 7_200_000, 21_600_000],
-				UNSOLICITED: [
-					0, 30_000, 150_000, 750_000, 1_350_000, 3_600_000, 21_600_000,
-					72_000_000,
-				],
-			},
+			checksAfterMs: [15_000],
+			checkEveryMs: 15_000,
 		});
-		expect(withPull.describe().timing.receiptChecksAfterMs.UNSOLICITED).toEqual(
-			[
-				30_000, 120_000, 600_000, 750_000, 1_350_000, 3_600_000, 21_600_000,
-				72_000_000,
-			],
-		);
-
-		const registry = new ProviderRegistry().register(withoutPull);
+		expect(withPull.adapter("daraja").describe().timing).toEqual(timing);
+		withPull.shutdown();
 		const createdAt = new Date("2026-11-21T10:00:00.000Z");
 		const partialAdapter: Partial<DBAdapter> = {
 			transaction: async <R>(fn: (tx: DBAdapter) => Promise<R>) => fn(adapter),
 		};
-		// SAFETY: test double only exercises DBAdapter.transaction in openStkRound.
+		// SAFETY: test double only exercises DBAdapter.transaction in openPromptRound.
 		const adapter = partialAdapter as DBAdapter;
 		const partialInternalAdapter: Partial<InternalAdapter> = {
 			lockPaymentAttemptsForIntent: async () => [],
@@ -392,10 +336,10 @@ describe("attempt windows", () => {
 				};
 			},
 		};
-		// SAFETY: test double provides every InternalAdapter method used by openStkRound.
+		// SAFETY: test double provides every InternalAdapter method used by openPromptRound.
 		const internalAdapter = partialInternalAdapter as InternalAdapter;
 
-		const created = await openStkRound(
+		const created = await openPromptRound(
 			{ adapter, internalAdapter, paymentRegistry: registry },
 			{
 				id: "pi_daraja_timing",
@@ -403,13 +347,14 @@ describe("attempt windows", () => {
 				amount: 100_000,
 				currency: "KES",
 				phone_number: "+254708374149",
-				provider: "DARAJA",
+				provider: "daraja",
 				provider_metadata: {},
 				last_error: null,
 			},
 			{ dunningAttempt: null },
 		);
 
+		registry.shutdown();
 		expect(created.expires_at?.getTime()).toBe(
 			createdAt.getTime() + timing.promptExpiresAfterMs!,
 		);

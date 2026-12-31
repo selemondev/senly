@@ -38,23 +38,19 @@ The `listen` command accepts [global flags](/docs/cli/global-flags) such as `--c
 
 When you omit `--forward-to`, `listen` connects to the `/tunnel/events` stream on your application. This mode requires three things:
 
-- The dev server starts with `NODE_ENV` set to `development`.
-- The dev tunnel is set up (`npx @senlys/cli init --tunnel`) with `SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`, `SENLY_TUNNEL_CLOUDFLARE_TOKEN`, and `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME` in `.env`.
+- The dev server starts with `NODE_ENV` set to `development` or `dev`.
+- The [Cloudflare Worker](/docs/plugins/built-in/cloudflare-tunnel#deploy-the-worker) is deployed on your hostname.
 - The `.env` file sets `SENLY_SECRET` to match the active application.
 
-The `listen` command prints the public callback URL and streams each tunnel and payment lifecycle event:
+The **`listen`** command lists the callbacks that need manual setup and streams tunnel and payment events. Copy each URL in full, including the `/scopes/` segment in test mode. [Provider status](/docs/cli/providers) also lists automatic callbacks.
 
 ```txt title="Payment stream output"
-Callback URL: https://dev.acme.com/api/billing/payment_intents/callback
-
 Listening for payments. Press Ctrl+C to stop.
 09:15:02  Callback received   1.2s after the prompt · pi_…4c21
 09:15:03  Payment succeeded   USD 10.00 · receipt TXN123 · 1.4s · pi_…4c21
 ```
 
-The tunnel serves only configured payment callback routes under the application `basePath`. All other paths and test-clock routes return `404` on the public tunnel URL.
-
-The tunnel plugin deploys a Cloudflare Worker and `SenlyRelay` Durable Object through the Cloudflare API. It reads `SENLY_TUNNEL_CLOUDFLARE_TOKEN`, `SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`, `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME`, and the optional `SENLY_TUNNEL_CLOUDFLARE_WORKER_NAME`.
+The [Cloudflare Worker](/docs/plugins/built-in/cloudflare-tunnel#configure) serves Studio and forwards only registered HTTPS callbacks to your development server.
 
 ## Forward events to a local route
 
@@ -93,10 +89,12 @@ When you omit `--secret`, `listen` derives a `whsec_` signing secret from `SENLY
 
 If the dev server restarts or drops the stream, `listen` warns that you can miss events. It retries with exponential backoff from `1s` up to `30s`. After 5 minutes without a connection, `listen` exits with code `1` (`stream_closed`).
 
-With `--json`, `listen` writes newline-delimited JSON to stdout:
+With `--json`, **`listen`** writes one JSON object per line. The first object lists each manual callback under `callbacks` with its `registration`, `name`, `method` and `url`. If there is exactly one manual callback, `callbackUrl` also contains its URL.
+
+Daraja phone prompts use automatic callbacks. This example has no manual callbacks.
 
 ```json title="Payment stream JSON"
-{"event":"listening","callbackUrl":"https://dev.acme.com/api/billing/payment_intents/callback"}
+{"event":"listening","callbacks":[]}
 {"event":"payment.callback_received","id":"0192a7c4-5e1b-7c3a-9f20-3b8d1e6a4c21","at":"2026-10-06T09:15:02.418Z","latencyMs":1184}
 ```
 
@@ -111,14 +109,14 @@ Payment events include `amount` in integer minor units, `currency`, and `referen
 
 ## Common errors
 
-| Code                 | Exit | Cause                                                                                 |
-| -------------------- | ---- | ------------------------------------------------------------------------------------- |
-| `timeout_required`   | `2`  | `CI` is set without `--timeout`.                                                      |
-| `invalid_url`        | `2`  | `--forward-to` is not an `http` or `https` URL.                                       |
-| `missing_secret`     | `2`  | `SENLY_SECRET` (and `--secret` when forwarding) is not set.                           |
-| `invalid_secret`     | `2`  | The signing secret is invalid or uses the same key as `SENLY_SECRET`.                 |
-| `secret_rejected`    | `1`  | The active application returned `401` for `SENLY_SECRET`.                             |
-| `events_unavailable` | `1`  | The application returned `404` on `/tunnel/events` (`NODE_ENV` is not `development`). |
-| `tunnel_disabled`    | `1`  | The tunnel route is missing or tunnel environment variables are unset.                |
-| `tunnel_connecting`  | `1`  | The tunnel is still connecting. Retry after a few seconds.                            |
-| `stream_closed`      | `1`  | The event stream or event list stayed unreachable for 5 minutes.                      |
+| Code                 | Exit | Cause                                                                                            |
+| -------------------- | ---- | ------------------------------------------------------------------------------------------------ |
+| `timeout_required`   | `2`  | `CI` is set without `--timeout`.                                                                 |
+| `invalid_url`        | `2`  | `--forward-to` is not an `http` or `https` URL.                                                  |
+| `missing_secret`     | `2`  | `SENLY_SECRET` (and `--secret` when forwarding) is not set.                                      |
+| `invalid_secret`     | `2`  | The signing secret is invalid or uses the same key as `SENLY_SECRET`.                            |
+| `secret_rejected`    | `1`  | The active application returned `401` for `SENLY_SECRET`.                                        |
+| `events_unavailable` | `1`  | The application returned `404` on `/tunnel/events` (`NODE_ENV` is not `development` or `dev`).   |
+| `tunnel_disabled`    | `1`  | Check the [tunnel plugin and its variables](/docs/plugins/built-in/cloudflare-tunnel#configure). |
+| `tunnel_connecting`  | `1`  | The tunnel is still connecting. Retry after a few seconds.                                       |
+| `stream_closed`      | `1`  | The event stream or event list stayed unreachable for 5 minutes.                                 |

@@ -78,6 +78,7 @@ import {
 	SubscriptionUsageCard,
 } from "./related";
 import { initialSubscriptionsSearch } from "./search";
+import { thresholdCurrency } from "./threshold-form";
 import {
 	SubscriptionCancelChangeDialog,
 	SubscriptionCancelDialog,
@@ -329,17 +330,18 @@ export const SubscriptionDetailPage = (): ReactElement => {
 	const loaded =
 		detail.error === null && !handshake.readOnly ? detail.data : undefined;
 	const status = loaded?.subscription.status;
+	const currency = thresholdCurrency(detail.data?.subscription.plan?.currency);
 	const cancelAtPeriodEnd = loaded?.subscription.cancelAtPeriodEnd;
 	const actions = useMemo<StudioAction[]>(() => {
 		if (status === undefined || cancelAtPeriodEnd === undefined) return [];
-		return subscriptionActionsFor(status, cancelAtPeriodEnd)
+		return subscriptionActionsFor(status, cancelAtPeriodEnd, currency)
 			.filter((offer) => offer.disabledReason === null)
 			.map((offer) => ({
 				...PALETTE_ACTIONS[offer.action],
 				group: "This page",
 				run: () => setDialog({ open: true, action: offer.action }),
 			}));
-	}, [status, cancelAtPeriodEnd]);
+	}, [status, cancelAtPeriodEnd, currency]);
 	useRegisterActions(actions);
 	useOpenInDatabaseAction({
 		table: "subscriptions",
@@ -403,6 +405,7 @@ export const SubscriptionDetailPage = (): ReactElement => {
 	for (const offer of subscriptionActionsFor(
 		subscription.status,
 		subscription.cancelAtPeriodEnd,
+		currency,
 	)) {
 		const disabledReason = readOnly ?? offer.disabledReason;
 		const button = BUTTON_ACTIONS[offer.action];
@@ -678,8 +681,8 @@ export const SubscriptionDetailPage = (): ReactElement => {
 						/>
 					)}
 
-					{dialog.action === "threshold" ? (
-						<SubscriptionThresholdDialog {...dialogProps} />
+					{dialog.action === "threshold" && currency !== null ? (
+						<SubscriptionThresholdDialog {...dialogProps} currency={currency} />
 					) : null}
 				</>
 			}

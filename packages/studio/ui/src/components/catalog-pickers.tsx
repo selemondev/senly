@@ -16,6 +16,7 @@ import type { ReactElement, RefObject } from "react";
 
 import { DOMAIN_LIST_LIMIT_MAX } from "../../../src/lanes/domain/contract";
 import type {
+	CustomerListRow,
 	CustomerSummary,
 	PriceSummary,
 	PriceType,
@@ -440,7 +441,11 @@ export const CustomerSelect = ({
 	disabled: boolean;
 	className?: string;
 	requireExternalId?: boolean;
-	onValueChange: (id: string | null, label: string | null) => void;
+	onValueChange: (
+		id: string | null,
+		label: string | null,
+		customer: CustomerListRow | null,
+	) => void;
 	onInputValueChange?: (text: string) => void;
 }): ReactElement => {
 	const client = useDomainClient();
@@ -507,7 +512,11 @@ export const CustomerSelect = ({
 					if (id !== null && option !== undefined) {
 						setLabels((known) => ({ ...known, [id]: option.label }));
 					}
-					onValueChange(id, id === null ? null : (knownLabel(id) ?? null));
+					onValueChange(
+						id,
+						id === null ? null : (knownLabel(id) ?? null),
+						results.data?.data.find((customer) => customer.id === id) ?? null,
+					);
 				}}
 			>
 				<ComboboxInput

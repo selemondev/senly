@@ -173,7 +173,7 @@ describe("reference lane", () => {
 describe("reference lane playground token", () => {
 	const ISSUED_AT = new Date("2026-11-12T09:00:00.000Z");
 	const withSecret = (
-		options?: { readOnly?: boolean },
+		options?: { readOnly?: boolean; playground?: boolean },
 		secret: string | null = "whsec_test_playground",
 	) =>
 		createReferenceLane({
@@ -190,6 +190,12 @@ describe("reference lane playground token", () => {
 
 		expect(access.authorization).toMatch(/^Bearer sp1\.\d+\.[\w-]+$/);
 		expect(access.expiresAt).toBe(ISSUED_AT.getTime() + 10 * 60 * 1000);
+	});
+
+	it("withholds the development bearer when a production owner can write", async () => {
+		expect(
+			await withSecret({ readOnly: false, playground: false }).playground(),
+		).toEqual({ authorization: null, expiresAt: null });
 	});
 
 	it("never hands out the long-lived tunnel events token", async () => {

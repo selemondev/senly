@@ -13,11 +13,8 @@ import {
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 
 import { fixedClock, runWithClock } from "@/core/context/clock";
-import { stripPrefix } from "@/core/db/utils";
-import { quantizeToShillingMinorUnits } from "@/core/providers/daraja/money-scale";
-import { drainDeliveries } from "@/core/providers/daraja/simulator";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { enqueueSubscriptionRenewal } from "@/core/queue/queues/jobs";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import {
 	discountCreateRequestSchema,
 	priceCreateSchema,
@@ -26,13 +23,14 @@ import {
 import { TEST_CLOCK_CUSTOMER_LIMIT } from "@/core/test-clocks/limits";
 import type { TestClockResponse } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
-import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
+import { createTestClockApp } from "@/test-support/test-clock-harness";
 import {
-	createTestClockApp,
 	type TestClockApp,
 	testClockUnavailable,
 } from "@/test-support/test-clock-harness";
 
+const { provider, settleConfiguredPrompt } = await createSettlementFixture();
 const skip = testClockUnavailable();
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -43,7 +41,10 @@ describe.skipIf(skip !== null)(
 		let queues: InternalQueues;
 
 		beforeAll(async () => {
-			app = await createTestClockApp();
+			app = await createTestClockApp({
+				providers: { daraja: provider },
+				baseURL: "https://merchant.example",
+			});
 			const appQueues = await app.senly.$queues;
 			if (!appQueues) throw new Error("the app exposes no queues");
 			queues = appQueues;
@@ -72,7 +73,6 @@ describe.skipIf(skip !== null)(
 				to: Math.floor(to.getTime() / 1000),
 				timeoutMs,
 			});
-			await drainDeliveries();
 			expect(ready.status).toBe("READY");
 			return ready;
 		};
@@ -110,7 +110,7 @@ describe.skipIf(skip !== null)(
 					type: "phone",
 					value: customer.phone_number ?? "+254700000000",
 				},
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			return { customer, method };
 		};
@@ -136,7 +136,7 @@ describe.skipIf(skip !== null)(
 			);
 		};
 
-		const pay = async (invoiceId: string, resultCode: number) => {
+		const pay = async (invoiceId: string) => {
 			const invoice =
 				await app.context.internalAdapter.findInvoiceById(invoiceId);
 			if (!invoice) throw new Error(`invoice ${invoiceId} not found`);
@@ -149,7 +149,7 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: invoice.customer_phone ?? "+254700000000",
 				customer_id: invoice.customer_id,
-				provider: "DARAJA",
+				provider: "daraja",
 				invoice_id: invoice.id,
 				subscription_id: invoice.subscription_id ?? undefined,
 			});
@@ -162,24 +162,17 @@ describe.skipIf(skip !== null)(
 				"update invoices set payment_intent_id = $2 where id = $1",
 				[stripPrefix(invoice.id), intentId],
 			);
-			await handlePaymentCallbackDurable(
-				{
-					provider: "DARAJA",
-					provider_account_id: "600000",
-					payment_intent_id: intentId,
-					provider_transaction_id: `ws_CO_${intentId}`,
-					provider_event_id: `EVT_${intentId}`,
-					provider_event_payload_hash: `hash_${intentId}`,
-					result_code: resultCode,
-					result_description:
-						resultCode === 0 ? "Success" : "Request cancelled",
-					amount: quantizeToShillingMinorUnits(invoice.amount_due),
-				},
-				app.context,
-				app.context.internalAdapter,
-				app.context.adapter,
-				DEFAULT_VERSION,
-			);
+			await settleConfiguredPrompt(app.context, {
+				provider: "daraja",
+				provider_account_id: "600000",
+				payment_intent_id: intentId,
+				provider_transaction_id: `ws_CO_${intentId}`,
+				provider_event_id: `EVT_${intentId}`,
+				provider_event_payload_hash: `hash_${intentId}`,
+				result_code: 0,
+				result_description: "Success",
+				amount: invoice.amount_due,
+			});
 		};
 
 		const subscriptionRow = async (subscriptionId: string) => {
@@ -222,7 +215,7 @@ describe.skipIf(skip !== null)(
 			await app.context.internalAdapter.finalizeInvoice(draft!.id);
 			const [first] = await invoicesOf(subscription.id);
 
-			await pay(first!.id, 0);
+			await pay(first!.id);
 
 			expect((await invoicesOf(subscription.id))[0]?.status).toBe(
 				InvoiceStatus.PAID,
@@ -608,7 +601,19 @@ describe.skipIf(skip !== null)(
 				() => invoicesOf(subscription.id),
 				(rows) => rows.length === 2 && rows[1]!.status === InvoiceStatus.OPEN,
 			);
-			await pay(issued[1]!.id, 0);
+			const payOnClock = async (invoiceId: string) => {
+				const result = await app.request(
+					"POST",
+					`/invoices/${addPrefix("invoices", invoiceId)}/pay`,
+					{ payment_method_id: method.id },
+				);
+				expect(result.status, JSON.stringify(result.json)).toBe(200);
+				await app.waitFor(
+					() => app.context.internalAdapter.findInvoiceById(invoiceId),
+					(invoice) => invoice?.status === InvoiceStatus.PAID,
+				);
+			};
+			await payOnClock(issued[1]!.id);
 			const renewed = await invoicesOf(subscription.id);
 			expect(renewed.map((invoice) => invoice.status)).toEqual([
 				InvoiceStatus.OPEN,
@@ -617,7 +622,7 @@ describe.skipIf(skip !== null)(
 			expect((await subscriptionRow(subscription.id))?.status).toBe(
 				SubscriptionStatus.PAST_DUE,
 			);
-			await pay(open!.id, 0);
+			await payOnClock(open!.id);
 			expect((await subscriptionRow(subscription.id))?.status).toBe(
 				SubscriptionStatus.ACTIVE,
 			);

@@ -4,6 +4,7 @@ import { relative } from "node:path";
 import {
 	diffSchema,
 	introspect,
+	type LiveSchema,
 	type MigrationPlan,
 	type MigrationRefusal,
 	type PlannedStatement,
@@ -26,9 +27,14 @@ import type { Prompts } from "../core/prompt";
 import { plain } from "../core/redact";
 import { cli, quote } from "../core/runner";
 import type { Warning } from "../framework/command";
-import { retiringOf, schemaTablesOf } from "../migrations/run-steps";
+import {
+	pendingSteps,
+	retiringFor,
+	schemaScopeOf,
+} from "../migrations/run-steps";
 import { type MigratingRun, withMigratingRow } from "../migrations/state";
 import { MIGRATION_STEPS } from "../migrations/steps";
+import { providerReferences } from "../migrations/steps/2026-12-27-03-provider-references";
 import {
 	type Database,
 	mysqlAuthFix,
@@ -383,6 +389,41 @@ const damageOf = async (
 	}));
 };
 
+const legacyProviderWarning = async (
+	query: QueryFn,
+	live: LiveSchema,
+	tables: ReadonlySet<string>,
+): Promise<Warning | null> => {
+	const provider =
+		live.dialect === "postgres" ? "provider::text" : "cast(provider as binary)";
+	const scans = [
+		"payment_attempts",
+		"payment_receipts",
+		"refunds",
+		"payouts",
+		"transactions",
+	].flatMap((table) => {
+		if (
+			!tables.has(table) ||
+			!live.tables
+				.find((entry) => entry.name === table)
+				?.columns.some((column) => column.name === "provider")
+		)
+			return [];
+		return [`exists(select 1 from ${table} where ${provider} = 'DARAJA')`];
+	});
+	if (
+		!scans.length ||
+		!(await query("select 1 where " + scans.join(" or "))).rows.length
+	)
+		return null;
+	return {
+		reason: "legacy_provider_activity",
+		message:
+			"Senly preserves earlier Daraja records. Reconcile outstanding payments, refunds and payouts in Daraja before switching providers. The new provider cannot resume these requests or issue automatic refunds for earlier charges.",
+	};
+};
+
 export const withMigrationPlan = async <T>(
 	command: "migrate" | "generate",
 	input: MigrationInput,
@@ -487,11 +528,24 @@ export const withMigrationPlan = async <T>(
 			);
 		}
 		reading.stop("Read the database");
-		const retiring = await retiringOf({
+		const scope = schemaScopeOf(loaded);
+		const pending = await pendingSteps({
 			...context,
 			steps: MIGRATION_STEPS,
-			schemaTables: schemaTablesOf(loaded),
+			...scope,
 		});
+		if (pending.includes(providerReferences)) {
+			const warning = await legacyProviderWarning(
+				query,
+				live,
+				scope.schemaTables,
+			);
+			if (warning) {
+				if (output.json) warnings.push(warning);
+				else output.warn(warning.message);
+			}
+		}
+		const retiring = retiringFor(pending);
 		const diff = (acceptDataLoss: boolean): MigrationPlan => {
 			try {
 				return diffSchema({

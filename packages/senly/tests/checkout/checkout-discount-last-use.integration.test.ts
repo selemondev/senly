@@ -24,7 +24,6 @@ import { createMySqlRuntime, createPostgresRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import type { CheckoutSessionResponse } from "@/core/schemas";
 import {
 	discountCreateRequestSchema,
@@ -40,13 +39,13 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import {
 	createMySQLHarness,
 	integrationUnavailableReason as mysqlUnavailableReason,
 } from "@/test-support/mysql-harness";
 import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import {
 	createTestDatabase,
 	integrationUnavailableReason as pgUnavailableReason,
@@ -56,6 +55,9 @@ import {
 	createTestRedis,
 	redisUnavailableReason,
 } from "@/test-support/redis-harness";
+
+const { settleConfiguredPrompt, settlementRegistry } =
+	await createSettlementFixture();
 
 const describeLive =
 	(pgUnavailableReason() ??
@@ -127,7 +129,7 @@ const describeOutcome = (outcome: Outcome) =>
 
 const startDatabase: Record<DialectName, () => Promise<StartedDatabase>> = {
 	pg: async () => {
-		const kit = await createTestDatabase();
+		const kit = await createTestDatabase(undefined, () => settlementRegistry);
 		return {
 			runtime: await createPostgresRuntime(kit.pool, {
 				portableSchema: senlySchema,
@@ -191,7 +193,9 @@ describeLive.each(DIALECTS)(
 			const adapter = drizzleAdapter(database.runtime)(
 				options,
 			) as DBAdapter<SenlyOptions>;
-			const internal = createInternalAdapter(adapter);
+			const internal = createInternalAdapter(adapter, {
+				paymentRegistry: () => settlementRegistry,
+			});
 			backend = {
 				adapter,
 				internal,
@@ -205,7 +209,7 @@ describeLive.each(DIALECTS)(
 					adapter,
 					internalAdapter: internal,
 					internalQueues: queues,
-					paymentRegistry: createTestPaymentRegistry(),
+					paymentRegistry: settlementRegistry,
 					runtimeEvents: { emit: <T>(value: T) => value },
 					requestId: `last-use-${dialect}`,
 					plugins: [],
@@ -307,7 +311,7 @@ describeLive.each(DIALECTS)(
 			intentId: string,
 			amount: number,
 		): PaymentCallbackJobData => ({
-			provider: "DARAJA",
+			provider: "daraja",
 			provider_account_id: "600000",
 			payment_intent_id: intentId,
 			provider_transaction_id: `ws_CO_${intentId}`,
@@ -400,12 +404,9 @@ describeLive.each(DIALECTS)(
 
 			await Promise.all(
 				intents.map((intent) =>
-					handlePaymentCallbackDurable(
-						succeeded(intent.id, intent.amount),
+					settleConfiguredPrompt(
 						backend.context,
-						backend.internal,
-						backend.adapter,
-						DEFAULT_VERSION,
+						succeeded(intent.id, intent.amount),
 					),
 				),
 			);

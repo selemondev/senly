@@ -399,6 +399,22 @@ const buildPluginContext = <Options extends SenlyOptions>(
 		get baseURL() {
 			return ctx.baseURL;
 		},
+		get splitPayouts() {
+			return (
+				ctx.paymentRegistry?.configured?.payoutSources.flatMap((source) =>
+					source.splitPayout ? [source.splitPayout] : [],
+				) ?? []
+			);
+		},
+		get providerCallbacks() {
+			const registry = ctx.paymentRegistry?.configured;
+			if (!registry) return [];
+			const sources = new Map(registry.sources.map((s) => [s.registration, s]));
+			return registry.callbacks.map(({ registration, type, url, relay }) => {
+				const { providerId, mode } = sources.get(registration)!;
+				return { providerId, mode, kind: type, url, relay };
+			});
+		},
 		get tunnelURL() {
 			return ctx.tunnelURL;
 		},

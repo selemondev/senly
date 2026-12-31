@@ -1,7 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
+import { PROVIDER_ENVIRONMENT } from "@senly/provider/catalog";
+
 import {
 	auditEnvironment,
+	collectSensitiveEnvironmentValues,
 	CredentialProxy,
 	OperationIndex,
 	parseVarlockEnvSchema,
@@ -45,6 +48,128 @@ describe("SecretRedactor", () => {
 });
 
 describe("Varlock env-schema & leak scanner", () => {
+	it("scaffolds a new provider and audits its settings without exposing private values", () => {
+		const provider = {
+			key: "acquirer",
+			name: "Acquirer",
+			variables: [
+				{ name: "ACQUIRER_PROOF", secret: true },
+				{ name: "ACQUIRER_ACCOUNT", secret: false },
+				{
+					name: "ACQUIRER_MODE",
+					secret: false,
+					publicPreview: true,
+					valueType: "enum",
+					allowedValues: ["live", "test"],
+				},
+			],
+		};
+		const result = Bun.spawnSync(
+			[
+				process.execPath,
+				"-e",
+				`
+			import { mock } from "bun:test";
+			import * as catalog from "@senly/provider/catalog";
+			const extended = { ...catalog, PROVIDER_ENVIRONMENT: [...catalog.PROVIDER_ENVIRONMENT, ${JSON.stringify(provider)}] };
+			mock.module("@senly/provider/catalog", () => extended);
+			const { auditEnvironment, renderVarlockEnvSchema, SENLY_PROVIDER_GROUPS } = await import("../src/security/env-schema");
+			const schema = renderVarlockEnvSchema(SENLY_PROVIDER_GROUPS.filter(group => group === "acquirer"));
+			const report = auditEnvironment({ ACQUIRER_MODE: "invalid", ACQUIRER_PROOF: "unlisted-private-proof", ACQUIRER_ACCOUNT: "unlisted-account" });
+			console.log(JSON.stringify({ schema, entries: report.entries.filter(entry => entry.group === "acquirer") }));
+		`,
+			],
+			{ cwd: import.meta.dir },
+		);
+		expect(result.exitCode, result.stderr.toString()).toBe(0);
+		const output = result.stdout.toString();
+		expect(output).not.toContain("unlisted-private-proof");
+		expect(output).not.toContain("unlisted-account");
+		expect(JSON.parse(output)).toMatchObject({
+			schema: expect.stringContaining(
+				"@sensitive @type=secret\nACQUIRER_PROOF=",
+			),
+			entries: expect.arrayContaining([
+				expect.objectContaining({ name: "ACQUIRER_MODE", status: "invalid" }),
+				expect.objectContaining({
+					name: "ACQUIRER_ACCOUNT",
+					status: "configured",
+					sensitive: true,
+				}),
+			]),
+		});
+	});
+
+	it("keeps provider checks and redaction when a custom schema omits them", () => {
+		const custom = parseVarlockEnvSchema(
+			"DARAJA_API_URL=\nDARAJA_C2B_VERIFICATION=\nDARAJA_INITIATOR_NAME=\nSENLY_URL=",
+		);
+		const environment = {
+			DARAJA_API_URL: "https://example.test",
+			DARAJA_C2B_VERIFICATION: "pull",
+			DARAJA_INITIATOR_NAME: "secret-initiator",
+			SENLY_URL: "https://merchant:private-password@example.test",
+		};
+		const report = auditEnvironment(environment, custom);
+		expect(
+			report.entries
+				.filter((entry) => entry.status === "invalid")
+				.map((entry) => entry.name),
+		).toEqual(["DARAJA_API_URL", "DARAJA_C2B_VERIFICATION"]);
+		expect(JSON.stringify(report)).not.toContain("secret-initiator");
+		expect(JSON.stringify(report)).not.toContain("private-password");
+		expect(collectSensitiveEnvironmentValues(environment, custom)).toEqual(
+			expect.arrayContaining([
+				"secret-initiator",
+				"https://merchant:private-password@example.test",
+			]),
+		);
+	});
+
+	it("includes every provider setting once and hides all provider secrets", () => {
+		const settings = PROVIDER_ENVIRONMENT.flatMap(({ variables }) => [
+			...variables,
+		]);
+		const names = SENLY_ENV_SPECIFICATIONS.map(({ name }) => name);
+		expect(new Set(names).size).toBe(names.length);
+		const secret = "test-only-synthetic-private-value";
+		const report = auditEnvironment(
+			Object.fromEntries(
+				settings
+					.filter(({ secret }) => secret)
+					.map(({ name }) => [name, secret]),
+			),
+		);
+		for (const setting of settings) {
+			const entry = report.entries.find(({ name }) => name === setting.name);
+			expect(entry, setting.name).toBeDefined();
+			if (setting.secret) expect(entry?.sensitive, setting.name).toBe(true);
+		}
+		expect(JSON.stringify(report)).not.toContain(secret);
+		expect(renderVarlockEnvSchema(["paystack"])).toContain(
+			"PAYSTACK_SECRET_KEY=",
+		);
+	});
+
+	it("audits Daraja transaction types and sandbox hosts as Senly accepts them", () => {
+		const audit = (type: string, host: string, mode = "development") =>
+			auditEnvironment({
+				NODE_ENV: mode,
+				DARAJA_TRANSACTION_TYPE: type,
+				DARAJA_API_URL: host,
+			})
+				.entries.filter(({ status }) => status === "invalid")
+				.map(({ name }) => name);
+		const local = "http://127.0.0.1:8989";
+		expect(audit("till", local)).toEqual([]);
+		expect(audit("paybill", local)).toEqual([]);
+		expect(audit("CustomerPayBillOnline", local)).toEqual([
+			"DARAJA_TRANSACTION_TYPE",
+		]);
+		expect(audit("paybill", "https://example.com")).toEqual(["DARAJA_API_URL"]);
+		expect(audit("paybill", local, "production")).toEqual(["DARAJA_API_URL"]);
+	});
+
 	it("audits core, database, Daraja, stablecoin, and x402 environment variables without exposing sensitive values", () => {
 		const secretValue = "senly_prod_secret_0123456789abcdef";
 		const darajaKey = "daraja_consumer_key_0123456789abcd";
@@ -90,7 +215,13 @@ describe("Varlock env-schema & leak scanner", () => {
 		const specNames = SENLY_ENV_SPECIFICATIONS.map((spec) => spec.name);
 		expect(specNames).not.toContain("SENLY_BASE_URL");
 		expect(specNames).not.toContain("MPESA_CONSUMER_KEY");
-		expect(specNames).not.toContain("STRIPE_SECRET_KEY");
+		expect(SENLY_ENV_SPECIFICATIONS).toContainEqual(
+			expect.objectContaining({
+				name: "STRIPE_SECRET_KEY",
+				group: "stripe",
+				sensitive: true,
+			}),
+		);
 		expect(specNames).toContain("SENLY_URL");
 		expect(specNames).toContain("DARAJA_CONSUMER_KEY");
 		expect(specNames).toContain("SENLY_SOLANA_ADDRESS");
@@ -330,4 +461,26 @@ describe("PolicyGate & CredentialProxy", () => {
 		expect(matches[0]?.operationId).toBe("createRefund");
 		expect(index.getById("createCustomer")?.method).toBe("POST");
 	});
+});
+
+it("never previews credentials pasted into a provider account or address setting", () => {
+	const misplaced = "sk_test_misplaced_secret";
+	const settings = [
+		"DARAJA_BUSINESS_SHORT_CODE",
+		"DARAJA_B2C_SHORT_CODE",
+		"DARAJA_TILL_NUMBER",
+		"DARAJA_CALLBACK_SOURCE_IPS",
+		"PAYSTACK_INTEGRATION_ID",
+		"SENLY_BASE_ADDRESS",
+		"SENLY_SOLANA_ADDRESS",
+		"SENLY_TRON_ADDRESS",
+	];
+	const report = auditEnvironment(
+		Object.fromEntries(settings.map((name) => [name, misplaced])),
+	);
+	for (const name of settings)
+		expect(report.entries.find((entry) => entry.name === name)?.status).toBe(
+			"invalid",
+		);
+	expect(JSON.stringify(report)).not.toContain(misplaced);
 });

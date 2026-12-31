@@ -1,15 +1,15 @@
+export {
+	ANVIL_DEFAULT_HOST,
+	ANVIL_DEFAULT_PORT,
+	ANVIL_DEFAULT_RPC_URL,
+	ANVIL_MERCHANT_ADDRESS,
+} from "@senly/provider/stablecoins/catalog";
+
 export const EVM_LOCAL_NETWORK_ID = "eip155:31337" as const;
 export const EVM_LOCAL_NETWORK_SLUG = "evm_local" as const;
 export const EVM_LOCAL_CHAIN_ID = 31337;
 export const EVM_LOCAL_USDC_ADDRESS =
 	"0x5FbDB2315678afecb367f032d93F642f64180aa3" as const;
-
-export const ANVIL_DEFAULT_HOST = "127.0.0.1";
-export const ANVIL_DEFAULT_PORT = 8545;
-export const ANVIL_DEFAULT_RPC_URL = `http://${ANVIL_DEFAULT_HOST}:${ANVIL_DEFAULT_PORT}`;
-
-export const ANVIL_MERCHANT_ADDRESS =
-	"0x70997970C51812dc3A010C7d01b50e0d17dc79C8" as const;
 
 export const ANVIL_BUYER_ACCOUNTS = [
 	"0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",

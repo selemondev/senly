@@ -1,4 +1,4 @@
-import { PaymentIntentStatus } from "@senly/shared";
+import { PaymentIntentStatus, trimTrailing } from "@senly/shared";
 import * as z from "zod";
 
 import { now } from "@/core/context/clock";
@@ -123,7 +123,7 @@ export const formatAssetUnits = (
 	const whole = abs / divisor;
 	const fracPadded = (abs % divisor).toString().padStart(safeDecimals, "0");
 	const minDigits = Math.min(safeDecimals, Math.max(0, minFractionDigits));
-	let trimmed = fracPadded.replace(/0+$/, "");
+	let trimmed = trimTrailing(fracPadded, "0");
 	if (trimmed.length < minDigits) {
 		trimmed = fracPadded.slice(0, minDigits);
 	}
@@ -405,7 +405,7 @@ export const findHintingAttempts = async (
 	const intents = await loadIntentsMap(adapter, matching);
 	const receiptUnits = parseBigInt(receipt.asset_amount);
 	return matching
-		.sort(
+		.toSorted(
 			(a, b) =>
 				b.created_at.getTime() - a.created_at.getTime() ||
 				(a.id < b.id ? -1 : a.id > b.id ? 1 : 0),

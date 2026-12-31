@@ -1,7 +1,10 @@
+import { writeFile } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
+import { createRequire } from "node:module";
+import { join } from "node:path";
 
 import { tunnelEventsToken } from "@senly/core/security";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CLI_ERROR_AGENT } from "../../src/core/error-agents";
 import { useNpxRunner } from "../npx-runner";
@@ -202,6 +205,57 @@ describe("trigger", () => {
 				(route) => route !== "GET /api/billing/provider_report",
 			),
 		).toEqual([]);
+	});
+
+	it("uses a registered local transfer without asking for a phone when the app has no provider report", async () => {
+		app = await paymentsApp({ existingCustomer: true });
+		const evm = createRequire(import.meta.url).resolve("@senly/provider/evm");
+		await writeFile(
+			join(project.dir, "src/billing.ts"),
+			`import { evm } from ${JSON.stringify(evm)};
+			export const billing = { $schema: {}, options: {
+				providers: { evm: evm() }, mode: "test",
+			} };`,
+		);
+		vi.stubEnv(
+			"SENLY_EVM_LOCAL_ADDRESS",
+			"0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+		);
+		vi.stubEnv("SENLY_EVM_LOCAL_RPC_URLS", "http://127.0.0.1:8545");
+		try {
+			const result = await run("payment.succeeded", "--url", app.url, "--json");
+			expect(result.code, result.stderr).toBe(0);
+			expect(app.requests.at(-1)?.body).toEqual({
+				payment_method: {
+					type: "stablecoin",
+					network: "eip155:31337",
+					asset: "USDC",
+				},
+			});
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+
+	it("does not invent a mobile money payment for a project registered for hosted card checkout", async () => {
+		app = await paymentsApp({ existingCustomer: true });
+		const paystack = createRequire(import.meta.url).resolve(
+			"@senly/provider/paystack",
+		);
+		await writeFile(
+			join(project.dir, "src/billing.ts"),
+			`import { paystack } from ${JSON.stringify(paystack)};
+			export const billing = { $schema: {}, options: {
+				providers: { cards: paystack({ channel: "card" }) }, mode: "test",
+				baseURL: "https://shop.example.test",
+			} };`,
+		);
+		const result = await run("payment.succeeded", "--url", app.url, "--json");
+		expect(result.code).toBe(2);
+		expect(errorDocument(result.stderr).message).toContain(
+			"No registered payment prompt or transfer",
+		);
+		expect(app.requests).toEqual([]);
 	});
 
 	it("does not require --phone when the app only exposes a PAYER_TRANSFER network with string assets", async () => {
@@ -468,6 +522,41 @@ describe("trigger", () => {
 		});
 		expect(result.stderr).toContain("Created payment pi_019a");
 		expect(result.stderr).toContain("Triggered");
+	});
+
+	it("uses the registered prompt flow when the report omits it for a provider alias", async () => {
+		app = await paymentsApp({
+			providerReport: {
+				providers: [
+					{
+						id: "shop-mobile",
+						networks: [
+							{
+								id: "mpesa",
+								state: "active",
+								assets: [{ symbol: "mobile", unit: "KES" }],
+							},
+						],
+					},
+				],
+			},
+		});
+		const result = await run(
+			"payment.succeeded",
+			"--phone",
+			"+254712345678",
+			"--url",
+			app.url,
+			"--json",
+		);
+		expect(result.code).toBe(0);
+		expect(app.requests.at(-1)?.body).toEqual({
+			payment_method: {
+				type: "mobile_money",
+				network: "mpesa",
+				phone: "+254712345678",
+			},
+		});
 	});
 
 	it("uses the first active or simulated option when --currency KES is passed without --network", async () => {

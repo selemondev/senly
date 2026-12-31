@@ -1,6 +1,6 @@
 {
   "name": "@senly/studio",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Senly Studio local connector: boots the Senly SDK in studio mode and serves the developer dashboard API.",
   "license": "MIT",
   "repository": {
@@ -79,6 +79,7 @@
     "@lezer/common": "^1.5.5",
     "@lezer/highlight": "^1.2.5",
     "@senly/billing-core": "workspace:*",
+    "@senly/provider": "workspace:*",
     "@senly/redis": "workspace:*",
     "@senly/ui": "workspace:*",
     "@tanstack/react-hotkeys": "^0.26.0",

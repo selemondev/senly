@@ -1,59 +1,76 @@
 import { ApiError } from "@senly/errors";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
+import { createProviderRegistry } from "@senly/provider";
 import {
+	daraja,
 	PaybillUrlError,
 	registerPaybillUrls,
-} from "@/core/providers/daraja/register-paybill-urls";
-import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+} from "@senly/provider/daraja";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { darajaFixtureEnv } from "@/test-support/daraja";
 
 const BASE = {
 	baseURL: "https://shop.example.co.ke",
 	basePath: "/api/billing",
+	providers: { daraja: daraja() },
 };
 
-type Call = {
-	response_type: string;
-	confirmation_url: string;
-	validation_url: string;
-};
+const calls: Record<string, string>[] = [];
+let reply: () => Response;
 
-const clientThatAnswers = (calls: Call[]) => ({
-	registerC2BUrls: async (request: Call) => {
-		calls.push(request);
-		return {
+beforeEach(() => {
+	for (const field of Object.values(BASE.providers.daraja.config))
+		vi.stubEnv(field.name, "");
+	const env = {
+		...darajaFixtureEnv(),
+		DARAJA_BUSINESS_SHORT_CODE: "600000",
+		DARAJA_C2B_ENABLED: "true",
+	};
+	for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+	calls.length = 0;
+	reply = () =>
+		Response.json({
 			OriginatorCoversationID: "orig_1",
 			ResponseCode: "0",
 			ResponseDescription: "Success",
-		};
-	},
-});
-
-beforeEach(() => {
-	stubDarajaCollectEnv();
+		});
+	vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+		if (init.method === "GET")
+			return Response.json({ access_token: "test-token", expires_in: 3600 });
+		if (!url.endsWith("/mpesa/c2b/v2/registerurl"))
+			throw new Error("Unexpected Daraja request");
+		calls.push(JSON.parse(String(init.body)));
+		return reply();
+	});
 });
 
 afterEach(() => {
+	vi.unstubAllGlobals();
 	vi.unstubAllEnvs();
 });
 
 describe("registerPaybillUrls", () => {
 	it("registers both URLs under the app's base path and returns M-PESA's answer", async () => {
-		const calls: Call[] = [];
-
 		const result = await registerPaybillUrls({
 			options: BASE,
 			responseType: "Completed",
-			client: clientThatAnswers(calls),
 		});
 
+		const registry = await createProviderRegistry({
+			providers: BASE.providers,
+			mode: "test",
+			baseURL: BASE.baseURL + BASE.basePath,
+		});
+		const { callbacks } = registry;
+		await registry.shutdown();
+		const callback = (name: string) =>
+			callbacks.find((route) => route.name === name)?.url;
 		expect(calls).toEqual([
 			{
-				response_type: "Completed",
-				confirmation_url:
-					"https://shop.example.co.ke/api/billing/providers/daraja/c2b/confirmation",
-				validation_url:
-					"https://shop.example.co.ke/api/billing/providers/daraja/c2b/validation",
+				ResponseType: "Completed",
+				ShortCode: "600000",
+				ConfirmationURL: callback("c2bConfirmation"),
+				ValidationURL: callback("c2bValidation"),
 			},
 		]);
 		expect(result).toEqual({
@@ -61,40 +78,35 @@ describe("registerPaybillUrls", () => {
 			short_code: "600000",
 			response_type: "Completed",
 			base_url: "https://shop.example.co.ke/api/billing",
-			confirmation_url: calls[0]?.confirmation_url,
-			validation_url: calls[0]?.validation_url,
+			confirmation_url: calls[0]?.ConfirmationURL,
+			validation_url: calls[0]?.ValidationURL,
 			response_code: "0",
 			response_description: "Success",
 		});
 	});
 
 	it("sends the Cancelled response type when asked", async () => {
-		const calls: Call[] = [];
-
 		await registerPaybillUrls({
 			options: BASE,
 			responseType: "Cancelled",
-			client: clientThatAnswers(calls),
 		});
 
-		expect(calls[0]?.response_type).toBe("Cancelled");
+		expect(calls[0]?.ResponseType).toBe("Cancelled");
 	});
 
 	it("reports a repeat registration as already registered", async () => {
+		reply = () =>
+			Response.json(
+				{
+					errorCode: "500.003.1001",
+					errorMessage: "Urls are already registered",
+				},
+				{ status: 500 },
+			);
 		const result = await registerPaybillUrls({
 			options: BASE,
 			responseType: "Completed",
-			client: {
-				registerC2BUrls: async () => {
-					throw new ApiError(
-						"Urls are already registered",
-						"urls_already_registered",
-						500,
-					);
-				},
-			},
 		});
-
 		expect(result).toMatchObject({
 			status: "already_registered",
 			short_code: "600000",
@@ -104,19 +116,20 @@ describe("registerPaybillUrls", () => {
 	});
 
 	it("passes any other Daraja error on", async () => {
-		const failure = new ApiError("Invalid Access Token", "invalid_token", 401);
-
-		await expect(
-			registerPaybillUrls({
-				options: BASE,
-				responseType: "Completed",
-				client: {
-					registerC2BUrls: async () => {
-						throw failure;
-					},
-				},
-			}),
-		).rejects.toBe(failure);
+		reply = () =>
+			Response.json(
+				{ errorCode: "400.003.01", errorMessage: "Invalid Access Token" },
+				{ status: 401 },
+			);
+		const result = registerPaybillUrls({
+			options: BASE,
+			responseType: "Completed",
+		});
+		await expect(result).rejects.toBeInstanceOf(ApiError);
+		await expect(result).rejects.toMatchObject({
+			errorCode: "invalid_access_token",
+			statusCode: 401,
+		});
 	});
 
 	it.each([
@@ -124,13 +137,10 @@ describe("registerPaybillUrls", () => {
 		["a loopback address", { baseURL: "https://127.0.0.1:3000" }],
 		["an http address", { baseURL: "http://shop.example.co.ke" }],
 	])("refuses %s and names the address", async (_name, options) => {
-		const calls: Call[] = [];
-
 		await expect(
 			registerPaybillUrls({
-				options,
+				options: { ...BASE, ...options },
 				responseType: "Completed",
-				client: clientThatAnswers(calls),
 			}),
 		).rejects.toThrow(PaybillUrlError);
 		expect(calls).toHaveLength(0);

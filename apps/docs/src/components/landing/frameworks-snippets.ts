@@ -78,7 +78,7 @@ ${createSession("  ", "customerId", "priceId", "attemptId")}
 			code: `import { defineSenlyConfig } from "@senlys/nuxt/config";
 
 export default defineSenlyConfig({
-  version: "2026-11-26",
+  version: "2026-12-27",
   appName: "Acme",
   basePath: "/api/billing",
   database: "postgres",

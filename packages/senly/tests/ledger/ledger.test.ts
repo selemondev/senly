@@ -200,6 +200,19 @@ describe("postLedgerGroup validation", () => {
 		).rejects.toBeInstanceOf(LedgerGroupInvalidError);
 	});
 
+	it("refuses a balanced group in an unknown currency before writing any legs", async () => {
+		const { adapter, rows } = createRecordingAdapter();
+		await expect(
+			postLedgerGroup(adapter, {
+				sourceType: "payment_intent",
+				sourceId: "pi_1",
+				// @ts-expect-error An untyped caller can send an unknown currency.
+				legs: balancedLegs.map((leg) => ({ ...leg, currency: "ZZZ" })),
+			}),
+		).rejects.toBeInstanceOf(LedgerGroupInvalidError);
+		expect(rows).toHaveLength(0);
+	});
+
 	it("throws LedgerGroupInvalidError for mixed currencies", async () => {
 		const { adapter } = createRecordingAdapter();
 

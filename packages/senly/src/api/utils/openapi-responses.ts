@@ -243,8 +243,7 @@ export const lastErrorOpenApi = (
 		provider_code: {
 			type: "string" as const,
 			nullable: true,
-			description:
-				"Raw result code from the provider, such as Daraja's 1037, or null",
+			description: "Original error code from the provider, or null",
 		},
 		timestamp: { type: "string" as const, description: "ISO 8601 time" },
 	},

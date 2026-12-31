@@ -1,5 +1,89 @@
 # Changelog
 
+## v0.3.0
+
+[compare changes](https://github.com/selemondev/senly/compare/v0.2.1...v0.3.0)
+
+### [Upgrade guide](https://github.com/selemondev/senly/blob/v0.3.0/packages/cli/upgrades/0.3.0.md)
+
+### Features
+
+- **core:** Register payment providers per instance and publish the 2026-12-27 API ([e7099dba4](https://github.com/selemondev/senly/commit/e7099dba4))
+- **provider:** Add Stripe Checkout and card refunds ([cc1a96ba3](https://github.com/selemondev/senly/commit/cc1a96ba3))
+- **provider:** Register payment providers by ID from an array ([5cde4b049](https://github.com/selemondev/senly/commit/5cde4b049))
+- **provider:** Add Bachs hosted checkout and refund verification ([7c03821ee](https://github.com/selemondev/senly/commit/7c03821ee))
+- **provider:** Add Flutterwave checkout and verify refund disbursements ([ad6178910](https://github.com/selemondev/senly/commit/ad6178910))
+- **studio:** Separate queue activity from run filters and preview theme choices ([244382442](https://github.com/selemondev/senly/commit/244382442))
+- **checkout:** Show hosted providers and their available payment methods ([d91fdc0fb](https://github.com/selemondev/senly/commit/d91fdc0fb))
+- **docs:** Keep guides, search and Markdown exports on the selected API version ([a70927945](https://github.com/selemondev/senly/commit/a70927945))
+- **cloudflare:** Host Studio and test callbacks on one hostname ([36e11eb8c](https://github.com/selemondev/senly/commit/36e11eb8c))
+- **email:** Send billing emails through Sendy and track delivery in Studio ([89ea744ca](https://github.com/selemondev/senly/commit/89ea744ca))
+- **docs:** Add a billing evaluation prompt to the homepage ([ac755928d](https://github.com/selemondev/senly/commit/ac755928d))
+
+### Fixes
+
+- **ci:** Resolve the comparison commit after a history rewrite ([ace4cd3d3](https://github.com/selemondev/senly/commit/ace4cd3d3))
+- **ci:** Resolve documentation links against the generated reference pages ([21bfd9d5d](https://github.com/selemondev/senly/commit/21bfd9d5d))
+- **ci:** Keep promotion title checks in the PR title workflow ([bdd2b2090](https://github.com/selemondev/senly/commit/bdd2b2090))
+- **ci:** Resolve comparison commits and generate docs before checking links ([#2317](https://github.com/selemondev/senly/pull/2317))
+- **lint:** Load the staged CLI manifest when checking imports ([7c2aa9bc7](https://github.com/selemondev/senly/commit/7c2aa9bc7))
+- **lint:** Reject provider imports in Core and undeclared CLI dependencies ([f398e9b06](https://github.com/selemondev/senly/commit/f398e9b06))
+- **checkout:** Settle payments confirmed after the deadline on open checkouts ([02104e264](https://github.com/selemondev/senly/commit/02104e264))
+- **core:** Replace workers when the same Redis URL is configured again ([19b1df546](https://github.com/selemondev/senly/commit/19b1df546))
+- **lint:** Drop the obsolete stk exception for provider records ([047e80977](https://github.com/selemondev/senly/commit/047e80977))
+- **lint:** Check provider metadata in its new package and scan MCP readers ([59e01a937](https://github.com/selemondev/senly/commit/59e01a937))
+- **checkout:** Accept the first payment after a currency switch ([a5f389d31](https://github.com/selemondev/senly/commit/a5f389d31))
+- **lint:** Include the CLI manifest in the root TypeScript project ([81b96aaa4](https://github.com/selemondev/senly/commit/81b96aaa4))
+- **hooks:** Read every changed path when selecting root type checks ([f180e364e](https://github.com/selemondev/senly/commit/f180e364e))
+- **x402:** Use the owning instance for paid request handling ([e1caefa59](https://github.com/selemondev/senly/commit/e1caefa59))
+- **release:** Check peer migrations against the upcoming release guide ([641e5e8c2](https://github.com/selemondev/senly/commit/641e5e8c2))
+- **checkout:** Start the wallet fixture with its selected chain provider ([097f80e6f](https://github.com/selemondev/senly/commit/097f80e6f))
+- **payments:** Trim trailing separators in one pass ([b4e6015cc](https://github.com/selemondev/senly/commit/b4e6015cc))
+- **lint:** Reject runtime imports of optional payment drivers ([88f9ee5d5](https://github.com/selemondev/senly/commit/88f9ee5d5))
+- **api:** Retain linked IDs in versioned discount responses ([5dbe7c78e](https://github.com/selemondev/senly/commit/5dbe7c78e))
+- **studio:** Expose transfer reconciliation in the job templates ([bc67a58f0](https://github.com/selemondev/senly/commit/bc67a58f0))
+- **payments:** Select phone prompts for the customer's test clock ([52ed3f255](https://github.com/selemondev/senly/commit/52ed3f255))
+- **payments:** Enforce chain reversal approvals on unsolicited transfers ([4835d9b6f](https://github.com/selemondev/senly/commit/4835d9b6f))
+- **core:** Name the versioned response type for declaration emit ([56fc1fad3](https://github.com/selemondev/senly/commit/56fc1fad3))
+- **core:** Include every test registry in the TypeScript project ([ffc56049e](https://github.com/selemondev/senly/commit/ffc56049e))
+- **provider:** Cancel unused requests and protect payment credentials ([27bdc2abd](https://github.com/selemondev/senly/commit/27bdc2abd))
+- **cli:** Redact full provider settings in diagnostics ([c9e7fe4ef](https://github.com/selemondev/senly/commit/c9e7fe4ef))
+- **deps:** Resolve node-forge to 1.6.0 ([ba525b783](https://github.com/selemondev/senly/commit/ba525b783))
+- **payments:** Reconcile checkout callbacks after a lost payment response ([6e9632a4d](https://github.com/selemondev/senly/commit/6e9632a4d))
+- **payments:** Enforce refund eligibility for the original payment method ([3d83231aa](https://github.com/selemondev/senly/commit/3d83231aa))
+- **security:** Redact Bachs and Flutterwave credentials from diagnostics ([f6f6bf206](https://github.com/selemondev/senly/commit/f6f6bf206))
+- **ingestion:** Reject LLM clients that cannot be metered ([13dc8a5fd](https://github.com/selemondev/senly/commit/13dc8a5fd))
+- **ingestion:** Validate token totals and track background responses across workers ([d1639cbe7](https://github.com/selemondev/senly/commit/d1639cbe7))
+- **ui:** Share focus rings and hover colors across form controls ([4b89e90b6](https://github.com/selemondev/senly/commit/4b89e90b6))
+- **cli:** Pin receiving accounts to the selected provider registration ([5a9dee082](https://github.com/selemondev/senly/commit/5a9dee082))
+- **studio:** Check the original payment channel before offering refunds ([84c67203b](https://github.com/selemondev/senly/commit/84c67203b))
+- **docs:** Use published package names in CLI, Studio and Schema examples ([2c4bbd376](https://github.com/selemondev/senly/commit/2c4bbd376))
+- **ci:** Check package contracts before push and stabilize payment tests ([b81f021f7](https://github.com/selemondev/senly/commit/b81f021f7))
+- **docs:** Escape backslashes, brackets and backticks in llms.txt links ([16f2061bc](https://github.com/selemondev/senly/commit/16f2061bc))
+
+### Refactors
+
+- **provider:** Replace kind with type in provider results and callbacks ([1292642de](https://github.com/selemondev/senly/commit/1292642de))
+- **provider:** Share Paystack request handling for checkout and refunds ([81d501c89](https://github.com/selemondev/senly/commit/81d501c89))
+- **provider:** Group payment operations and share Daraja and chain definitions ([8e5eac28a](https://github.com/selemondev/senly/commit/8e5eac28a))
+- **provider:** Define Daraja endpoints and model retries with a state machine ([b976e882f](https://github.com/selemondev/senly/commit/b976e882f))
+- **provider:** Share environment validation and payment error handling ([d994b05e6](https://github.com/selemondev/senly/commit/d994b05e6))
+- **provider:** Verify Paystack charges and refunds against the original checkout ([790b3d0fa](https://github.com/selemondev/senly/commit/790b3d0fa))
+- **provider:** Verify Daraja prompts, transfers and reversals before settlement ([f01e31b36](https://github.com/selemondev/senly/commit/f01e31b36))
+- **provider:** Group Daraja requests and callbacks by payment operation ([9fb8def75](https://github.com/selemondev/senly/commit/9fb8def75))
+
+### Documentation
+
+- **cli:** List Redis and MySQL peer ranges for upgrades to 0.2.1 ([c3b5218c0](https://github.com/selemondev/senly/commit/c3b5218c0))
+- **payments:** Show how to register providers and migrate checkout integrations ([08b90674f](https://github.com/selemondev/senly/commit/08b90674f))
+- **x402:** Remove the interactive request demo ([e8894222d](https://github.com/selemondev/senly/commit/e8894222d))
+- **payments:** Explain each provider and show how to verify checkout ([6ae43b031](https://github.com/selemondev/senly/commit/6ae43b031))
+
+### ❤️ Contributors
+
+- Selemon Brahanu ([@selemondev](https://github.com/selemondev))
+- [@deluxesande](https://github.com/deluxesande)
+
 ## v0.2.1
 
 [compare changes](https://github.com/selemondev/senly/compare/v0.2.0...v0.2.1)

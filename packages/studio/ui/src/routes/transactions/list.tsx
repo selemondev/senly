@@ -56,7 +56,7 @@ import { useDomainClient } from "../customers/client";
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
-import { TRANSACTION_CHANNEL_LABELS } from "./channel";
+import { TRANSACTION_FLOW_COLUMNS } from "./channel";
 import { transactionQueryFromSearch } from "./search";
 import type { TransactionsSearch } from "./search";
 
@@ -122,13 +122,7 @@ const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
 		priority: 2,
 		cell: (txn) => TRANSACTION_TYPE_LABELS[txn.type],
 	},
-	{
-		id: "channel",
-		header: "Channel",
-		kind: "text",
-		priority: 3,
-		cell: (txn) => TRANSACTION_CHANNEL_LABELS[txn.channel],
-	},
+	...TRANSACTION_FLOW_COLUMNS,
 	{
 		id: "customer",
 		header: "Customer",

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { toKenyanPhoneNumber } from "@senly/shared";
 
 import { requireMatchingCore } from "../core/app-version";
-import { discoverConfig } from "../core/config";
+import { discoverConfig, providerSettings } from "../core/config";
 import {
 	type DevApp,
 	formatAmount,
@@ -262,7 +262,7 @@ export default defineCommand({
 				output,
 				event,
 				url: options.url,
-				baseURL: loaded.baseURL,
+				settings: providerSettings(loaded),
 				currency,
 				network: options.network,
 				phone,
@@ -284,7 +284,7 @@ export default defineCommand({
 		if (event !== "payment.cancelled" && phone === undefined) {
 			option = await resolveTriggerOption({
 				app,
-				baseURL: loaded.baseURL,
+				settings: providerSettings(loaded),
 				currency,
 				network: options.network,
 				rerun: paymentRerun,
@@ -333,7 +333,7 @@ export default defineCommand({
 			);
 			option = await resolveTriggerOption({
 				app,
-				baseURL: loaded.baseURL,
+				settings: providerSettings(loaded),
 				currency,
 				network: options.network,
 				rerun: paymentRerun,

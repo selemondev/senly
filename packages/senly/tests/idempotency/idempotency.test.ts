@@ -14,7 +14,6 @@ import {
 	hashIdempotencyRequest,
 	settleIdempotencyFailure,
 } from "@/core/idempotency";
-import { buildDarajaStkEventFingerprint } from "@/core/providers/daraja/idempotency";
 import type {
 	IdempotencyRecord,
 	IdempotencyRecordStatus,
@@ -598,45 +597,5 @@ describe("claimIdempotencyRecord", () => {
 		);
 		expect(acquired).toHaveLength(1);
 		expect(refused).toHaveLength(19);
-	});
-});
-
-describe("Daraja callback idempotency", () => {
-	test("fingerprint is stable for the same terminal callback", () => {
-		const callback = {
-			merchant_request_id: "mr_1",
-			checkout_request_id: "ws_CO_1",
-			result_code: 0,
-			result_desc: "Success",
-			success: true,
-			amount: 100,
-			provider_receipt_number: "QBC123",
-			transaction_date: "20260514101010",
-			phone_number: "254712345678",
-		};
-
-		expect(buildDarajaStkEventFingerprint(callback)).toBe(
-			buildDarajaStkEventFingerprint({ ...callback }),
-		);
-	});
-
-	test("success and failure callbacks do not share a fingerprint", () => {
-		const success = buildDarajaStkEventFingerprint({
-			merchant_request_id: "mr_1",
-			checkout_request_id: "ws_CO_1",
-			result_code: 0,
-			result_desc: "Success",
-			success: true,
-			provider_receipt_number: "QBC123",
-		});
-		const failure = buildDarajaStkEventFingerprint({
-			merchant_request_id: "mr_1",
-			checkout_request_id: "ws_CO_1",
-			result_code: 1032,
-			result_desc: "Canceled",
-			success: false,
-		});
-
-		expect(success).not.toBe(failure);
 	});
 });

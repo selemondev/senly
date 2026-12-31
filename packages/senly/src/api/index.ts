@@ -1,5 +1,6 @@
 import { ApiError, EndpointError } from "@senly/errors";
 import type { ErrorContext, ErrorContextValue } from "@senly/errors/types";
+import { trimTrailing } from "@senly/shared";
 import { isProductionEnv } from "@senly/std-env";
 import type {
 	EndpointContext,
@@ -238,7 +239,6 @@ import {
 	createExternalReversal,
 	createPaymentIntent,
 	listPaymentIntents,
-	receiveDarajaCallback,
 	retrievePaymentIntent,
 	updatePaymentIntent,
 } from "./routes/payment-intents";
@@ -299,10 +299,6 @@ import {
 	listProviderCallbacks,
 	retrieveProviderCallback,
 } from "./routes/provider-callbacks";
-import {
-	receiveDarajaC2BConfirmation,
-	receiveDarajaC2BValidation,
-} from "./routes/providers/daraja-c2b";
 import {
 	cancelRefund,
 	createRefund,
@@ -860,7 +856,7 @@ const endpointFactories = () =>
 			list: listPaymentIntents,
 			confirm: confirmPaymentIntent,
 			cancel: cancelPaymentIntent,
-			callback: receiveDarajaCallback,
+
 			externalReversals: {
 				create: createExternalReversal,
 			},
@@ -911,14 +907,6 @@ const endpointFactories = () =>
 		},
 		accountBalance: requestAccountBalance,
 		latestAccountBalance: retrieveLatestAccountBalance,
-		providers: {
-			daraja: {
-				c2b: {
-					validation: receiveDarajaC2BValidation,
-					confirmation: receiveDarajaC2BConfirmation,
-				},
-			},
-		},
 		webhooks: {
 			create: createWebhookEndpoint,
 			retrieve: retrieveWebhookEndpoint,
@@ -1090,11 +1078,13 @@ export const getEndpoints = <O extends SenlyOptions>(
 
 export const getRouterEndpoints = <O extends SenlyOptions>(
 	ctx: PaymentContext<O>,
-): FlattenedEndpointMap =>
-	flattenEndpoints({
-		...createEndpointTree(createRateLimiters(ctx.options)),
+): FlattenedEndpointMap => {
+	const limits = createRateLimiters(ctx.options);
+	return flattenEndpoints({
+		...createEndpointTree(limits),
 		...ctx.pluginNamespaces,
 	});
+};
 
 const REFERENCE_PAGE = {
 	title: "Senly API",
@@ -1171,7 +1161,7 @@ type RouterEndpoints = Parameters<typeof createRouter>[0];
 
 const requestSegments = (basePath: string, request: Request) => {
 	const pathname = new URL(request.url).pathname;
-	const base = basePath === "/" ? "" : basePath.replace(/\/+$/, "");
+	const base = trimTrailing(basePath, "/");
 	if (base && !pathname.startsWith(`${base}/`)) return null;
 	const path = pathname.slice(base.length);
 	if (path.length === 0 || /\/{2,}/.test(path) || path.endsWith("/")) {
@@ -1324,7 +1314,8 @@ export const router = <O extends SenlyOptions>(
 	const declared = routeServerOnly
 		? withServerOnlyRouted(flatEndpoints, routeServerOnly)
 		: flatEndpoints;
-	const endpoints = mountInbound(declared, ctx.paymentRegistry.router(), {
+	const payments = ctx.paymentRegistry.router();
+	const endpoints = mountInbound(declared, payments, {
 		testClock,
 	});
 
@@ -1350,6 +1341,11 @@ export const router = <O extends SenlyOptions>(
 			const isPublicRoute = matched?.endpoint.options.metadata?.public === true;
 			const response = errorResponse(thrown, requestId, {
 				omitGuidance: isPublicRoute,
+				paymentRegistry: ctx.paymentRegistry,
+				inboundErrors: matched?.endpoint.options.metadata?.inbound
+					? payments.byInboundPath(request.method, matched.path, { testClock })
+							?.adapter.errors
+					: undefined,
 			});
 			const route = loggedRoute(endpoints, basePath, request);
 			if (response.refusal) {
@@ -1450,6 +1446,20 @@ export function createPaymentEndpoint<
 				}
 			}
 
+			// Direct better-call invocations discard the JSON response options.
+			// Capture the status while both direct and HTTP calls still have it.
+			let jsonStatus: number | undefined;
+			let explicitStatus: number | undefined;
+			const { json, setStatus } = ctx;
+			ctx.json = (body, init) => {
+				jsonStatus = init?.status;
+				return json(body, init);
+			};
+			ctx.setStatus = (status) => {
+				explicitStatus = status;
+				setStatus(status);
+			};
+
 			const endpointContext: PaymentEndpointContext = {
 				context: ctx.context,
 				path: ctx.path,
@@ -1514,6 +1524,7 @@ export function createPaymentEndpoint<
 			const responseSchema = resolveResponseSchemaForVersion(
 				ctx.context.options!.version!,
 				options,
+				explicitStatus ?? jsonStatus ?? 200,
 			);
 
 			if (responseSchema instanceof z.ZodType) {

@@ -7,7 +7,7 @@ A payout (`po_...`) sends funds from the merchant's disbursement account to the 
 
 Disbursements settle asynchronously through the payment provider and move money out of the merchant's disbursement float. Splitting each payout into create and process gives your application a pause before money moves. During that pause, your application can run authorization rules, enforce single and rolling 24-hour limits, read float balance, or cancel the payout.
 
-Every payout amount, fee, and per-currency limit (`maxAmount`, `dailyLimit`) uses an integer in minor units paired with an ISO 4217 currency code. Senly never converts across currencies. Creating a payout requires an `Idempotency-Key` header (`400` `IDEMPOTENCY_KEY_REQUIRED`). Whole-unit currencies require amounts in multiples of `100` minor units (`400` `PAYOUT_AMOUNT_OFF_STEP`).
+Every payout amount, fee, and per-currency limit (`maxAmount`, `dailyLimit`) uses an integer in minor units paired with an ISO 4217 currency code. Senly never converts across currencies. Creating a payout requires an `Idempotency-Key` header (`400` `IDEMPOTENCY_KEY_REQUIRED`). Daraja requires whole shillings, a multiple of `100` KES minor units (`400` `PAYOUT_AMOUNT_OFF_STEP`).
 
 ## Payout lifecycle
 
@@ -20,13 +20,22 @@ Every payout amount, fee, and per-currency limit (`maxAmount`, `dailyLimit`) use
 
 Payouts require an active payout provider (see [Payment Providers](/docs/payments) and [Manual Setup](/docs/manual-setup)). You also need disbursement initiator credentials in the environment and a `phone_number` on the customer record (`400` `PAYOUT_RECIPIENT_MISSING`).
 
-The `payouts` option in `createSenly()` sets the fee, per-currency limits, and an authorization callback:
+For [Daraja](/docs/payments#register-providers), set `DARAJA_B2C_INITIATOR_NAME` and either `DARAJA_B2C_INITIATOR_PASSWORD` or `DARAJA_B2C_SECURITY_CREDENTIAL`. If the payout app uses separate consumer credentials, set both `DARAJA_B2C_CONSUMER_KEY` and `DARAJA_B2C_CONSUMER_SECRET`.
+
+Pass the `payouts` option to `createSenly()` to configure your fee, per-currency limits and authorization callback.
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senlys/core";
+import { daraja } from "@senlys/provider/daraja";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+
+import { pool, redis } from "./db";
 
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	providers: [daraja()],
 	payouts: {
 		fee: (amount) => (amount.amount <= 150_000 ? 1_500 : 2_200),
 		maxAmount: [{ amount: 5_000_000, currency: "KES" }],

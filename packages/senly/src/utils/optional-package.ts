@@ -19,8 +19,16 @@ const isMissingPackage = (error: unknown, name: string): boolean => {
 	return error.cause !== undefined && isMissingPackage(error.cause, name);
 };
 
+type OptionalPeer =
+	| "@aws-sdk/client-s3"
+	| "@aws-sdk/s3-request-presigner"
+	| "@opentelemetry/api"
+	| "bullmq"
+	| "drizzle-orm/mysql2"
+	| "drizzle-orm/node-postgres";
+
 // A specifier bundlers can't read keeps uninstalled peers out of app builds, at the cost of never bundling an installed one.
-export const importPeer = <Module>(specifier: string): Promise<Module> =>
+export const importPeer = <Module>(specifier: OptionalPeer): Promise<Module> =>
 	import(specifier);
 
 export const importOptionalPackage = async <Module>(

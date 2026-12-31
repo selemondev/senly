@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import * as z from "zod";
 
 import type { CallbackQueue } from "../callbacks";
+import { darajaTimestamp } from "../ids";
 
 export type C2BResponseType = "Completed" | "Cancelled";
 
@@ -333,10 +334,7 @@ export const createDarajaEcosystem = (
 		}
 
 		const registration = c2bRegistrations.get(shortCode);
-		const transTime = now()
-			.toISOString()
-			.replace(/[-:T.Z]/g, "")
-			.slice(0, 14);
+		const transTime = darajaTimestamp(now());
 
 		const c2bPayload = {
 			TransactionType:
@@ -747,7 +745,7 @@ export const createDarajaEcosystem = (
 						},
 						{
 							Key: "BOCompletedTime",
-							Value: now().toISOString(),
+							Value: Number(darajaTimestamp(now())),
 						},
 					],
 				},

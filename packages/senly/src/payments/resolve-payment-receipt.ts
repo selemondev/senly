@@ -5,6 +5,7 @@ import {
 	type PaymentReceiptStatus,
 	transitionPaymentReceipt,
 } from "@senly/machines";
+import { amountMatchKey } from "@senly/provider";
 import {
 	AuditAction,
 	AuditActor,
@@ -52,13 +53,13 @@ import {
 	describePaymentReceipt,
 } from "@/core/payments/credit-payment-receipt";
 import { ledgerNetwork } from "@/core/payments/ledger-network";
-import { amountMatchKey } from "@/core/payments/match-keys";
 import {
 	providerAmountStep,
 	quantizeToAmountStep,
 } from "@/core/payments/money-scale";
 import { phoneNumberOfPayer } from "@/core/payments/payer-identifier";
 import { paymentLineOptionsFor } from "@/core/payments/payment-line";
+import { isUnverifiedPaymentReceipt } from "@/core/payments/payment-receipt-state";
 import { recordReceiptAllocation } from "@/core/payments/receipt-allocations";
 import {
 	asReceiptReviewSource,
@@ -76,7 +77,7 @@ import {
 	foldSettleChecks,
 } from "@/core/payments/settle-check";
 import { settleReceipt } from "@/core/payments/settle-receipt";
-import { PROVIDER_CATALOG } from "@/core/providers/catalog";
+import { catalogProviderOrUndefined } from "@/core/providers/catalog";
 import type {
 	EventResponse,
 	PaymentReceiptCandidateAttempt,
@@ -164,11 +165,6 @@ const parsePositiveBigInt = (
 	}
 	return 0n;
 };
-
-const catalogProviderOrUndefined = (provider: string): string | undefined =>
-	PROVIDER_CATALOG.some((entry) => entry.adapterId === provider)
-		? provider
-		: undefined;
 
 const allocateCaptureAcrossReceipts = (
 	receipts: readonly { id: string; amount: number }[],
@@ -415,6 +411,13 @@ export const checkReceiptResolvable = async (
 	const publicReceiptId = addPrefix("payment_receipts", receiptRow.id);
 	const receiptReviewSource = asReceiptReviewSource(receiptRow);
 	if (input.action !== "ignore") {
+		if (isUnverifiedPaymentReceipt({ raw: receiptRow.raw })) {
+			throw new ApiError(
+				`Payment receipt ${publicReceiptId} is not yet confirmed by the payment provider`,
+				"PAYMENT_RECEIPT_UNVERIFIED",
+				409,
+			);
+		}
 		await assertNoOutstandingRelocatedTransfer(context.adapter, receiptRow, {
 			paymentRegistry: context.paymentRegistry,
 			lockedSiblings,
@@ -672,8 +675,10 @@ export const resolvePaymentReceipt = async (
 							undefined,
 						customer_id: customerId,
 						provider:
-							catalogProviderOrUndefined(receiptRow.provider) ??
-							receiptRow.provider,
+							catalogProviderOrUndefined(
+								receiptRow.provider,
+								context.paymentRegistry?.catalog,
+							) ?? receiptRow.provider,
 						description: `Receipt ${receiptNumber} resolved to customer balance`,
 						metadata: {
 							kind: BALANCE_FUNDING_INTENT_KIND,

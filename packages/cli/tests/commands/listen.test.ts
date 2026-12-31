@@ -1,5 +1,8 @@
+import { writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 
 import { cliWebhookSecret, tunnelEventsToken } from "@senly/core/security";
 import type { CliCommandProperties } from "@senly/telemetry";
@@ -56,6 +59,19 @@ afterEach(async () => {
 	if (savedSecret === undefined) delete process.env.SENLY_SECRET;
 	else process.env.SENLY_SECRET = savedSecret;
 });
+
+const registerCallbacks = async (basePath: string, mode: "live" | "test") => {
+	const { resolve } = createRequire(import.meta.url);
+	await writeFile(
+		join(project.dir, "src/billing.ts"),
+		`import { paystack } from ${JSON.stringify(resolve("@senly/provider/paystack"))};
+		import { daraja } from ${JSON.stringify(resolve("@senly/provider/daraja"))};
+		export const billing = { $schema: {}, options: {
+			basePath: ${JSON.stringify(basePath)}, mode: ${JSON.stringify(mode)},
+			providers: { cards: paystack({ channel: "card" }), mobile: daraja() }
+		} };`,
+	);
+};
 
 const fastReconnect = (): void => {
 	reconnect.baseMs = 5;
@@ -465,6 +481,7 @@ describe("listen", () => {
 		process.env.SENLY_SECRET = "from-env";
 		await project.cleanup();
 		project = await makeProject({ basePath: "/api/billing" });
+		await registerCallbacks("/api/billing", "test");
 		app = await streamingApp([...failedSequence, ...succeededSequence]);
 
 		const running = stream(["--url", app.url]);
@@ -473,8 +490,8 @@ describe("listen", () => {
 		expect(await interrupt(running)).toBe(130);
 		expect(running.out()).toBe("");
 		const err = running.err();
-		expect(err).toContain(
-			"https://pay-dev.example.com/api/billing/payment_intents/callback",
+		expect(err).toMatch(
+			/https:\/\/pay-dev\.example\.com\/api\/billing\/scopes\/[^/]+\/providers\/cards\/webhook/,
 		);
 		const lines = [
 			`${clock("2026-10-31T13:20:30.000Z")}  Prompt requested     KES 1.00 to 07••••3813 · payment ${PI_FAILED} · checkout ${CHECKOUT}`,
@@ -576,13 +593,13 @@ describe("listen", () => {
 			frame("tunnel.callback_queued", {
 				id: "evt_1",
 				at: "2026-11-13T09:15:02.000Z",
-				path: "/api/senly/payment_intents/callback",
+				path: "/api/senly/providers/mobile/stk",
 			}),
 			frame("tunnel.callback_replayed", {
 				id: "evt_2",
 				at: "2026-11-13T09:16:30.000Z",
 				arrivedAt: "2026-11-13T09:15:02.000Z",
-				path: "/api/senly/payment_intents/callback",
+				path: "/api/senly/providers/mobile/stk",
 			}),
 			frame("tunnel.callback_refused", {
 				id: "evt_3",
@@ -593,12 +610,12 @@ describe("listen", () => {
 			frame("tunnel.callback_expired", {
 				id: "evt_4",
 				at: "2026-11-13T09:18:00.000Z",
-				path: "/api/senly/payment_intents/callback",
+				path: "/api/senly/providers/mobile/stk",
 			}),
 			frame("tunnel.callback_dropped", {
 				id: "evt_7",
 				at: "2026-11-13T09:18:30.000Z",
-				path: "/api/senly/payment_intents/callback",
+				path: "/api/senly/providers/mobile/stk",
 			}),
 			frame("tunnel.page_while_down", {
 				id: "evt_5",
@@ -614,11 +631,11 @@ describe("listen", () => {
 
 		expect(await interrupt(running)).toBe(130);
 		for (const line of [
-			`${clock("2026-11-13T09:15:02.000Z")}  Callback queued      /api/senly/payment_intents/callback · waiting for the app to start`,
-			`${clock("2026-11-13T09:16:30.000Z")}  Callback replayed    /api/senly/payment_intents/callback · first arrived ${clock("2026-11-13T09:15:02.000Z")}`,
+			`${clock("2026-11-13T09:15:02.000Z")}  Callback queued      /api/senly/providers/mobile/stk · waiting for the app to start`,
+			`${clock("2026-11-13T09:16:30.000Z")}  Callback replayed    /api/senly/providers/mobile/stk · first arrived ${clock("2026-11-13T09:15:02.000Z")}`,
 			`${clock("2026-11-13T09:17:00.000Z")}  Callback refused     from 203.0.113.5 · /api/senly/providers/daraja/c2b/confirmation · source IP not allowed`,
-			`${clock("2026-11-13T09:18:00.000Z")}  Callback expired     /api/senly/payment_intents/callback · dropped after 7 days in the queue`,
-			`${clock("2026-11-13T09:18:30.000Z")}  Callback dropped     /api/senly/payment_intents/callback · dropped because the queue was full`,
+			`${clock("2026-11-13T09:18:00.000Z")}  Callback expired     /api/senly/providers/mobile/stk · dropped after 7 days in the queue`,
+			`${clock("2026-11-13T09:18:30.000Z")}  Callback dropped     /api/senly/providers/mobile/stk · dropped because the queue was full`,
 			`${clock("2026-11-13T09:19:00.000Z")}  Page while down      GET /pay/abc · the app was not running`,
 		])
 			expect(running.err()).toContain(line);
@@ -660,8 +677,7 @@ describe("listen", () => {
 		expect(documents).toEqual([
 			{
 				event: "listening",
-				callbackUrl:
-					"https://pay-dev.example.com/api/billing/payment_intents/callback",
+				callbacks: [],
 			},
 			{
 				event: "payment.cancelled",
@@ -855,8 +871,7 @@ describe("listen", () => {
 		).toEqual([
 			{
 				event: "listening",
-				callbackUrl:
-					"https://pay-dev.example.com/api/billing/payment_intents/callback",
+				callbacks: [],
 			},
 		]);
 		const document = errorDocument(result.stderr);
@@ -948,16 +963,14 @@ describe("listen", () => {
 		).toEqual([
 			{
 				event: "listening",
-				callbackUrl:
-					"https://pay-dev.example.com/api/billing/payment_intents/callback",
+				callbacks: [],
 			},
 			{ event: "stopped", reason: "timeout", timeoutMs: 300 },
 		]);
 	});
 
 	it("builds the callback URL without a double slash when the base path is /", async () => {
-		await project.cleanup();
-		project = await makeProject({ basePath: "/", secret: "s3cret" });
+		await registerCallbacks("/", "live");
 		app = await startDevApp((request, response) => {
 			if (request.path === "/tunnel/status")
 				return json(response, 200, CONNECTED);
@@ -966,12 +979,17 @@ describe("listen", () => {
 		});
 
 		const running = stream(["--url", app.url, "--json"]);
-		await vi.waitFor(() => expect(running.out()).toContain("callbackUrl"));
+		await vi.waitFor(() => expect(running.out()).toContain("listening"));
 
 		expect(await interrupt(running)).toBe(130);
-		expect(JSON.parse(running.out().split("\n")[0] ?? "").callbackUrl).toBe(
-			"https://pay-dev.example.com/payment_intents/callback",
-		);
+		const url = "https://pay-dev.example.com/providers/cards/webhook";
+		expect(JSON.parse(running.out().split("\n")[0] ?? "")).toEqual({
+			event: "listening",
+			callbackUrl: url,
+			callbacks: [
+				{ registration: "cards", name: "webhook", method: "POST", url },
+			],
+		});
 	});
 
 	it("sends no telemetry after Ctrl+C", async () => {
@@ -991,7 +1009,7 @@ describe("listen", () => {
 		};
 
 		const running = stream(["--url", app.url, "--json"], telemetry);
-		await vi.waitFor(() => expect(running.out()).toContain("callbackUrl"));
+		await vi.waitFor(() => expect(running.out()).toContain("listening"));
 
 		expect(await interrupt(running)).toBe(130);
 		expect(sent).toEqual([]);
@@ -1134,6 +1152,144 @@ describe("listen --forward-to", () => {
 			message: "Can't sign forwarded events. The signing secret isn't valid.",
 		});
 		expect(app.requests).toEqual([]);
+	});
+
+	it("delivers the entire first burst in order and picks up a late event after a cut page", async () => {
+		forwardPoll.intervalMs = 10;
+		fastReconnect();
+		const target = await startTarget();
+		const events = Array.from({ length: 121 }, (_, index) => ({
+			...EVENT,
+			id: "evt_" + index,
+		}));
+		let cut = false;
+		let started = false;
+		app = await startDevApp((request, response) => {
+			if (!started) {
+				started = true;
+				return json(response, 200, { data: [] });
+			}
+			const q = new URL(request.path, "http://localhost").searchParams;
+			const before = q.get("ending_before");
+			const after = q.get("starting_after");
+			if (before && !cut) {
+				cut = true;
+				response.writeHead(200, { "content-length": "1000" });
+				response.write('{"data":[');
+				setTimeout(() => response.destroy(), 10);
+				return;
+			}
+			const rows =
+				target.deliveries.length < events.length - 1
+					? events.filter((event) => event.id !== "evt_12")
+					: events;
+			const limit = Number(q.get("limit"));
+			const available = before
+				? rows.slice(rows.findIndex((event) => event.id === before) + 1)
+				: after
+					? rows.slice(
+							0,
+							rows.findIndex((event) => event.id === after),
+						)
+					: rows;
+			const data = before ? available.slice(0, limit) : available.slice(-limit);
+			json(response, 200, {
+				data: data.reverse(),
+				has_more: available.length > limit,
+			});
+		});
+		const running = stream([
+			"--forward-to",
+			target.url,
+			"--url",
+			app.url,
+			"--secret",
+			SECRET,
+		]);
+		try {
+			await vi.waitFor(
+				() => expect(target.deliveries.length).toBeGreaterThanOrEqual(121),
+				{ timeout: 5000 },
+			);
+			expect(target.deliveries.map((d) => d.headers["webhook-id"])).toEqual([
+				...events.filter((e) => e.id !== "evt_12").map((e) => e.id),
+				"evt_12",
+			]);
+			expect(running.err()).toContain(MISSED_EVENTS_WARNING);
+		} finally {
+			await interrupt(running);
+			await target.close();
+		}
+	});
+
+	it("resumes from the same event after the app limits reads", async () => {
+		const target = await startTarget();
+		let limited = false;
+		app = await startDevApp((request, response) => {
+			if (request.path.endsWith("limit=1"))
+				return json(response, 200, {
+					data: [{ ...EVENT, id: "evt_previous" }],
+				});
+			if (!limited) {
+				limited = true;
+				response.writeHead(429, { "retry-after": "1" }).end("{}");
+				return;
+			}
+			json(response, 200, {
+				data: request.path.includes("ending_before=evt_previous")
+					? [EVENT]
+					: [],
+			});
+		});
+		const running = stream([
+			"--forward-to",
+			target.url,
+			"--url",
+			app.url,
+			"--secret",
+			SECRET,
+		]);
+		try {
+			await vi.waitFor(() => expect(target.deliveries).toHaveLength(1), {
+				timeout: 3000,
+			});
+			expect(target.deliveries[0]?.body).toMatchObject({ id: EVENT.id });
+		} finally {
+			await interrupt(running);
+			await target.close();
+		}
+	});
+
+	it("keeps the signing headers and body on the selected target and hides the URL token", async () => {
+		const redirected = await startTarget();
+		const target = await startDevApp((_request, response) => {
+			response.writeHead(307, { location: redirected.url }).end();
+		});
+		app = await startDevApp((request, response) =>
+			json(response, 200, {
+				data: request.path.endsWith("limit=1") ? [] : [EVENT],
+			}),
+		);
+		const running = stream([
+			"--forward-to",
+			target.url + "/hook?token=private-marker",
+			"--url",
+			app.url,
+			"--secret",
+			SECRET,
+			"--json",
+		]);
+		try {
+			await vi.waitFor(() => expect(running.out()).toContain('"status":307'));
+			expect(target.requests[0]?.path).toBe("/hook?token=private-marker");
+			expect(redirected.deliveries).toHaveLength(0);
+			expect(running.out() + running.err()).not.toContain("private-marker");
+			expect(running.out() + running.err()).not.toContain(SECRET);
+		} finally {
+			await interrupt(running);
+			await target.close();
+			await redirected.close();
+		}
 	});
 
 	it("identifies HTTP rejection and shows its time while listening", async () => {

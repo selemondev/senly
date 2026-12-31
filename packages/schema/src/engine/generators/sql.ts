@@ -808,6 +808,7 @@ export const renderEnumTypes = (
 
 /** One table's DDL in the pieces `generateSQL` orders; a migration emits only the pieces a live table lacks. */
 export interface TableSQL {
+	initialRows: string[];
 	create: string;
 	/** `constraint <name> check (...)` clauses, already inlined in `create`. */
 	checks: NamedStatement[];
@@ -820,6 +821,29 @@ export interface TableSQL {
 	triggers: NamedStatement[];
 }
 
+const renderInitialRows = (dialect: Dialect, table: TableIR): string[] => {
+	const rows = table.initialRows;
+	if (!rows?.length) return [];
+	const columns = Object.values(table.columns).map((column) => column.name);
+	const names = columns
+		.map((column) => quoteIdentifier(dialect, column))
+		.join(", ");
+	const values = rows.map((row) => {
+		if (Object.keys(row).length !== columns.length)
+			throw new Error("invalid_initial_row");
+		const literals = columns.map((column) => {
+			const value = row[column];
+			if (!Object.hasOwn(row, column) || value === undefined)
+				throw new Error("invalid_initial_row");
+			return scalarLiteral(dialect, value);
+		});
+		return `(${literals.join(", ")})`;
+	});
+	return [
+		`insert into ${quoteIdentifier(dialect, table.name)} (${names}) values ${values.join(", ")};`,
+	];
+};
+
 /** Renders a compiled table; `generateSQL` is these pieces for every table plus the session and enum types. */
 export const renderTableSQL = (dialect: Dialect, table: TableIR): TableSQL => {
 	const checks = renderChecks(dialect, table);
@@ -828,6 +852,7 @@ export const renderTableSQL = (dialect: Dialect, table: TableIR): TableSQL => {
 		const foreignKeys = renderMysqlForeignKeys(table);
 		return {
 			create: renderCreateTable(dialect, table, checks),
+			initialRows: renderInitialRows(dialect, table),
 			checks,
 			columns: plan.columns,
 			indexes: plan.indexes,
@@ -837,6 +862,7 @@ export const renderTableSQL = (dialect: Dialect, table: TableIR): TableSQL => {
 	}
 	return {
 		create: renderCreateTable(dialect, table, checks),
+		initialRows: renderInitialRows(dialect, table),
 		checks,
 		columns: [],
 		indexes: renderPostgresIndexes(table),
@@ -862,6 +888,7 @@ export const generateSQL = (input: GenerateSQLInput): PrintResult => {
 			),
 			...tables.flatMap((table) => [
 				table.create,
+				...table.initialRows,
 				...table.columns.map((entry) => entry.sql),
 				...table.indexes.map((entry) => entry.sql),
 			]),

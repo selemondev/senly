@@ -127,7 +127,7 @@ export const retrieveInvoicePdf = (rateLimiter: RateLimiters) =>
 					summary: "Download an invoice PDF",
 					tags: ["Invoices"],
 					description:
-						"Returns a finalized invoice as an A4 PDF with the seller details from `invoices.seller`, the customer, the line items, tax, the customer balance applied, totals and the M-PESA receipt number of each payment.",
+						"Returns a finalized invoice as an A4 PDF with the seller details from `invoices.seller`, the customer, the line items, tax, the customer balance applied, totals and the receipt reference for each payment.",
 					responses: {
 						"200": pdfOpenApiResponse("The invoice as a PDF"),
 						"404": errorResponseOpenApi(404, "No invoice has this ID", [

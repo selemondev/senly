@@ -66,7 +66,7 @@ import {
 	paymentLinkTokenRequestSchema,
 	paymentLinkUpdateRequestSchema,
 	paymentLinkVisitRequestSchema,
-	PUBLISHED_CURRENCIES,
+	publishedCurrencySchema,
 	PUBLISHED_CURRENCY,
 } from "@/core/schemas";
 import type { RateLimiters } from "@/core/types/redis";
@@ -143,7 +143,7 @@ const paymentLinkSchemaOpenApi: BetterCallOpenAPISchema = {
 		id: publicIdOpenApi("plink"),
 		object: { type: "string", enum: ["payment_link"] },
 		mode: { type: "string", enum: ["PAYMENT", "SUBSCRIPTION"] },
-		currency: { type: "string", enum: [...PUBLISHED_CURRENCIES] },
+		currency: { type: "string", enum: publishedCurrencySchema.options },
 		active: { type: "boolean" },
 		token: {
 			type: "string",
@@ -349,7 +349,7 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 					);
 				}
 				await refuseUnsellablePrice(internalAdapter, item.price_id, price);
-				const targetCurrency = linkCurrency ?? price.currency;
+				const targetCurrency: Currency = linkCurrency ?? price.currency;
 				linkCurrency = targetCurrency;
 				const resolved = await findPriceAmountIn(
 					ctx.context.adapter,

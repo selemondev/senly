@@ -4,7 +4,7 @@ import { ApiError, type ErrorContext } from "@senly/errors";
 import {
 	AuditAction,
 	AuditActor,
-	Currency,
+	type Currency,
 	EventsEnum,
 	Model,
 	Price,
@@ -40,6 +40,7 @@ import type {
 	PriceUpdateRequest,
 } from "@/core/schemas";
 import {
+	publishedCurrencySchema,
 	priceCreateSchema,
 	priceListSchema,
 	priceRetrieveSchema,
@@ -51,7 +52,7 @@ import { getAuditIpAddress } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 
-const priceCurrencyEnum = Object.values(Currency);
+const priceCurrencyEnum = publishedCurrencySchema.options;
 const priceTypeEnum = Object.values(Price);
 const priceModelEnum = Object.values(Model);
 const usageAggregationEnum = Object.values(UsageAggregation);

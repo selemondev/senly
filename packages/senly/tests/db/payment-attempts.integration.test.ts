@@ -30,6 +30,7 @@ import type {
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { DbPaymentAttempt } from "@/core/types/db/schema/db";
 import type { SenlyOptions } from "@/core/types/init";
+import { databasePaymentRegistry } from "@/test-support/database-payment-registry";
 import type {
 	DatabaseRow,
 	MigratedDatabase,
@@ -143,7 +144,12 @@ type Stores = { adapter: DBAdapter; internalAdapter: InternalAdapter };
 const storesFor = (runtime: DatabaseRuntime): Stores => {
 	const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
 	const adapter = drizzleAdapter(runtime)(options);
-	return { adapter, internalAdapter: createInternalAdapter(adapter) };
+	return {
+		adapter,
+		internalAdapter: createInternalAdapter(adapter, {
+			paymentRegistry: databasePaymentRegistry(),
+		}),
+	};
 };
 
 const internalAdapterFor = (runtime: DatabaseRuntime): InternalAdapter =>

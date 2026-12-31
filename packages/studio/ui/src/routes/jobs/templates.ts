@@ -20,15 +20,11 @@ export type JobTemplate = {
 
 const PROVIDER = "provider";
 const NETWORK = "network";
-const PROVIDER_ACCOUNT = "default";
-const CURRENCY = "CUR";
 
 const CUSTOMER = "cus_01a13337-e721-7650-a69e-0d37f2a74de4";
 const INTENT = "pi_01a13103-957e-7893-923f-0824128b2f33";
 const ATTEMPT = "pa_01a13104-957e-7893-923f-0824128b2f33";
 const RECEIPT_ID = "rcpt_01a13105-957e-7893-923f-0824128b2f33";
-const INITIATION_ATTEMPT =
-	"id of the first push attempt of the payment's current confirm";
 const INVOICE = "in_01a13161-78c0-70ee-9531-985d5d9dc9f8";
 const SUBSCRIPTION = "sub_01a134af-ebf7-7160-8999-50d836f675cc";
 const REFUND = "ref_01a13418-ccba-73d8-91e2-0b8f6b0d549b";
@@ -39,7 +35,6 @@ const DELIVERY = "whd_01a135ac-3719-7f2a-953f-48f1a09f76b5";
 const TEST_CLOCK = "clock_01a1311f-6307-765a-95e6-0af593bd04cf";
 const BENEFIT = "ben_01a13106-4094-70bc-b898-d190f9ebdacc";
 const BENEFIT_GRANT = "bgr_01a13514-be39-74a0-a217-beaddbc496cb";
-const PROVIDER_REQUEST = "req_13102026101523456789";
 const EMAIL = "amina.wanjiru@example.com";
 const AUTH_SUBJECT = "Yq8nT2vLb3HcR6mWx0pK4sJd9fGa1eZu";
 
@@ -114,6 +109,15 @@ export const PAYMENT_TEMPLATES = [
 		label: "Void lapsed x402 payments",
 		name: "void-lapsed-x402-payments",
 		data: { type: "x402_lapsed_sweep" },
+	},
+	{
+		id: "reconcile_transfers",
+		label: "Reconcile transfers",
+		name: "reconcile-transfers",
+		data: {
+			type: "reconcile_transfers",
+			source: "reconciliation-source-id",
+		},
 	},
 	{
 		id: "receipt_verify",
@@ -230,103 +234,16 @@ export const PAYMENT_TEMPLATES = [
 		},
 	},
 	{
-		id: "payment_initiation",
-		label: "Start payment",
-		name: `payment:initiate:${PROVIDER}`,
-		data: {
-			type: "payment_initiation",
-			data: {
-				payment_intent_id: INTENT,
-				provider: PROVIDER,
-				provider_account_id: PROVIDER_ACCOUNT,
-				amount: 1500,
-				currency: CURRENCY,
-				description: "Pro plan, October",
-				initiation_attempt: INITIATION_ATTEMPT,
-			},
-		},
-	},
-	{
-		id: "status_check",
-		label: "Check payment status",
-		name: `payment:status_check:${PROVIDER}`,
-		data: {
-			type: "status_check",
-			data: {
-				payment_intent_id: INTENT,
-				provider: PROVIDER,
-				provider_account_id: PROVIDER_ACCOUNT,
-				provider_transaction_id: PROVIDER_REQUEST,
-				initiation_attempt: INITIATION_ATTEMPT,
-				attempt: 1,
-				max_attempts: 5,
-			},
-		},
-	},
-	{
-		id: "refund_initiation",
-		label: "Start refund",
-		name: `refund:initiate:${PROVIDER}`,
-		data: {
-			type: "refund_initiation",
-			data: {
-				refund_id: REFUND,
-				provider: PROVIDER,
-				provider_account_id: PROVIDER_ACCOUNT,
-			},
-		},
-	},
-	{
-		id: "status_poll",
-		label: "Poll stuck payments",
-		name: "poll-stuck-payments",
-		data: { type: "status_poll" },
-	},
-	{
-		id: "refund_reversal_status_check",
-		label: "Check refund reversal status",
-		name: "refund:reversal_status_check",
-		data: {
-			type: "refund_reversal_status_check",
-			data: { refund_id: REFUND },
-		},
-	},
-	{
 		id: "refund_status_sweep",
 		label: "Sweep stale refunds",
 		name: "sweep-stale-refunds",
 		data: { type: "refund_status_sweep" },
 	},
 	{
-		id: "payout_initiation",
-		label: "Start payout",
-		name: `payout:initiate:${PROVIDER}`,
-		data: {
-			type: "payout_initiation",
-			data: {
-				payout_id: PAYOUT,
-				provider: PROVIDER,
-				provider_account_id: PROVIDER_ACCOUNT,
-			},
-		},
-	},
-	{
-		id: "payout_status_check",
-		label: "Check payout status",
-		name: "payout:status_check",
-		data: { type: "payout_status_check", data: { payout_id: PAYOUT } },
-	},
-	{
 		id: "payout_status_sweep",
 		label: "Sweep stale payouts",
 		name: "sweep-stale-payouts",
 		data: { type: "payout_status_sweep" },
-	},
-	{
-		id: "pull_recovery_sweep",
-		label: "Sweep pulled transactions",
-		name: "sweep-pulled-transactions",
-		data: { type: "pull_recovery_sweep" },
 	},
 	{
 		id: "ledger_conservation_check",

@@ -4,7 +4,6 @@ import * as z from "zod";
 import { readNetworkDirectory } from "@/core/providers/load";
 import type { NetworkDirectory } from "@/core/providers/types";
 import type { InvoiceResponse, PaymentLineDisplay } from "@/core/schemas";
-import { PUBLISHED_PROVIDER } from "@/core/schemas/versions/2026-11-26/api/published-provider";
 import type {
 	InternalAdapter,
 	PaymentAttemptRecord,
@@ -31,8 +30,6 @@ export interface PaymentLineOptions {
 	networkDirectory?: NetworkDirectory;
 	networkMeta?: NetworkMetaLookup;
 }
-
-const DEFAULT_NETWORK_DIRECTORY = readNetworkDirectory();
 
 const receiptMetadataSchema = z
 	.looseObject({
@@ -85,19 +82,22 @@ const formatExplorerUrl = (
 };
 
 const resolveNetworkMeta = (
-	provider: string,
+	provider: string | null | undefined,
 	network: string | null,
 	options?: PaymentLineOptions,
 ): NetworkMeta => {
+	if (!provider) return { name: UNRESOLVED_NETWORK, explorerTxTemplate: null };
 	if (network && options?.networkMeta) {
 		const resolved = options.networkMeta(provider, network);
 		if (resolved) return resolved;
 	}
-	const directory = options?.networkDirectory ?? DEFAULT_NETWORK_DIRECTORY;
+	const directory = options?.networkDirectory ?? readNetworkDirectory();
 	const candidates =
 		network === null || network === ""
 			? directory.filter((entry) => entry.provider === provider)
-			: directory.filter((entry) => entry.id === network);
+			: directory.filter(
+					(entry) => entry.id === network && entry.provider === provider,
+				);
 	if (candidates.length === 1 && candidates[0]) {
 		return {
 			name: candidates[0].name,
@@ -117,7 +117,7 @@ export const paymentLineForReceipt = (
 	options?: PaymentLineOptions,
 ): PaymentLineDisplay => {
 	const meta = resolveNetworkMeta(
-		receipt.provider || PUBLISHED_PROVIDER,
+		receipt.provider,
 		receipt.network || null,
 		options,
 	);
@@ -144,7 +144,7 @@ export const paymentLineForAttempt = (
 ): PaymentLineDisplay | null => {
 	if (!SETTLED_ATTEMPT_STATUSES.has(attempt.status)) return null;
 	const meta = resolveNetworkMeta(
-		attempt.provider || PUBLISHED_PROVIDER,
+		attempt.provider,
 		attempt.network || null,
 		options,
 	);
@@ -181,8 +181,7 @@ export const paymentLines = async (
 		.filter((intent) => intent.status === PaymentIntentStatus.SUCCEEDED)
 		.sort((a, b) => (a.completed_at ?? 0) - (b.completed_at ?? 0));
 	if (settled.length === 0) return [];
-	const networkDirectory =
-		context.networkDirectory ?? DEFAULT_NETWORK_DIRECTORY;
+	const networkDirectory = context.networkDirectory ?? readNetworkDirectory();
 	const attempts = await context.internalAdapter.findLatestPaymentAttempts(
 		settled.map((intent) => intent.id),
 	);
@@ -193,11 +192,9 @@ export const paymentLines = async (
 					networkDirectory,
 				})
 			: null;
-		const fallbackMeta = resolveNetworkMeta(
-			attempt?.provider ?? PUBLISHED_PROVIDER,
-			null,
-			{ networkDirectory },
-		);
+		const fallbackMeta = resolveNetworkMeta(attempt?.provider, null, {
+			networkDirectory,
+		});
 		return {
 			text: line?.text ?? fallbackMeta.name,
 			amount: { amount: intent.amount, currency: intent.currency },

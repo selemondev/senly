@@ -17,15 +17,14 @@ import {
 
 import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import { enqueueDueSubscriptionDunning } from "@/core/queue/workers/subscriptions";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -33,6 +32,9 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+
+const { settleConfiguredPrompt, settlementRegistry } =
+	await createSettlementFixture();
 
 const skip = integrationUnavailableReason();
 const AMOUNT = 40_000;
@@ -46,7 +48,7 @@ describe.skipIf(skip !== null)(
 		let context: PaymentContext;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			kit = await createTestDatabase(undefined, () => settlementRegistry);
 			redis = await createTestRedis();
 			queues = createQueues({
 				connection: redis.connection,
@@ -70,7 +72,7 @@ describe.skipIf(skip !== null)(
 					warn: () => {},
 					error: () => {},
 				},
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry: settlementRegistry,
 			});
 		}, 120_000);
 
@@ -172,7 +174,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: "+254700000123",
 					customer_id: customerId,
-					provider: "DARAJA",
+					provider: "daraja",
 					invoice_id: invoiceId,
 					subscription_id: subscriptionId,
 				}));
@@ -186,23 +188,17 @@ describe.skipIf(skip !== null)(
 				[invoiceId, intentId],
 			);
 			const eventTag = `${intentId}_${resultCode}_${Date.now()}`;
-			await handlePaymentCallbackDurable(
-				{
-					provider: "DARAJA",
-					provider_account_id: "600000",
-					payment_intent_id: intentId,
-					provider_transaction_id: `ws_CO_${eventTag}`,
-					provider_event_id: `EVT_${eventTag}`,
-					provider_event_payload_hash: `hash_${eventTag}`,
-					result_code: resultCode,
-					result_description: resultCode === 0 ? "Success" : "Cancelled",
-					amount: AMOUNT,
-				},
-				context,
-				kit.internalAdapter,
-				kit.adapter,
-				DEFAULT_VERSION,
-			);
+			await settleConfiguredPrompt(context, {
+				provider: "daraja",
+				provider_account_id: "600000",
+				payment_intent_id: intentId,
+				provider_transaction_id: `ws_CO_${eventTag}`,
+				provider_event_id: `EVT_${eventTag}`,
+				provider_event_payload_hash: `hash_${eventTag}`,
+				result_code: resultCode,
+				result_description: resultCode === 0 ? "Success" : "Cancelled",
+				amount: AMOUNT,
+			});
 		};
 
 		const subscriptionStatus = async (subscriptionId: string) => {

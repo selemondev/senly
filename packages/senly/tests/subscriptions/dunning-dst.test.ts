@@ -1,4 +1,5 @@
-import { describe, expect, test } from "vitest";
+import { daraja } from "@senly/provider/daraja";
+import { beforeAll, afterAll, describe, expect, test } from "vitest";
 
 import {
 	DEFAULT_DUNNING_CONFIG,
@@ -9,6 +10,7 @@ import {
 	snapToWindow,
 } from "@/core/subscriptions/retry-policy";
 import { zonedParts } from "@/core/subscriptions/zoned-time";
+import { installCatalog } from "@/test-support/provider-scope";
 
 const ZONE = "America/New_York";
 const INVOICE_ID = "6f1c1e0a-6b0e-4f0a-9d44-0a8d6c7e1b11";
@@ -278,6 +280,16 @@ describe("a window that holds the changed hour in America/New_York", () => {
 });
 
 describe("mobile payment reminder delivery", () => {
+	let restoreCatalog: () => void;
+	beforeAll(() => {
+		restoreCatalog = installCatalog({
+			providers: { daraja: daraja() },
+			mode: "test",
+			transfers: [],
+		});
+	});
+	afterAll(() => restoreCatalog());
+
 	const policy = {
 		currency: "KES",
 		startedAt: new Date("2027-03-12T16:00:00Z"),

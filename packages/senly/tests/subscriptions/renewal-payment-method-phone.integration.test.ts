@@ -14,17 +14,16 @@ import {
 	describe,
 	expect,
 	it,
-	vi,
 } from "vitest";
 
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import * as simulatorFetch from "@/core/providers/daraja/simulator/fetch";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import {
-	createTestClockApp,
 	testClockUnavailable,
 	type TestClockApp,
 } from "@/test-support/test-clock-harness";
+
+import { createClockBillingApp } from "./clock-prompts";
 
 const skip = testClockUnavailable();
 const PRO = 150_000;
@@ -32,7 +31,6 @@ const START = new Date("2030-01-01T00:00:00Z");
 let RECORD_PHONE = "";
 let METHOD_PHONE = "";
 let CHANGED_PHONE = "";
-const STK_PUSH_PATH = "/mpesa/stkpush/v1/processrequest";
 
 type Subscription = { id: string; status: string };
 type Push = { phone: string; shillings: number };
@@ -59,34 +57,9 @@ describe.skipIf(skip !== null)(
 		let refusedPhone: string | null = null;
 
 		beforeAll(async () => {
-			app = await createTestClockApp();
-			const original = simulatorFetch.createSimulatorFetch;
-			vi.spyOn(simulatorFetch, "createSimulatorFetch").mockImplementation(
-				(deps) => {
-					const inner = original(deps);
-					const recording = async (path: string, init?: { body?: string }) => {
-						if (path === STK_PUSH_PATH) {
-							const payload = JSON.parse(init?.body ?? "{}");
-							pushes.push({
-								phone: String(payload.PhoneNumber),
-								shillings: Number(payload.Amount),
-							});
-							if (String(payload.PhoneNumber) === refusedPhone) {
-								return {
-									data: null,
-									error: {
-										status: 400,
-										statusText: "Bad Request",
-										errorCode: "400.008.01",
-										errorMessage: "Invalid credentials",
-									},
-								};
-							}
-						}
-						return inner(path, init);
-					};
-					return recording;
-				},
+			app = await createClockBillingApp(
+				({ phone, amount }) => pushes.push({ phone, shillings: amount }),
+				({ phone }) => phone === refusedPhone,
 			);
 		}, 120_000);
 
@@ -166,7 +139,7 @@ describe.skipIf(skip !== null)(
 				{
 					customer_id: customerId,
 					phone_number: phone,
-					provider: "DARAJA",
+					provider: "daraja",
 				},
 			);
 			expect(method.status, JSON.stringify(method.json)).toBeLessThan(300);

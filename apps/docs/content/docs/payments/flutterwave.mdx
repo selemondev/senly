@@ -1,0 +1,78 @@
+---
+title: Flutterwave
+description: "Accept cards, bank transfers, USSD, M-PESA and mobile money through Flutterwave and mark orders paid after verifying each transaction."
+---
+
+import { Step, Steps } from "fumadocs-ui/components/steps";
+
+[Flutterwave](https://developer.flutterwave.com/docs/collections-inflow/flutterwave-standard) is a payment gateway for businesses that accept cards and local payment methods across several countries. For example, if your Flutterwave account supports both methods, you can offer M-PESA to customers paying in Kenyan shillings and bank transfers to customers paying in Nigerian naira.
+
+Customers select a payment method in Senly and finish paying on the Flutterwave checkout page. Once Flutterwave delivers a payment update, Senly validates the transaction against the order before marking the order as paid.
+
+## Payment methods
+
+Choose the channels that match your prices and your Flutterwave account capabilities. For Kenyan orders, M-PESA uses its own `mpesa` channel, and the `mobile_money` channel covers Ghana, Uganda, Rwanda and Tanzania.
+
+| Channel                 | Currencies                                                           |
+| ----------------------- | -------------------------------------------------------------------- |
+| `card`                  | NGN, USD, EUR, GBP, KES, ZAR, MWK, EGP, XAF, XOF, GHS, UGX, RWF, TZS |
+| `bank_transfer`, `ussd` | NGN                                                                  |
+| `mpesa`                 | KES                                                                  |
+| `mobile_money`          | GHS, UGX, RWF, TZS                                                   |
+
+## Set up Flutterwave
+
+Before configuring Flutterwave, make sure you have the [provider package](/docs/payments#install-the-package) installed, a Flutterwave v3 test key ready and the account ID copied from a verified test transaction.
+
+<Steps>
+<Step>
+
+### Offer M-PESA for KES Prices
+
+Pass this `providers` array into [`createSenly()`](/docs/payments#register-providers) to offer both **Card** and **M-PESA** on the same KES 1,500 order, making sure your M-PESA price is set in whole shillings. If Daraja already handles M-PESA in your setup, register `flutterwave({ channel: "card" })` so Daraja remains the sole provider for M-PESA.
+
+<include meta='twoslash title="src/providers.ts"'>
+	../../../snippets/flutterwave-checkout.ts
+</include>
+
+</Step>
+<Step>
+
+### Set the Test Credentials
+
+Copy the `account_id` from a verified test transaction because it can differ from the merchant ID shown in the dashboard. If your account has no transactions yet, run a test payment directly in Flutterwave and read the verification response to copy that value before setting these variables.
+
+| Variable                   | Value                                                                         |
+| -------------------------- | ----------------------------------------------------------------------------- |
+| `FLUTTERWAVE_ACCOUNT_ID`   | The numeric `account_id` from a transaction Flutterwave verified in test mode |
+| `FLUTTERWAVE_SECRET_KEY`   | The v3 test secret key                                                        |
+| `FLUTTERWAVE_REDIRECT_URL` | The HTTPS page where customers return after checkout                          |
+
+</Step>
+<Step>
+
+### Connect the Webhook
+
+From [provider status](/docs/cli/providers#check-local-provider-status), copy the complete `flutterwave / webhook` URL with its `/scopes/` segment included and paste it into your Flutterwave test webhook settings.
+
+Configure a secret hash in Flutterwave and save that identical value as `FLUTTERWAVE_WEBHOOK_SECRET` on your server. Whenever Flutterwave sends a webhook notification, Senly compares the incoming `verif-hash` header against that stored secret.
+
+</Step>
+<Step>
+
+### Test a Payment
+
+Create a KES 1,500 [checkout session](/docs/checkout#creating-a-checkout-session) with a buyer email and select **M-PESA**. Senly forwards the order to Flutterwave with a `tx_ref` transaction reference that identifies the payment attempt, so record `tx_ref` to trace the payment later.
+
+After the test payment finishes, Flutterwave delivers `charge.completed`, which must include a transaction ID for Senly to look up the payment, and Senly rejects the webhook if that ID is missing. In a separate recovery lookup for a payment attempt with no transaction ID available, Senly locates the attempt with `tx_ref`.
+
+After verifying the payment, Senly updates the [checkout session](/docs/studio/payments#checkout-sessions-and-payment-links) status to `COMPLETE`. If the session remains `OPEN`, locate the transaction using `tx_ref` and compare its verified `account_id` against `FLUTTERWAVE_ACCOUNT_ID`. When those IDs already match, confirm that your webhook secret matches the secret hash saved in your Flutterwave test settings.
+
+</Step>
+</Steps>
+
+## Refunds
+
+The minimum [refund](/docs/payments/refunds#provider-setup) amount is KES 10 for the M-PESA payment in this example and NGN 100 for naira payments, and Flutterwave accepts card refunds only in live mode.
+
+If Flutterwave reports `completed`, inspect the refund in Senly, which transitions to `SUCCEEDED` once Flutterwave confirms that the funds returned to the original payment method.

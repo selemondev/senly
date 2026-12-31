@@ -16,6 +16,8 @@ import { installCommand } from "./init/plan";
 const STUDIO_PACKAGE = "@senly/studio";
 
 export interface StudioOptions {
+	production?: boolean;
+	local?: boolean;
 	readOnly: boolean;
 	port: number | undefined;
 	open: boolean;
@@ -37,6 +39,8 @@ export const studioArguments = (
 	options: StudioOptions,
 ): string[] => [
 	billingPath,
+	...(options.local ? ["--local"] : []),
+	...(options.production ? ["--production"] : []),
 	...(options.readOnly ? ["--read-only"] : []),
 	...(options.port === undefined ? [] : ["--port", String(options.port)]),
 	...(options.open ? [] : ["--no-open"]),
@@ -114,7 +118,11 @@ export const startStudio = async (
 	deps: StudioDeps = { locate: locateStudio, spawner: spawnStudio },
 ): Promise<{ path: string; exitCode: number }> => {
 	const { cwd, config, options } = input;
-	const loaded = await discoverConfig({ cwd, config });
+	const loaded = await discoverConfig({
+		cwd,
+		config,
+		production: options.production,
+	});
 	const bin = await deps.locate(cwd);
 	if (bin === null) {
 		const { packageManager } = await detectProject(cwd);
@@ -156,6 +164,15 @@ export default defineCommand({
 	summary: "Open Studio on the billing file",
 	group: "Set up",
 	options: {
+		local: {
+			type: "boolean",
+			summary:
+				"Use loopback pairing even when Studio has a Cloudflare hostname",
+		},
+		production: {
+			type: "boolean",
+			summary: "Connect production Studio to its private Cloudflare Worker",
+		},
 		"read-only": {
 			type: "boolean",
 			summary: "Refuse every write in Studio",
@@ -174,12 +191,14 @@ export default defineCommand({
 	},
 	examples: [
 		"npx @senly/cli studio",
+		"npx @senly/cli studio --local",
+		"npx @senly/cli studio --production",
 		"npx @senly/cli studio --read-only",
 		"npx @senly/cli studio --port 4985 --no-open",
 		"npx @senly/cli studio --config src/billing.ts",
 	],
 	notes: [
-		"Studio runs only when NODE_ENV is development or dev. Any other value, or none, stops it at start.",
+		"Local pairing requires NODE_ENV=development or dev. Production requires NODE_ENV=production and --production.",
 		"Studio runs until it is stopped with Ctrl-C. Its output goes to stderr.",
 	],
 	context: ["billing-file"],
@@ -192,6 +211,17 @@ export default defineCommand({
 	}),
 	run: async ({ options, cwd, startedAt, output, mode }) => {
 		const port = parsePort(options.port);
+		if (options.production && options.local)
+			throw new CliError({
+				reason: "invalid_arguments",
+				message: "Choose --local or --production.",
+			});
+		if (options.production && port !== undefined)
+			throw new CliError({
+				reason: "invalid_arguments",
+				message:
+					"Production Studio chooses its own private port. Remove --port.",
+			});
 		const live = mode.interactive && mode.stdout.tty;
 		if (live) output.intro("Senly Studio");
 		const { path, exitCode } = await startStudio(
@@ -200,6 +230,8 @@ export default defineCommand({
 				config: options.config,
 				options: {
 					readOnly: options["read-only"],
+					production: options.production,
+					local: options.local,
 					port,
 					open: options.open,
 				},

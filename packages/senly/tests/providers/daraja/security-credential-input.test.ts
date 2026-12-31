@@ -2,13 +2,12 @@ import { Buffer } from "node:buffer";
 import {
 	constants,
 	generateKeyPairSync,
-	privateDecrypt,
 	type KeyObject,
+	privateDecrypt,
 } from "node:crypto";
 
+import { generateSecurityCredential } from "@senly/provider/daraja/credentials";
 import { describe, expect, it } from "vitest";
-
-import { generateSecurityCredential } from "@/core/providers/daraja/security-credential";
 
 const keyPair = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const certificate = keyPair.publicKey

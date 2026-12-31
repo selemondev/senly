@@ -21,7 +21,6 @@ import {
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
-import { settleC2BConfirmationBody } from "@/core/api/routes/providers/daraja-c2b";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
@@ -72,14 +71,6 @@ import {
 	servePaymentIntent,
 } from "@/core/payments/attempts/served-intent";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
-import {
-	receiptLinks,
-	recordCallbackCandidate,
-} from "@/core/payments/inbound/callback-log";
-import {
-	jsonInboundResponse,
-	receiveInbound,
-} from "@/core/payments/inbound/pipeline";
 import { refuseAmountOffStep } from "@/core/payments/money-scale";
 import { validateOperatorActor } from "@/core/payments/operator-actor";
 import {
@@ -89,36 +80,14 @@ import {
 	requestOperatorApproval,
 	reversalAssetAmount,
 } from "@/core/payments/operator-controls";
-import {
-	emitPaymentProgress,
-	PaymentProgress,
-} from "@/core/payments/progress-events";
+import { consumePhonePromptAllowance } from "@/core/payments/phone-prompt-limit";
 import { PaymentPromptEnqueueError } from "@/core/payments/prompt-enqueue-error";
 import {
 	paymentErrorForOwner,
 	withServedPaymentError,
 } from "@/core/payments/provider-errors";
-import { PULLED_RECOVERY_OUTCOMES } from "@/core/payments/pull-sweeper";
 import { refundModeOf } from "@/core/payments/recorded-refund";
-import { foldSettleChecks } from "@/core/payments/settle-check";
-import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
-import { DARAJA_CATALOG_NETWORK } from "@/core/providers/catalog";
-import { callbackReceivedAt } from "@/core/providers/daraja/callback-replay";
-import {
-	checkStkCallbackToken,
-	extractStkCheckoutRequestId,
-	getCallbackTokenSecret,
-	isStkCallbackBody,
-	verifyCallbackToken,
-} from "@/core/providers/daraja/callback-token";
-import {
-	callbackKindForEnvelope,
-	darajaCallbackEnvelope,
-	darajaCallbackOutcome,
-	findStkPromptOwner,
-	mayOwnUnrecordedStkPrompt,
-	processDarajaCallback,
-} from "@/core/providers/daraja/process";
+import { promptProvider } from "@/core/providers/catalog";
 import { scheduleAttemptExpireJob } from "@/core/queue/queues/jobs";
 import type {
 	ExternalReversalCreateRequest,
@@ -140,19 +109,16 @@ import {
 	paymentIntentRetrieveQuerySchema,
 	paymentIntentRetrieveRequestSchema,
 	paymentIntentUpdateRequestSchema,
-	PUBLISHED_CURRENCIES,
+	publishedCurrencySchema,
+	paymentAttemptResponseSchema,
 	PUBLISHED_CURRENCY,
-	PUBLISHED_PROVIDER,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import type { Metadata } from "@/core/utils/metadata";
-import {
-	getCallbackSourceIp,
-	getAuditIpAddress,
-} from "@/core/utils/request-ip";
+import { getAuditIpAddress } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 import { operatorApprovalOpenApiSchema } from "../operator-approvals";
@@ -178,7 +144,7 @@ const paymentAttemptNextActionOpenApiSchema = {
 				network: { type: "string" as const },
 				account: {
 					type: "string" as const,
-					description: "Account the payer pays into, such as a paybill number.",
+					description: "Account that receives the payment.",
 				},
 				reference: {
 					type: "string" as const,
@@ -238,7 +204,7 @@ const paymentAttemptResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		network: { type: "string" },
 		flow: {
 			type: "string",
-			enum: ["PUSH_PROMPT", "PAYER_TRANSFER", "UNSOLICITED"],
+			enum: paymentAttemptResponseSchema.shape.flow.options,
 		},
 		status: {
 			type: "string",
@@ -314,7 +280,7 @@ const paymentIntentResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		object: { type: "string", enum: ["payment_intent"] },
 		amount: { type: "integer" },
 		amount_received: { type: "integer" },
-		currency: { type: "string", enum: [...PUBLISHED_CURRENCIES] },
+		currency: { type: "string", enum: publishedCurrencySchema.options },
 		customer_id: publicIdOpenApi("cus"),
 		status: {
 			type: "string",
@@ -606,7 +572,7 @@ const revertUnsentConfirmation = (
 			const paymentError = paymentErrorForOwner(
 				ctx.context.paymentRegistry,
 				{
-					provider: storedPayer?.provider ?? PUBLISHED_PROVIDER,
+					provider: storedPayer?.provider ?? "",
 					network: live.latest_attempt?.network,
 				},
 				"payment_initiation_failed",
@@ -716,16 +682,14 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 					summary: "Create a payment intent",
 					tags: ["Payment Intents"],
 					description:
-						"Create a payment intent to initiate a mobile money payment. " +
+						"Create a payment intent for a customer. " +
 						"The payment intent starts in REQUIRES_CONFIRMATION status and must be " +
-						"confirmed via POST /payment_intents/:id/confirm to trigger the STK push.",
+						"confirmed via POST /payment_intents/:id/confirm to start a payment attempt.",
 					parameters: [idempotencyKeyParameter(true)],
 					requestBodyExample: {
 						amount: 250000,
 						currency: PUBLISHED_CURRENCY,
-						phone_number: "+254712345678",
 						customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
-						provider: "DARAJA",
 						description: "Growth plan for August",
 						metadata: {
 							order_id: "ord_8842",
@@ -744,7 +708,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 						},
 						"400": errorResponseOpenApi(
 							400,
-							"Invalid request body, the amount or customer does not match the linked invoice, or the amount is not in whole shillings or is above the M-PESA limit",
+							"Invalid request body, the amount or customer does not match the linked invoice, or the amount falls outside the provider's limits or payment increments",
 							[
 								"IDEMPOTENCY_KEY_REQUIRED",
 								"IDEMPOTENCY_KEY_TOO_LONG",
@@ -1214,7 +1178,7 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 						},
 						"400": errorResponseOpenApi(
 							400,
-							"Invalid request body, the payment intent already succeeded or was canceled, the amount or customer does not match the linked invoice, or the amount is not in whole shillings or is above the M-PESA limit",
+							"Invalid request body, the payment intent already succeeded or was canceled, the amount or customer does not match the linked invoice, or the amount falls outside the provider's limits or payment increments",
 							[
 								"INVOICE_CUSTOMER_MISMATCH",
 								"PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE",
@@ -1596,9 +1560,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 					parameters: [idempotencyKeyParameter(true)],
 					requestBodyExample: {
 						payment_method: {
-							type: "mobile_money",
-							network: "mpesa",
-							phone: "+254712345678",
+							id: "pm_01923f3a-7c2e-7000-8000-000000000010",
 						},
 					},
 					responses: {
@@ -1767,7 +1729,13 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 				const route = await resolveConfirm(ctx.context, {
 					intent: existing,
 					paymentMethod: payment_method ?? {
-						provider: storedPayer?.provider ?? PUBLISHED_PROVIDER,
+						provider:
+							storedPayer?.provider ??
+							promptProvider(
+								existing.currency,
+								ctx.context.paymentRegistry.catalog,
+								existing.test_clock_id,
+							),
 						phone: phone_number ?? storedPayer?.phone_number ?? null,
 					},
 					audience: "operator",
@@ -1792,7 +1760,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 				acquiredIdempotencyLockToken = idempotency.lockToken;
 
 				if (route.flow === "PUSH_PROMPT" && route.payer) {
-					await consumeStkPromptAllowance(ctx.context, {
+					await consumePhonePromptAllowance(ctx.context, {
 						paymentLinkId: existing.invoice_id ?? existing.id,
 						phoneNumber: route.payer,
 						testClockId: existing.test_clock_id,
@@ -1921,7 +1889,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						lockToken,
 					});
 					acquiredIdempotencyLockToken = lockToken;
-					if (route.flow === "PUSH_PROMPT" && route.adapter.collect?.send) {
+					if (route.flow === "PUSH_PROMPT") {
 						await enqueueAttemptSend(
 							ctx.context,
 							requirePaymentQueues(ctx),
@@ -2257,12 +2225,12 @@ const externalReversalExample = {
 	currency: PUBLISHED_CURRENCY,
 	reason: "EXTERNAL_REVERSAL",
 	status: "SUCCEEDED",
-	provider: "DARAJA",
+	provider: "mobile",
 	provider_reference: "TJK4H7X2PQ",
 	provider_metadata: null,
 	idempotency_key: null,
 	last_error: null,
-	description: "M-PESA reversal made outside Senly",
+	description: "Reversal made outside Senly",
 	test_clock_id: null,
 	metadata: {},
 	succeeded_at: 1756293600,
@@ -2290,15 +2258,15 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 					summary: "Record an external reversal",
 					tags: ["Payment Intents"],
 					description:
-						"Record a reversal that Safaricom made outside Senly on a succeeded " +
-						"payment intent. Senly makes no M-PESA call. The reversal is a refund " +
+						"Record a reversal the provider made outside Senly on a succeeded " +
+						"payment intent. Senly does not contact the provider. The reversal is a refund " +
 						"with reason EXTERNAL_REVERSAL, created in SUCCEEDED status, and " +
 						"counts against the payment's refundable amount. A full reversal " +
 						"marks the payment transaction REVERSED and emits " +
-						"transaction.reversed. A reversal of a credited paybill receipt's " +
+						"transaction.reversed. A reversal of a credited receipt's " +
 						"payment intent takes the amount from the customer balance, down " +
 						"to 0. The paid invoice stays PAID. The provider_reference " +
-						"identifies the reversal: sending it again for the same payment " +
+						"identifies the reversal within its provider. Sending it again for the same payment " +
 						"intent and amount returns the recorded refund with status 200 and " +
 						"changes nothing. On a chain network with recorded refunds, the " +
 						"request is accepted only when the 24-hour recheck found the " +
@@ -2413,20 +2381,40 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 				}
 
 				const reversalAmount = amount ?? intent.amount;
-				const intentProvider =
-					(await ctx.context.internalAdapter.findPaymentIntentPayer(intent.id))
-						?.provider ?? "DARAJA";
-				const chainPaid =
-					intentProvider !== "DARAJA" ||
-					(
-						await ctx.context.internalAdapter.listPaymentAttemptsForIntent(
-							intent.id,
-						)
-					).some(
-						(attempt) =>
-							attempt.status === "SUCCEEDED" && attempt.network !== "mpesa",
+				const attempts =
+					await ctx.context.internalAdapter.listPaymentAttemptsForIntent(
+						intent.id,
 					);
-				if (chainPaid) {
+				const paidAttempt =
+					attempts.find((a) => a.status === "SUCCEEDED") ??
+					attempts.find((a) => a.status === "SUCCEEDED_LATE");
+				const intentProvider =
+					paidAttempt?.provider ??
+					(await ctx.context.internalAdapter.findPaymentIntentPayer(intent.id))
+						?.provider;
+				if (!intentProvider)
+					throw new ApiError(
+						"The payment has no recorded provider.",
+						"PAYMENT_CAPABILITY_UNSUPPORTED",
+						409,
+					);
+				const transfer =
+					paidAttempt?.flow === "PAYER_TRANSFER" ||
+					paidAttempt?.flow === "UNSOLICITED";
+				const owner = transfer
+					? ctx.context.paymentRegistry
+							.router()
+							.byNetwork(paidAttempt.network, {
+								testClock: intent.test_clock_id != null,
+							})
+					: null;
+				if (transfer && owner?.adapter.id !== intentProvider)
+					throw new ApiError(
+						"The original payment network is unavailable for this provider.",
+						"PAYMENT_CAPABILITY_UNSUPPORTED",
+						409,
+					);
+				if (owner?.network.flow === "PAYER_TRANSFER") {
 					if (
 						refundModeOf(
 							ctx.context.paymentRegistry,
@@ -2496,9 +2484,10 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 						);
 					}
 					const reversed =
-						await ctx.context.internalAdapter.findRefundByProviderReference(
-							receipt.id,
-						);
+						await ctx.context.internalAdapter.findRefundByProviderReference({
+							provider: receipt.provider,
+							reference: receipt.id,
+						});
 					if (reversed) {
 						throw new ApiError(
 							`Receipt ${receipt.id} is already reversed by refund ${reversed.id}`,
@@ -2642,13 +2631,7 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 						try {
 							return await record();
 						} catch (error) {
-							if (
-								violatesConstraint(error, "refunds_provider_reference_idx") ||
-								violatesConstraint(
-									error,
-									"refunds_external_reversal_reference_idx",
-								)
-							) {
+							if (violatesConstraint(error, "refunds_provider_reference_key")) {
 								return await record();
 							}
 							throw error;
@@ -2713,332 +2696,6 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 					},
 				});
 				throw thrown;
-			}
-		},
-	);
-
-export const receiveDarajaCallback = () =>
-	createPaymentEndpoint(
-		"/payment_intents/callback",
-		{
-			method: "POST",
-			operationId: "receiveDarajaCallback",
-			use: [requestIdMiddleware],
-			disableBody: true,
-			metadata: {
-				public: true,
-				hideFromReference: true,
-				inbound: true,
-				openapi: openapi({
-					summary: "Receive a Daraja callback",
-					tags: ["Payment Intents"],
-					description: "Receive asynchronous Daraja callback payloads.",
-					responses: {
-						"200": {
-							description: "Callback accepted successfully",
-							headers: { ...commonHeaders },
-						},
-						"400": errorResponseOpenApi(
-							400,
-							"Invalid callback payload",
-							[
-								"VALIDATION_ERROR",
-								"INVALID_JSON",
-								"C2B_CONFIRMATION_INVOICE_MISSING",
-								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
-							],
-							{ includeParam: true },
-						),
-						"403": errorResponseOpenApi(
-							403,
-							"Callback source IP or token not allowed",
-							[
-								"CALLBACK_SOURCE_IP_FORBIDDEN",
-								"CALLBACK_SOURCE_IP_MISSING",
-								"DARAJA_CALLBACK_TOKEN_INVALID",
-							],
-						),
-						"404": errorResponseOpenApi(404, "Customer or invoice not found", [
-							"CUSTOMER_NOT_FOUND",
-							"INVOICE_NOT_FOUND",
-						]),
-						"409": errorResponseOpenApi(
-							409,
-							"The payment intent cannot be completed from its current state",
-							["INVALID_PROVIDER_STATE_TRANSITION"],
-						),
-						"429": errorResponseOpenApi(
-							429,
-							"Too many rejected callbacks from this source",
-							["CALLBACK_RATE_LIMITED"],
-						),
-						"500": transactionalInternalErrorResponse,
-					},
-				}),
-			},
-		},
-		async (ctx) => {
-			const startedAt = realClock.now().getTime();
-			const clientIp = getCallbackSourceIp(ctx.request, ctx.context.options);
-			try {
-				return await receiveInbound(
-					ctx.context,
-					ctx.request,
-					"/payment_intents/callback",
-					async ({ request, log }) => {
-						const body: unknown = JSON.parse(
-							new TextDecoder().decode(request.body),
-						);
-						await recordCallbackCandidate(ctx.context, log.id, {
-							kind: callbackKindForEnvelope(darajaCallbackEnvelope(body)),
-						});
-						const callbackTokenSecret = getCallbackTokenSecret();
-						const receivedAt = callbackReceivedAt(ctx.request);
-						let attestedIntentId: string | undefined;
-						if (callbackTokenSecret && isStkCallbackBody(body)) {
-							const callbackToken = request.query.t ?? null;
-							const checkoutRequestId = extractStkCheckoutRequestId(body);
-							const boundIntent = checkoutRequestId
-								? ((
-										await findStkPromptOwner(
-											ctx.context.internalAdapter,
-											checkoutRequestId,
-										)
-									)?.intent ?? null)
-								: null;
-							const tokenIntentId = verifyCallbackToken(
-								callbackToken,
-								callbackTokenSecret,
-								receivedAt,
-							);
-							const attestedIntent =
-								!boundIntent && tokenIntentId && checkoutRequestId
-									? await ctx.context.internalAdapter.findPaymentIntentById(
-											stripPrefix(tokenIntentId),
-										)
-									: null;
-							const expectedIntent =
-								boundIntent ??
-								(attestedIntent &&
-								(await mayOwnUnrecordedStkPrompt(
-									ctx.context.internalAdapter,
-									attestedIntent,
-								))
-									? attestedIntent
-									: null);
-							if (
-								checkStkCallbackToken(
-									body,
-									callbackToken,
-									callbackTokenSecret,
-									expectedIntent?.id ?? null,
-									receivedAt,
-								)
-							) {
-								throw new ApiError(
-									"Invalid or missing callback token",
-									"DARAJA_CALLBACK_TOKEN_INVALID",
-									403,
-								);
-							}
-							attestedIntentId = boundIntent ? undefined : expectedIntent?.id;
-						}
-
-						emitEvent(ctx.context, {
-							type: `${"DARAJA".toLowerCase()}.callback.received`,
-							data: buildEventData({
-								domain: "DARAJA".toLowerCase(),
-								action: "callback.received",
-								resource: {
-									provider: "DARAJA",
-								},
-								request: {
-									requestId: ctx.context.requestId ?? null,
-									method: ctx.request?.method ?? null,
-									route: "/payment_intents/callback",
-									statusCode: 200,
-									durationMs: getDurationMs(startedAt),
-									userAgent: ctx.request?.headers.get("user-agent") ?? null,
-								},
-								related: {
-									clientIp,
-								},
-							}),
-						});
-
-						const result = await processDarajaCallback(ctx.context, body, {
-							attestedIntentId,
-							providerCallbackId: log.id ?? undefined,
-						});
-						let callbackOutcome = darajaCallbackOutcome(result);
-						if (
-							result.kind === "b2c_result" &&
-							result.matched &&
-							!result.interim
-						) {
-							emitEvent(ctx.context, {
-								type: "daraja.b2c.result",
-								data: buildEventData({
-									domain: "DARAJA".toLowerCase(),
-									action: "b2c.result",
-									outcome: result.result.success ? "succeeded" : "failed",
-									resource: { provider: "DARAJA" },
-									request: {
-										requestId: ctx.context.requestId ?? null,
-										method: ctx.request?.method ?? null,
-										route: "/payment_intents/callback",
-										statusCode: 200,
-										durationMs: getDurationMs(startedAt),
-										userAgent: ctx.request?.headers.get("user-agent") ?? null,
-									},
-									related: { clientIp },
-									details: {
-										originator_conversation_id:
-											result.result.originator_conversation_id,
-										conversation_id: result.result.conversation_id,
-										result_code: result.result.result_code,
-										result_desc: result.result.result_desc,
-										transaction_receipt:
-											result.result.transaction_receipt ?? null,
-										amount: result.result.amount ?? null,
-										utility_account_funds:
-											result.result.utility_account_funds ?? null,
-										working_account_funds:
-											result.result.working_account_funds ?? null,
-										charges_paid_account_funds:
-											result.result.charges_paid_account_funds ?? null,
-										completed_at: result.result.completed_at ?? null,
-									},
-								}),
-							});
-						}
-						if (
-							result.kind === "account_balance_result" &&
-							result.matched &&
-							!result.interim
-						) {
-							emitEvent(ctx.context, {
-								type: "daraja.account_balance.result",
-								data: buildEventData({
-									domain: "DARAJA".toLowerCase(),
-									action: "account_balance.result",
-									outcome: result.result.success ? "succeeded" : "failed",
-									resource: { provider: "DARAJA" },
-									request: {
-										requestId: ctx.context.requestId ?? null,
-										method: ctx.request?.method ?? null,
-										route: "/payment_intents/callback",
-										statusCode: 200,
-										durationMs: getDurationMs(startedAt),
-										userAgent: ctx.request?.headers.get("user-agent") ?? null,
-									},
-									related: { clientIp },
-									details: {
-										app: result.app,
-										originator_conversation_id:
-											result.result.originator_conversation_id,
-										conversation_id: result.result.conversation_id,
-										result_code: result.result.result_code,
-										result_desc: result.result.result_desc,
-										accounts: result.result.accounts,
-										completed_at: result.result.completed_at ?? null,
-									},
-								}),
-							});
-						}
-						if (
-							result.kind === "stk" &&
-							result.matched &&
-							result.payment_intent_id
-						) {
-							emitPaymentProgress(
-								ctx.context,
-								PaymentProgress.CALLBACK_RECEIVED,
-								{ id: result.payment_intent_id },
-								result.sent_at
-									? {
-											latency_ms: Math.max(
-												0,
-												startedAt - result.sent_at.getTime(),
-											),
-										}
-									: {},
-							);
-						}
-						if (result.kind === "transaction_status" && result.c2b_settlement) {
-							const settlement = await settleC2BConfirmationBody(
-								ctx,
-								result.c2b_settlement,
-								foldSettleChecks([
-									{ source: "transaction_status", outcome: "confirmed" },
-								]),
-								result.c2b_payer_msisdn,
-							);
-							callbackOutcome = {
-								...callbackOutcome,
-								outcome: PULLED_RECOVERY_OUTCOMES[settlement],
-								receipt_number: result.c2b_settlement.TransID,
-								...(await receiptLinks(
-									ctx.context,
-									"DARAJA",
-									DARAJA_CATALOG_NETWORK.id,
-									result.c2b_settlement.TransID,
-								)),
-							};
-						}
-
-						emitEvent(ctx.context, {
-							type: `${"DARAJA".toLowerCase()}.callback.processed`,
-							data: buildEventData({
-								domain: "DARAJA".toLowerCase(),
-								action: "callback.processed",
-								resource: {
-									provider: "DARAJA",
-								},
-								request: {
-									requestId: ctx.context.requestId ?? null,
-									method: ctx.request?.method ?? null,
-									route: "/payment_intents/callback",
-									statusCode: 200,
-									durationMs: getDurationMs(startedAt),
-									userAgent: ctx.request?.headers.get("user-agent") ?? null,
-								},
-								related: {
-									clientIp,
-								},
-								details: { ...callbackOutcome, kind: result.kind },
-							}),
-						});
-
-						return {
-							outcome: callbackOutcome,
-							response:
-								result.kind === "c2b"
-									? jsonInboundResponse(result.validation_response)
-									: undefined,
-						};
-					},
-				);
-			} catch (error) {
-				emitEvent(ctx.context, {
-					type: `${"DARAJA".toLowerCase()}.callback.failed`,
-					data: buildEventData({
-						domain: "DARAJA".toLowerCase(),
-						action: "callback.failed",
-						outcome: "failed",
-						request: {
-							requestId: ctx.context.requestId ?? null,
-							method: ctx.request?.method ?? null,
-							route: "/payment_intents/callback",
-							statusCode:
-								error instanceof ApiError ? Number(error.statusCode) : 500,
-							durationMs: getDurationMs(startedAt),
-							userAgent: ctx.request?.headers.get("user-agent") ?? null,
-						},
-						error: getErrorMeta(error),
-					}),
-				});
-				throw error;
 			}
 		},
 	);

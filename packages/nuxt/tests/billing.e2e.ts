@@ -12,7 +12,7 @@ test("the built Nuxt app exposes billing through server routes and hosted pages"
 	const get = (path: string) => fetch(new URL(path, app.baseUrl));
 	expect(await (await get("/api/status")).json()).toEqual({
 		appName: "Acme",
-		version: "2026-11-26",
+		version: "2026-12-27",
 	});
 	expect((await get("/api/billing/ready")).status).toBe(200);
 	expect((await get("/api/billing/customers")).status).toBe(404);
@@ -136,7 +136,7 @@ test("a customer changes the default number, cancels, resumes and pays in the ho
 	await expect(button(/^Pay now, invoice /)).toBeHidden();
 });
 
-test("the portal saves a number once when M-PESA drops the callback", async ({
+test("the portal saves a number once after a dropped M-PESA callback is redelivered", async ({
 	app,
 	browser,
 	screen,
@@ -147,13 +147,43 @@ test("the portal saves a number once when M-PESA drops the callback", async ({
 	await app.open(path);
 	const methods = screen.getByRole("button", "Payment methods");
 	await methods.tap();
-	await screen.getByRole("button", "Add M-Pesa number").tap();
+	await screen.getByRole("button", "Add phone number").tap();
 	await screen.getByRole("textbox", "Phone number").fill("0708000011");
 	await screen.getByRole("button", "Send prompt").tap();
 	await expect(screen.getByRole("status")).toContainText(
 		"Approve the KES 1.00",
 	);
 	const saved = screen.getByRole("region", "M-Pesa");
+	const dropped = async () =>
+		(await callbacksFor(sandbox)).filter(
+			(c) => c.state === "dropped" && !previous.has(c.id),
+		);
+	await expect.poll(dropped, { timeout: 15_000 }).toHaveLength(1);
+	const [callback] = await dropped();
+	if (
+		!callback ||
+		!app.baseUrl ||
+		new URL(callback.url).origin !== new URL(app.baseUrl).origin
+	)
+		throw new Error("Expected a local M-PESA callback.");
+	const prompt: PromptView = await (
+		await fetch(`${sandbox}/sandbox/prompts/${callback.checkoutRequestId}`)
+	).json();
+	expect(prompt).toMatchObject({
+		scenario: "lost_callback",
+		status: "completed",
+		amount: { currency: "KES", minorUnits: 100 },
+	});
+	await expect(saved).toContainText(/0012\s*Default/);
+	for (let delivery = 0; delivery < 2; delivery++) {
+		const response = await fetch(callback.url, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(callback.body),
+			redirect: "error",
+		});
+		expect(response.status).toBe(200);
+	}
 	await expect(saved).toContainText(/0011\s*Default/, { timeout: 55_000 });
 	await browser.reload();
 	await methods.tap();
@@ -161,18 +191,6 @@ test("the portal saves a number once when M-PESA drops the callback", async ({
 	await expect(
 		screen.getByRole("listitem").filter({ hasText: "0011" }),
 	).toHaveCount(1);
-	const dropped = (await callbacksFor(sandbox)).filter(
-		(c) => c.state === "dropped" && !previous.has(c.id),
-	);
-	expect(dropped).toHaveLength(1);
-	const prompt: PromptView = await (
-		await fetch(`${sandbox}/sandbox/prompts/${dropped[0]?.checkoutRequestId}`)
-	).json();
-	expect(prompt).toMatchObject({
-		scenario: "lost_callback",
-		status: "completed",
-		amount: { currency: "KES", minorUnits: 100 },
-	});
 });
 
 test("a local USDC transfer completes the buyer's checkout", async ({

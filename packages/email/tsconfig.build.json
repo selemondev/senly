@@ -7,7 +7,8 @@
     "src/nodemailer-adapter/index.ts",
     "src/postmark-adapter/index.ts",
     "src/resend-adapter/index.ts",
-    "src/sendgrid-adapter/index.ts"
+    "src/sendgrid-adapter/index.ts",
+    "src/sendy-adapter/index.ts"
   ],
   "exclude": ["tests"],
   "compilerOptions": {

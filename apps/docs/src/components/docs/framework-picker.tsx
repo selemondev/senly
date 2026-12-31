@@ -166,11 +166,11 @@ const FRAMEWORKS: FrameworkSpec[] = [
 	},
 ];
 
-function highlightExample(code: string) {
+function highlightExample(code: string, archived: boolean) {
 	return highlight(code, {
 		lang: "ts",
 		theme: SENLY_CODE_THEME,
-		meta: { __raw: "twoslash" },
+		meta: { __raw: archived ? "notwoslash" : "twoslash" },
 		// SAFETY: Fumadocs renders Twoslash's custom tags even though its component map only lists intrinsic elements.
 		components: Twoslash as NonNullable<
 			Parameters<typeof highlight>[1]["components"]
@@ -187,17 +187,25 @@ function highlightExample(code: string) {
 	});
 }
 
-export async function FrameworkPicker() {
+export async function FrameworkPicker({ archive }: { archive?: string }) {
 	await getHighlighter("js", { langs: POPUP_LANGUAGES });
 	const items: FrameworkPickerItem[] = await Promise.all(
 		FRAMEWORKS.map(async (framework) => ({
 			...framework,
 			files:
-				framework.id === "nextjs"
+				archive || framework.id === "nextjs"
 					? await Promise.all(
 							FRAMEWORK_FILES[framework.id].map(async ({ name, code }) => ({
 								name,
-								node: await highlightExample(code),
+								node: await highlightExample(
+									archive
+										? code.replace(
+												/version: "\d{4}-\d{2}-\d{2}"/g,
+												`version: "${archive}"`,
+											)
+										: code,
+									Boolean(archive),
+								),
 							})),
 						)
 					: FRAMEWORK_FILES[framework.id].map(({ name }) => ({ name })),

@@ -1,11 +1,8 @@
 import { ApiError, SenlyError } from "@senly/errors";
 import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
-import {
-	type Currency,
-	currencyExponent,
-	DEFAULT_CURRENCY,
-} from "@senly/shared";
+import { type Currency, currencyExponent } from "@senly/shared";
 
+import { ConfiguredPrompt } from "./configured-prompt";
 import {
 	type AttemptFlow,
 	type InboundRoute,
@@ -15,6 +12,11 @@ import {
 	type ProviderNetwork,
 	type ProviderPayer,
 } from "./contract";
+import {
+	assetMinorMinimum,
+	assetMinorStep,
+	defaultAmountStep,
+} from "./money-scale";
 
 export type PaymentSelection = {
 	type: ProviderNetwork["methodType"];
@@ -79,10 +81,11 @@ export interface PaymentMethodRouter {
 		selection: PaymentSelection,
 		intent: { currency: string; testClock: boolean },
 	): PaymentRoute;
-	amountRules(currency: string): AmountRules;
+	amountRules(currency: string, scope?: { testClock: boolean }): AmountRules;
 	amountRulesForProvider(
 		provider: string,
 		currency: string,
+		scope?: { testClock: boolean },
 	): ProviderAmountRules | null;
 	byNetwork(
 		network: string,
@@ -193,24 +196,6 @@ const selectionTable = (
 
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 
-const minorStep = (asset: ProviderAsset): number => {
-	const digits = asset.decimals - currencyExponent(asset.unit);
-	const step =
-		digits >= 0
-			? (asset.step + 10n ** BigInt(digits) - 1n) / 10n ** BigInt(digits)
-			: asset.step * 10n ** BigInt(-digits);
-	return Math.max(1, Number(step));
-};
-
-const minorMin = (asset: ProviderAsset): number => {
-	const digits = asset.decimals - currencyExponent(asset.unit);
-	const min =
-		digits >= 0
-			? (asset.min + 10n ** BigInt(digits) - 1n) / 10n ** BigInt(digits)
-			: asset.min * 10n ** BigInt(-digits);
-	return Math.max(0, Number(min));
-};
-
 const minorMax = (asset: ProviderAsset): number | null => {
 	if (asset.max === null) return null;
 	const digits = asset.decimals - currencyExponent(asset.unit);
@@ -241,7 +226,7 @@ const inactive = (selection: PaymentSelection): ApiError =>
 const payerInvalid = (network: ProviderNetwork): ApiError =>
 	new ApiError(
 		network.payer.type === "phone"
-			? `${network.name} needs the payer's phone number in international format, such as 254712345678.`
+			? `${network.name} needs the payer's phone number with its country code.`
 			: `${network.name} needs a valid wallet address for the payer.`,
 		"PAYMENT_PAYER_INVALID",
 		400,
@@ -256,7 +241,16 @@ const notForIntent = (asset: ProviderAsset, currency: string): ApiError =>
 		{ currency, asset_unit: asset.unit },
 	);
 
-const normalizedPayer = (
+const normalizePayer = (
+	adapter: PaymentProviderAdapter,
+	network: string,
+	value: string,
+) => {
+	const port = adapter instanceof ConfiguredPrompt ? adapter : adapter.collect;
+	return port ? port.normalizePayer(network, value) : value;
+};
+
+const requireValidPayer = (
 	adapter: PaymentProviderAdapter,
 	network: ProviderNetwork,
 	payer: string | null,
@@ -265,27 +259,62 @@ const normalizedPayer = (
 		if (network.payer.type === "phone") throw payerInvalid(network);
 		return null;
 	}
-	const normalized = adapter.collect
-		? adapter.collect.normalizePayer(network.id, payer)
-		: payer;
+	const normalized = normalizePayer(adapter, network.id, payer);
 	if (normalized === null) throw payerInvalid(network);
 	return normalized;
 };
 
+function amountTables(
+	active: readonly Selectable[],
+	retiredSelectables: readonly Selectable[] = [],
+) {
+	const steps = new Map<string, number>();
+	for (const { asset } of active) {
+		const step = assetMinorStep(asset);
+		const known = steps.get(asset.unit);
+		steps.set(asset.unit, known === undefined ? step : gcd(known, step));
+	}
+
+	const providerRules = new Map<string, ProviderAmountRules>();
+
+	for (const { adapter, asset } of [...retiredSelectables, ...active]) {
+		const key = providerCurrencyKey(adapter.id, asset.unit);
+		const next: ProviderAmountRules = Object.freeze({
+			step: assetMinorStep(asset),
+			min: assetMinorMinimum(asset),
+			max: minorMax(asset),
+		});
+		const known = providerRules.get(key);
+		providerRules.set(
+			key,
+			known === undefined
+				? next
+				: Object.freeze({
+						step: gcd(known.step, next.step),
+						min: Math.min(known.min, next.min),
+						max:
+							known.max === null || next.max === null
+								? null
+								: Math.max(known.max, next.max),
+					}),
+		);
+	}
+
+	return { steps, providerRules };
+}
+
 export const createPaymentMethodRouter = (
 	members: RouterMembers,
+	amountStep: (currency: string) => number = defaultAmountStep,
 ): PaymentMethodRouter => {
 	const liveIds = new Set(members.live.map(({ id }) => id));
 	const live = selectables(members.live, false);
-	const twins = selectables(
-		members.twins.filter(({ id }) => !liveIds.has(id)),
-		true,
-	);
+	const clockEntries = selectables(members.twins, true);
 	const liveSelections = selectionTable(live);
-	const testClockSelections = selectionTable([...live, ...twins]);
+	const testClockSelections = selectionTable(clockEntries);
 	const liveOptions = Object.freeze(live.map(({ option }) => option));
 	const testClockOptions = Object.freeze(
-		[...live, ...twins].map(({ option }) => option),
+		clockEntries.map(({ option }) => option),
 	);
 
 	const networks = new Map<string, NetworkOwner>();
@@ -295,7 +324,6 @@ export const createPaymentMethodRouter = (
 		for (const network of adapter.describe().networks) {
 			const owner = Object.freeze({ adapter, network });
 			networks.set(network.id, owner);
-			testClockNetworks.set(network.id, owner);
 		}
 		for (const stream of adapter.observe?.streams() ?? []) {
 			streams.set(streamKey(adapter.id, stream.id), adapter);
@@ -309,7 +337,6 @@ export const createPaymentMethodRouter = (
 		}
 	}
 	for (const adapter of members.twins) {
-		if (liveIds.has(adapter.id)) continue;
 		for (const network of adapter.describe().networks) {
 			if (!testClockNetworks.has(network.id)) {
 				testClockNetworks.set(network.id, Object.freeze({ adapter, network }));
@@ -335,12 +362,8 @@ export const createPaymentMethodRouter = (
 		);
 	const retired = (members.retired ?? []).filter(({ id }) => !liveIds.has(id));
 	const liveInbound = inboundTable([...retired, ...members.live]);
-	const testClockInbound = inboundTable([
-		...retired,
-		...members.live,
-		...members.twins.filter(({ id }) => !liveIds.has(id)),
-	]);
-	const payerNetworks = new Map(testClockNetworks);
+	const testClockInbound = inboundTable(members.twins);
+	const payerNetworks = new Map([...testClockNetworks, ...networks]);
 	for (const adapter of retired) {
 		for (const network of adapter.describe().networks) {
 			if (!payerNetworks.has(network.id)) {
@@ -349,37 +372,8 @@ export const createPaymentMethodRouter = (
 		}
 	}
 
-	const steps = new Map<string, number>();
-	for (const { asset } of [...live, ...twins]) {
-		const step = minorStep(asset);
-		const known = steps.get(asset.unit);
-		steps.set(asset.unit, known === undefined ? step : gcd(known, step));
-	}
-
-	const providerRules = new Map<string, ProviderAmountRules>();
-	const retiredSelectables = selectables(retired, false);
-	for (const { adapter, asset } of [...retiredSelectables, ...live, ...twins]) {
-		const key = providerCurrencyKey(adapter.id, asset.unit);
-		const next: ProviderAmountRules = Object.freeze({
-			step: minorStep(asset),
-			min: minorMin(asset),
-			max: minorMax(asset),
-		});
-		const known = providerRules.get(key);
-		providerRules.set(
-			key,
-			known === undefined
-				? next
-				: Object.freeze({
-						step: gcd(known.step, next.step),
-						min: Math.min(known.min, next.min),
-						max:
-							known.max === null || next.max === null
-								? null
-								: Math.max(known.max, next.max),
-					}),
-		);
-	}
+	const liveRules = amountTables(live, selectables(retired, false));
+	const clockRules = amountTables(clockEntries);
 
 	return Object.freeze({
 		options: (scope: PaymentScope) => {
@@ -397,9 +391,26 @@ export const createPaymentMethodRouter = (
 			selection: PaymentSelection,
 			intent: { currency: string; testClock: boolean },
 		): PaymentRoute => {
-			const found = (
-				intent.testClock ? testClockSelections : liveSelections
-			).get(selectionKey(selection.type, selection.network, selection.asset));
+			const selections = intent.testClock
+				? testClockSelections
+				: liveSelections;
+			let found = selections.get(
+				selectionKey(selection.type, selection.network, selection.asset),
+			);
+			if (
+				!found &&
+				selection.type === "mobile_money" &&
+				selection.asset === null
+			) {
+				const [match, other] = (intent.testClock ? clockEntries : live).filter(
+					({ network, asset }) =>
+						network.methodType === selection.type &&
+						network.id === selection.network &&
+						network.flow === "PUSH_PROMPT" &&
+						asset.unit === intent.currency,
+				);
+				if (!other) found = match;
+			}
 			if (!found) throw inactive(selection);
 			const byReference =
 				selection.payWithReference === true &&
@@ -408,7 +419,7 @@ export const createPaymentMethodRouter = (
 				found.network.payWithReference !== undefined;
 			const payer = byReference
 				? null
-				: normalizedPayer(found.adapter, found.network, selection.payer);
+				: requireValidPayer(found.adapter, found.network, selection.payer);
 			if (found.asset.unit !== intent.currency) {
 				throw notForIntent(found.asset, intent.currency);
 			}
@@ -422,19 +433,23 @@ export const createPaymentMethodRouter = (
 				simulated: found.simulated,
 			});
 		},
-		amountRules: (currency: string): AmountRules =>
+		amountRules: (
+			currency: string,
+			scope?: { testClock: boolean },
+		): AmountRules =>
 			Object.freeze({
-				step:
-					steps.get(currency) ??
-					(currency === DEFAULT_CURRENCY
-						? 10 ** currencyExponent(currency)
-						: 1),
+				step: scope?.testClock
+					? (clockRules.steps.get(currency) ?? defaultAmountStep(currency))
+					: (liveRules.steps.get(currency) ?? amountStep(currency)),
 			}),
 		amountRulesForProvider: (
 			provider: string,
 			currency: string,
+			scope?: { testClock: boolean },
 		): ProviderAmountRules | null =>
-			providerRules.get(providerCurrencyKey(provider, currency)) ?? null,
+			(scope?.testClock ? clockRules : liveRules).providerRules.get(
+				providerCurrencyKey(provider, currency),
+			) ?? null,
 		byNetwork: (network: string, scope?: { testClock?: boolean }) =>
 			(scope?.testClock ? testClockNetworks : networks).get(network) ?? null,
 		storedPayer: (
@@ -443,8 +458,7 @@ export const createPaymentMethodRouter = (
 		) => {
 			const owner = payerNetworks.get(network);
 			return owner?.network.payer.type === payer.type
-				? (owner.adapter.collect?.normalizePayer(network, payer.value) ??
-						payer.value)
+				? (normalizePayer(owner.adapter, network, payer.value) ?? payer.value)
 				: payer.value;
 		},
 		byInboundPath: (

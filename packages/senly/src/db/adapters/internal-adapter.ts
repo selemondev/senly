@@ -165,7 +165,7 @@ export const createInternalAdapter = (
 		...createPortalSessionMethods({
 			create,
 			cursorPage,
-			findMany,
+			findAll,
 			findOne,
 			update,
 			updateMany,
@@ -199,7 +199,7 @@ export const createInternalAdapter = (
 			runningPaymentMode: options?.runningPaymentMode,
 		}),
 		...createTransactionMethods({
-			ops: { create, findOne, findMany, update },
+			ops: { create, findOne, findAll, findMany, update },
 			transactionResponse,
 			createTimestampPair,
 		}),
@@ -207,21 +207,16 @@ export const createInternalAdapter = (
 			create,
 			findAll,
 			findOne,
-			findMany,
 			update,
 			remove,
 		}),
 		...createInvoiceExternalReferenceMethods({
 			ops: { findMany, update },
 			invoiceWithLines: (row) =>
-				buildInvoiceResponseWithLines(
-					row,
-					findMany,
-					options.runningPaymentMode,
-				),
+				buildInvoiceResponseWithLines(row, findMany, options),
 		}),
 		...createSubscriptionScheduleMethods({
-			ops: { create, findOne, findMany, update, count },
+			ops: { create, findOne, findAll, findMany, update, count },
 			keysetPage,
 			createTimestampPair,
 			lockSubscription,

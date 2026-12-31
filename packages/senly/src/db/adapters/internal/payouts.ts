@@ -1,6 +1,7 @@
 import { SenlyError } from "@senly/errors";
 import { ProviderRequestStatus } from "@senly/machines";
 import { PayoutStatus } from "@senly/shared";
+import * as z from "zod";
 
 import { runWithTransaction } from "@/core/context";
 import { objectMode } from "@/core/db/adapters/internal/adapter-shared";
@@ -46,6 +47,14 @@ export interface PayoutMethodDeps {
 	runningPaymentMode?: () => "live" | "test" | "none";
 }
 
+const privatePayout = z.looseObject({ configured_payout: z.string().min(1) });
+const publicMetadata = (raw: DbPayout["provider_metadata"]) => {
+	const metadata = z.looseObject({}).safeParse(raw);
+	if (!metadata.success || !Object.hasOwn(metadata.data, "configured_payout"))
+		return raw;
+	const { configured_payout: _, ...rest } = privatePayout.parse(metadata.data);
+	return Object.keys(rest).length ? rest : null;
+};
 export const payoutResponse = (
 	result: DbPayout,
 	runningMode?: () => "live" | "test" | "none",
@@ -65,7 +74,7 @@ export const payoutResponse = (
 	conversation_id: result.conversation_id,
 	provider_reference: result.provider_reference,
 	fee: result.fee,
-	provider_metadata: result.provider_metadata,
+	provider_metadata: publicMetadata(result.provider_metadata),
 	idempotency_key: result.idempotency_key,
 	last_error: result.last_error,
 	description: result.description,
@@ -126,7 +135,10 @@ export const createPayoutMethods = (
 				idempotency_key: payout.idempotency_key ?? null,
 				metadata: payout.metadata ?? {},
 				status: "PENDING",
-				provider: "DARAJA",
+				provider: payout.provider,
+				provider_metadata: payout.configured_payout
+					? { configured_payout: payout.configured_payout }
+					: null,
 				test_clock_id: await deps.customerTestClockId(payout.customer_id),
 				...deps.createTimestampPair(),
 			});
@@ -143,6 +155,8 @@ export const createPayoutMethods = (
 				send_status: result.send_status as ProviderRequestStatus,
 				sent_at: result.sent_at ?? null,
 				reference: result.originator_conversation_id,
+				configured: privatePayout.safeParse(result.provider_metadata).data
+					?.configured_payout,
 			};
 		},
 
@@ -160,8 +174,12 @@ export const createPayoutMethods = (
 			return result ? hydrateOne(result) : null;
 		},
 
-		findPayoutByOriginatorConversationId: async (originatorConversationId) => {
+		findPayoutByOriginatorConversationId: async (
+			originatorConversationId,
+			provider,
+		) => {
 			const result = await findOne("payouts", [
+				{ field: "provider", value: provider },
 				{
 					field: "originator_conversation_id",
 					value: originatorConversationId,

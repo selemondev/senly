@@ -1,6 +1,6 @@
 {
   "name": "@senly/cli",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Set up, migrate, check and debug Senly billing from the terminal.",
   "keywords": [
     "billing",
@@ -35,7 +35,8 @@
   },
   "scripts": {
     "clean": "rm -rf dist",
-    "build": "bun run clean && bun build ./src/cli.ts --outdir ./dist --target node --define process.env.NODE_ENV=process.env.NODE_ENV --format esm --splitting --packages external",
+    "build": "bun run clean && bun run build:worker && bun build ./src/cli.ts --outdir ./dist --target node --define process.env.NODE_ENV=process.env.NODE_ENV --format esm --splitting --packages external",
+    "build:worker": "bun build ./src/cloudflare/gateway.ts --outfile ./dist/studio-worker.mjs --target browser --format esm --minify",
     "lint": "oxlint .",
     "check:fast": "bun check --no-script --incremental --project tsconfig.json && bun check --no-script --incremental --project tsconfig.tests.json",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json && tsc --noEmit --project tsconfig.tests.json",
@@ -47,8 +48,10 @@
   },
   "dependencies": {
     "@clack/prompts": "^1.8.1",
+    "@noble/hashes": "^2.4.0",
     "@senly/core": "workspace:*",
     "@senly/machines": "workspace:*",
+    "@senly/provider": "workspace:*",
     "@senly/schema": "workspace:*",
     "@senly/shared": "workspace:*",
     "@senly/telemetry": "workspace:*",
@@ -57,7 +60,9 @@
     "@solana/kit": "^8.6.0",
     "cross-spawn": "^7.1.2",
     "jiti": "^2.7.0",
-    "jsonc-parser": "^3.3.1"
+    "jose": "^6.2.12",
+    "jsonc-parser": "^3.3.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@dotenvx/dotenvx": "^2.38.0",

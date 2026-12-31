@@ -62,6 +62,7 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
+import { REFUND_UNAVAILABLE } from "../refunds/write";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { PAYMENT_INTENT_STATUS_LABELS } from "./format";
 import { RowRefund } from "./row-refund";
@@ -276,7 +277,11 @@ export const PaymentIntentsListPage = (): ReactElement => {
 					{
 						id: "refund",
 						label: "Refund…",
-						disabledReason: handshake.readOnly ? READ_ONLY_REASON : null,
+						disabledReason: handshake.readOnly
+							? READ_ONLY_REASON
+							: intent.supportsRefunds
+								? null
+								: REFUND_UNAVAILABLE,
 						onSelect: () => {
 							setRefunding(intent.id);
 							setRefundOpen(true);

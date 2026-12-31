@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 
+import { authorizationMatchKey } from "@senly/provider";
+import { evm } from "@senly/provider/evm";
 import { Currency, PaymentIntentStatus } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { postPaymentCapture } from "@/core/payments/capture";
-import { authorizationMatchKey } from "@/core/payments/match-keys";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
@@ -31,7 +32,7 @@ describe.skipIf(testClockUnavailable() !== null)(
 		let customerId: string;
 
 		beforeAll(async () => {
-			app = await createTestClockApp();
+			app = await createTestClockApp({ providers: { evm: evm() } });
 			const customer = await app.context.internalAdapter.createCustomer({
 				email: `x402-late-${randomUUID()}@example.com`,
 				first_name: "Agent",

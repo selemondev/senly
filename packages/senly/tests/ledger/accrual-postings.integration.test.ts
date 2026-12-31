@@ -1,6 +1,7 @@
 import { setDefaultTimeout } from "bun:test";
 import { randomUUID } from "node:crypto";
 
+import { daraja } from "@senly/provider/daraja";
 import {
 	AuditActor,
 	CollectionMethod,
@@ -22,7 +23,11 @@ import { runWithTransaction } from "@/core/context";
 import { createCreditNote } from "@/core/credit-notes/credit-notes";
 import { stripPrefix } from "@/core/db/utils";
 import { applySucceededPaymentToInvoice } from "@/core/invoices/settle-invoice";
-import { recognizeDueRevenue } from "@/core/ledger/accrual";
+import {
+	invoiceReceivable,
+	invoiceOutstandingVat,
+	recognizeDueRevenue,
+} from "@/core/ledger/accrual";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postPaymentCapture } from "@/core/payments/capture";
 import { postSettledRefund } from "@/core/payments/refund-ledger";
@@ -34,6 +39,7 @@ import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+import { installCatalog } from "@/test-support/provider-scope";
 
 const skip = integrationUnavailableReason();
 
@@ -47,11 +53,18 @@ describe.skipIf(skip !== null)("accrual postings (real PostgreSQL)", () => {
 	setDefaultTimeout(60_000);
 	let kit: TestDatabase;
 
+	let restoreCatalog: (() => void) | undefined;
 	beforeAll(async () => {
+		restoreCatalog = installCatalog({
+			providers: { DARAJA: daraja() },
+			mode: "test",
+			transfers: [],
+		});
 		kit = await createTestDatabase();
 	}, 120_000);
 
 	afterAll(async () => {
+		restoreCatalog?.();
 		await kit?.teardown();
 	});
 
@@ -215,6 +228,28 @@ describe.skipIf(skip !== null)("accrual postings (real PostgreSQL)", () => {
 
 	const expectCleanLedger = async () =>
 		expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+
+	test("an invoice and its VAT can be read through a single-query connection", async () => {
+		const { invoice } = await seedInvoice(100000, undefined, 16000);
+		let busy = false;
+		async function singleQuery<T>(read: () => Promise<T>): Promise<T> {
+			if (busy) throw new Error("Overlapping queries on one connection");
+			busy = true;
+			try {
+				return await read();
+			} finally {
+				busy = false;
+			}
+		}
+		const connection: TestDatabase["adapter"] = {
+			...kit.adapter,
+			findMany: (query) => singleQuery(() => kit.adapter.findMany(query)),
+			sumBy: (query) => singleQuery(() => kit.adapter.sumBy(query)),
+		};
+		const id = stripPrefix(invoice.id);
+		expect(await invoiceReceivable(connection, id)).toBe(100000);
+		expect(await invoiceOutstandingVat(connection, id)).toBe(0);
+	});
 
 	test("a finalized invoice posts a receivable and its payment clears it", async () => {
 		const seeded = await seedInvoice(3_000_000);

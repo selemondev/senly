@@ -111,15 +111,16 @@ Define your billing configuration at the project root.
 import { defineSenlyConfig } from "@senlys/nuxt/config";
 
 export default defineSenlyConfig({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: "postgres",
 	trustSocketAddress: true,
 });
 ```
 
-See the [Nuxt integration guide](https://senly.dev/docs/frameworks/nuxt)
-for database configuration, payment credentials, deployment
-requirements, and trusted network configuration.
+For payments, pass the [provider registrations](https://senly.dev/docs/payments#register-providers)
+to `defineSenlyConfig` in `billing.ts`. Keep credentials in the server
+environment. See the [Nuxt integration guide](https://senly.dev/docs/frameworks/nuxt)
+for database configuration, deployment requirements and trusted networks.
 
 ## Billing Interfaces
 

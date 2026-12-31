@@ -100,9 +100,11 @@ export function FrameworkPickerClient({
 										data-palette={item.palette}
 										aria-pressed={active}
 										onPointerEnter={() =>
+											item.files.some((file) => file.node === undefined) &&
 											prefetchFrameworkFiles("light", item.id, Twoslash)
 										}
 										onFocus={() =>
+											item.files.some((file) => file.node === undefined) &&
 											prefetchFrameworkFiles("light", item.id, Twoslash)
 										}
 										onClick={() => setSelectedId(item.id)}

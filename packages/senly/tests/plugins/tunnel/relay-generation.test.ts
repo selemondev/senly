@@ -82,8 +82,8 @@ const makeRelay = () => {
 	} satisfies RelayState;
 	const relay = new SenlyRelay(state, {
 		RELAY: partialFake<RelayEnv["RELAY"]>({}),
-		CALLBACK_PATHS: "[]",
-		ALLOWED_IPS: "[]",
+		CALLBACKS: "[]",
+		EXPOSE: "app",
 		RELAY_KEY: KEY,
 	});
 	const join = (tags: string[]) => {
@@ -96,7 +96,7 @@ const makeRelay = () => {
 
 const lastFrame = (socket: FakeSocket) => {
 	const frame = openFrame(KEY, socket.sent.at(-1) ?? "");
-	if (!frame) throw new Error("no signed frame");
+	if (frame?.t !== "req") throw new Error("Expected a signed request frame");
 	return frame;
 };
 

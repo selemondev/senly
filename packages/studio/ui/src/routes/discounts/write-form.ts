@@ -13,6 +13,7 @@ import type {
 } from "../../../../src/lanes/domain/contract";
 import { DomainLaneError } from "../../lib/domain-client";
 import { formatMoney } from "../../lib/domain-format";
+import { amountFormat, INTEGER_MAX, toMinorUnits } from "../../lib/money-input";
 import {
 	assembleMetadata,
 	blankToUndefined,
@@ -22,11 +23,7 @@ import {
 	NO_SEEDED_KEYS,
 } from "../customers/write-form";
 import type { MetadataRow } from "../customers/write-form";
-import {
-	COUNT_TOO_LARGE,
-	INTEGER_MAX,
-	toMinorUnits,
-} from "../prices/price-form";
+import { COUNT_TOO_LARGE } from "../prices/price-form";
 
 export type DiscountCurrencyOptionRow = {
 	id: string;
@@ -146,8 +143,6 @@ const PERCENTAGE =
 const AMOUNT_REQUIRED = "Enter an amount";
 const AMOUNT_POSITIVE = "Enter an amount above 0";
 const AMOUNT_NON_NEGATIVE = "Enter an amount of 0 or more";
-const AMOUNT_FORMAT =
-	"Enter an amount with at most two decimals, like 1,500.50";
 const MAX_USES = "Enter a whole number of 1 or more, or leave it empty";
 const PER_CUSTOMER = "Enter a whole number of 1 or more";
 const MONTHS_REQUIRED = "Enter how many months the discount repeats";
@@ -252,13 +247,17 @@ type Parsed<T> =
 	| { state: "invalid"; message: string }
 	| { state: "ok"; value: T };
 
-const moneyFrom = (text: string, negative: string): Parsed<number> => {
+const moneyFrom = (
+	text: string,
+	currency: string,
+	negative: string,
+): Parsed<number> => {
 	const trimmed = text.trim();
 	if (trimmed === "") return { state: "empty" };
 	if (trimmed.startsWith("-")) return { state: "invalid", message: negative };
-	const minor = toMinorUnits(trimmed);
+	const minor = toMinorUnits(trimmed, currency);
 	return minor === null
-		? { state: "invalid", message: AMOUNT_FORMAT }
+		? { state: "invalid", message: amountFormat(currency) }
 		: { state: "ok", value: minor };
 };
 
@@ -300,7 +299,10 @@ export const localDateTimeMs = (text: string): number | null => {
 	return Number.isNaN(ms) || !sameCalendarDay(text, ms) ? null : ms;
 };
 
-const discountValueFrom = (values: DiscountFormValues): Parsed<number> => {
+const discountValueFrom = (
+	values: DiscountFormValues,
+	currency: string,
+): Parsed<number> => {
 	const text = values.value.trim();
 	if (values.type === "PERCENTAGE") {
 		const percent = PERCENT_TEXT.test(text) ? Number(text) : null;
@@ -308,7 +310,7 @@ const discountValueFrom = (values: DiscountFormValues): Parsed<number> => {
 			? { state: "invalid", message: PERCENTAGE }
 			: { state: "ok", value: percent };
 	}
-	const money = moneyFrom(text, AMOUNT_POSITIVE);
+	const money = moneyFrom(text, currency, AMOUNT_POSITIVE);
 	if (money.state === "empty") {
 		return { state: "invalid", message: AMOUNT_REQUIRED };
 	}
@@ -425,7 +427,7 @@ export const validateDiscountCreate = (
 	const currency = values.currency.trim().toUpperCase();
 	let needsCurrency = values.type === "FIXED_AMOUNT";
 
-	const value = discountValueFrom(values);
+	const value = discountValueFrom(values, currency);
 	if (value.state === "ok") {
 		if (values.type === "PERCENTAGE") {
 			body.percent_off = value.value;
@@ -440,11 +442,15 @@ export const validateDiscountCreate = (
 		["minimumAmount", "minimum_amount"],
 		["maximumDiscountAmount", "maximum_discount_amount"],
 	] as const) {
-		const money = moneyFrom(values[field], AMOUNT_NON_NEGATIVE);
+		const text = values[field].trim();
+		if (currency === "" && values.type === "PERCENTAGE") {
+			if (text !== "" && !/^0+(?:\.0+)?$/u.test(text)) needsCurrency = true;
+			body[key] = 0;
+			continue;
+		}
+		const money = moneyFrom(text, currency, AMOUNT_NON_NEGATIVE);
 		if (money.state === "invalid") errors[field] = money.message;
-		const resolved = money.state === "ok" ? money.value : 0;
-		body[key] = resolved;
-		if (resolved > 0) needsCurrency = true;
+		body[key] = money.state === "ok" ? money.value : 0;
 	}
 
 	if (needsCurrency || currency !== "") {
@@ -460,13 +466,15 @@ export const validateDiscountCreate = (
 		const codeKey = row.currency.trim().toUpperCase();
 		const rowErrors: CurrencyOptionErrors = {};
 		if (!publishedCurrencySchema.safeParse(codeKey).success) {
-			rowErrors.currency = "Choose a currency";
+			errors.currencyOptions ??= {};
+			errors.currencyOptions[row.id] = { currency: "Choose a currency" };
+			continue;
 		} else if (currency === codeKey || Object.hasOwn(options, codeKey)) {
 			rowErrors.currency = "Choose a different currency";
 		}
 		const entry: DiscountCurrencyOptionPayload = {};
 		if (values.type === "FIXED_AMOUNT") {
-			const off = moneyFrom(row.amountOff, AMOUNT_POSITIVE);
+			const off = moneyFrom(row.amountOff, codeKey, AMOUNT_POSITIVE);
 			if (off.state === "invalid") rowErrors.amountOff = off.message;
 			else if (off.state === "empty") rowErrors.amountOff = AMOUNT_REQUIRED;
 			else if (off.value === 0) rowErrors.amountOff = AMOUNT_POSITIVE;
@@ -476,7 +484,7 @@ export const validateDiscountCreate = (
 			["minimumAmount", "minimum_amount"],
 			["maximumDiscountAmount", "maximum_discount_amount"],
 		] as const) {
-			const money = moneyFrom(row[field], AMOUNT_NON_NEGATIVE);
+			const money = moneyFrom(row[field], codeKey, AMOUNT_NON_NEGATIVE);
 			if (money.state === "invalid") rowErrors[field] = money.message;
 			else if (money.state === "ok") entry[key] = money.value;
 		}

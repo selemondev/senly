@@ -60,3 +60,17 @@ describe("fromBaseUnits", () => {
 		expect(() => fromBaseUnits(-1n, kesAsset)).toThrow(RangeError);
 	});
 });
+
+it("scales asset quantities using each currency's precision", () => {
+	for (const [unit, expected] of [
+		["JPY", 1234000000n],
+		["NGN", 12340000n],
+		["KWD", 1234000n],
+		["CLF", 123400n],
+	] as const) {
+		const asset = { unit, decimals: 6, step: 1n };
+		const value = money(1234, unit);
+		expect(toBaseUnits(value, asset)).toBe(expected);
+		expect(fromBaseUnits(expected, asset)).toEqual({ value, remainder: 0n });
+	}
+});

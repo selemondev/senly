@@ -1,7 +1,8 @@
-import * as z from "zod";
+import type * as z from "zod";
 
 import {
 	benefitGrantListQuerySchema,
+	phoneNetworks,
 	benefitListQuerySchema,
 	checkoutSessionListQuerySchema,
 	creditNoteListQuerySchema,
@@ -54,6 +55,7 @@ import {
 	correlationSearchQuerySchema,
 	receiptListQuerySchema,
 	refundAttachTransactionInputSchema,
+	balanceInputSchema,
 	refundCreateInputSchema,
 	transactionListQuerySchema,
 	usageEventListQuerySchema,
@@ -67,6 +69,7 @@ import {
 	subscriptionListQuerySchema,
 } from "./contract";
 import type {
+	AccountBalanceApp,
 	AccountBalanceRequested,
 	AccountBalanceSnapshot,
 	BenefitDeleted,
@@ -108,6 +111,7 @@ import type {
 	EventList,
 	EventListQueryInput,
 	InvoiceDetail,
+	InvoiceEmailDelivery,
 	InvoiceLine,
 	InvoiceLineDeleted,
 	InvoiceList,
@@ -191,6 +195,7 @@ import {
 	toDomainError,
 } from "./errors";
 import type { DomainFile } from "./file";
+import { payoutBalanceApps } from "./provider-capabilities";
 import {
 	PRICE_ID_PREFIX,
 	PRODUCT_ID_PREFIX,
@@ -212,6 +217,7 @@ import {
 	readCustomerName,
 	INVOICE_ID_PREFIX,
 	readInvoiceDetail,
+	readInvoiceEmailDeliveries,
 	readInvoices,
 	readCustomerDetail,
 	readDiscountDetail,
@@ -233,11 +239,13 @@ import {
 	readProductDetail,
 	readProducts,
 	readCorrelationSearch,
+	readCustomerPayoutTerms,
 	readProviderReport,
 	readReceiptDetail,
 	readRefundDetail,
+	readRefundTarget,
 	readReceipts,
-	refundMetadataReferenceOf,
+	hasUnknownRefundReference,
 	readSubscriptionDetail,
 	readSubscriptions,
 	readSubscriptionSummary,
@@ -510,6 +518,9 @@ export type DomainLane = {
 	deleteDiscount(discountId: string): Promise<DiscountDeleted>;
 	listInvoices(query: InvoiceListQueryInput): Promise<InvoiceList>;
 	getInvoice(invoiceId: string): Promise<InvoiceDetail>;
+	getInvoiceEmailDeliveries(
+		invoiceId: string,
+	): Promise<InvoiceEmailDelivery[] | null>;
 	createInvoice(input: unknown): Promise<InvoiceSummary>;
 	updateInvoice(invoiceId: string, input: unknown): Promise<InvoiceSummary>;
 	finalizeInvoice(invoiceId: string): Promise<InvoiceSummary>;
@@ -536,8 +547,10 @@ export type DomainLane = {
 	createPayout(input: unknown): Promise<PayoutDetail>;
 	processPayout(payoutId: string): Promise<PayoutDetail>;
 	cancelPayout(payoutId: string): Promise<PayoutDetail>;
-	getAccountBalance(app?: string): Promise<AccountBalanceSnapshot>;
-	requestAccountBalance(app?: string): Promise<AccountBalanceRequested>;
+	getAccountBalance(app?: AccountBalanceApp): Promise<AccountBalanceSnapshot>;
+	requestAccountBalance(
+		app?: AccountBalanceApp,
+	): Promise<AccountBalanceRequested>;
 	listSubscriptions(
 		query: SubscriptionListQueryInput,
 	): Promise<SubscriptionList>;
@@ -669,6 +682,31 @@ export const createDomainLane = (input: {
 		return input.api;
 	};
 
+	const resolveBalanceApp = async (app?: AccountBalanceApp) => {
+		const { paymentRegistry } = await context();
+		const apps = payoutBalanceApps(paymentRegistry);
+		if (app === undefined && apps.length > 1)
+			throw new StudioDomainError(
+				"invalid_input",
+				"Choose one balance account.",
+			);
+		if (
+			app !== undefined &&
+			!apps.some((current) => current.app === app) &&
+			app !== paymentRegistry?.accountBalanceApps?.()?.collect
+		)
+			throw new StudioDomainError(
+				"invalid_input",
+				"This account is unavailable.",
+			);
+		const selected = app ?? apps[0]?.app;
+		if (!selected)
+			throw new StudioDomainError(
+				"payout_initiator_not_configured",
+				"No payout balance is configured.",
+			);
+		return selected;
+	};
 	const receiptInvoiceCurrencies = (receiptId: string, invoiceId: string) =>
 		run(async (ctx) => {
 			const [[receipt], invoice] = await Promise.all([
@@ -868,26 +906,9 @@ export const createDomainLane = (input: {
 				callables(),
 				payload,
 				(id) => run((ctx) => readRefundDetail(ctx, id)),
-				async (reference, paymentIntentId) =>
-					run(async (ctx) => {
-						const physicalIntentId = paymentIntentId.startsWith("pi_")
-							? paymentIntentId.slice(3)
-							: paymentIntentId;
-						const existing = await ctx.adapter.findMany({
-							model: "refunds",
-							where: [{ field: "payment_intent_id", value: physicalIntentId }],
-							limit: 100,
-						});
-						return existing.some((row) => {
-							const rowReference =
-								row.reference ?? refundMetadataReferenceOf(row.metadata);
-							if (rowReference !== reference) return false;
-							return (
-								row.send_status === "outcome_unknown" ||
-								row.status?.toLowerCase() === "outcome_unknown"
-							);
-						});
-					}),
+				(id, key) => run((ctx) => readRefundTarget(ctx, id, key)),
+				(reference, id) =>
+					run((ctx) => hasUnknownRefundReference(ctx, reference, id)),
 			),
 		processRefund: async (refundId) =>
 			processRefund(callables(), refundId, (id) =>
@@ -944,7 +965,25 @@ export const createDomainLane = (input: {
 		},
 		getPaymentMethod: paymentMethodDetailOf,
 		createPaymentMethod: async (payload) =>
-			createPaymentMethod(callables(), payload, paymentMethodDetailOf),
+			createPaymentMethod(
+				async (customerId) => {
+					const ctx = await context();
+					const customer =
+						await ctx.internalAdapter.findCustomerById(customerId);
+					if (!customer)
+						throw new StudioDomainError(
+							"unknown_customer",
+							"The customer could not be found.",
+						);
+					return phoneNetworks(
+						readProviderReport(ctx),
+						!!customer.test_clock_id,
+					);
+				},
+				callables(),
+				payload,
+				paymentMethodDetailOf,
+			),
 		updatePaymentMethod: async (paymentMethodId, payload) =>
 			updatePaymentMethod(
 				callables(),
@@ -1127,6 +1166,8 @@ export const createDomainLane = (input: {
 			return run((ctx) => readInvoices(ctx, parsed.data));
 		},
 		getInvoice: (invoiceId) => run((ctx) => readInvoiceDetail(ctx, invoiceId)),
+		getInvoiceEmailDeliveries: (invoiceId) =>
+			run((ctx) => readInvoiceEmailDeliveries(ctx, invoiceId)),
 		createInvoice: async (payload) =>
 			createInvoice(callables(), payload, customerNameOf),
 		updateInvoice: async (invoiceId, payload) =>
@@ -1179,8 +1220,11 @@ export const createDomainLane = (input: {
 		},
 		getPayout: (payoutId) => run((ctx) => readPayoutDetail(ctx, payoutId)),
 		createPayout: async (payload) =>
-			createPayout(callables(), payload, (id) =>
-				run((ctx) => readPayoutDetail(ctx, id)),
+			createPayout(
+				callables(),
+				payload,
+				(id) => run((ctx) => readPayoutDetail(ctx, id)),
+				(input) => run((ctx) => readCustomerPayoutTerms(ctx, input)),
 			),
 		processPayout: async (payoutId) =>
 			processPayout(callables(), payoutId, (id) =>
@@ -1190,9 +1234,14 @@ export const createDomainLane = (input: {
 			cancelPayout(callables(), payoutId, (id) =>
 				run((ctx) => readPayoutDetail(ctx, id)),
 			),
-		getAccountBalance: async (app) => readAccountBalance(callables(), app),
-		requestAccountBalance: async (app) =>
-			requestAccountBalance(callables(), app),
+		getAccountBalance: async (app) => {
+			const selected = await resolveBalanceApp(app);
+			return readAccountBalance(callables(), selected);
+		},
+		requestAccountBalance: async (app) => {
+			const selected = await resolveBalanceApp(app);
+			return requestAccountBalance(callables(), selected);
+		},
 		listSubscriptions: (query) => {
 			const parsed = subscriptionListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -1564,6 +1613,25 @@ const relatedRoute = (lane: DomainLane, key: RelatedKey): DomainRoute => {
 			);
 		},
 	};
+};
+
+const balanceApp = (
+	url: URL,
+	body: unknown = {},
+): AccountBalanceApp | undefined => {
+	const apps = url.searchParams.getAll("app");
+	const query = balanceInputSchema.safeParse(
+		Object.fromEntries(url.searchParams),
+	);
+	const input = balanceInputSchema.safeParse(body);
+	if (
+		apps.length > 1 ||
+		!query.success ||
+		!input.success ||
+		(query.data.app && input.data.app && query.data.app !== input.data.app)
+	)
+		throw new StudioDomainError("invalid_input", "Choose one balance account.");
+	return input.data.app ?? query.data.app;
 };
 
 export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
@@ -2455,6 +2523,19 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 			byId(INVOICES_PATH, url, "invoice", (id) => lane.getInvoice(id)),
 	},
 	{
+		method: "GET",
+		op: "invoices.email_deliveries",
+		path: `${INVOICE_DETAIL_PATH}/email-deliveries`,
+		handle: (url) =>
+			byId(
+				INVOICES_PATH,
+				url,
+				"invoice",
+				(id) => lane.getInvoiceEmailDeliveries(id),
+				"email-deliveries",
+			),
+	},
+	{
 		method: "POST",
 		op: "invoices.create",
 		path: INVOICES_PATH,
@@ -2610,23 +2691,14 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		method: "GET",
 		op: "payouts.balance",
 		path: PAYOUTS_BALANCE_PATH,
-		handle: (url) =>
-			answer(() =>
-				lane.getAccountBalance(url.searchParams.get("app") ?? undefined),
-			),
+		handle: (url) => answer(() => lane.getAccountBalance(balanceApp(url))),
 	},
 	{
 		method: "POST",
 		op: "payouts.request_balance",
 		path: PAYOUTS_BALANCE_PATH,
-		handle: (url, body) => {
-			const parsed = z.object({ app: z.string().optional() }).safeParse(body);
-			const app =
-				parsed.success && parsed.data.app !== undefined
-					? parsed.data.app
-					: (url.searchParams.get("app") ?? undefined);
-			return answer(() => lane.requestAccountBalance(app), 202);
-		},
+		handle: (url, body) =>
+			answer(() => lane.requestAccountBalance(balanceApp(url, body)), 202),
 	},
 	{
 		method: "GET",

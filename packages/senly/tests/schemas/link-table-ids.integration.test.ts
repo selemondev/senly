@@ -196,6 +196,7 @@ describeIntegration.each(bindings)(
 					maximum_discount_amount: 0,
 					product_ids: [product.id],
 					price_ids: [price.id],
+					applies_to_all_customers: false,
 					customer_ids: [customer.id],
 				},
 			})) as { id: string };

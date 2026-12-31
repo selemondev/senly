@@ -1,5 +1,4 @@
 import {
-	BUILT_IN_ASSETS,
 	applyDunningOverride,
 	DEFAULT_DUNNING_CONFIG,
 	dunningEpisodeEnd,
@@ -14,18 +13,29 @@ import {
 	redactMaskedPayerPhone,
 	resolveBillingTimeZone,
 } from "@senly/core";
-import type { ResolvedDunningConfig } from "@senly/core";
+import type { ResolvedDunningConfig, SenlyOptions } from "@senly/core";
 import {
 	customerPaymentMessage,
 	type PaymentErrorRegistry,
 	type PaymentErrorSource,
 	paymentErrorSource,
 } from "@senly/core/errors";
-import { packageQuantity, type TaxBehavior } from "@senly/shared";
+import type { PaymentProvider } from "@senly/provider";
+import type {
+	NetworkReport,
+	Reason as ActivationReason,
+} from "@senly/provider/transfer-contract";
+import {
+	currencyExponent,
+	isCurrency,
+	packageQuantity,
+	type TaxBehavior,
+} from "@senly/shared";
 import * as z from "zod";
 
 import {
 	agentRetrySchema,
+	publishedCurrencySchema,
 	benefitGrantIdSchema,
 	benefitGrantStatusSchema,
 	benefitIdSchema,
@@ -39,6 +49,7 @@ import {
 	DOMAIN_LIST_LIMIT_DEFAULT,
 	DOMAIN_LIST_LIMIT_MAX,
 	eventIdSchema,
+	invoiceEmailDeliveriesSchema,
 	invoiceIdSchema,
 	invoiceStatusSchema,
 	METER_EVENT_SCAN,
@@ -52,6 +63,12 @@ import {
 	PENDING_PAYOUT_STATUSES,
 	UNFINISHED_PAYMENT_INTENT_STATUSES,
 	packageDimensionsSchema,
+	paymentAttemptKind,
+	promptMetadataSchema,
+	payoutAmountIssue,
+	providerCallbackRouteSchema,
+	providerReasonSchema,
+	settledAttempt,
 	paymentIntentIdSchema,
 	paymentMethodIdSchema,
 	payoutIdSchema,
@@ -60,6 +77,7 @@ import {
 	receiptIdSchema,
 	TEST_CLOCK_TIMELINE_LIMIT,
 	transactionIdSchema,
+	transactionChannelSchema,
 	usageAlertThresholdSchema,
 	webhookDeliveryIdSchema,
 	webhookEndpointIdSchema,
@@ -142,6 +160,7 @@ import type {
 	InvoiceCollection,
 	InvoiceCollectionMethod,
 	InvoiceDetail,
+	InvoiceEmailDelivery,
 	InvoiceFull,
 	InvoiceLine,
 	InvoiceList,
@@ -184,6 +203,7 @@ import type {
 	PaymentLinkListRow,
 	PaymentLinkListQuery,
 	PaymentLinkSummary,
+	PayoutCreateInput,
 	PayoutDetail,
 	PayoutCallback,
 	PayoutList,
@@ -209,6 +229,7 @@ import type {
 	ProviderCallbackKind,
 	ProviderCallbackListRow,
 	ProviderCallbackOutcome,
+	ProviderCallbackRoute,
 	ProviderCallbackSummary,
 	ProviderRequestStatus,
 	ProvidersReportView,
@@ -256,6 +277,14 @@ import type {
 	GithubRepositoryList,
 } from "./contract";
 import { StudioDomainError, toGithubRepositoriesDomainError } from "./errors";
+import {
+	type ConnectedCapabilities,
+	payoutBalanceApps,
+	registeredChannels,
+	phonePayoutTerms,
+	registeredRefund,
+	simulatedPorts,
+} from "./provider-capabilities";
 import {
 	clockSubscriptions,
 	readTestClockAdvances,
@@ -429,6 +458,7 @@ type SdkSeat = {
 };
 
 export type SdkPaymentIntentFull = {
+	test_clock_id?: string | null;
 	id: string;
 	status: string;
 	provider?: string;
@@ -441,6 +471,7 @@ export type SdkPaymentIntentFull = {
 	provider_transaction_id?: string | null;
 	provider_metadata?: unknown;
 	latest_attempt?: {
+		id?: string;
 		network?: string;
 		payer?: { type: string; display: string } | null;
 		last_error?: unknown;
@@ -473,6 +504,7 @@ export type SdkTransactionFull = {
 };
 
 export type SdkRefund = {
+	idempotency_key?: string | null;
 	id: string;
 	payment_intent_id: string;
 	provider: string;
@@ -653,14 +685,20 @@ export type SdkDiscount = {
 	updated_at: number | null;
 };
 
-export type SdkDiscountRedemption = {
-	id: string;
-	customer_id: string;
-	invoice_id: string | null;
-	subscription_id: string | null;
-	discount_amount: number;
-	created_at: number;
-};
+const discountRedemptionRows = z.array(
+	z.object({
+		id: z.string(),
+		customer_id: z.string(),
+		invoice_id: z.string().nullable(),
+		subscription_id: z.string().nullable(),
+		discount_amount: z
+			.union([z.number(), z.string().regex(/^\d+$/)])
+			.transform(Number)
+			.pipe(z.number().int()),
+		currency: publishedCurrencySchema,
+		created_at: z.date(),
+	}),
+);
 
 type SdkPaymentIntent = {
 	id: string;
@@ -933,7 +971,7 @@ export type ProviderCallbackRow = {
 	provider: string;
 	route: string;
 	kind: ProviderCallbackKind;
-	currency?: string;
+	currency: string;
 	source_ip: string | null;
 	headers: unknown;
 	token_present: boolean;
@@ -1264,6 +1302,8 @@ export type InvoiceTotalRow = {
 };
 
 export type DomainPaymentRegistry = PaymentErrorRegistry & {
+	readonly definitions?: Readonly<Record<string, PaymentProvider>>;
+	readonly configured?: ConnectedCapabilities;
 	readonly activation?: {
 		readonly mode: "live" | "test" | "none";
 		readonly storedMode: "live" | "test" | null;
@@ -1273,29 +1313,14 @@ export type DomainPaymentRegistry = PaymentErrorRegistry & {
 			readonly name: string;
 			readonly adapterId: string;
 			readonly status: "active" | "inactive";
+			readonly testClockOnly?: true;
+			readonly callbacks?: readonly ProviderCallbackRoute[];
 			readonly packages: readonly {
 				readonly name: string;
 				readonly range: string;
 				readonly loaded: boolean;
 			}[];
-			readonly networks: readonly {
-				readonly id: string;
-				readonly slug: string;
-				readonly name: string;
-				readonly mode: "live" | "test";
-				readonly assets: readonly string[];
-				readonly state:
-					| "unset"
-					| "mode_blocked"
-					| "incomplete"
-					| "invalid"
-					| "peer_missing"
-					| "account_pending"
-					| "active";
-				readonly ports: readonly ("collect" | "refund" | "payout")[];
-				readonly reasons: readonly unknown[];
-				readonly warnings: readonly unknown[];
-			}[];
+			readonly networks: readonly Readonly<NetworkReport>[];
 		}[];
 		readonly x402?: {
 			readonly state: "unset" | "invalid" | "configured";
@@ -1307,6 +1332,18 @@ export type DomainPaymentRegistry = PaymentErrorRegistry & {
 		provider: string,
 		network: string,
 	) => { name: string; explorerTxTemplate: string | null } | null;
+	accountBalanceApps?: () => {
+		provider: string;
+		collect: string | null;
+		payout: string | null;
+	} | null;
+	customerPayout?: (scope: { testClock: boolean; provider?: string }) => {
+		provider: string;
+		currency: string;
+		min: number;
+		max: number | null;
+		step: number;
+	} | null;
 	ids?: () => readonly string[];
 	has?: (id: string, testClockId?: string | null) => boolean;
 	adapter?: (
@@ -1315,12 +1352,15 @@ export type DomainPaymentRegistry = PaymentErrorRegistry & {
 	) => {
 		describe(): {
 			readonly refunds: "provider" | "recorded" | "none";
+			readonly partialRefunds?: boolean;
 			readonly networks: readonly {
 				readonly id: string;
+				readonly externalReversals?: boolean;
 				readonly assets: readonly {
 					readonly id: string;
 					readonly symbol: string;
 					readonly decimals: number;
+					readonly unit?: string;
 					readonly step: bigint;
 				}[];
 			}[];
@@ -1329,6 +1369,7 @@ export type DomainPaymentRegistry = PaymentErrorRegistry & {
 	router?: () => {
 		byNetwork(network: string): {
 			adapter: {
+				id?: string;
 				collect?: {
 					normalizePayer(network: string, value: string): string | null;
 				};
@@ -1337,7 +1378,21 @@ export type DomainPaymentRegistry = PaymentErrorRegistry & {
 	};
 };
 
+type RefundChannels = ReadonlyMap<
+	string,
+	{
+		provider: string;
+		intentId: string;
+		channel: string;
+		refundable: boolean;
+	}
+>;
+
 export type DomainContext = {
+	emailDeliveries?: (invoiceId: string) => Promise<InvoiceEmailDelivery[]>;
+	readRefundChannels?: (
+		receiptIds: readonly string[],
+	) => Promise<RefundChannels>;
 	paymentRegistry: DomainPaymentRegistry;
 	adapter: {
 		count(data: {
@@ -1357,6 +1412,12 @@ export type DomainContext = {
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<CustomerBalanceRow>>>;
 		findMany(data: {
+			model: "discount_redemptions";
+			where: DomainWhere[];
+			limit: number;
+			sortBy: { field: string; direction: "asc" | "desc" };
+		}): Promise<unknown[]>;
+		findMany(data: {
 			model: "discount_currency_options";
 			where?: DomainWhere[];
 			limit?: number;
@@ -1364,7 +1425,29 @@ export type DomainContext = {
 		}): Promise<Array<Partial<DiscountCurrencyOptionRow>>>;
 		findMany(data: {
 			model: "transactions";
+			where: DomainWhere[];
+			select: [
+				"id",
+				"payment_intent_id",
+				"provider_reference",
+				"status",
+				"created_at",
+			];
+			limit: number;
+			sortBy: { field: string; direction: "asc" | "desc" };
+		}): Promise<
+			Array<{
+				id: string;
+				payment_intent_id: string;
+				provider_reference: string;
+				status: string;
+				created_at: Date;
+			}>
+		>;
+		findMany(data: {
+			model: "transactions";
 			where?: DomainWhere[];
+			select?: string[];
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<TransactionTotalRow>>>;
@@ -1376,6 +1459,7 @@ export type DomainContext = {
 		}): Promise<Array<Partial<LedgerEntryRow>>>;
 		findMany(data: {
 			model: "payouts";
+			select?: string[];
 			where?: DomainWhere[];
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
@@ -1396,6 +1480,7 @@ export type DomainContext = {
 		findMany(data: {
 			model: "provider_callbacks";
 			where?: DomainWhere[];
+			select?: string[];
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<ProviderCallbackRow>>>;
@@ -1408,6 +1493,7 @@ export type DomainContext = {
 		findMany(data: {
 			model: "payment_attempts";
 			where?: DomainWhere[];
+			select?: string[];
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<PaymentAttemptRow>>>;
@@ -1536,12 +1622,14 @@ export type DomainContext = {
 		findMany(data: {
 			model: "payment_intents";
 			where?: DomainWhere[];
+			select?: string[];
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<
 			Array<
 				Partial<{
 					id: string;
+					invoice_id: string | null;
 					status: string;
 					created_at: Date;
 					metadata: unknown;
@@ -1556,6 +1644,8 @@ export type DomainContext = {
 		}): Promise<Array<Partial<InvoiceListExtrasRow & InvoiceTotalRow>>>;
 		findMany(data: {
 			model: "refunds";
+			offset?: number;
+			select?: string[];
 			where?: DomainWhere[];
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
@@ -1638,6 +1728,11 @@ export type DomainContext = {
 		>;
 	};
 	internalAdapter: {
+		findPayoutByIdempotencyKey?(key: string): Promise<{
+			customer_id: string;
+			currency: string;
+			amount: number;
+		} | null>;
 		findCustomerById(customerId: string): Promise<SdkCustomer | null>;
 		listProviderNetworkHealth?(): Promise<
 			Array<{
@@ -1693,6 +1788,9 @@ export type DomainContext = {
 			where?: InvoiceFilter,
 			order?: ListOrder,
 		): Promise<SdkList<SdkInvoice>>;
+		findPaymentIntentPayer?(
+			intentId: string,
+		): Promise<{ provider: string | null } | null>;
 		findPaymentIntentById(
 			intentId: string,
 		): Promise<SdkPaymentIntentFull | null>;
@@ -1703,9 +1801,6 @@ export type DomainContext = {
 			provider: string,
 			providerReference: string,
 		): Promise<{ payment_intent_id: string } | null>;
-		findTransactionByProviderReference(
-			reference: string,
-		): Promise<SdkTransactionFull | null>;
 		listTransactions(
 			limit?: number,
 			startingAfter?: string,
@@ -1795,12 +1890,6 @@ export type DomainContext = {
 		findDiscountProductIds(discountId: string): Promise<string[]>;
 		findDiscountPriceIds(discountId: string): Promise<string[]>;
 		findDiscountCustomerIds(discountId: string): Promise<string[]>;
-		listDiscountRedemptions(
-			limit?: number,
-			startingAfter?: string,
-			endingBefore?: string,
-			where?: { discount_id?: string },
-		): Promise<SdkList<SdkDiscountRedemption>>;
 		findInvoiceById(invoiceId: string): Promise<SdkInvoice | null>;
 		findInvoiceByNumber(number: string): Promise<SdkInvoice | null>;
 		findInvoiceItemsByInvoice(invoiceId: string): Promise<SdkInvoiceLine[]>;
@@ -1839,7 +1928,12 @@ export type DomainContext = {
 	// STRUCTURAL: plugin endpoint registries hold heterogeneous per-plugin handler maps resolved by namespace at runtime.
 	pluginEndpoints?: { get(namespace: string): unknown };
 	dunning?: ResolvedDunningConfig;
-	options?: { billingTimeZone?: string | undefined };
+	options?: {
+		testClocks?: boolean;
+		payouts?: SenlyOptions["payouts"];
+		billingTimeZone?: string | undefined;
+		providers?: SenlyOptions["providers"];
+	};
 };
 
 const STATUS = {
@@ -2028,7 +2122,9 @@ export const toPaymentIntentSummary = (
 	const phoneNumber =
 		intent.phone_number !== undefined && intent.phone_number !== ""
 			? intent.phone_number
-			: (intent.latest_attempt?.payer?.display ?? null);
+			: intent.latest_attempt?.payer?.type === "phone"
+				? intent.latest_attempt.payer.display
+				: null;
 	return {
 		id: intent.id,
 		// SAFETY: payment_intents.status comes from the Senly API enum matching PaymentIntentSummary["status"].
@@ -2043,10 +2139,7 @@ export const toPaymentIntentSummary = (
 		failureCode: failureCodeOf(lastError),
 		failureMessage: failureMessageOf(lastError),
 		providerCode: providerCodeOf(lastError),
-		checkoutRequestId:
-			checkoutRequestIdOf(intent.provider_metadata) ??
-			intent.provider_transaction_id ??
-			null,
+		checkoutRequestId: checkoutRequestIdOf(intent.provider_metadata),
 		callback,
 		invoiceId: intent.invoice_id,
 		subscriptionId: intent.subscription_id,
@@ -2058,11 +2151,13 @@ export const toPaymentIntentSummary = (
 
 export type TransactionFacts = Pick<
 	TransactionSummary,
+	| "currency"
 	| "failureCode"
 	| "failureMessage"
 	| "providerCode"
 	| "channel"
 	| "phoneNumber"
+	| "receiptId"
 	| "receiptNumber"
 	| "invoiceId"
 	| "invoiceNumber"
@@ -2073,7 +2168,6 @@ export const toTransactionSummary = (
 	transaction: SdkTransactionFull,
 	customerName: string | null,
 	facts: TransactionFacts,
-	currency?: string,
 ): TransactionSummary => ({
 	id: transaction.id,
 	// SAFETY: transactions.type comes from the Senly API enum matching TransactionSummary["type"].
@@ -2084,7 +2178,6 @@ export const toTransactionSummary = (
 	customerName,
 	paymentIntentId: transaction.payment_intent_id,
 	amount: transaction.amount,
-	currency: currency ?? transaction.currency ?? "",
 	provider: transaction.payment_provider,
 	providerReference: transaction.provider_reference,
 	...facts,
@@ -2110,6 +2203,19 @@ export const toCustomerTransaction = (
 const refundReviewOf = (metadata: unknown) =>
 	z.object({ review: refundReviewSchema }).safeParse(metadata).data?.review ??
 	null;
+
+const hasConfiguredRefund = (value: unknown) =>
+	z.object({ configured_refund: z.string().min(1) }).safeParse(value).success;
+const publicProviderMetadata = (value: unknown) => {
+	const metadata = z.record(z.string(), z.unknown()).safeParse(value);
+	if (!metadata.success) return value ?? null;
+	const { configured_refund, configured_payout, ...rest } = metadata.data;
+	return configured_refund === undefined && configured_payout === undefined
+		? value
+		: Object.keys(rest).length
+			? rest
+			: null;
+};
 
 const refundModeOf = (
 	reason: string,
@@ -2151,6 +2257,43 @@ const refundMetadataReferenceSchema = z.object({
 export const refundMetadataReferenceOf = (metadata: unknown): string | null => {
 	const parsed = refundMetadataReferenceSchema.safeParse(metadata);
 	return parsed.success ? parsed.data.reference : null;
+};
+
+export const hasUnknownRefundReference = async (
+	ctx: DomainContext,
+	reference: string,
+	paymentIntentId: string,
+): Promise<boolean> => {
+	const limit = 100;
+	for (let offset = 0; ; offset += limit) {
+		const rows = await ctx.adapter.findMany({
+			model: "refunds",
+			where: [
+				{
+					field: "payment_intent_id",
+					value: paymentIntentId.slice(INTENT_ID_PREFIX.length),
+				},
+			],
+			select: ["reference", "metadata", "send_status", "status", "last_error"],
+			sortBy: { field: "id", direction: "asc" },
+			offset,
+			limit,
+		});
+		if (
+			rows.some(
+				(row) =>
+					(row.reference === reference ||
+						refundMetadataReferenceOf(row.metadata) === reference) &&
+					refundSendStatusOf(
+						row.send_status,
+						row.last_error,
+						row.status ?? "",
+					) === "outcome_unknown",
+			)
+		)
+			return true;
+		if (rows.length < limit) return false;
+	}
 };
 
 export const toRefundSummary = (
@@ -2252,87 +2395,183 @@ const refundTransferFailsAt = (row: RefundRow): string | null => {
 	).toISOString();
 };
 
-const minorDigitsOf = (currency: string): number => {
-	try {
-		return (
-			new Intl.NumberFormat("en-US", {
-				style: "currency",
-				currency,
-			}).resolvedOptions().maximumFractionDigits ?? 2
-		);
-	} catch {
-		return 2;
-	}
+const refundDescription = (
+	registry: DomainPaymentRegistry,
+	provider: string,
+	clock: string | null,
+) =>
+	registry.has?.(provider, clock) === true
+		? registry.adapter?.(provider, clock).describe()
+		: undefined;
+
+const gcd = (a: bigint, b: bigint): bigint => (b === 0n ? a : gcd(b, a % b));
+
+const checkoutChannels = async (
+	ctx: DomainContext,
+	attempts: readonly (Partial<PaymentAttemptRow> | undefined)[],
+) => {
+	const ids = attempts.flatMap((attempt) =>
+		attempt?.receipt_id && paymentAttemptKind(attempt.flow ?? "") === "checkout"
+			? [attempt.receipt_id]
+			: [],
+	);
+	return ids.length ? ctx.readRefundChannels?.(ids) : undefined;
 };
 
-const refundStepOf = (
-	asset: { decimals: number; step: bigint } | undefined,
-	currency: string,
-): number => {
-	if (asset === undefined) return 1;
-	const scale =
-		10n ** BigInt(Math.max(0, asset.decimals - minorDigitsOf(currency)));
-	const step = (asset.step + scale - 1n) / scale;
-	return step < 1n ? 1 : Number(step);
+const refundChannel = (
+	channels: RefundChannels | undefined,
+	attempt: Partial<PaymentAttemptRow> | undefined,
+	existing = false,
+) => {
+	if (
+		!channels ||
+		!attempt ||
+		paymentAttemptKind(attempt.flow ?? "") !== "checkout"
+	)
+		return undefined;
+	const proof = attempt.receipt_id && channels.get(attempt.receipt_id);
+	return proof &&
+		proof.intentId === attempt.payment_intent_id &&
+		proof.provider === attempt.provider &&
+		(existing || proof.refundable)
+		? proof.channel
+		: null;
+};
+
+const refundTerms = (
+	ctx: DomainContext,
+	intent: SdkPaymentIntentFull,
+	settled: Partial<PaymentAttemptRow> | undefined,
+	channels: RefundChannels | undefined,
+) => {
+	if (
+		intent.status !== "SUCCEEDED" ||
+		!settled?.provider ||
+		!settled.network ||
+		!settled.asset_id ||
+		settled.currency !== intent.currency ||
+		!isCurrency(intent.currency)
+	)
+		return null;
+	const { provider, network } = settled;
+	const registry = ctx.paymentRegistry;
+	const registered = registeredRefund(
+		ctx,
+		provider,
+		network,
+		intent.currency,
+		!!intent.test_clock_id,
+		settled.flow,
+		refundChannel(channels, settled),
+	);
+	if (registered !== undefined) {
+		if (
+			!registered ||
+			settled.asset_id !== intent.currency ||
+			!settled.receipt_id ||
+			!settled.flow
+		)
+			return null;
+		if (intent.test_clock_id)
+			return registry.has?.(provider, intent.test_clock_id) ? registered : null;
+		return registry.configured?.refundSources.some(
+			(source) =>
+				source.registration === provider && source.account === settled.account,
+		)
+			? registered
+			: null;
+	}
+	const description = refundDescription(
+		registry,
+		provider,
+		intent.test_clock_id ?? null,
+	);
+	if (!description) return null;
+	const mode = description.refunds;
+	if (mode !== "provider" && mode !== "recorded") return null;
+	const configured = description.networks.find(
+		(candidate) => candidate.id === network,
+	);
+	const asset = configured?.assets.find(
+		(candidate) => candidate.id === settled.asset_id,
+	);
+	if (!asset || asset.unit !== intent.currency || asset.step <= 0n) return null;
+	const digits = asset.decimals - currencyExponent(intent.currency);
+	const scale = 10n ** BigInt(Math.abs(digits));
+	const step = Number(
+		digits < 0 ? asset.step * scale : asset.step / gcd(asset.step, scale),
+	);
+	if (!Number.isSafeInteger(step)) return null;
+	return {
+		mode,
+		network,
+		step,
+		partialRefunds: description.partialRefunds === true,
+		externalReversal:
+			mode === "provider" && configured?.externalReversals === true,
+		networkName: registry.networkMeta?.(provider, network)?.name ?? null,
+	} satisfies Omit<RefundTarget, "payer" | "refundable">;
 };
 
 const refundTargetOf = async (
 	ctx: DomainContext,
-	intent: { amount: number; currency: string; test_clock_id?: string | null },
-	physicalIntentId: string,
-	attempts: ReadonlyArray<Partial<PaymentAttemptRow>>,
-	refunds: ReadonlyArray<SdkRefund>,
-): Promise<RefundTarget> => {
-	const settled = attempts.find(
-		(attempt) =>
-			attempt.status === "SUCCEEDED" || attempt.status === "SUCCEEDED_LATE",
+	intent: SdkPaymentIntentFull,
+	settled: Partial<PaymentAttemptRow> | undefined,
+	refunds: readonly SdkRefund[],
+	receipt?: Partial<PaymentReceiptRow>,
+): Promise<RefundTarget | null> => {
+	const terms = refundTerms(
+		ctx,
+		intent,
+		settled,
+		await checkoutChannels(ctx, [settled]),
 	);
-	const provider = settled?.provider ?? null;
-	const network = settled?.network ?? null;
-	const testClockId = intent.test_clock_id ?? null;
-	const registry = ctx.paymentRegistry;
-	const description =
-		provider !== null &&
-		registry.has?.(provider, testClockId) === true &&
-		registry.adapter !== undefined
-			? registry.adapter(provider, testClockId).describe()
+	if (!terms || !settled) return null;
+	const payer =
+		receipt?.status === "SETTLED" &&
+		receipt.provider === settled.provider &&
+		receipt.network === settled.network
+			? receipt.payer_identifier
 			: null;
-	const asset = description?.networks
-		.find((candidate) => candidate.id === network)
-		?.assets.find((candidate) => candidate.id === settled?.asset_id);
-	const [receipt] =
-		description?.refunds === "recorded"
-			? await ctx.adapter
-					.findMany({
-						model: "payment_receipts",
-						where: [
-							{ field: "payment_intent_id", value: physicalIntentId },
-							{ field: "status", value: "SETTLED" },
-						],
-						limit: 1,
-						sortBy: { field: "created_at", direction: "desc" },
-					})
-					.catch((): Array<Partial<PaymentReceiptRow>> => [])
-			: [];
 	const held = refunds
 		.filter(
 			(refund) =>
-				refund.status === "PENDING" ||
-				refund.status === "PROCESSING" ||
-				refund.status === "SUCCEEDED",
+				refund.currency === intent.currency &&
+				(refund.status === "PENDING" ||
+					refund.status === "PROCESSING" ||
+					refund.status === "SUCCEEDED"),
 		)
 		.reduce((sum, refund) => sum + refund.amount, 0);
 	return {
-		mode: description?.refunds ?? "provider",
-		network,
-		networkName:
-			provider === null || network === null
-				? null
-				: (registry.networkMeta?.(provider, network)?.name ?? null),
-		payer: receipt?.payer_identifier ?? settled?.payer_identifier ?? null,
-		step: refundStepOf(asset, intent.currency),
+		...terms,
+		payer:
+			terms.mode === "recorded"
+				? (payer ?? settled.payer_identifier ?? null)
+				: null,
 		refundable: Math.max(0, intent.amount - held),
 	};
+};
+
+export const readRefundTarget = async (
+	ctx: DomainContext,
+	id: string,
+	idempotencyKey?: string,
+): Promise<RefundTarget | null> => {
+	const intent = await ctx.internalAdapter.findPaymentIntentById(id);
+	if (!intent || intent.status !== "SUCCEEDED") return null;
+	const physicalId = intent.id.slice(INTENT_ID_PREFIX.length);
+	const [{ attemptRows }, payer, refunds] = await Promise.all([
+		readIntentAttempts(ctx, physicalId),
+		ctx.internalAdapter.findPaymentIntentPayer?.(id),
+		ctx.internalAdapter.findRefundsByPaymentIntent(physicalId),
+	]);
+	const settled = settledAttempt(attemptRows);
+	if (!payer?.provider || payer.provider !== settled?.provider) return null;
+	const previous =
+		idempotencyKey === undefined
+			? refunds
+			: refunds.filter((refund) => refund.idempotency_key !== idempotencyKey);
+	return refundTargetOf(ctx, intent, settled, previous);
 };
 
 export const toEventSummary = (event: SdkEventFull): EventSummary => ({
@@ -2577,18 +2816,32 @@ const toDiscountFull = (
 		discount.updated_at === null ? null : isoFromUnix(discount.updated_at),
 });
 
-export const toDiscountRedemption = (
-	redemption: SdkDiscountRedemption,
-	customerName: string | null,
-): DiscountRedemption => ({
-	id: redemption.id,
-	customerId: redemption.customer_id,
-	customerName,
-	invoiceId: redemption.invoice_id,
-	subscriptionId: redemption.subscription_id,
-	discountAmount: redemption.discount_amount,
-	createdAt: isoFromUnix(redemption.created_at),
-});
+export const toDiscountRedemptions = async (
+	ctx: DomainContext,
+	raw: readonly unknown[],
+): Promise<DiscountRedemption[]> => {
+	const rows = discountRedemptionRows.parse(raw);
+	const names = await readCustomerNames(
+		ctx,
+		rows.map((row) => `${CUSTOMER_ID_PREFIX}${row.customer_id}`),
+	);
+	return rows.map((row) => {
+		const customerId = `${CUSTOMER_ID_PREFIX}${row.customer_id}`;
+		return {
+			id: `dr_${row.id}`,
+			customerId,
+			customerName: names.get(customerId) ?? null,
+			invoiceId: prefixedOrNull(INVOICE_ID_PREFIX, row.invoice_id),
+			subscriptionId: prefixedOrNull(
+				SUBSCRIPTION_ID_PREFIX,
+				row.subscription_id,
+			),
+			discountAmount: row.discount_amount,
+			currency: row.currency,
+			createdAt: isoFromUnix(unixFromDate(row.created_at)),
+		};
+	});
+};
 
 export const customerDisplayName = (customer: SdkCustomer): string | null => {
 	const name = [customer.first_name, customer.last_name]
@@ -3018,9 +3271,7 @@ export const customerMatchesTerm = (
 		.split(/\s+/)
 		.filter((word) => word !== "")
 		.every((word) => {
-			const phoneWord = word.startsWith("+")
-				? word.slice(1)
-				: word.replace(/^0([17]\d{2,})$/, "254$1");
+			const phoneWord = /^\+?\d+$/.test(word) ? phoneSearchKey(word) : word;
 			return (
 				includesTerm(row.email, word) ||
 				includesTerm(row.phone_number, phoneWord) ||
@@ -3034,7 +3285,7 @@ const customerTermClauses = (term: string): DomainWhere[] => {
 		.trim()
 		.split(/\s+/)
 		.reduce((longest, word) => (word.length > longest.length ? word : longest));
-	const phonePattern = lead.startsWith("+") ? lead.slice(1) : lead;
+	const phonePattern = /^\+?\d+$/.test(lead) ? phoneSearchKey(lead) : lead;
 	return [
 		{ field: "email", value: caseFoldedPattern(lead) },
 		{ field: "phone_number", value: caseFoldedPattern(phonePattern) },
@@ -3138,14 +3389,56 @@ export const readCustomers = async (
 	};
 };
 
-const STABLECOIN_NETWORK_IDS: ReadonlySet<string> = new Set(
-	BUILT_IN_ASSETS.map((asset) => asset.network),
-);
+export const readCustomerPayoutTerms = async (
+	ctx: DomainContext,
+	input: PayoutCreateInput,
+) => {
+	const { customerId, idempotencyKey } = input;
+	const previous =
+		await ctx.internalAdapter.findPayoutByIdempotencyKey?.(idempotencyKey);
+	if (
+		previous?.customer_id === customerId &&
+		previous.currency === input.currency &&
+		previous.amount === input.amount
+	)
+		return "replay" as const;
+	const customer = await ctx.internalAdapter.findCustomerById(customerId);
+	if (!customer)
+		throw new StudioDomainError(
+			"unknown_customer",
+			"The customer could not be found.",
+		);
+	if (!customer.phone_number)
+		throw new StudioDomainError(
+			"payout_recipient_missing",
+			"This customer has no phone number.",
+		);
+	return (
+		phonePayoutTerms(ctx, !!customer.test_clock_id).find(
+			(terms) => terms.currency === input.currency,
+		) ?? null
+	);
+};
 
-export const readProviderReport = (ctx: DomainContext): ProvidersReportView => {
+const providerReason = ({ type, ...details }: ActivationReason) =>
+	providerReasonSchema.parse({ ...details, kind: type });
+
+export const readProviderReport = (
+	ctx: Pick<DomainContext, "paymentRegistry" | "options">,
+): ProvidersReportView => {
+	const payouts = {
+		regular: phonePayoutTerms(ctx, false),
+		testClock: phonePayoutTerms(ctx, true),
+	};
+	const balanceApps = payoutBalanceApps(ctx.paymentRegistry);
+	const balanceProvider =
+		balanceApps.length === 1 ? balanceApps[0]!.provider : null;
 	const activation = ctx.paymentRegistry?.activation;
 	if (activation === null || activation === undefined) {
 		return {
+			payouts,
+			balanceApps,
+			balanceProvider,
 			mode: "none",
 			storedMode: null,
 			currencies: [],
@@ -3153,38 +3446,67 @@ export const readProviderReport = (ctx: DomainContext): ProvidersReportView => {
 		};
 	}
 	return {
+		payouts,
+		balanceApps,
+		balanceProvider,
 		mode: activation.mode,
 		storedMode: activation.storedMode,
 		currencies: [...activation.currencies],
-		providers: activation.providers.map((provider) => ({
-			key: provider.key,
-			name: provider.name,
-			adapterId: provider.adapterId,
-			status: provider.status,
-			packages: provider.packages.map((pkg) => ({
-				name: pkg.name,
-				range: pkg.range,
-				loaded: pkg.loaded,
-			})),
-			networks: provider.networks.map((network) => ({
-				id: network.id,
-				slug: network.slug,
-				name: network.name,
-				mode: network.mode,
-				rail: STABLECOIN_NETWORK_IDS.has(network.id)
-					? "stablecoin"
-					: "mobile_money",
-				assets: [...network.assets],
-				state: network.state,
-				ports: [...network.ports],
-				// SAFETY: registry network activation reasons match the provider report contract schema.
-				reasons:
-					network.reasons as ProvidersReportView["providers"][number]["networks"][number]["reasons"],
-				// SAFETY: registry network activation warnings match the provider report contract schema.
-				warnings:
-					network.warnings as ProvidersReportView["providers"][number]["networks"][number]["warnings"],
-			})),
-		})),
+		providers: activation.providers.map((provider) => {
+			const channels = Map.groupBy(
+				registeredChannels(ctx, provider.key),
+				([id, method]) => method.network ?? id,
+			);
+			const callbacks = new Map<string, ProviderCallbackRoute["delivery"]>(
+				ctx.paymentRegistry.configured?.callbacks
+					?.filter((route) => route.registration === provider.key)
+					.map((route) => [route.name, route.relay?.delivery]),
+			);
+			return {
+				testClockOnly: provider.testClockOnly,
+				key: provider.key,
+				name: provider.name,
+				adapterId: provider.adapterId,
+				status: provider.status,
+				callbacks: provider.callbacks?.flatMap((route) => {
+					const result = providerCallbackRouteSchema.safeParse({
+						...route,
+						delivery: callbacks.get(route.name),
+					});
+					return result.success ? [result.data] : [];
+				}),
+				packages: provider.packages.map((pkg) => ({
+					name: pkg.name,
+					range: pkg.range,
+					loaded: pkg.loaded,
+				})),
+				networks: provider.networks.map((network) => {
+					const methods =
+						channels.get(network.id)?.map(([, method]) => method) ?? [];
+					return {
+						testClockPorts: ctx.options?.testClocks
+							? simulatedPorts(methods)
+							: [],
+						id: network.id,
+						slug: network.slug,
+						name: network.name,
+						mode: network.mode,
+						channels: methods.map((method) => method.name),
+						canSavePhone:
+							!provider.testClockOnly &&
+							provider.status === "active" &&
+							network.state === "active" &&
+							network.ports.includes("collect") &&
+							methods.some((method) => method.flow === "PUSH_PROMPT"),
+						assets: [...network.assets],
+						state: network.state,
+						ports: [...network.ports],
+						reasons: network.reasons.map(providerReason),
+						warnings: network.warnings.map(providerReason),
+					};
+				}),
+			};
+		}),
 	};
 };
 
@@ -3787,7 +4109,7 @@ const readPaymentIntentRows = async (
 		),
 	);
 	return {
-		data: await toPaymentIntentSummaries(
+		data: await paymentIntentListRows(
 			ctx,
 			intents.filter((intent) => intent !== null),
 		),
@@ -3820,22 +4142,34 @@ export const readPaymentIntents = async (
 	);
 
 	return {
-		data: await toPaymentIntentSummaries(ctx, page.data),
+		data: await paymentIntentListRows(ctx, page.data),
 		hasMore: page.has_more,
 	};
 };
 
-const findPaybillReceiptId = async (
+const findPaymentReceipt = async (
 	ctx: DomainContext,
-	field: "payment_intent_id" | "transaction_record_id",
 	physicalId: string,
-): Promise<string | null> => {
+	attempt?: Partial<PaymentAttemptRow>,
+): Promise<Partial<PaymentReceiptRow> | undefined> => {
+	const where: DomainWhere[] = [
+		{ field: "payment_intent_id", value: physicalId },
+	];
+	if (attempt?.receipt_id)
+		where.push({ field: "id", value: attempt.receipt_id });
+	else if (attempt?.provider && attempt.network) {
+		where.push(
+			{ field: "provider", value: attempt.provider },
+			{ field: "network", value: attempt.network },
+		);
+	}
 	const [receipt] = await ctx.adapter.findMany({
 		model: "payment_receipts",
-		where: [{ field, value: physicalId }],
+		where,
 		limit: 1,
+		sortBy: { field: "created_at", direction: "desc" },
 	});
-	return receipt?.id ?? null;
+	return receipt;
 };
 
 const ATTEMPT_ID_PREFIX = "pat_";
@@ -3853,7 +4187,6 @@ const attemptRawSchema = z
 		block_time: z.union([z.number(), z.string()]).nullable().optional(),
 		blockTime: z.union([z.number(), z.string()]).nullable().optional(),
 		exact_amount: z.string().nullable().optional(),
-		explorer_url: z.string().nullable().optional(),
 		tx_hash: z.string().nullable().optional(),
 		transaction: z.string().nullable().optional().catch(undefined),
 	})
@@ -3880,14 +4213,25 @@ const isoFromUnknownTime = (
 const toPaymentAttemptSummary = (
 	row: Partial<PaymentAttemptRow>,
 	registry: DomainPaymentRegistry,
+	latest: SdkPaymentIntentFull["latest_attempt"],
 ): PaymentAttemptSummary | null => {
 	if (row.id === undefined || row.created_at === undefined) return null;
+	const id = row.id.startsWith(ATTEMPT_ID_PREFIX)
+		? row.id
+		: `${ATTEMPT_ID_PREFIX}${row.id}`;
+	const phone =
+		(latest?.id === id || latest?.id === row.id) &&
+		latest.payer?.type === "phone"
+			? latest.payer
+			: null;
 	const provider = row.provider ?? "";
 	const network = row.network ?? "";
 	const networkName = networkNameOf(registry, provider, network);
-	const rawParsed = attemptRawSchema.safeParse(row.raw);
-	const raw = rawParsed.success ? rawParsed.data : null;
+	const kind = paymentAttemptKind(row.flow ?? "");
+	const transfer = kind === "transfer";
+	const raw = transfer ? attemptRawSchema.safeParse(row.raw).data : null;
 	const payerMatchesSender: PayerMatchesSender =
+		transfer &&
 		row.claimed_payer !== null &&
 		row.claimed_payer !== undefined &&
 		row.claimed_payer.trim() !== ""
@@ -3897,7 +4241,7 @@ const toPaymentAttemptSummary = (
 	const sender =
 		raw?.sender ??
 		raw?.from ??
-		(row.payer_type === "address" ? row.payer_identifier : null) ??
+		(transfer && row.payer_type === "address" ? row.payer_identifier : null) ??
 		null;
 	const blockTime = isoFromUnknownTime(
 		raw?.block_time ?? raw?.blockTime ?? null,
@@ -3909,7 +4253,9 @@ const toPaymentAttemptSummary = (
 		sender !== null ||
 		blockTime !== null ||
 		payerMatchesSender === "claimed" ||
-		(row.asset_amount_received !== null &&
+		(transfer &&
+			row.payer_type === "address" &&
+			row.asset_amount_received !== null &&
 			row.asset_amount_received !== undefined &&
 			row.asset_amount_received !== "0");
 	const disputeFacts: PaymentAttemptDisputeFacts | null = hasDisputeFacts
@@ -3924,19 +4270,22 @@ const toPaymentAttemptSummary = (
 				transactionHash,
 			}
 		: null;
-	const meta = registry.networkMeta?.(provider, network) ?? null;
+	const meta = transfer ? registry.networkMeta?.(provider, network) : null;
 	const txRef =
 		transactionHash ?? row.provider_reference ?? row.reference ?? null;
+	const template = meta?.explorerTxTemplate;
 	const explorerUrl =
-		raw?.explorer_url ??
-		(meta?.explorerTxTemplate && txRef
-			? meta.explorerTxTemplate.replace("{tx}", txRef)
-			: null);
+		transactionHash && template?.includes("{tx}")
+			? (z
+					.url({ protocol: /^https$/ })
+					.safeParse(
+						template.replaceAll("{tx}", encodeURIComponent(transactionHash)),
+					).data ?? null)
+			: null;
 	return {
-		id: row.id.startsWith(ATTEMPT_ID_PREFIX)
-			? row.id
-			: `${ATTEMPT_ID_PREFIX}${row.id}`,
+		id,
 		provider,
+		providerReference: row.provider_reference ?? null,
 		network,
 		networkName,
 		flow: row.flow ?? "",
@@ -3949,21 +4298,26 @@ const toPaymentAttemptSummary = (
 		assetAmount: row.asset_amount ?? null,
 		assetAmountReceived: row.asset_amount_received ?? null,
 		payer:
-			row.payer_identifier !== null && row.payer_identifier !== undefined
+			transfer && row.payer_identifier && row.payer_type === "address"
 				? {
-						type: row.payer_type ?? "phone",
+						type: row.payer_type,
 						display: row.payer_identifier,
 					}
-				: null,
-		receivingAddress:
-			sendTransferActionSchema.safeParse(row.next_action).data?.recipient ??
-			null,
+				: phone,
+		receivingAddress: transfer
+			? (sendTransferActionSchema.safeParse(row.next_action).data?.recipient ??
+				null)
+			: null,
 		payerMatchesSender,
 		disputeFacts,
 		transactionHash,
 		paymentLine:
 			txRef !== null
-				? { text: `${networkName} ${txRef}`.trim(), explorerUrl }
+				? {
+						text:
+							kind === "checkout" ? txRef : `${networkName} ${txRef}`.trim(),
+						explorerUrl,
+					}
 				: null,
 		error: paymentErrorOf(row.last_error, () =>
 			paymentErrorSource(registry, { provider, network }),
@@ -3973,6 +4327,34 @@ const toPaymentAttemptSummary = (
 		createdAt: attemptCreatedAt,
 		updatedAt: dateOrNull(row.updated_at ?? null),
 	};
+};
+
+const readIntentAttempts = async (ctx: DomainContext, id: string) => {
+	const recent = (limit: number, status?: string) => {
+		const where: DomainWhere[] = [{ field: "payment_intent_id", value: id }];
+		if (status) where.push({ field: "status", value: status });
+		return ctx.adapter.findMany({
+			model: "payment_attempts",
+			where,
+			limit,
+			sortBy: { field: "created_at", direction: "desc" },
+		});
+	};
+	const rows = await recent(DETAIL_RELATED_LIMIT + 1);
+	const attemptsTruncated = rows.length > DETAIL_RELATED_LIMIT;
+	const attemptRows = rows.slice(0, DETAIL_RELATED_LIMIT).reverse();
+	const settled = settledAttempt(attemptRows);
+	if (attemptsTruncated && settled?.status !== "SUCCEEDED") {
+		const [success] = await recent(1, "SUCCEEDED");
+		const earlier =
+			success ??
+			(!settled ? (await recent(1, "SUCCEEDED_LATE"))[0] : undefined);
+		if (earlier) {
+			attemptRows.shift();
+			attemptRows.unshift(earlier);
+		}
+	}
+	return { attemptRows, attemptsTruncated };
 };
 
 export const readPaymentIntentDetail = async (
@@ -3999,9 +4381,8 @@ export const readPaymentIntentDetail = async (
 		events,
 		transactions,
 		refunds,
-		paybillReceiptId,
 		callbackRows,
-		attemptRows,
+		{ attemptRows, attemptsTruncated },
 	] = await Promise.all([
 		ctx.internalAdapter.listEvents(DETAIL_RELATED_LIMIT, undefined, undefined, {
 			object_type: "payment_intent",
@@ -4009,26 +4390,23 @@ export const readPaymentIntentDetail = async (
 		}),
 		ctx.internalAdapter.findTransactionsByPaymentIntent(physicalId),
 		ctx.internalAdapter.findRefundsByPaymentIntent(physicalId),
-		findPaybillReceiptId(ctx, "payment_intent_id", physicalId),
 		ctx.adapter.findMany({
 			model: "provider_callbacks",
 			where: [{ field: "payment_intent_id", value: physicalId }],
 			limit: DETAIL_RELATED_LIMIT,
 			sortBy: { field: "id", direction: "desc" },
 		}),
-		ctx.adapter
-			.findMany({
-				model: "payment_attempts",
-				where: [{ field: "payment_intent_id", value: physicalId }],
-				limit: DETAIL_RELATED_LIMIT,
-				sortBy: { field: "created_at", direction: "asc" },
-			})
-			.catch(() => []),
+		readIntentAttempts(ctx, physicalId),
 	]);
+	const selected = settledAttempt(attemptRows) ?? attemptRows.at(-1);
+	const prompt =
+		paymentAttemptKind(selected?.flow ?? "") === "prompt"
+			? promptMetadataSchema.safeParse(selected?.raw).data
+			: undefined;
 	const newestTransactions = [...transactions]
 		.sort((a, b) => b.created_at - a.created_at)
 		.slice(0, DETAIL_RELATED_LIMIT);
-	const [[summary], transactionSummaries, invoice, [session]] =
+	const [[summary], transactionSummaries, invoice, [session], receipt] =
 		await Promise.all([
 			toPaymentIntentSummaries(ctx, [intent]),
 			toTransactionSummaries(ctx, newestTransactions),
@@ -4042,6 +4420,7 @@ export const readPaymentIntentDetail = async (
 				where: [{ field: "payment_intent_id", value: physicalId }],
 				limit: 1,
 			}),
+			findPaymentReceipt(ctx, physicalId, selected),
 		]);
 	if (summary === undefined) {
 		throw new Error("a payment intent mapped to no summary");
@@ -4051,26 +4430,34 @@ export const readPaymentIntentDetail = async (
 		intent.last_error ?? intent.latest_attempt?.last_error ?? null;
 	const provider = intent.provider ?? intent.latest_attempt?.network ?? "";
 	const attempts = attemptRows
-		.map((row) => toPaymentAttemptSummary(row, ctx.paymentRegistry))
+		.map((row) =>
+			toPaymentAttemptSummary(row, ctx.paymentRegistry, intent.latest_attempt),
+		)
 		.filter((attempt): attempt is PaymentAttemptSummary => attempt !== null);
 	const shownRefunds = [...refunds]
 		.sort((a, b) => b.created_at - a.created_at)
 		.slice(0, DETAIL_RELATED_LIMIT);
-	const [destinations, refundTarget] = await Promise.all([
-		refundDestinationsOf(
-			ctx,
-			shownRefunds.map((refund) => refund.id),
-		),
-		intent.status === "SUCCEEDED"
-			? refundTargetOf(ctx, intent, physicalId, attemptRows, refunds)
-			: null,
-	]);
+	const refundTarget = await refundTargetOf(
+		ctx,
+		intent,
+		settledAttempt(attemptRows),
+		refunds,
+		receipt,
+	);
+	const destinations = await refundDestinationsOf(
+		ctx,
+		shownRefunds.map((refund) => refund.id),
+	);
 	return {
 		intent: {
 			...summary,
+			supportsRefunds: refundTarget !== null,
 			reconciliation: reconciliationOf(intent.provider_metadata),
-			providerTransactionId: intent.provider_transaction_id ?? null,
-			providerMetadata: intent.provider_metadata ?? null,
+			providerTransactionId:
+				receipt?.provider_transaction_id ??
+				intent.provider_transaction_id ??
+				null,
+			providerMetadata: intent.provider_metadata ?? prompt ?? null,
 			idempotencyKey: intent.idempotency_key,
 			lastError,
 			error: paymentErrorOf(lastError, () =>
@@ -4088,13 +4475,14 @@ export const readPaymentIntentDetail = async (
 			updatedAt: isoFromUnix(intent.updated_at as number),
 		},
 		attempts,
+		attemptsTruncated,
 		events: events.data.map(toEventSummary),
 		transactions: transactionSummaries,
 		refunds: shownRefunds.map((refund) =>
 			toRefundSummary(refund, ctx.paymentRegistry, destinations),
 		),
 		refundTarget,
-		paybillReceiptId,
+		paybillReceiptId: receipt?.id ?? null,
 		// SAFETY: adapter.findMany without select returns complete provider_callbacks rows.
 		callbacks: (callbackRows as ProviderCallbackRow[]).map(
 			toProviderCallbackSummary,
@@ -4135,7 +4523,7 @@ export const readRefundDetail = async (
 	// SAFETY: adapter.findMany without select returns complete refunds rows.
 	const row = found as RefundRow;
 	const customerId = `${CUSTOMER_ID_PREFIX}${row.customer_id}`;
-	const [names, events, callbackRows, approvalId, paidNetwork] =
+	const [names, events, callbackRows, approvalId, paidAttempt] =
 		await Promise.all([
 			readCustomerNames(ctx, [customerId]),
 			ctx.internalAdapter.listEvents(
@@ -4156,31 +4544,63 @@ export const readRefundDetail = async (
 			row.transfer_status === "awaiting_approval"
 				? pendingRefundApprovalId(ctx, refundId)
 				: null,
-			(row.network ?? null) === null &&
-			row.transfer_status !== null &&
-			row.transfer_status !== undefined
-				? ctx.adapter
-						.findMany({
-							model: "payment_attempts",
-							where: [
-								{ field: "payment_intent_id", value: row.payment_intent_id },
-								{
-									field: "status",
-									value: ["SUCCEEDED", "SUCCEEDED_LATE"],
-									operator: "in",
-								},
-							],
-							limit: 1,
-						})
-						.then(([attempt]) => attempt?.network ?? null)
-						.catch(() => null)
-				: null,
+			(row.network == null && row.transfer_status != null) ||
+			hasConfiguredRefund(row.provider_metadata)
+				? readIntentAttempts(ctx, row.payment_intent_id).then(
+						({ attemptRows }) => {
+							const settled = settledAttempt(attemptRows);
+							return settled?.provider === row.provider ? settled : undefined;
+						},
+					)
+				: undefined,
 		]);
+	const paidNetwork = row.network ?? paidAttempt?.network ?? null;
+	const channel = refundChannel(
+		await checkoutChannels(ctx, [paidAttempt]),
+		paidAttempt,
+		true,
+	);
+	const testClockId =
+		row.test_clock_id === null
+			? null
+			: `${CLOCK_ID_PREFIX}${row.test_clock_id}`;
+	const description = refundDescription(
+		ctx.paymentRegistry,
+		row.provider,
+		testClockId,
+	);
+	const registered = registeredRefund(
+		ctx,
+		row.provider,
+		paidNetwork,
+		row.currency,
+		!!testClockId,
+		paidAttempt?.flow,
+		channel,
+	);
+	const network = registered?.network ?? paidNetwork;
+	const supportedMode =
+		registered !== undefined
+			? registered &&
+				hasConfiguredRefund(row.provider_metadata) &&
+				row.amount % registered.step === 0
+				? "provider"
+				: null
+			: description?.refunds === "provider" &&
+				  (!network || description.networks.some((n) => n.id === network))
+				? "provider"
+				: description?.refunds === "recorded" &&
+					  network &&
+					  ctx.paymentRegistry.router?.().byNetwork(network)?.adapter.id ===
+							row.provider
+					? "recorded"
+					: null;
 	return {
 		refund: {
 			id: refundId,
 			paymentIntentId: `${INTENT_ID_PREFIX}${row.payment_intent_id}`,
 			provider: row.provider,
+			supportedMode,
 			mode: refundModeOf(
 				row.reason,
 				row.provider_metadata,
@@ -4210,19 +4630,16 @@ export const readRefundDetail = async (
 			transactionId: prefixedOrNull(TRANSACTION_ID_PREFIX, row.transaction_id),
 			fromBalance: row.from_balance,
 			providerReference: row.provider_reference,
-			providerMetadata: row.provider_metadata ?? null,
+			providerMetadata: publicProviderMetadata(row.provider_metadata),
 			idempotencyKey: row.idempotency_key,
 			description: row.description,
 			metadata: row.metadata ?? null,
-			testClockId:
-				row.test_clock_id === null
-					? null
-					: `${CLOCK_ID_PREFIX}${row.test_clock_id}`,
+			testClockId,
 			succeededAt: dateOrNull(row.succeeded_at),
 			failedAt: dateOrNull(row.failed_at),
 			canceledAt: dateOrNull(row.canceled_at),
 			updatedAt: isoFromUnix(unixFromDate(row.updated_at)),
-			network: row.network ?? paidNetwork,
+			network,
 			destinationOverride: row.destination_override ?? false,
 			sourceOverride: row.source_override ?? false,
 			sentFrom: row.sent_from ?? null,
@@ -4292,14 +4709,13 @@ export const readTransactionDetail = async (
 	}
 
 	const physicalId = transaction.id.slice(TRANSACTION_ID_PREFIX.length);
-	const [rows, [summary], paybillReceiptId] = await Promise.all([
+	const [rows, [summary]] = await Promise.all([
 		ctx.adapter.findMany({
 			model: "ledger_entries",
 			where: [{ field: "transaction_id", value: physicalId }],
 			sortBy: { field: "entry_group_id", direction: "asc" },
 		}),
 		toTransactionSummaries(ctx, [transaction]),
-		findPaybillReceiptId(ctx, "transaction_record_id", physicalId),
 	]);
 	if (summary === undefined) {
 		throw new Error("a transaction mapped to no summary");
@@ -4316,7 +4732,7 @@ export const readTransactionDetail = async (
 			updatedAt: isoFromUnix(transaction.updated_at as number),
 		},
 		ledger: ledger.map(toLedgerEntry),
-		paybillReceiptId,
+		paybillReceiptId: summary.receiptId,
 	};
 };
 
@@ -5294,7 +5710,7 @@ const toProviderCallbackSummary = (
 	outcomeCode: row.outcome_code,
 	providerCode: row.provider_code,
 	amount: row.amount,
-	currency: row.currency ?? "",
+	currency: row.currency,
 	providerReference: row.provider_reference,
 	paymentIntentId:
 		row.payment_intent_id === null
@@ -5320,7 +5736,10 @@ const callbackPhoneCandidateSchema = z.union([
 
 const matchMaskedPhone = (candidate: unknown): string | null => {
 	const parsed = callbackPhoneCandidateSchema.safeParse(candidate);
-	return parsed.success && MASKED_PHONE.test(parsed.data) ? parsed.data : null;
+	if (!parsed.success || !MASKED_PHONE.test(parsed.data)) return null;
+	const digits = parsed.data.replace(/\D/g, "");
+	if (parsed.data.includes("*") && digits.length <= 4) return parsed.data;
+	return digits.length >= 8 ? `••••${digits.slice(-4)}` : "••••";
 };
 
 const callbackResultDescriptionOf = (
@@ -5395,7 +5814,7 @@ const callbackObjectOf = (
 	return null;
 };
 
-export const toProviderCallbackListRow = (
+const toProviderCallbackListRow = (
 	row: ProviderCallbackRow,
 	payoutId: string | null,
 ): ProviderCallbackListRow => ({
@@ -5408,10 +5827,13 @@ export const toProviderCallbackListRow = (
 	object: callbackObjectOf(row, payoutId),
 });
 
-export const readCallbackPayoutIds = async (
+const payoutKey = (provider: string, reference: string) =>
+	JSON.stringify([provider, reference]);
+
+export const toProviderCallbackListRows = async (
 	ctx: DomainContext,
 	rows: ProviderCallbackRow[],
-): Promise<Map<string, string>> => {
+): Promise<ProviderCallbackListRow[]> => {
 	const references = [
 		...new Set(
 			rows.flatMap((row) =>
@@ -5424,24 +5846,36 @@ export const readCallbackPayoutIds = async (
 			),
 		),
 	];
-	if (references.length === 0) return new Map();
-	// SAFETY: adapter.findMany without select returns complete payouts rows.
-	const payouts = (await ctx.adapter.findMany({
-		model: "payouts",
-		where: [
-			{
-				field: "originator_conversation_id",
-				value: references,
-				operator: "in",
-			},
-		],
-		limit: references.length,
-	})) as PayoutRow[];
-	return new Map(
-		payouts.map((payout) => [
-			payout.originator_conversation_id,
-			`${PAYOUT_ID_PREFIX}${payout.id}`,
-		]),
+	const payouts =
+		references.length === 0
+			? []
+			: await ctx.adapter.findMany({
+					model: "payouts",
+					where: [
+						{
+							field: "originator_conversation_id",
+							value: references,
+							operator: "in",
+						},
+					],
+					select: ["id", "provider", "originator_conversation_id"],
+					limit: references.length,
+				});
+	const ids = new Map<string, string>();
+	for (const payout of payouts) {
+		if (payout.id && payout.provider && payout.originator_conversation_id)
+			ids.set(
+				payoutKey(payout.provider, payout.originator_conversation_id),
+				`${PAYOUT_ID_PREFIX}${payout.id}`,
+			);
+	}
+	return rows.map((row) =>
+		toProviderCallbackListRow(
+			row,
+			row.provider_reference && !row.refund_id
+				? (ids.get(payoutKey(row.provider, row.provider_reference)) ?? null)
+				: null,
+		),
 	);
 };
 
@@ -5484,7 +5918,12 @@ export const readCorrelationSearch = async (
 ): Promise<CorrelationSearch> => {
 	const term = query.q;
 	const cases = referenceCases(term);
-	const registeredProviders = ctx.paymentRegistry?.ids?.() ?? [];
+	const registeredProviders = [
+		...new Set([
+			...(ctx.paymentRegistry?.ids?.() ?? []),
+			...Object.keys(ctx.paymentRegistry?.configured?.methods ?? {}),
+		]),
+	];
 	const [
 		attemptRows,
 		fallbackAttempts,
@@ -5519,11 +5958,19 @@ export const readCorrelationSearch = async (
 						),
 					),
 				),
-		Promise.all(
-			cases.map((value) =>
-				ctx.internalAdapter.findTransactionByProviderReference(value),
-			),
-		),
+		ctx.adapter.findMany({
+			model: "transactions",
+			where: [{ field: "provider_reference", value: cases, operator: "in" }],
+			select: [
+				"id",
+				"payment_intent_id",
+				"provider_reference",
+				"status",
+				"created_at",
+			],
+			limit: CORRELATION_HIT_CAP,
+			sortBy: { field: "id", direction: "desc" },
+		}),
 		ctx.adapter.findMany({
 			model: "provider_callbacks",
 			where: (["provider_reference", "receipt_number"] as const).map(
@@ -5572,17 +6019,16 @@ export const readCorrelationSearch = async (
 	const linkedIntentIds = new Set<string>();
 
 	for (const transaction of transactionMatches) {
-		if (transaction === null) continue;
 		hits.push({
 			type: "transaction",
-			id: transaction.id,
+			id: `${TRANSACTION_ID_PREFIX}${transaction.id}`,
 			matchedOn: CHECKOUT_REQUEST_ID.test(transaction.provider_reference)
 				? "checkout_request_id"
 				: "provider_receipt",
 			status: transaction.status,
-			createdAt: isoFromUnix(transaction.created_at),
+			createdAt: isoFromUnix(unixFromDate(transaction.created_at)),
 		});
-		linkedIntentIds.add(transaction.payment_intent_id);
+		linkedIntentIds.add(`${INTENT_ID_PREFIX}${transaction.payment_intent_id}`);
 	}
 
 	for (const intent of intentMatches) {
@@ -5599,29 +6045,14 @@ export const readCorrelationSearch = async (
 
 	// SAFETY: adapter.findMany without select returns complete provider_callbacks rows.
 	const callbacks = callbackRows as ProviderCallbackRow[];
-	const originators = payouts.map(
-		(payout) => payout.originator_conversation_id,
-	);
-	// SAFETY: adapter.findMany without select returns complete provider_callbacks rows.
-	const linkedCallbacks =
-		originators.length === 0
-			? []
-			: ((await ctx.adapter.findMany({
-					model: "provider_callbacks",
-					where: [
-						{
-							field: "provider_reference",
-							value: originators,
-							operator: "in",
-						},
-					],
-					limit: CORRELATION_HIT_CAP,
-					sortBy: { field: "id", direction: "desc" },
-				})) as ProviderCallbackRow[]);
-	for (const row of [...callbacks, ...linkedCallbacks]) {
-		if (row.payment_intent_id !== null) {
+	for (const row of callbacks) {
+		if (row.payment_intent_id)
 			linkedIntentIds.add(`${INTENT_ID_PREFIX}${row.payment_intent_id}`);
-		}
+	}
+	for await (const { row } of payoutCallbacks(ctx, payouts)) {
+		if (row.payment_intent_id)
+			linkedIntentIds.add(`${INTENT_ID_PREFIX}${row.payment_intent_id}`);
+		if (linkedIntentIds.size >= CORRELATION_HIT_CAP) break;
 	}
 
 	// SAFETY: adapter.findMany without select returns complete payment_receipts rows.
@@ -5713,11 +6144,7 @@ const paymentMethodStateOf = (
 const phoneSearchKey = (term: string): string => {
 	const digits = term.replace(/\D/g, "");
 	if (digits === "") return term.trim().toLowerCase();
-	const local = digits.startsWith("254")
-		? digits.slice("254".length)
-		: digits.startsWith("0")
-			? digits.slice(1)
-			: digits;
+	const local = digits.startsWith("0") ? digits.slice(1) : digits;
 	return local === "" ? digits : local;
 };
 
@@ -8645,12 +9072,12 @@ export const readDiscountDetail = async (
 
 	const [targets, redemptions, events, optionsByDiscount] = await Promise.all([
 		readDiscountTargets(ctx, physicalId),
-		ctx.internalAdapter.listDiscountRedemptions(
-			DETAIL_RELATED_LIMIT,
-			undefined,
-			undefined,
-			{ discount_id: physicalId },
-		),
+		ctx.adapter.findMany({
+			model: "discount_redemptions",
+			where: [{ field: "discount_id", value: physicalId }],
+			limit: DETAIL_RELATED_LIMIT,
+			sortBy: { field: "id", direction: "desc" },
+		}),
 		ctx.internalAdapter.listEvents(DETAIL_RELATED_LIMIT, undefined, undefined, {
 			object_type: "discount",
 			object_id: physicalId,
@@ -8658,10 +9085,6 @@ export const readDiscountDetail = async (
 		readDiscountCurrencyOptionsMap(ctx, [physicalId]),
 	]);
 
-	const redemptionNames = await readCustomerNames(
-		ctx,
-		redemptions.data.map((redemption) => redemption.customer_id),
-	);
 	const options =
 		discount.currency_options !== undefined
 			? toDiscountCurrencyOptions(discount.currency_options)
@@ -8670,12 +9093,7 @@ export const readDiscountDetail = async (
 	return {
 		discount: toDiscountFull(discount, now, options),
 		targets,
-		redemptions: redemptions.data.map((redemption) =>
-			toDiscountRedemption(
-				redemption,
-				redemptionNames.get(redemption.customer_id) ?? null,
-			),
-		),
+		redemptions: await toDiscountRedemptions(ctx, redemptions),
 		events: events.data.map(toEventSummary),
 	};
 };
@@ -9130,7 +9548,6 @@ export const toInvoiceListRows = async (
 const CALLBACK_SCAN_PER_RECORD = 25;
 const PUSH_CALLBACK_WAIT_SECONDS = 45;
 const PAYOUT_CALLBACK_WAIT_SECONDS = 120;
-const RECEIPT_REFERENCE_PATTERN = /^[A-Z0-9]{10}$/;
 
 type CallbackLinkRow = Pick<
 	ProviderCallbackRow,
@@ -9171,6 +9588,59 @@ const intentCallbackOf = (
 	return waited < PUSH_CALLBACK_WAIT_SECONDS ? "waiting" : "none";
 };
 
+const paymentIntentListRows = async (
+	ctx: DomainContext,
+	intents: SdkPaymentIntentFull[],
+) => {
+	const ids = intents.flatMap((intent) =>
+		intent.status === "SUCCEEDED"
+			? [intent.id.slice(INTENT_ID_PREFIX.length)]
+			: [],
+	);
+	const [summaries, attempts] = await Promise.all([
+		toPaymentIntentSummaries(ctx, intents),
+		ids.length === 0 ||
+		(!ctx.paymentRegistry.adapter && !ctx.paymentRegistry.configured)
+			? []
+			: ctx.adapter.findMany({
+					model: "payment_attempts",
+					where: [
+						{ field: "payment_intent_id", operator: "in", value: ids },
+						{
+							field: "status",
+							operator: "in",
+							value: ["SUCCEEDED", "SUCCEEDED_LATE"],
+						},
+					],
+					select: [
+						"payment_intent_id",
+						"provider",
+						"network",
+						"asset_id",
+						"flow",
+						"receipt_id",
+						"account",
+						"currency",
+						"status",
+					],
+					sortBy: { field: "id", direction: "asc" },
+				}),
+	]);
+	const byIntent = Map.groupBy(attempts, (row) => row.payment_intent_id);
+	const channels = await checkoutChannels(ctx, attempts);
+	return summaries.map((summary, index) => {
+		const intent = intents[index];
+		const settled = settledAttempt(
+			byIntent.get(summary.id.slice(INTENT_ID_PREFIX.length)) ?? [],
+		);
+		return {
+			...summary,
+			supportsRefunds:
+				!!intent && refundTerms(ctx, intent, settled, channels) !== null,
+		};
+	});
+};
+
 export const toPaymentIntentSummaries = async (
 	ctx: DomainContext,
 	intents: SdkPaymentIntentFull[],
@@ -9198,39 +9668,69 @@ export const toPaymentIntentSummaries = async (
 	);
 };
 
-type TransactionIntentRow = {
-	id: string;
-	invoice_id: string | null;
-	latest_attempt_id: string | null;
-	currency?: string;
-	metadata?: unknown;
-};
-
-const intentFallbackPhoneSchema = z.object({
-	_senly_phone_number: z.string().min(1),
-});
-
-type TransactionReceiptRow = {
-	transaction_record_id: string | null;
-	provider_transaction_id: string;
-};
-
 const transactionReceiptMetadataSchema = z.object({
 	receiptNumber: visibleText,
 });
 
-const transactionReceiptNumberOf = (
+const transactionAttempt = (
 	transaction: SdkTransactionFull,
-	receiptNumber: string | undefined,
-): string | null => {
-	if (receiptNumber !== undefined) return receiptNumber;
-	const stored = transactionReceiptMetadataSchema.safeParse(
-		transaction.provider_metadata,
+	attempts: readonly Partial<PaymentAttemptRow>[],
+	receiptId: string | null,
+	allocatedId: string | null,
+) => {
+	const candidates = attempts.filter(
+		(attempt) =>
+			attempt.provider === transaction.payment_provider &&
+			(!receiptId || !attempt.receipt_id || attempt.receipt_id === receiptId),
 	);
-	if (stored.success) return stored.data.receiptNumber;
-	return RECEIPT_REFERENCE_PATTERN.test(transaction.provider_reference)
-		? transaction.provider_reference
-		: null;
+	if (allocatedId)
+		return candidates.find((attempt) => attempt.id === allocatedId);
+	if (receiptId) {
+		const linked = candidates.filter(
+			(attempt) => attempt.receipt_id === receiptId,
+		);
+		if (linked.length) return linked.length === 1 ? linked[0] : undefined;
+	}
+	const reference =
+		checkoutRequestIdOf(transaction.provider_metadata) ??
+		transaction.provider_reference;
+	const matches = candidates.filter(
+		(attempt) =>
+			attempt.provider_reference === reference ||
+			attempt.reference === reference,
+	);
+	if (matches.length) return matches.length === 1 ? matches[0] : undefined;
+	const compatible = candidates.filter((attempt) => {
+		if (attempt.receipt_id && attempt.receipt_id !== receiptId) return false;
+		switch (transaction.status) {
+			case "COMPLETED":
+			case "REVERSED":
+				return (
+					attempt.status === "SUCCEEDED" || attempt.status === "SUCCEEDED_LATE"
+				);
+			case "FAILED":
+				return (
+					attempt.status === "FAILED" &&
+					!attempt.provider_reference &&
+					!attempt.reference
+				);
+			case "PENDING":
+				return (
+					attempt.status === "PENDING" &&
+					!attempt.provider_reference &&
+					!attempt.reference
+				);
+			default:
+				return false;
+		}
+	});
+	return compatible.length === 1 ? compatible[0] : undefined;
+};
+
+const transactionPhone = (attempt: Partial<PaymentAttemptRow> | undefined) => {
+	if (attempt?.payer_type !== "phone" || !attempt.payer_identifier) return null;
+	const digits = attempt.payer_identifier.replace(/\D/g, "");
+	return digits.length >= 8 ? `••••${digits.slice(-4)}` : "••••";
 };
 
 export const toTransactionSummaries = async (
@@ -9245,85 +9745,179 @@ export const toTransactionSummaries = async (
 	const transactionIds = transactions.map((transaction) =>
 		transaction.id.slice(TRANSACTION_ID_PREFIX.length),
 	);
-	// SAFETY: adapter.findMany without select returns complete payment_intents and payment_receipts rows.
-	const [names, intents, receipts, callbackIds] = await Promise.all([
-		readCustomerNames(
-			ctx,
-			transactions.map((transaction) => transaction.customer_id),
-		),
-		intentIds.length === 0
-			? []
-			: (ctx.adapter.findMany({
-					model: "payment_intents",
-					where: [{ field: "id", value: intentIds, operator: "in" }],
-					limit: intentIds.length,
-				}) as Promise<TransactionIntentRow[]>),
-		transactionIds.length === 0
-			? []
-			: (ctx.adapter.findMany({
-					model: "payment_receipts",
-					where: [
-						{
-							field: "transaction_record_id",
-							value: transactionIds,
-							operator: "in",
-						},
-					],
-					limit: transactionIds.length,
-				}) as Promise<TransactionReceiptRow[]>),
-		latestCallbackIds(ctx, "payment_intent_id", intentIds),
-	]);
+	if (!transactions.length) return [];
+	const [names, intents, receipts, attempts, callbacks, stored] =
+		await Promise.all([
+			readCustomerNames(
+				ctx,
+				transactions.map((transaction) => transaction.customer_id),
+			),
+			ctx.adapter.findMany({
+				model: "payment_intents",
+				where: [{ field: "id", value: intentIds, operator: "in" }],
+				select: ["id", "invoice_id"],
+				limit: intentIds.length,
+			}),
+			ctx.adapter.findMany({
+				model: "payment_receipts",
+				where: [
+					{
+						field: "transaction_record_id",
+						value: transactionIds,
+						operator: "in",
+						connector: "OR",
+					},
+					{
+						field: "payment_intent_id",
+						value: intentIds,
+						operator: "in",
+						connector: "OR",
+					},
+				],
+				select: [
+					"id",
+					"transaction_record_id",
+					"provider_transaction_id",
+					"provider",
+					"payment_intent_id",
+				],
+			}),
+			ctx.adapter.findMany({
+				model: "payment_attempts",
+				where: [
+					{ field: "payment_intent_id", value: intentIds, operator: "in" },
+				],
+				select: [
+					"id",
+					"payment_intent_id",
+					"provider",
+					"provider_reference",
+					"reference",
+					"receipt_id",
+					"flow",
+					"status",
+					"payer_type",
+					"payer_identifier",
+					"last_error",
+				],
+			}),
+			ctx.adapter.findMany({
+				model: "provider_callbacks",
+				where: [
+					{ field: "payment_intent_id", value: intentIds, operator: "in" },
+				],
+				select: [
+					"id",
+					"provider",
+					"payment_intent_id",
+					"provider_reference",
+					"payment_receipt_id",
+					"receipt_number",
+				],
+				sortBy: { field: "id", direction: "desc" },
+				limit: intentIds.length * CALLBACK_SCAN_PER_RECORD,
+			}),
+			ctx.adapter.findMany({
+				model: "transactions",
+				where: [{ field: "id", value: transactionIds, operator: "in" }],
+				select: ["id", "currency"],
+				limit: transactionIds.length,
+			}),
+		]);
+	const currencies = new Map(stored.map((row) => [row.id, row.currency]));
+	const callbacksByIntent = Map.groupBy(
+		callbacks,
+		(callback) => callback.payment_intent_id,
+	);
+	const receiptById = new Map(receipts.map((receipt) => [receipt.id, receipt]));
 	const intentById = new Map(intents.map((intent) => [intent.id, intent]));
-	const attemptIds = uniqueIds(
-		intents.map((intent) => intent.latest_attempt_id),
+	const attemptsByIntent = Map.groupBy(
+		attempts,
+		(attempt) => attempt.payment_intent_id,
 	);
-	const attempts =
-		attemptIds.length === 0
-			? []
-			: await ctx.adapter.findMany({
-					model: "payment_attempts",
-					where: [{ field: "id", value: attemptIds, operator: "in" }],
-					limit: attemptIds.length,
-				});
-	const attemptById = new Map(
-		attempts.flatMap((attempt) =>
-			attempt.id === undefined ? [] : [[attempt.id, attempt]],
+	const receiptsByTransaction = Map.groupBy(
+		receipts,
+		(receipt) => receipt.transaction_record_id,
+	);
+	const receiptIds = receipts.flatMap((receipt) =>
+		receipt.id ? [receipt.id] : [],
+	);
+	const [invoiceNumbers, allocations] = await Promise.all([
+		readInvoiceNumbers(
+			ctx,
+			uniqueIds(intents.map((intent) => intent.invoice_id ?? null)),
 		),
-	);
-	const receiptByTransaction = new Map(
-		receipts.flatMap((receipt) =>
-			receipt.transaction_record_id === null
-				? []
-				: [[receipt.transaction_record_id, receipt.provider_transaction_id]],
-		),
-	);
-	const invoiceNumbers = await readInvoiceNumbers(
-		ctx,
-		uniqueIds(intents.map((intent) => intent.invoice_id)),
+		receiptIds.length
+			? ctx.adapter.findMany({
+					model: "payment_receipt_allocations",
+					where: [{ field: "receipt_id", value: receiptIds, operator: "in" }],
+				})
+			: [],
+	]);
+	const allocationsByReceipt = Map.groupBy(
+		allocations,
+		(allocation) => allocation.receipt_id,
 	);
 	return transactions.map((transaction) => {
 		const intentId = transaction.payment_intent_id.slice(
 			INTENT_ID_PREFIX.length,
 		);
 		const physicalId = transaction.id.slice(TRANSACTION_ID_PREFIX.length);
+		const currency = currencies.get(physicalId) ?? transaction.currency;
+		if (!currency) throw new Error("The transaction has no recorded currency.");
 		const intent = intentById.get(intentId);
-		const attempt =
-			intent?.latest_attempt_id != null
-				? attemptById.get(intent.latest_attempt_id)
-				: undefined;
-		const failed = transaction.status === "FAILED" ? attempt : undefined;
-		const parsedFallbackPhone = intentFallbackPhoneSchema.safeParse(
-			intent?.metadata,
+		const linked = receiptsByTransaction
+			.get(physicalId)
+			?.filter(
+				(receipt) =>
+					receipt.provider === transaction.payment_provider &&
+					(!receipt.payment_intent_id ||
+						receipt.payment_intent_id === intentId),
+			);
+		const direct = linked?.length === 1 ? linked[0] : undefined;
+		const allocation = direct?.id
+			? allocationsByReceipt
+					.get(direct.id)
+					?.find((row) => row.payment_intent_id === intentId)
+			: undefined;
+		const attempt = transactionAttempt(
+			transaction,
+			attemptsByIntent.get(intentId) ?? [],
+			direct?.id ?? null,
+			allocation?.attempt_id ?? null,
 		);
-		const fallbackPhone = parsedFallbackPhone.success
-			? parsedFallbackPhone.data._senly_phone_number
-			: null;
-		const phoneNumber = attempt?.payer_identifier ?? fallbackPhone;
-		const paybillReceipt = receiptByTransaction.get(physicalId);
+		const fromAttempt = attempt?.receipt_id
+			? receiptById.get(attempt.receipt_id)
+			: undefined;
+		const receipt =
+			direct ??
+			(fromAttempt?.payment_intent_id === intentId &&
+			fromAttempt.provider === transaction.payment_provider &&
+			!fromAttempt.transaction_record_id
+				? fromAttempt
+				: undefined);
+		const receiptId = receipt?.id ?? null;
+		const receiptNumber =
+			receipt?.provider_transaction_id ??
+			transactionReceiptMetadataSchema.safeParse(transaction.provider_metadata)
+				.data?.receiptNumber ??
+			null;
+		const callback = callbacksByIntent.get(intentId)?.find((row) => {
+			if (row.provider !== transaction.payment_provider) return false;
+			if (row.payment_receipt_id) return row.payment_receipt_id === receiptId;
+			if (row.receipt_number) return row.receipt_number === receiptNumber;
+			return (
+				row.provider_reference &&
+				(row.provider_reference === transaction.provider_reference ||
+					row.provider_reference === attempt?.provider_reference)
+			);
+		});
+		const failed = transaction.status === "FAILED" ? attempt : undefined;
 		return toTransactionSummary(
 			transaction,
 			names.get(transaction.customer_id) ?? null,
 			{
+				currency,
 				failureCode:
 					failed === undefined ? null : failureCodeOf(failed.last_error),
 				failureMessage:
@@ -9331,10 +9925,11 @@ export const toTransactionSummaries = async (
 				providerCode:
 					failed === undefined ? null : providerCodeOf(failed.last_error),
 				channel:
-					paybillReceipt === undefined ? "push_prompt" : "payer_transfer",
-				phoneNumber:
-					phoneNumber === null || phoneNumber === "" ? null : phoneNumber,
-				receiptNumber: transactionReceiptNumberOf(transaction, paybillReceipt),
+					transactionChannelSchema.safeParse(attempt?.flow?.toLowerCase())
+						.data ?? null,
+				phoneNumber: transactionPhone(attempt),
+				receiptId,
+				receiptNumber,
 				invoiceId: prefixedOrNull(
 					INVOICE_ID_PREFIX,
 					intent?.invoice_id ?? null,
@@ -9343,9 +9938,11 @@ export const toTransactionSummaries = async (
 					intent?.invoice_id == null
 						? null
 						: (invoiceNumbers.get(intent.invoice_id) ?? null),
-				callbackId: callbackIds.get(intentId) ?? null,
+				callbackId: prefixedOrNull(
+					PROVIDER_CALLBACK_ID_PREFIX,
+					callback?.id ?? null,
+				),
 			},
-			transaction.currency ?? intent?.currency ?? attempt?.currency ?? "",
 		);
 	});
 };
@@ -9628,10 +10225,7 @@ const readInvoiceCollection = async (
 			});
 };
 
-export const readInvoiceDetail = async (
-	ctx: DomainContext,
-	invoiceId: string,
-): Promise<InvoiceDetail> => {
+const requireInvoice = async (ctx: DomainContext, invoiceId: string) => {
 	if (!invoiceIdSchema.safeParse(invoiceId).success) {
 		throw new StudioDomainError(
 			"unknown_invoice",
@@ -9648,6 +10242,32 @@ export const readInvoiceDetail = async (
 		);
 	}
 
+	return { invoice, physicalId };
+};
+
+export const readInvoiceEmailDeliveries = async (
+	ctx: DomainContext,
+	invoiceId: string,
+): Promise<InvoiceEmailDelivery[] | null> => {
+	const { invoice } = await requireInvoice(ctx, invoiceId);
+	if (!ctx.emailDeliveries) return null;
+	try {
+		return invoiceEmailDeliveriesSchema.parse(
+			await ctx.emailDeliveries(invoice.id),
+		);
+	} catch {
+		throw new StudioDomainError(
+			"domain_unavailable",
+			"Email delivery status is unavailable.",
+		);
+	}
+};
+
+export const readInvoiceDetail = async (
+	ctx: DomainContext,
+	invoiceId: string,
+): Promise<InvoiceDetail> => {
+	const { invoice, physicalId } = await requireInvoice(ctx, invoiceId);
 	const [customerName, lines, intents, events, [row], receiptRows] =
 		await Promise.all([
 			readCustomerName(ctx, invoice.customer_id),
@@ -9697,6 +10317,7 @@ export const readInvoiceDetail = async (
 			: ((await readClockRefs(ctx, [clockId])).get(clockId) ?? null);
 
 	return {
+		emailTracking: !!ctx.emailDeliveries,
 		invoice: toInvoiceFull(invoice, customerName),
 		lines: [...lines]
 			.sort((a, b) => lineNumber(a.id) - lineNumber(b.id))
@@ -9988,32 +10609,70 @@ export const payoutNoticesOf = (providerMetadata: unknown): PayoutNotice[] => {
 
 type PayoutCallbackSeen = "result" | "timeout";
 
-type PayoutCallbackRow = Pick<
-	ProviderCallbackRow,
-	"provider_reference" | "outcome_code"
->;
+async function* payoutCallbacks(
+	ctx: DomainContext,
+	payouts: readonly PayoutRow[],
+) {
+	if (!payouts.length) return;
+	const owners = new Set(
+		payouts.map((row) =>
+			payoutKey(row.provider, row.originator_conversation_id),
+		),
+	);
+	const where: DomainWhere[] = [
+		{
+			field: "provider_reference",
+			operator: "in",
+			value: payouts.map((row) => row.originator_conversation_id),
+		},
+		{
+			field: "provider",
+			operator: "in",
+			value: [...new Set(payouts.map((row) => row.provider))],
+		},
+	];
+	const limit = 100;
+	let after: string | undefined;
+	for (;;) {
+		const page = await ctx.adapter.findMany({
+			model: "provider_callbacks",
+			select: [
+				"id",
+				"provider",
+				"provider_reference",
+				"outcome_code",
+				"payment_intent_id",
+			],
+			where:
+				after === undefined
+					? where
+					: [...where, { field: "id", operator: "gt", value: after }],
+			sortBy: { field: "id", direction: "asc" },
+			limit,
+		});
+		for (const row of page) {
+			if (!row.provider || !row.provider_reference) continue;
+			const key = payoutKey(row.provider, row.provider_reference);
+			if (owners.has(key)) yield { key, row };
+		}
+		const last = page.at(-1)?.id;
+		if (page.length < limit || !last || last === after) return;
+		after = last;
+	}
+}
 
 const readPayoutCallbacks = async (
 	ctx: DomainContext,
 	rows: PayoutRow[],
 ): Promise<Map<string, PayoutCallbackSeen>> => {
-	const references = rows.map((row) => row.originator_conversation_id);
-	if (references.length === 0) return new Map();
-	// SAFETY: adapter.findMany without select returns complete provider_callbacks rows.
-	const found = (await ctx.adapter.findMany({
-		model: "provider_callbacks",
-		where: [{ field: "provider_reference", value: references, operator: "in" }],
-		limit: references.length * CALLBACK_SCAN_PER_RECORD,
-	})) as PayoutCallbackRow[];
 	const seen = new Map<string, PayoutCallbackSeen>();
-	for (const row of found) {
-		if (row.provider_reference === null) continue;
-		if (row.outcome_code === "timeout") {
-			if (!seen.has(row.provider_reference)) {
-				seen.set(row.provider_reference, "timeout");
-			}
-		} else {
-			seen.set(row.provider_reference, "result");
+	let completed = 0;
+	for await (const { key, row } of payoutCallbacks(ctx, rows)) {
+		if (seen.get(key) === "result") continue;
+		if (row.outcome_code === "timeout") seen.set(key, "timeout");
+		else {
+			seen.set(key, "result");
+			if (++completed === rows.length) break;
 		}
 	}
 	return seen;
@@ -10024,7 +10683,7 @@ const payoutCallbackOf = (
 	seen: PayoutCallbackSeen | undefined,
 ): PayoutCallback => {
 	if (seen !== undefined) return seen;
-	if (row.status !== "PENDING" && row.status !== "PROCESSING") return "none";
+	if (row.status !== "PROCESSING") return "none";
 	const waited = Date.now() / 1000 - unixFromDate(row.updated_at);
 	return waited < PAYOUT_CALLBACK_WAIT_SECONDS ? "waiting" : "none";
 };
@@ -10054,6 +10713,7 @@ export const toPayoutSummary = (
 			: "not_sent");
 	return {
 		id: `${PAYOUT_ID_PREFIX}${row.id}`,
+		provider: row.provider,
 		customerId: `${CUSTOMER_ID_PREFIX}${row.customer_id}`,
 		customerName,
 		amount: Number(row.amount),
@@ -10196,7 +10856,10 @@ export const toPayoutRows = async (
 		toPayoutSummary(
 			row,
 			names.get(`${CUSTOMER_ID_PREFIX}${row.customer_id}`) ?? null,
-			payoutCallbackOf(row, callbacks.get(row.originator_conversation_id)),
+			payoutCallbackOf(
+				row,
+				callbacks.get(payoutKey(row.provider, row.originator_conversation_id)),
+			),
 		),
 	);
 };
@@ -10231,6 +10894,7 @@ export const readPayoutDetail = async (
 		ctx.adapter.findMany({
 			model: "provider_callbacks",
 			where: [
+				{ field: "provider", value: row.provider },
 				{ field: "provider_reference", value: row.originator_conversation_id },
 			],
 			limit: DETAIL_RELATED_LIMIT,
@@ -10239,16 +10903,29 @@ export const readPayoutDetail = async (
 	]);
 	const callback = payoutCallbackOf(
 		row,
-		callbacks.get(row.originator_conversation_id),
+		callbacks.get(payoutKey(row.provider, row.originator_conversation_id)),
 	);
 	const failure = paymentErrorOf(row.last_error, () =>
 		paymentErrorSource(ctx.paymentRegistry, { provider: row.provider }),
 	);
 	// SAFETY: adapter.findMany without select returns complete provider_callbacks rows.
 	const callbacksList = callbackRows as ProviderCallbackRow[];
+	const terms =
+		phonePayoutTerms(ctx, !!row.test_clock_id, row.provider).find(
+			(terms) => terms.currency === row.currency,
+		) ?? null;
+	const summary = toPayoutSummary(row, names.get(customerId) ?? null, callback);
 	return {
 		payout: {
-			...toPayoutSummary(row, names.get(customerId) ?? null, callback),
+			...summary,
+			canProcess:
+				terms?.provider === row.provider &&
+				(!ctx.paymentRegistry.configured ||
+					z
+						.object({ configured_payout: z.string().min(1) })
+						.safeParse(row.provider_metadata).success) &&
+				payoutAmountIssue(terms, summary) === null &&
+				!!row.recipient_identifier.trim(),
 			originatorConversationId: row.originator_conversation_id,
 			fee: row.fee === null ? null : Number(row.fee),
 			error: failure === null ? null : { ...failure, customerMessage: null },
@@ -10257,7 +10934,7 @@ export const readPayoutDetail = async (
 				row.test_clock_id === null
 					? null
 					: `${CLOCK_ID_PREFIX}${row.test_clock_id}`,
-			providerMetadata: row.provider_metadata ?? null,
+			providerMetadata: publicProviderMetadata(row.provider_metadata),
 			metadata: row.metadata ?? null,
 			succeededAt: dateOrNull(row.succeeded_at),
 			failedAt: dateOrNull(row.failed_at),

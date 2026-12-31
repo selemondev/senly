@@ -1,4 +1,14 @@
 import { ProviderWatchCursorStatus } from "@senly/machines";
+import { evm } from "@senly/provider/evm";
+import {
+	amountMatchKey,
+	createChainAdapter,
+	createEvmTwin,
+	EVM_PROVIDER_ID,
+	findEvmNetworkById,
+	referenceMatchKey,
+	solanaReference,
+} from "@senly/provider/stablecoins";
 import {
 	Currency,
 	LedgerAccount,
@@ -14,7 +24,7 @@ import { BALANCE_FUNDING_INTENT_KIND } from "@/core/customer-balance";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
 import { createBaseHelpers } from "@/core/db/adapters/internal/helpers/base";
 import { createPaymentReceiptsMethods } from "@/core/db/adapters/internal/payment-receipts";
-import { openStkRound } from "@/core/payments/attempts/attempt-rounds";
+import { openPromptRound } from "@/core/payments/attempts/attempt-rounds";
 import {
 	allocateReservationOffset,
 	isReservationGroupCrowded,
@@ -42,15 +52,6 @@ import { bookDuplicateSuccess } from "@/core/payments/duplicate-success";
 import { paymentReceiptStatusOf } from "@/core/payments/payment-receipt-state";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { isReceiptReviewableStatus } from "@/core/payments/receipt-review";
-import {
-	amountMatchKey,
-	createChainAdapter,
-	createEvmTwin,
-	EVM_PROVIDER_ID,
-	findEvmNetworkById,
-	referenceMatchKey,
-	solanaReference,
-} from "@/core/providers/stablecoins";
 import { attemptRemainderJobId } from "@/core/queue/queues/jobs";
 import {
 	handleAttemptExpire,
@@ -81,6 +82,7 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RedisClient } from "@/core/types/redis";
 import { partialFake } from "@/test-support/partial-fake";
+import { installCatalog } from "@/test-support/provider-scope";
 
 const T0 = new Date("2026-11-27T12:00:00.000Z");
 
@@ -490,7 +492,7 @@ describe("reserved sub-cent suffix allocator (0001-9999, never ending in 0)", ()
 					paymentMethod: { type: "stablecoin", network: "base", asset: "USDC" },
 				},
 			);
-			return openStkRound(
+			return openPromptRound(
 				{ adapter: dbAdapter, internalAdapter, paymentRegistry: registry },
 				{
 					id: intentId,
@@ -659,7 +661,7 @@ describe("core-computed stablecoin windows, high occupancy, and quarantine", () 
 				paymentMethod: { type: "stablecoin", network: "base", asset: "USDC" },
 			},
 		);
-		const attempt = await openStkRound(
+		const attempt = await openPromptRound(
 			{ adapter: dbAdapter, internalAdapter, paymentRegistry: registry },
 			{
 				id: "pi_crowded",
@@ -2394,7 +2396,7 @@ describe("TransferFact keying by (transaction, origin) and quiet low_value recei
 		const blockHash = `0x${"dd".repeat(32)}`;
 
 		const factA: TransferFact = {
-			kind: "transfer",
+			type: "transfer",
 			transaction: txHash,
 			origin: { source: 0, sources: 1, blockId: blockHash, eventIndex: 0 },
 			network: "base",
@@ -2866,135 +2868,149 @@ describe("TransferFact keying by (transaction, origin) and quiet low_value recei
 	});
 
 	it("suppresses receipt webhook events in createPaymentReceiptsMethods for low_value and IGNORED rows while emitting HELD transitions", async () => {
-		const stored = new Map<string, { id: string }>();
-		const statusChangesById = new Map<
-			string,
-			readonly { from: string; to: string }[]
-		>();
-		const emittedEvents: { type: string }[] = [];
-		const onInternalEventCreated = vi.fn(async () => {});
-		const dbAdapter: DBAdapter = partialFake<DBAdapter>({
-			transaction: async (fn) => fn(dbAdapter),
-			create: async ({ model, data }) => {
-				if (model === "payment_receipts") {
-					const id = `01900000-0000-7000-8000-${String(stored.size + 1).padStart(12, "0")}`;
-					const row = { ...data, id };
-					stored.set(id, row);
-					return row;
-				}
-				return data;
-			},
-			findOne: async () => null,
-			findMany: async ({ model, where }) => {
-				if (model === "payment_receipts") {
-					const id = where?.find((w) => w.field === "id")?.value;
-					const row = stored.get(String(id));
-					return row ? [row] : [];
-				}
-				return [];
-			},
-			update: async ({ model, where, update }) => {
-				if (model === "payment_receipts") {
-					const id = String(where.find((w) => w.field === "id")?.value ?? "");
-					const cur = stored.get(id);
-					if (!cur) return null;
-					const next = { ...cur, ...update };
-					stored.set(id, next);
-					const changes = new Map(Object.entries(update)).get("status_changes");
-					if (Array.isArray(changes)) {
-						statusChangesById.set(id, changes);
+		const restore = installCatalog({
+			mode: "test",
+			providers: {},
+			transfers: [evm()],
+		});
+		try {
+			const stored = new Map<string, { id: string }>();
+			const statusChangesById = new Map<
+				string,
+				readonly { from: string; to: string }[]
+			>();
+			const emittedEvents: { type: string }[] = [];
+			const onInternalEventCreated = vi.fn(async () => {});
+			const dbAdapter: DBAdapter = partialFake<DBAdapter>({
+				transaction: async (fn) => fn(dbAdapter),
+				create: async ({ model, data }) => {
+					if (model === "payment_receipts") {
+						const id = `01900000-0000-7000-8000-${String(stored.size + 1).padStart(12, "0")}`;
+						const row = { ...data, id };
+						stored.set(id, row);
+						return row;
 					}
-					return next;
-				}
-				return null;
-			},
-		});
-		const mockInternal = partialFake<InternalAdapter>({
-			createEvent: async (evt) => {
-				emittedEvents.push({ type: evt.type });
-				return partialFake({ id: `evt_${emittedEvents.length}` });
-			},
-		});
-		const baseHelpers = createBaseHelpers(
-			dbAdapter,
-			{ apiVersion: "2026-11-26", onInternalEventCreated },
-			mockInternal,
-		);
-		const methods = createPaymentReceiptsMethods(
-			partialFake<AdapterContext>({
-				...baseHelpers,
-				guardPaymentInstanceMode: async () => {},
-				checkPaymentInstanceMode: async () => {},
-			}),
-		);
+					return data;
+				},
+				findOne: async () => null,
+				findMany: async ({ model, where }) => {
+					if (model === "payment_receipts") {
+						const id = where?.find((w) => w.field === "id")?.value;
+						const row = stored.get(String(id));
+						return row ? [row] : [];
+					}
+					return [];
+				},
+				update: async ({ model, where, update }) => {
+					if (model === "payment_receipts") {
+						const id = String(where.find((w) => w.field === "id")?.value ?? "");
+						const cur = stored.get(id);
+						if (!cur) return null;
+						const next = { ...cur, ...update };
+						stored.set(id, next);
+						const changes = new Map(Object.entries(update)).get(
+							"status_changes",
+						);
+						if (Array.isArray(changes)) {
+							statusChangesById.set(id, changes);
+						}
+						return next;
+					}
+					return null;
+				},
+			});
+			const mockInternal = partialFake<InternalAdapter>({
+				createEvent: async (evt) => {
+					emittedEvents.push({ type: evt.type });
+					return partialFake({ id: `evt_${emittedEvents.length}` });
+				},
+			});
+			const baseHelpers = createBaseHelpers(
+				dbAdapter,
+				{ apiVersion: "2026-11-26", onInternalEventCreated },
+				mockInternal,
+			);
+			const methods = createPaymentReceiptsMethods(
+				partialFake<AdapterContext>({
+					...baseHelpers,
+					guardPaymentInstanceMode: async () => {},
+					checkPaymentInstanceMode: async () => {},
+				}),
+			);
 
-		const baseInput = {
-			provider: EVM_PROVIDER_ID,
-			network: "base",
-			asset_id: "eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-			asset_amount: "500000",
-			provider_transaction_id: "0xlowvalue:0",
-			payment_reference: "0xlowvalue:0",
-			amount: 50,
-			currency: Currency.USD,
-			provider_transaction_time: T0.toISOString(),
-			occurred_at: Math.floor(T0.getTime() / 1000),
-			account: "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
-			payer_phone_number: "",
-			payer_is_masked: false,
-			raw: {},
-			simulated: true,
-		};
+			const baseInput = {
+				provider: EVM_PROVIDER_ID,
+				network: "base",
+				asset_id:
+					"eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+				asset_amount: "500000",
+				provider_transaction_id: "0xlowvalue:0",
+				payment_reference: "0xlowvalue:0",
+				amount: 50,
+				currency: Currency.USD,
+				provider_transaction_time: T0.toISOString(),
+				occurred_at: Math.floor(T0.getTime() / 1000),
+				account: "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+				payer_phone_number: "",
+				payer_is_masked: false,
+				raw: {},
+				simulated: true,
+			};
 
-		const ignored = await methods.createPaymentReceipt({
-			...baseInput,
-			status: "IGNORED",
-			review_reason: "low_value",
-		});
-		expect(ignored.status).toBe("IGNORED");
-		expect(emittedEvents).toHaveLength(0);
-		expect(onInternalEventCreated).not.toHaveBeenCalled();
+			const ignored = await methods.createPaymentReceipt({
+				...baseInput,
+				status: "IGNORED",
+				review_reason: "low_value",
+			});
+			expect(ignored.status).toBe("IGNORED");
+			expect(emittedEvents).toHaveLength(0);
+			expect(onInternalEventCreated).not.toHaveBeenCalled();
 
-		const unmatched = await methods.createPaymentReceipt({
-			...baseInput,
-			provider_transaction_id: "0xlowvalue:1",
-			payment_reference: "0xlowvalue:1",
-		});
-		expect(unmatched.status).toBe("UNMATCHED");
-		await methods.reviewPaymentReceipt(unmatched.id, "low_value");
-		expect(emittedEvents).toHaveLength(0);
-		expect(onInternalEventCreated).not.toHaveBeenCalled();
+			const unmatched = await methods.createPaymentReceipt({
+				...baseInput,
+				provider_transaction_id: "0xlowvalue:1",
+				payment_reference: "0xlowvalue:1",
+			});
+			expect(unmatched.status).toBe("UNMATCHED");
+			await methods.reviewPaymentReceipt(unmatched.id, "low_value");
+			expect(emittedEvents).toHaveLength(0);
+			expect(onInternalEventCreated).not.toHaveBeenCalled();
 
-		const partReceipt = await methods.createPaymentReceipt({
-			...baseInput,
-			provider_transaction_id: "0xpart:0",
-			payment_reference: "0xpart:0",
-			amount: 500,
-			asset_amount: "5000000",
-		});
-		const movedHeld = await methods.updatePaymentReceipt(partReceipt.id, {
-			status: "HELD",
-		});
-		expect(movedHeld.status).toBe("HELD");
-		expect(emittedEvents.map((e) => e.type)).toEqual(["payment_receipt.held"]);
-		const settled = await methods.updatePaymentReceipt(partReceipt.id, {
-			status: "SETTLED",
-		});
-		expect(settled.status).toBe("SETTLED");
-		expect(emittedEvents.map((e) => e.type)).toEqual([
-			"payment_receipt.held",
-			"payment_receipt.settled",
-		]);
-		const transitions = statusChangesById.get(partReceipt.id);
-		expect(transitions?.map((c) => `${c.from}->${c.to}`)).toEqual([
-			"UNMATCHED->HELD",
-			"HELD->SETTLED",
-		]);
+			const partReceipt = await methods.createPaymentReceipt({
+				...baseInput,
+				provider_transaction_id: "0xpart:0",
+				payment_reference: "0xpart:0",
+				amount: 500,
+				asset_amount: "5000000",
+			});
+			const movedHeld = await methods.updatePaymentReceipt(partReceipt.id, {
+				status: "HELD",
+			});
+			expect(movedHeld.status).toBe("HELD");
+			expect(emittedEvents.map((e) => e.type)).toEqual([
+				"payment_receipt.held",
+			]);
+			const settled = await methods.updatePaymentReceipt(partReceipt.id, {
+				status: "SETTLED",
+			});
+			expect(settled.status).toBe("SETTLED");
+			expect(emittedEvents.map((e) => e.type)).toEqual([
+				"payment_receipt.held",
+				"payment_receipt.settled",
+			]);
+			const transitions = statusChangesById.get(partReceipt.id);
+			expect(transitions?.map((c) => `${c.from}->${c.to}`)).toEqual([
+				"UNMATCHED->HELD",
+				"HELD->SETTLED",
+			]);
+		} finally {
+			restore();
+		}
 	});
 });
 
 describe("duplicate successes on a paid intent and provider auto-refunds with in-flight merchant refund", () => {
-	it("creates two balance-funding intents, leaves the real capture refundable amount unchanged, and auto-refunds each once with auto_refund_<receipt> while a merchant refund is in flight", async () => {
+	it("refunds two providers sharing a receipt number once each without reducing the original payment", async () => {
 		const paidIntent = partialFake<PaymentIntentResponse>({
 			id: "pi_paid_real",
 			customer_id: "cus_dup_1",
@@ -3044,11 +3060,11 @@ describe("duplicate successes on a paid intent and provider auto-refunds with in
 				"rcpt_dup_2",
 				{
 					id: "rcpt_dup_2",
-					provider: "DARAJA",
-					network: "mpesa",
+					provider: "bank",
+					network: "bank-transfer",
 					asset_id: "KES",
 					asset_amount: "100000",
-					provider_transaction_id: "DUPREC002",
+					provider_transaction_id: "DUPREC001",
 					amount: 100_000,
 					currency: Currency.KES,
 					account: "174379",
@@ -3212,13 +3228,23 @@ describe("duplicate successes on a paid intent and provider auto-refunds with in
 			},
 		});
 
+		const attempts = new Map<string, PaymentAttemptRecord>([
+			[
+				paidIntent.id,
+				partialFake<PaymentAttemptRecord>({
+					provider: "original",
+					provider_reference: "DUPREC001",
+					raw: { provider_receipt_number: "DUPREC001" },
+				}),
+			],
+		]);
 		const internalAdapter = partialFake<InternalAdapter>({
 			findPaymentIntentById: async (id) => intents.get(id) ?? null,
-			findPaymentIntentPayer: async () => ({
+			findPaymentIntentPayer: async (id) => ({
 				phone_number: "+254708374149",
-				provider: "DARAJA",
+				provider: attempts.get(id)?.provider ?? null,
 			}),
-			findLatestPaymentAttempts: async () => new Map(),
+			findLatestPaymentAttempts: async () => attempts,
 			listPaymentAttemptsForIntent: async () => [],
 			lockPaymentAttemptsForIntent: async () => [],
 			findPaymentIntentLatestAttemptId: async () => null,
@@ -3246,12 +3272,15 @@ describe("duplicate successes on a paid intent and provider auto-refunds with in
 				intents.set(id, next);
 				return next;
 			},
-			createPaymentAttempt: async (data) =>
-				partialFake<PaymentAttemptRecord>({
+			createPaymentAttempt: async (data) => {
+				const attempt = partialFake<PaymentAttemptRecord>({
 					id: `pat_bf_${intents.size}`,
 					...data,
 					status: data.status ?? "SUCCEEDED",
-				}),
+				});
+				attempts.set(data.payment_intent_id, attempt);
+				return attempt;
+			},
 			createTransaction: async (data) => ({
 				id: `txn_bf_${intents.size}`,
 				customer_id: data.customer_id,
@@ -3352,10 +3381,13 @@ describe("duplicate successes on a paid intent and provider auto-refunds with in
 		});
 
 		const autoRefunds = refunds.filter((r) => r.id !== "re_merchant_in_flight");
-		expect(autoRefunds).toHaveLength(2);
+		expect(autoRefunds.map((refund) => refund.provider)).toEqual([
+			"DARAJA",
+			"bank",
+		]);
 		expect(autoRefunds.map((r) => r.idempotency_key)).toEqual([
-			"auto_refund_DUPREC001",
-			"auto_refund_DUPREC002",
+			"receipt_refund_rcpt_dup_1",
+			"receipt_refund_rcpt_dup_2",
 		]);
 		expect(autoRefunds.map((r) => r.payment_intent_id)).toEqual([
 			first!.paymentIntent.id,

@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import type { ClientRequest, IncomingMessage } from "node:http";
+import type { ClientRequest } from "node:http";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { setTimeout as wait } from "node:timers/promises";
@@ -12,15 +12,19 @@ import type {
 	CallbackKind,
 	HeaderPairs,
 	NoticeEvent,
+	RelayCallback,
 	RelayToApp,
 	RelayToRelay,
 } from "./worker/protocol";
 import {
+	callbackKey,
 	CONNECT_HEADER,
 	connectHeaderValue,
 	fromBase64,
+	isStudioRequest,
 	openFrame,
 	RELAY_PATH,
+	studioRequestHeaders,
 	toBase64,
 } from "./worker/protocol";
 
@@ -86,11 +90,15 @@ export type StartRelayOptions = {
 	onDisconnected?: (retryInMs: number) => void;
 	onFailed?: (message: string) => void;
 	onNotice?: (notice: RelayNotice) => void;
-};
+} & (
+	| { studioToken: string; callbacks?: never }
+	| { studioToken?: never; callbacks?: readonly RelayCallback[] }
+);
 
 type LocalExchange = {
 	request: ClientRequest;
 	closed: boolean;
+	remaining?: number;
 };
 
 type NodeWebSocketInit = {
@@ -155,6 +163,77 @@ const isRefused = (error: unknown): boolean => {
 
 const pathOf = (target: string): string => target.split("?")[0] ?? target;
 
+const studioFrameSchema = z.discriminatedUnion("t", [
+	z.object({
+		t: z.literal("req"),
+		id: z.string(),
+		m: z.string(),
+		u: z.string(),
+		h: z.array(
+			z.tuple([
+				z.string().regex(/^[a-zA-Z0-9-]+$/),
+				z.string().regex(/^[\t\x20-\x7e\x80-\xff]*$/),
+			]),
+		),
+		ip: z.null(),
+		end: z.boolean(),
+	}),
+	z.object({ t: z.literal("rqb"), id: z.string(), d: z.string() }),
+	z.object({ t: z.literal("rqe"), id: z.string() }),
+	z.object({ t: z.literal("abort"), id: z.string() }),
+]);
+
+export function startStudioRelay(input: {
+	url: string;
+	key: string;
+	origin: string;
+	token: string;
+}): Relay {
+	const origin = new URL(input.origin);
+	const worker = new URL(input.url);
+	if (
+		origin.hostname !== "127.0.0.1" ||
+		origin.protocol !== "http:" ||
+		!origin.port ||
+		input.origin !== origin.origin
+	)
+		throw new TypeError(
+			"The Studio connector must listen on a local loopback port.",
+		);
+	if (
+		worker.protocol !== "https:" &&
+		!(worker.hostname === "127.0.0.1" && worker.protocol === "http:")
+	)
+		throw new TypeError("The Studio Worker needs an HTTPS URL.");
+	if (
+		worker.username ||
+		worker.password ||
+		worker.search ||
+		worker.hash ||
+		worker.pathname !== "/"
+	)
+		throw new TypeError("Use only the Studio Worker origin.");
+	for (const credential of [input.key, input.token]) {
+		if (
+			credential.length !== 43 ||
+			Buffer.from(credential, "base64url").toString("base64url") !== credential
+		)
+			throw new TypeError(
+				"Studio credentials must each contain 32 random bytes encoded as base64url.",
+			);
+	}
+	if (input.key === input.token)
+		throw new TypeError(
+			"Use separate credentials for the Studio connector and Worker.",
+		);
+	return startRelay({
+		url: worker.origin,
+		origin: origin.origin,
+		key: input.key,
+		studioToken: input.token,
+	});
+}
+
 const localSocketUrl = (origin: URL, target: string): URL | null => {
 	if (!/^\/(?![/\\])/.test(target)) return null;
 	const queryAt = target.indexOf("?");
@@ -176,6 +255,8 @@ const closeSocket = (socket: WebSocket, code: number, reason: string): void => {
 
 export const startRelay = (options: StartRelayOptions): Relay => {
 	const origin = new URL(options.origin);
+	const callbacks =
+		options.callbacks && new Set(options.callbacks.map(callbackKey));
 	const send = origin.protocol === "https:" ? httpsRequest : httpRequest;
 	const socketUrl = new URL(RELAY_PATH, options.url);
 	socketUrl.protocol = socketUrl.protocol === "http:" ? "ws:" : "wss:";
@@ -188,6 +269,7 @@ export const startRelay = (options: StartRelayOptions): Relay => {
 	let pingTimer: ReturnType<typeof setInterval> | undefined;
 	let pongTimer: ReturnType<typeof setTimeout> | undefined;
 	let connectedOnce = false;
+	let session: AbortController;
 	let work: Promise<unknown> = Promise.resolve();
 
 	const exchanges = new Map<string, LocalExchange>();
@@ -220,10 +302,10 @@ export const startRelay = (options: StartRelayOptions): Relay => {
 		method: string;
 		target: string;
 		headers: string[];
-		body?: Uint8Array;
-	}): Promise<IncomingMessage> => {
-		const { promise, resolve, reject } =
-			Promise.withResolvers<IncomingMessage>();
+		body: Uint8Array;
+		signal: AbortSignal;
+	}): Promise<number | null> => {
+		const { promise, resolve, reject } = Promise.withResolvers<number | null>();
 		const outgoing = send(
 			{
 				hostname: origin.hostname,
@@ -231,31 +313,42 @@ export const startRelay = (options: StartRelayOptions): Relay => {
 				method: input.method,
 				path: input.target,
 				headers: input.headers,
+				signal: input.signal,
 			},
-			resolve,
+			(response) => {
+				response.once("error", () => resolve(null));
+				response.once("end", () =>
+					resolve(response.complete ? (response.statusCode ?? null) : null),
+				);
+				response.resume();
+			},
 		);
 		outgoing.on("error", reject);
+		const timeout = setTimeout(() => {
+			outgoing.destroy(new Error("Local callback timed out."));
+		}, LOCAL_RETRY_LIMIT_MS);
 		outgoing.end(input.body);
-		return promise;
+		return promise.finally(() => clearTimeout(timeout));
 	};
 
 	const forwardCallback = async (
 		frame: Extract<RelayToApp, { t: "cb" }>,
+		signal: AbortSignal,
 	): Promise<number | null> => {
 		const headers = toLocalHeaders(frame.h, frame.ip, HOP_BY_HOP);
 		const started = realClock.now().getTime();
 		let delay = LOCAL_RETRY_INITIAL_MS;
-		while (!stopping && socket?.readyState === WebSocket.OPEN) {
+		while (!signal.aborted && socket?.readyState === WebSocket.OPEN) {
 			try {
-				const response = await requestLocal({
+				return await requestLocal({
 					method: frame.m,
 					target: frame.u,
 					headers,
 					body: fromBase64(frame.d),
+					signal,
 				});
-				response.resume();
-				return response.statusCode ?? 0;
 			} catch (error) {
+				if (signal.aborted) return null;
 				if (
 					!isRefused(error) ||
 					realClock.now().getTime() - started > LOCAL_RETRY_LIMIT_MS
@@ -265,20 +358,24 @@ export const startRelay = (options: StartRelayOptions): Relay => {
 					);
 					return null;
 				}
-				await wait(delay);
+				await wait(delay, undefined, { signal });
 				delay = Math.min(delay * 2, LOCAL_RETRY_MAX_MS);
 			}
 		}
 		return null;
 	};
 
-	const handleCallback = async (frame: Extract<RelayToApp, { t: "cb" }>) => {
+	const handleCallback = async (
+		frame: Extract<RelayToApp, { t: "cb" }>,
+		signal: AbortSignal,
+	) => {
 		if (seen.has(frame.id)) {
 			transmit({ t: "ack", id: frame.id });
 			return;
 		}
-		const status = await forwardCallback(frame);
-		if (status === null || status >= 500) return;
+		const status = await forwardCallback(frame, signal);
+		if (signal.aborted || status === null || status < 200 || status >= 300)
+			return;
 		remember(frame.id);
 		if (frame.replay) {
 			options.onNotice?.({
@@ -306,25 +403,65 @@ export const startRelay = (options: StartRelayOptions): Relay => {
 	};
 
 	const startExchange = (frame: Extract<RelayToApp, { t: "req" }>) => {
+		const headers =
+			options.studioToken === undefined
+				? toLocalHeaders(frame.h, frame.ip, HOP_BY_HOP)
+				: [
+						"host",
+						origin.host,
+						"x-studio-token",
+						options.studioToken,
+						...studioRequestHeaders(frame.u, frame.h).flat(),
+					];
+		const length = frame.h.find(
+			([name]) => name.toLowerCase() === "content-length",
+		)?.[1];
 		const exchange: LocalExchange = {
+			remaining: length === undefined ? undefined : Number(length),
 			request: send({
 				hostname: origin.hostname,
 				port: origin.port || undefined,
 				method: frame.m,
 				path: frame.u,
-				headers: toLocalHeaders(frame.h, frame.ip, HOP_BY_HOP),
+				headers,
 			}),
 			closed: false,
 		};
 		exchanges.set(frame.id, exchange);
+		const finish = () => {
+			exchanges.delete(frame.id);
+			exchange.closed = true;
+			if (!exchange.request.writableEnded) exchange.request.destroy();
+		};
 		exchange.request.on("response", (response) => {
+			const status = response.statusCode ?? 502;
+			if (
+				options.studioToken !== undefined &&
+				status >= 300 &&
+				status < 400 &&
+				status !== 304
+			) {
+				finish();
+				response.destroy();
+				transmit({
+					t: "rerr",
+					id: frame.id,
+					message: "The Studio connector cannot redirect requests.",
+				});
+				return;
+			}
 			const headers = toPairs(response.rawHeaders).filter(
-				([name]) => !HOP_BY_HOP.has(name.toLowerCase()),
+				([name]) =>
+					!HOP_BY_HOP.has(name.toLowerCase()) &&
+					(options.studioToken === undefined ||
+						!["set-cookie", "x-studio-token", "location"].includes(
+							name.toLowerCase(),
+						)),
 			);
 			transmit({
 				t: "res",
 				id: frame.id,
-				s: response.statusCode ?? 502,
+				s: status,
 				st: response.statusMessage ?? "",
 				h: headers,
 			});
@@ -332,11 +469,11 @@ export const startRelay = (options: StartRelayOptions): Relay => {
 				transmit({ t: "rsb", id: frame.id, d: toBase64(chunk) }),
 			);
 			response.on("end", () => {
-				exchanges.delete(frame.id);
+				finish();
 				transmit({ t: "rse", id: frame.id });
 			});
 			response.on("error", (error) => {
-				exchanges.delete(frame.id);
+				finish();
 				transmit({ t: "rerr", id: frame.id, message: error.message });
 			});
 		});
@@ -429,17 +566,62 @@ export const startRelay = (options: StartRelayOptions): Relay => {
 		});
 	};
 
-	const onFrame = (frame: RelayToApp) => {
+	const onFrame = (frame: RelayToApp, signal: AbortSignal) => {
+		if (options.studioToken !== undefined) {
+			if (!studioFrameSchema.safeParse(frame).success) return;
+			if (
+				frame.t === "req" &&
+				(!isStudioRequest(frame.m, frame.u) || exchanges.has(frame.id))
+			) {
+				transmit({
+					t: "rerr",
+					id: frame.id,
+					message: "Invalid Studio request.",
+				});
+				return;
+			}
+		}
+		if (callbacks) {
+			if (frame.t === "wso") {
+				transmit({
+					t: "wso-err",
+					id: frame.id,
+					message: "Callbacks cannot open WebSockets.",
+				});
+				return;
+			}
+			if (
+				(frame.t === "req" || frame.t === "cb") &&
+				!callbacks.has(frame.m + " " + pathOf(frame.u))
+			) {
+				if (frame.t === "req")
+					transmit({
+						t: "rerr",
+						id: frame.id,
+						message: "Unregistered callback.",
+					});
+				return;
+			}
+		}
 		switch (frame.t) {
 			case "req":
 				startExchange(frame);
 				return;
-			case "rqb":
-				exchanges.get(frame.id)?.request.write(fromBase64(frame.d));
+			case "rqb": {
+				const exchange = exchanges.get(frame.id);
+				if (!exchange || exchange.request.writableEnded) return;
+				const chunk = fromBase64(frame.d);
+				if (exchange.remaining !== undefined)
+					exchange.remaining -= chunk.byteLength;
+				if (exchange.remaining === 0) exchange.request.end(chunk);
+				else exchange.request.write(chunk);
 				return;
-			case "rqe":
-				exchanges.get(frame.id)?.request.end();
+			}
+			case "rqe": {
+				const request = exchanges.get(frame.id)?.request;
+				if (request && !request.writableEnded) request.end();
 				return;
+			}
 			case "abort": {
 				const exchange = exchanges.get(frame.id);
 				if (exchange) {
@@ -469,16 +651,23 @@ export const startRelay = (options: StartRelayOptions): Relay => {
 				}
 				localSockets.delete(frame.id);
 				return;
+			case "next":
 			case "cb":
-				work = work.then(() => handleCallback(frame)).catch(() => {});
-				return;
 			case "nt":
-				work = work.then(() => handleNotice(frame)).catch(() => {});
+				work = work
+					.then(() => {
+						if (signal.aborted) return;
+						if (frame.t === "cb") return handleCallback(frame, signal);
+						if (frame.t === "nt") return handleNotice(frame);
+						transmit(frame);
+					})
+					.catch(() => {});
 				return;
 		}
 	};
 
 	const closeLocal = () => {
+		session.abort();
 		for (const exchange of exchanges.values()) {
 			exchange.closed = true;
 			exchange.request.destroy();
@@ -499,6 +688,7 @@ export const startRelay = (options: StartRelayOptions): Relay => {
 		probeUrl.protocol = probeUrl.protocol === "ws:" ? "http:" : "https:";
 		try {
 			const response = await fetch(probeUrl, {
+				redirect: "error",
 				headers: { [CONNECT_HEADER]: authHeader },
 				signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
 			});
@@ -518,8 +708,11 @@ export const startRelay = (options: StartRelayOptions): Relay => {
 			headers: { [CONNECT_HEADER]: authHeader },
 		});
 		socket = current;
+		session = new AbortController();
+		const { signal } = session;
 
 		current.addEventListener("open", () => {
+			if (signal.aborted) return;
 			opened = true;
 			attempt = 0;
 			connectedOnce = true;
@@ -537,6 +730,7 @@ export const startRelay = (options: StartRelayOptions): Relay => {
 		});
 
 		current.addEventListener("message", (event) => {
+			if (signal.aborted) return;
 			const parsed = z.string().safeParse(event.data);
 			if (!parsed.success) return;
 			if (parsed.data === "pong") {
@@ -550,7 +744,7 @@ export const startRelay = (options: StartRelayOptions): Relay => {
 				);
 				return;
 			}
-			onFrame(frame);
+			onFrame(frame, signal);
 		});
 
 		current.addEventListener("close", () => {

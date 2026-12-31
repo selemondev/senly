@@ -11,7 +11,7 @@
 .payout-balance__figure {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
+	gap: 6px;
 	min-width: 0;
 }
 
@@ -20,16 +20,35 @@
 	font-size: var(--senly-text-base);
 	line-height: var(--senly-leading-base);
 	font-weight: 500;
-	white-space: nowrap;
+	overflow-wrap: anywhere;
 }
 
 .payout-balance__value {
+	display: flex;
+	justify-content: space-between;
+	gap: 6px 16px;
+	flex-wrap: wrap;
 	margin: 0;
-	font-size: var(--senly-text-xl);
-	line-height: var(--senly-leading-xl);
+	font-size: var(--senly-text-base);
+	line-height: var(--senly-leading-base);
+	overflow-wrap: anywhere;
+}
+.payout-balance__accounts {
+	display: grid;
+	gap: 4px;
+}
+.payout-balance__value strong {
 	font-weight: 500;
 	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
+}
+.payout-balance__status:empty,
+.payout-balance__stamp:empty {
+	display: none;
+}
+@media (max-width: 640px) {
+	.payout-balance__figure {
+		width: 100%;
+	}
 }
 
 .payout-balance__skeleton {

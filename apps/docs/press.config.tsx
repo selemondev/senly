@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
 import geistMonoFont from "@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2?url";
@@ -16,14 +17,15 @@ import {
 import type { LinkItemType } from "fumadocs-ui/layouts/shared";
 import { SearchTrigger } from "fumadocs-ui/layouts/shared/slots/search-trigger";
 import defaultMdxComponents, { createRelativeLink } from "fumadocs-ui/mdx";
-import { defineConfig } from "fumapress";
+import { defineConfig, getPressContext } from "fumapress";
 import { fumadocsMdx } from "fumapress/adapters/mdx";
 import { metaSchema, pageSchema } from "fumapress/adapters/mdx/schema";
 import { createNotebookLayoutPage } from "fumapress/layouts/notebook";
 import { createRootLayout } from "fumapress/layouts/root";
 import { linkValidationPlugin } from "fumapress/plugins/link-validation";
-import { llmsPlugin } from "fumapress/plugins/llms.txt";
+import { robotsPlugin } from "fumapress/plugins/robots";
 import { rssPlugin } from "fumapress/plugins/rss";
+import { sitemapPlugin } from "fumapress/plugins/sitemap";
 import { takumiPlugin } from "fumapress/plugins/takumi";
 import takumiWasm from "fumapress/plugins/takumi.wasm";
 import {
@@ -35,6 +37,7 @@ import {
 	type ReactNode,
 } from "react";
 import remarkMdx from "remark-mdx";
+import { z } from "zod";
 
 import { packageName, releases } from "./src/components/changelog/updates";
 import {
@@ -60,7 +63,11 @@ import {
 	placementOf,
 	withDocsTabs,
 } from "./src/components/docs/sidebar-icons";
-import { VersionMenu } from "./src/components/docs/version-menu";
+import {
+	SavedVersion,
+	VersionMenu,
+	VersionNotice,
+} from "./src/components/docs/version-menu";
 import { FRAMEWORK_CHOICE } from "./src/components/landing/kit/framework";
 import { PACKAGE_MANAGER_CHOICE } from "./src/components/landing/kit/install-command";
 import { CodeTabTrigger } from "./src/components/site/code-tab-trigger";
@@ -75,17 +82,30 @@ import { SenlySearchDialog } from "./src/components/site/search-dialog";
 import { FullSearchTrigger } from "./src/components/site/search-trigger";
 import { siGithubPath } from "./src/lib/brand-paths";
 import { isInlineCommand, senlyCommandInText } from "./src/lib/inline-command";
-import { GITHUB_URL, SITE_ORIGIN } from "./src/lib/site";
+import { processedMarkdown } from "./src/lib/markdown-components";
+import { documentation, publicPage, PageHead } from "./src/lib/seo";
+import { GITHUB_URL, SITE_NAME, SITE_ORIGIN } from "./src/lib/site";
 import {
 	getSharedTwoslashTransformer,
 	POPUP_LANGUAGES,
 } from "./src/lib/twoslash";
+import { versionMarkdown } from "./src/lib/version-markdown";
+import {
+	docsVersion,
+	topicPath,
+	VERSION_KEY,
+	versionLinks,
+	versionPath,
+} from "./src/lib/versions";
 
 const NOTEBOOK_LAYOUT_SCRIPT =
 	';if(location.pathname==="/docs"||location.pathname.startsWith("/docs/")){document.documentElement.setAttribute("data-notebook-layout","");document.addEventListener("DOMContentLoaded",function(){if(!document.getElementById("nd-notebook-layout"))document.documentElement.removeAttribute("data-notebook-layout");},{once:true});}';
 
-const SITE_NAME = "Senly";
-const DOCS_FOLDER = "docs";
+const preview = import.meta.env.DEV || process.env.SENLY_DOCS_PREVIEW === "1";
+const verification = process.env.GOOGLE_SITE_VERIFICATION?.trim();
+const { current: latest, versions } = z
+	.object({ current: z.string(), versions: z.array(z.string()) })
+	.parse(JSON.parse(readFileSync(".versions/releases.json", "utf8")));
 
 const CHANGELOG_NAV_ITEM = (
 	<li className="list-none">
@@ -101,9 +121,14 @@ const CHANGELOG_MENU_ITEM: LinkItemType = {
 	on: "menu",
 };
 
-const MENU_LINKS: LinkItemType[] = [
+const menuLinks = (version?: string): LinkItemType[] => [
 	...NAV_MENUS.map((menu): LinkItemType => {
-		if ("url" in menu) return { on: "menu", text: menu.text, url: menu.url };
+		if ("url" in menu)
+			return {
+				on: "menu",
+				text: menu.text,
+				url: version ? versionPath(menu.url, version) : menu.url,
+			};
 		return {
 			type: "menu",
 			on: "menu",
@@ -112,7 +137,7 @@ const MENU_LINKS: LinkItemType[] = [
 				group.links.map(({ text, description, url }) => ({
 					text,
 					description,
-					url,
+					url: version ? versionPath(url, version) : url,
 				})),
 			),
 		};
@@ -134,23 +159,11 @@ const GITHUB_LINK: LinkItemType = {
 	),
 };
 
-const DOCS_LINKS: LinkItemType[] = [
-	{ type: "custom", on: "nav", children: <VersionMenu /> },
+const docsLinks = (version?: string): LinkItemType[] => [
 	{ ...CHANGELOG_MENU_ITEM, on: "nav" },
-	...MENU_LINKS,
+	...menuLinks(version),
 	GITHUB_LINK,
 ];
-
-function withSiteName(node: ReactNode): ReactNode {
-	if (!isValidElement<{ children?: ReactNode }>(node)) return node;
-	if (node.type === "title") {
-		return <title>{`${node.props.children} | ${SITE_NAME}`}</title>;
-	}
-	if (node.type === Fragment) {
-		return <>{Children.map(node.props.children, withSiteName)}</>;
-	}
-	return node;
-}
 
 const DESCRIPTION_CODE = new RegExp(
 	[
@@ -284,7 +297,7 @@ function prepareSearchMarkdown(source: string, url: string): string {
 		.replaceAll(/<ApiMethodBadge\s+method="([^"]+)"\s*\/>/g, "$1")
 		.replaceAll(/<ApiStatusBadge\s+status="([^"]+)"\s*\/>/g, "$1");
 
-	if (url.startsWith("/docs/api/")) {
+	if (topicPath(url).startsWith("/docs/api/")) {
 		cleaned = compactApiTables(
 			cleaned.replaceAll(BOILERPLATE_API_HEADING_RE, ""),
 		);
@@ -339,7 +352,7 @@ const docs = defineDocs({
 		schema: pageSchema,
 		lastModified: true,
 		postprocess: {
-			includeProcessedMarkdown: true,
+			includeProcessedMarkdown: processedMarkdown,
 		},
 		mdxOptions: applyMdxPreset({
 			remarkPlugins: [remarkDropIncludePath],
@@ -368,6 +381,14 @@ const docs = defineDocs({
 export default defineConfig({
 	mode: "static",
 	content: docs.toFumadocsSource(),
+	loaderOptions: {
+		slugs(_file, next) {
+			const parts = next();
+			return parts[0] && versions.includes(parts[0])
+				? ["docs", ...parts]
+				: parts;
+		},
+	},
 	site: {
 		name: SITE_NAME,
 		baseUrl: SITE_ORIGIN,
@@ -377,8 +398,12 @@ export default defineConfig({
 			return (
 				<>
 					<meta name="theme-color" content="#f7f7f8" />
-					<link rel="icon" href="/favicon.ico" sizes="any" />
-					<link rel="icon" href="/logo-mark.svg" type="image/svg+xml" />
+					<link
+						rel="icon"
+						href="/favicon.ico"
+						sizes="64x64"
+						type="image/x-icon"
+					/>
 				</>
 			);
 		},
@@ -405,52 +430,87 @@ export default defineConfig({
 		},
 	}),
 	renderNotFound: () => <SenlyNotFound />,
-	renderPage: createNotebookLayoutPage({
-		treeRoot: DOCS_FOLDER,
-		async render(page) {
-			return {
-				body: (await this.getPageBody(page))?.node,
-				pageProps: {
-					breadcrumb: { includeSeparator: true, includePage: true },
-					tableOfContent: { single: true, style: "clerk" },
-					tableOfContentPopover: { style: "clerk" },
-				},
-			};
-		},
-		renderPage: ({ page, props, next }) =>
-			next({
-				...props,
-				children: withDescriptionCode(props.children, page.data.description),
-			}),
-		renderLayout: ({ props, next }) => {
-			const tree = withDocsTabs(props.tree);
-			return next({
-				...props,
-				children: (
-					<>
-						<NotebookLayoutMarker />
-						{props.children}
-					</>
-				),
-				tree,
-				tabs: false,
-				links: DOCS_LINKS,
-				nav: {
-					...props.nav,
-					mode: "auto",
+	async renderPage(context) {
+		const { url } = context.page;
+		const loader = await getPressContext().getLoader();
+		const version = docsVersion(url);
+		const selected = version ?? latest;
+		const links = versionLinks(url, versions, (href) =>
+			Boolean(loader.getPageByHref(href)),
+		);
+		const menu = (
+			<VersionMenu selected={selected} latest={latest} links={links} />
+		);
+		const render = createNotebookLayoutPage({
+			treeRoot: version ?? "docs",
+			async render(page) {
+				return {
+					body: (await this.getPageBody(page))?.node,
+					pageProps: {
+						breadcrumb: { includeSeparator: true, includePage: true },
+						tableOfContent: { single: true, style: "clerk" },
+						tableOfContentPopover: { style: "clerk" },
+					},
+				};
+			},
+			renderPage: ({ page, props, next }) =>
+				next({
+					...props,
 					children: (
-						<span data-version-compact="">
-							<VersionMenu />
-						</span>
+						<>
+							{!version && <SavedVersion links={links} />}
+							<VersionNotice
+								key={url}
+								selected={selected}
+								latest={latest}
+								links={links}
+								topic={topicPath(url)}
+							/>
+							{withDescriptionCode(props.children, page.data.description)}
+						</>
 					),
-				},
-				sidebar: {
-					...props.sidebar,
-					banner: <SectionNav sections={docsSections(tree)} />,
-				},
-			});
-		},
-	}),
+				}),
+			renderLayout: ({ props, next }) => {
+				const tree = withDocsTabs(props.tree);
+				return next({
+					...props,
+					children: (
+						<>
+							<NotebookLayoutMarker />
+							{props.children}
+						</>
+					),
+					tree,
+					tabs: false,
+					links: [
+						{ type: "custom", on: "nav", children: menu },
+						...docsLinks(version),
+					],
+					nav: {
+						...props.nav,
+						mode: "auto",
+						children: <span data-version-compact="">{menu}</span>,
+					},
+					sidebar: {
+						...props.sidebar,
+						banner: <SectionNav sections={docsSections(tree)} />,
+					},
+				});
+			},
+		});
+		if (version) return render(context);
+		const targets = JSON.stringify(links).replaceAll("<", "\\u003c");
+		return (
+			<>
+				<script
+					dangerouslySetInnerHTML={{
+						__html: `try{const saved=localStorage.getItem("${VERSION_KEY}");const link=${targets}.find(item=>item.version===saved);if(link)location.replace(link.href+(link.available?location.search+location.hash:""))}catch{}`,
+					}}
+				/>
+				{await render(context)}
+			</>
+		);
+	},
 })
 	.adapters(
 		fumadocsMdx({
@@ -460,7 +520,9 @@ export default defineConfig({
 					page.data.title,
 					groupNameOf(loader.getPageTree(page.locale), page.url),
 				]);
-				const previewComponents = page.url.startsWith("/docs/senly-ui/")
+				const topic = topicPath(page.url);
+				const date = docsVersion(page.url);
+				const previewComponents = topic.startsWith("/docs/senly-ui/")
 					? await import("./src/components/docs/component-preview").then(
 							(m) => ({
 								ComponentPlayground: m.ComponentPlayground,
@@ -471,22 +533,25 @@ export default defineConfig({
 						)
 					: {};
 				const agentComponents =
-					page.url === "/docs/agents" || page.url === "/docs/x402"
+					topic === "/docs/agents"
 						? await import("./src/components/docs/agent-demos").then((m) => ({
 								AgentOrderDemo: m.AgentOrderDemo,
-								X402RouteDemo: m.X402RouteDemo,
 							}))
 						: {};
 				const pickerComponents =
-					page.url === "/docs"
+					topic === "/docs"
 						? await import("./src/components/docs/framework-picker").then(
 								(m) => ({
-									FrameworkPicker: m.FrameworkPicker,
+									FrameworkPicker: () => (
+										<m.FrameworkPicker
+											archive={date !== latest ? date : undefined}
+										/>
+									),
 								}),
 							)
 						: {};
 				const secretComponents =
-					page.url === "/docs/manual-setup"
+					topic === "/docs/manual-setup"
 						? await import("./src/components/docs/secret-generator").then(
 								(m) => ({
 									SecretGenerator: m.SecretGenerator,
@@ -494,8 +559,7 @@ export default defineConfig({
 							)
 						: {};
 				const apiComponents =
-					page.url.startsWith("/docs/api") ||
-					page.url.startsWith("/docs/errors")
+					topic.startsWith("/docs/api") || topic.startsWith("/docs/errors")
 						? await import("./src/components/docs/api-reference-ui").then(
 								(m) => ({
 									ApiEndpoint: m.ApiEndpoint,
@@ -534,9 +598,7 @@ export default defineConfig({
 					code: (props: ComponentProps<"code">) => (
 						<DocsCode
 							{...props}
-							cliPage={
-								page.url === "/docs/cli" || page.url.startsWith("/docs/cli/")
-							}
+							cliPage={topic === "/docs/cli" || topic.startsWith("/docs/cli/")}
 						/>
 					),
 					Card: (props: ComponentProps<typeof defaultMdxComponents.Card>) => (
@@ -547,7 +609,10 @@ export default defineConfig({
 					),
 					// Same thin bar as the code blocks; the stock wrapper shows the browser's full-size one.
 					table: (props: ComponentProps<"table">) => (
-						<div className="fd-scroll-container relative my-6 overflow-auto prose-no-margin">
+						<div
+							className="fd-scroll-container relative my-6 overflow-auto prose-no-margin"
+							tabIndex={0}
+						>
 							<table {...props} />
 						</div>
 					),
@@ -557,7 +622,21 @@ export default defineConfig({
 	)
 	.plugins(
 		linkValidationPlugin(),
-		llmsPlugin(),
+		robotsPlugin({ sitemap: !preview }),
+		preview
+			? { name: "core:sitemap" }
+			: sitemapPlugin({
+					getEntry(page) {
+						if (docsVersion(page.url)) return undefined;
+						return { loc: this.absoluteUrl(page.url) };
+					},
+				}),
+		versionMarkdown(
+			versions,
+			z
+				.record(z.string(), z.string())
+				.parse(JSON.parse(readFileSync(".versions/guides.json", "utf8"))),
+		),
 		rssPlugin(),
 		rssPlugin({
 			path: "/changelog.xml",
@@ -585,82 +664,79 @@ export default defineConfig({
 			name: "core:flexsearch",
 			createPages({ createApiIsomorphic }) {
 				const render = this.mode === "default" ? "dynamic" : this.mode;
-				const server = flexsearchFromSource(this.getLoader, {
-					document: { tokenize: "forward" },
-					buildIndex: async (page) => {
-						const loader = await this.getLoader();
-						const placement = placementOf(
-							loader.getPageTree(page.locale),
-							page.url,
-						);
-						const overview = page.data.title === "Overview" && placement?.group;
-						const entry = {
-							id: page.url,
-							title: overview || (page.data.title ?? page.path),
-							description: page.data.description,
-							url: page.url,
-							breadcrumbs: [
-								overview
-									? placement?.section
-									: placement?.group || placement?.section,
-							].filter((name): name is string => Boolean(name)),
-						};
-						if (page.absolutePath?.endsWith(".mdx")) {
-							const source = await readFile(page.absolutePath, "utf8");
+				for (const version of [undefined, ...versions]) {
+					const server = flexsearchFromSource(
+						async () => {
+							const source = await this.getLoader();
 							return {
-								...entry,
-								structuredData: compactStructuredData(
-									structure(prepareSearchMarkdown(source, page.url), [
-										remarkMdx,
-									]),
-								),
+								...source,
+								getPages: () =>
+									source
+										.getPages()
+										.filter((page) => docsVersion(page.url) === version),
 							};
-						}
-						for (const adapter of this.adapters) {
-							const structuredData = await adapter[
-								"core:get-structured-data"
-							]?.call(this, page);
-							if (structuredData !== undefined)
-								return { ...entry, structuredData };
-						}
-						throw new Error(`No search content for ${page.path}`);
-					},
-				});
-				createApiIsomorphic({
-					render,
-					path: "/api/search",
-					handler: render === "static" ? server.staticGET : server.GET,
-				});
+						},
+						{
+							document: { tokenize: "forward" },
+							buildIndex: async (page) => {
+								const loader = await this.getLoader();
+								const placement = placementOf(
+									loader.getPageTree(page.locale),
+									page.url,
+								);
+								const overview =
+									page.data.title === "Overview" && placement?.group;
+								const entry = {
+									id: page.url,
+									title: overview || (page.data.title ?? page.path),
+									description: page.data.description,
+									url: page.url,
+									breadcrumbs: [
+										overview
+											? placement?.section
+											: placement?.group || placement?.section,
+									].filter((name): name is string => Boolean(name)),
+								};
+								if (page.absolutePath?.endsWith(".mdx")) {
+									const source = await readFile(page.absolutePath, "utf8");
+									return {
+										...entry,
+										structuredData: compactStructuredData(
+											structure(prepareSearchMarkdown(source, page.url), [
+												remarkMdx,
+											]),
+										),
+									};
+								}
+								for (const adapter of this.adapters) {
+									const structuredData = await adapter[
+										"core:get-structured-data"
+									]?.call(this, page);
+									if (structuredData !== undefined)
+										return { ...entry, structuredData };
+								}
+								throw new Error(`No search content for ${page.path}`);
+							},
+						},
+					);
+					createApiIsomorphic({
+						render,
+						path: version ? `/api/search-${version}` : "/api/search",
+						handler: render === "static" ? server.staticGET : server.GET,
+					});
+				}
 			},
 		},
 		{
 			name: "senly-head",
-			configure() {
-				this.interceptPageMeta(({ page, next }) => {
-					const pageTitle = page.data.title ?? SITE_NAME;
-					const ogTitle = `${pageTitle} | ${SITE_NAME}`;
-					const ogAlt = `${pageTitle} | ${SITE_NAME} documentation`;
-					const imagePath =
-						page.url === "/" ? "/index.webp" : `${page.url}.webp`;
-					const imageUrl = this.absoluteUrl(imagePath);
-					return (
-						<>
-							{withSiteName(next())}
-							<meta property="og:type" content="article" />
-							<meta property="og:image:type" content="image/webp" />
-							<meta property="og:image:alt" content={ogAlt} />
-							<meta name="twitter:card" content="summary_large_image" />
-							<meta name="twitter:title" content={ogTitle} />
-							{page.data.description ? (
-								<meta
-									name="twitter:description"
-									content={page.data.description}
-								/>
-							) : null}
-							<meta name="twitter:image" content={imageUrl} />
-							<meta name="twitter:image:alt" content={ogAlt} />
-						</>
+			init() {
+				let metadata: ReturnType<typeof documentation> | undefined;
+				this.interceptPageMeta(async ({ page }) => {
+					metadata ??= documentation(
+						(await this.getLoader()).getPages(),
+						latest,
 					);
+					return <PageHead page={metadata(page)} preview={preview} />;
 				});
 				this.interceptRootMeta(({ next }) => (
 					<>
@@ -695,25 +771,6 @@ export default defineConfig({
 					</>
 				));
 			},
-			configureRoutes({ getRoutes }) {
-				for (const route of getRoutes()) {
-					if (!route.takumiOptions) continue;
-					route.meta.push((props) => {
-						const imagePath =
-							props.path === "/" ? "/index.webp" : `${props.path}.webp`;
-						const imageUrl = this.absoluteUrl(imagePath);
-						return (
-							<>
-								<meta property="og:site_name" content={SITE_NAME} />
-								<meta property="og:type" content="website" />
-								<meta property="og:image:type" content="image/webp" />
-								<meta name="twitter:card" content="summary_large_image" />
-								<meta name="twitter:image" content={imageUrl} />
-							</>
-						);
-					});
-				}
-			},
 		},
 		takumiPlugin({
 			options: {
@@ -744,4 +801,30 @@ export default defineConfig({
 				};
 			},
 		}),
+		{
+			name: "senly-public-pages",
+			configureRoutes({ getRoutes }) {
+				for (const route of getRoutes()) {
+					const image = route.takumiOptions;
+					if (
+						!image ||
+						!("title" in image) ||
+						!image.title ||
+						!image.description
+					) {
+						throw new Error("Missing title or description for " + route.path);
+					}
+					const { title, description } = image;
+					route.meta = [
+						({ path }) => (
+							<PageHead
+								page={publicPage(path, title, description)}
+								preview={preview}
+								verification={verification}
+							/>
+						),
+					];
+				}
+			},
+		},
 	);

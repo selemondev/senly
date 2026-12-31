@@ -83,6 +83,28 @@ describe.skipIf(skip !== null)(
 			};
 		};
 
+		test("a matching meter after 1,000 filtered meters receives the event and its cancellation", async () => {
+			const customer = await seeds.seedCustomer();
+			const meter = await seeds.seedMeter(UsageAggregation.SUM, "quantity");
+			await kit.pool.query(
+				`insert into meters (id, name, slug, event_name, aggregation, filter)
+				 select ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid,
+				 'Filtered ' || n, 'filtered-' || n, $1, 'COUNT', '{"region":"other"}'
+				 from generate_series(1, 1000) n`,
+				[meter.event_name],
+			);
+			await switchToRollups(meter.id);
+			const event = await seeds.recordEvent(
+				customer.external_id!,
+				meter.event_name,
+				{ quantity: 17 },
+				hourStart(-2),
+			);
+			expect(await measured(meter.id, customer.id)).toBe(17);
+			await kit.internalAdapter.cancelUsageEvent(event.id);
+			expect(await measured(meter.id, customer.id)).toBe(0);
+		});
+
 		const meterWith = async (
 			aggregation: UsageAggregation,
 			values: readonly unknown[],

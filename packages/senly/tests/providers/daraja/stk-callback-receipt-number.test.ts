@@ -1,6 +1,5 @@
+import { parseStkCallbackBody } from "@senly/provider/daraja/contracts";
 import { describe, expect, test } from "vitest";
-
-import { parseStkCallbackBody } from "@/core/providers/daraja/contracts";
 
 const successBody = (receipt: string | number) => ({
 	Body: {

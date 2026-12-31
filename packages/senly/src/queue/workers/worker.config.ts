@@ -3,18 +3,16 @@ import { EmailDeliveryError } from "@senly/email";
 import { WebhookDeliveryError } from "@senly/errors";
 import { createWorkerLog } from "@senly/logger";
 import {
-	ProviderRequestStatus,
 	transitionWebhookDelivery,
 	webhookDeliveryLifecycle,
 	webhookEndpointHealth,
 } from "@senly/machines";
-import type { Currency, RefundStatus } from "@senly/shared";
+import type { Currency } from "@senly/shared";
 import {
 	EventsEnum,
 	formatMoney,
 	money,
 	PaymentIntentStatus,
-	ProviderCallbackOutcome,
 	WebHookStatus,
 	WebHookTrigger,
 	WebhookEndpointDisabledReason,
@@ -24,12 +22,6 @@ import type { ConnectionOptions, Job, Worker } from "bullmq";
 import * as z from "zod";
 
 import { sweepExpiredAgentOrders } from "@/core/agents/order-expiry";
-import {
-	isC2BReceiptSettled,
-	recordUnverifiedC2BConfirmation,
-	recoverPulledC2BTransaction,
-	settleHeldC2BConfirmation,
-} from "@/core/api/routes/providers/daraja-c2b";
 import { enqueueWebhookDeliveriesForEvent } from "@/core/api/utils/dispatch-webhooks";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
@@ -40,11 +32,11 @@ import {
 	isBreakerRefusal,
 	type ProviderCircuitBreakers,
 } from "@/core/circuit-breaker";
-import { PROVIDER_CALL_SETTINGS } from "@/core/circuit-breaker/provider-call-policy";
 import { now, realClock } from "@/core/context/clock";
 import { CREDIT_NOTE_REASON_LABEL } from "@/core/credit-notes/labels";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { applyEmailBrand, escapeHtml } from "@/core/emails/brand";
+import { recordInvoiceEmail } from "@/core/emails/delivery";
 import {
 	EmailWriterOutputError,
 	writeEmailContent,
@@ -53,71 +45,11 @@ import { purgeExpiredIdempotencyRecords } from "@/core/idempotency";
 import { recognizeDueRevenue } from "@/core/ledger/accrual";
 import { recordLedgerFindings } from "@/core/ledger/ledger-findings";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
-import {
-	closeLiveAttempts,
-	currentPromptRound,
-	readAttemptRound,
-} from "@/core/payments/attempts/attempt-rounds";
-import {
-	recordC2BStatusVerificationOutcome,
-	reviewUnverifiedC2BReceipt,
-	verifyC2BWithTransactionStatus,
-} from "@/core/payments/c2b-status-verification";
-import { networkCurrency } from "@/core/payments/contract";
-import { recordCallbackOutcome } from "@/core/payments/inbound/callback-log";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
 import { emailPaymentLines } from "@/core/payments/payment-line";
-import {
-	recordC2BConfirmationVerificationOutcome,
-	sweepWindowStreamPull,
-	verifyC2BConfirmation,
-} from "@/core/payments/pull-sweeper";
-import {
-	conflictingRefundId,
-	flagUnconfirmedReversal,
-	hasUnreadableReversalState,
-	holdRefundSendState,
-	isAwaitingReceipt,
-	isRefundUnsent,
-	isReversalRecheckDue,
-	markReversalResultNotReceived,
-	recordUnknownReversal,
-	refundProcessingAttempt,
-	refundReceiptLookupAttempt,
-	REFUND_STATUS_STALE_AFTER_MS,
-	requeueStoredReversalResult,
-} from "@/core/payments/refund-reversal-claim";
-import { handleRefundReversalStatusCheck } from "@/core/payments/refund-reversal-status-check";
-import {
-	reconcileStaleRefund,
-	selectStaleRefunds,
-} from "@/core/payments/status-sweeper";
-import {
-	handlePayoutInitiation,
-	markPayoutInitiationExhausted,
-} from "@/core/payouts/initiation";
-import {
-	handlePayoutResult,
-	markPayoutResultExhausted,
-} from "@/core/payouts/result";
-import {
-	handlePayoutStatusCheck,
-	sweepStalePayouts,
-} from "@/core/payouts/status";
-import {
-	currencySupportsPushPrompt,
-	DARAJA_CATALOG_NETWORK,
-} from "@/core/providers/catalog";
-import type { DarajaAdapter } from "@/core/providers/daraja";
-import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/daraja/constant";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
-import {
-	isC2BConfirmationConflicting,
-	isC2BContradicted,
-	issueTransactionStatusQuery,
-	isTransactionStatusQueryUnavailable,
-	restoreC2BConfirmation,
-} from "@/core/providers/daraja/status-query";
+import { REFUND_STATUS_STALE_AFTER_MS } from "@/core/payments/refund-reversal-claim";
+import { sweepStalePayouts } from "@/core/payouts/status";
+import { currencySupportsPushPrompt } from "@/core/providers/catalog";
 import { resolveRetentionOptions, runRetentionPurge } from "@/core/retention";
 import { PUBLISHED_CURRENCY } from "@/core/schemas";
 import type { WebhookDeliveryResponse } from "@/core/schemas";
@@ -137,11 +69,7 @@ import {
 	failDeadTestClockAdvance,
 	runTestClockAdvance,
 } from "@/core/test-clocks/advance";
-import type {
-	GenericEndpointContext,
-	InternalAdapter,
-	PaymentContext,
-} from "@/core/types/context";
+import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type {
 	CallbackIntakeJobData,
@@ -168,7 +96,12 @@ import {
 	resolveWebhookAutoDisable,
 } from "@/core/webhooks/endpoint-health";
 
-import { noopTracing, traceJob, type Tracing } from "../../tracing";
+import { withProviderScope } from "../../providers/scope";
+import {
+	noopTracing,
+	traceJob as traceQueueJob,
+	type Tracing,
+} from "../../tracing";
 import {
 	bullmq,
 	delayedError,
@@ -185,10 +118,8 @@ import {
 	WEBHOOK_THROTTLE_STATUS_CODES,
 } from "../constant";
 import {
-	enqueueReceiptVerifyJob,
-	HELD_C2B_RECHECK_MS,
-	requeueRefundInitiation,
-	requeueRefundReceiptLookup,
+	enqueueRefundCheckJob,
+	enqueueRefundSendJob,
 	enqueueInvoiceFinalize,
 	enqueueSubscriptionRenewal,
 	enqueueSubscriptionTrialEnd,
@@ -198,6 +129,7 @@ import {
 import { handleBenefitFulfillmentSweep } from "./benefit-fulfillment";
 import { replayCallbackIntake } from "./callback-intake";
 import { sendEmailOnce, UnconfirmedEmailDelivery } from "./email-send-guard";
+import { emailSubmission, type QueuedEmail } from "./email-submission";
 import {
 	handleInvoiceAutoCharge,
 	handleInvoiceDunningSweep,
@@ -221,30 +153,9 @@ import {
 	handleReceiptRecheck,
 	handleReceiptVerify,
 } from "./neutral-receipts";
-import {
-	expireRefundAwaitingReceipt,
-	handleRefundCheck,
-	handleRefundSend,
-	requeueRecordedRefundChecks,
-} from "./neutral-refunds";
-import {
-	handlePaymentCallback,
-	handlePaymentInitiation,
-	handlePaymentStatusCheck,
-	handleStkPromptChargeCheck,
-	handleStkReceiptVerification,
-	handlePaymentStatusPoll,
-	resolveUnconfirmedPaymentInitiations,
-	lateStkPromptChecker,
-} from "./payments";
-import type { DarajaAdapterResolver } from "./provider-calls";
+import { requeueRecordedRefundChecks } from "./neutral-refunds";
+import { handleRefundCheck, handleRefundSend } from "./neutral-refunds";
 import { recoverInvoiceCharges } from "./recover-invoice-charges";
-import {
-	handleRefundInitiation,
-	handleRefundResult,
-	markRefundInitiationExhausted,
-	markRefundResultExhausted,
-} from "./refunds";
 import { dispatchRenewalReminder } from "./renewal-reminders";
 import {
 	ATTEMPT_FAILED_SOURCES as ATTEMPT_FAILED_INTENT_SOURCES,
@@ -270,6 +181,7 @@ import {
 	handleSubscriptionTrialEnd,
 } from "./subscriptions";
 import { handleSubscriptionThresholdCheck } from "./threshold-check";
+import { reconcileTransfers } from "./transfer-reconciliation";
 import {
 	isWebhookDeliveryFailureLogged,
 	logWebhookDeliveryFailure,
@@ -292,8 +204,7 @@ export interface WorkerDependencies {
 	prefix?: string;
 	adapter: DBAdapter;
 	internalAdapter: InternalAdapter;
-	darajaAdapter: DarajaAdapter;
-	darajaAdapterFor?: DarajaAdapterResolver;
+
 	breakers: ProviderCircuitBreakers;
 	queues: InternalQueues;
 	apiVersion: ApiVersion;
@@ -329,7 +240,6 @@ const WEBHOOK_ENDPOINT_INACTIVE_ERROR =
 
 const WEBHOOK_LAST_ATTEMPT_UNFINISHED_ERROR =
 	"The worker stopped during the last attempt before its result was saved";
-const PAYMENT_STATUS_POLL_STALE_MS = 5 * 60_000;
 
 const STALE_PROCESSING_WEBHOOK_MS = 10 * 60_000;
 
@@ -415,6 +325,57 @@ export const settleFailedWebhookDeliveryJob = async (
 			last_delivery_status: "FAILED",
 		});
 	}
+};
+
+export const sweepStaleRefunds = async (
+	{
+		context,
+		internalAdapter,
+		queues,
+	}: Pick<WorkerDependencies, "context" | "internalAdapter" | "queues">,
+	limit = SCHEDULED_CHECK_BATCH_LIMIT,
+) => {
+	const staleBefore = new Date(
+		realClock.now().getTime() - REFUND_STATUS_STALE_AFTER_MS,
+	);
+	let reenqueued = 0;
+	let rechecked = 0;
+	const registry = context.paymentRegistry?.configured;
+	if (registry) {
+		const candidates = await internalAdapter.findStaleProcessingRefunds(
+			staleBefore,
+			limit,
+			registry.refundSources.map((source) => source.registration),
+		);
+		const queued: string[] = [];
+		try {
+			for (const { id, action } of candidates) {
+				if (action === "send") {
+					await enqueueRefundSendJob(queues, { refund_id: id });
+					reenqueued++;
+				} else {
+					await enqueueRefundCheckJob(
+						queues,
+						{
+							refund_id: id,
+							attempt: 0,
+						},
+						{ replaceDelayed: false },
+					);
+					rechecked++;
+				}
+				queued.push(id);
+			}
+		} finally {
+			if (queued.length) await internalAdapter.touchProcessingRefunds(queued);
+		}
+	}
+	const recorded = await requeueRecordedRefundChecks(
+		{ context, internalAdapter },
+		queues,
+		limit,
+	);
+	return { reenqueued, rechecked, recorded };
 };
 
 const WEBHOOK_RECONCILE_PAGE = 100;
@@ -538,33 +499,6 @@ export const failUnknownJob = async (
 	throw error;
 };
 
-export const STK_BREAKER_WAIT_CAP_MS = 10 * 60_000;
-
-export const REVERSAL_BREAKER_WAIT_CAP_MS = 60 * 60_000;
-
-const delayWhileBreakerOpen =
-	(job: Job<PaymentJobData>, token: string | undefined, waitCapMs: number) =>
-	// STRUCTURAL: promise rejection handler inspecting arbitrary caught errors for circuit-breaker refusal.
-	async (error: unknown): Promise<never> => {
-		if (!isBreakerRefusal(error)) throw error;
-		if (realClock.now().getTime() - job.timestamp >= waitCapMs) throw error;
-		createWorkerLog({
-			queue: {
-				queueName: "payment",
-				jobId: job.id ? String(job.id) : null,
-				workerName: "payment-worker",
-			},
-			outcome: "degraded",
-		}).warn("Daraja breaker open; job delayed", {
-			details: { job_type: job.data.type, waiting_since_ms: job.timestamp },
-		});
-		await job.moveToDelayed(
-			realClock.now().getTime() + PROVIDER_CALL_SETTINGS.breaker.resetTimeout,
-			token,
-		);
-		throw delayedError();
-	};
-
 export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 	const { Worker: BullWorker } = bullmq();
 	const {
@@ -572,7 +506,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		prefix,
 		adapter,
 		internalAdapter,
-		darajaAdapter,
+
 		breakers,
 		queues,
 		apiVersion,
@@ -580,10 +514,14 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		emailAdapter,
 	} = deps;
 	const tracing = deps.tracing ?? noopTracing;
-	const darajaAdapterFor = deps.darajaAdapterFor ?? (() => darajaAdapter);
-	const darajaClientFor = async (testClockId: string | null) =>
-		(await darajaAdapterFor(testClockId)).directClient;
-	const darajaClient = darajaAdapter.directClient;
+	// A Redis event can arrive on an async resource created outside this app.
+	const traceJob: typeof traceQueueJob = (tracer, queue, processor) =>
+		traceQueueJob(tracer, queue, (job, ...args) =>
+			withProviderScope(deps.context.paymentRegistry, () =>
+				processor(job, ...args),
+			),
+		);
+
 	const webhookTimeout = deps.context.options.webhooks?.timeoutMs ?? 10000;
 	const webhookAutoDisable = resolveWebhookAutoDisable(
 		deps.context.options.webhooks?.autoDisable,
@@ -1377,29 +1315,6 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					job,
 					token,
 					signal: paymentWorkerShutdown.signal,
-					adapterFor: async (provider: string, testClockId: string | null) =>
-						testClockId && provider === darajaAdapter.id
-							? darajaAdapterFor(testClockId)
-							: null,
-					checkLatePrompt: lateStkPromptChecker(
-						deps.context,
-						internalAdapter,
-						adapter,
-						apiVersion,
-						{ breakers, darajaAdapterFor },
-					),
-					verifyReceiptCallback: (
-						input: Parameters<typeof handleStkReceiptVerification>[0],
-						scheduleNext?: Parameters<typeof handleStkReceiptVerification>[5],
-					) =>
-						handleStkReceiptVerification(
-							input,
-							deps.context,
-							internalAdapter,
-							queues,
-							darajaAdapterFor,
-							scheduleNext,
-						),
 				};
 				switch (job.data.type) {
 					case "attempt_send":
@@ -1410,6 +1325,12 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						return handleAttemptExpire(job.data.data, neutralDeps);
 					case "attempt_remainder":
 						return handleAttemptRemainder(job.data.data, neutralDeps);
+					case "reconcile_transfers":
+						return reconcileTransfers(
+							deps.context,
+							job.data.source,
+							paymentWorkerShutdown.signal,
+						);
 					case "attempt_sweep":
 						return handleAttemptSweep(
 							internalAdapter,
@@ -1437,128 +1358,11 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						return handlePayoutSend(job.data.data, neutralDeps);
 					case "payout_check":
 						return handlePayoutCheck(job.data.data, neutralDeps);
-					case "payment_initiation":
-						return handlePaymentInitiation(
-							job.data.data,
-							deps.context,
-							internalAdapter,
-							queues,
-							breakers,
-							darajaAdapterFor,
-						).catch(delayWhileBreakerOpen(job, token, STK_BREAKER_WAIT_CAP_MS));
-					case "callback":
-						return handlePaymentCallback(
-							job.data.data,
-							deps.context,
-							internalAdapter,
-							adapter,
-							apiVersion,
-							{ queues, breakers, darajaAdapterFor },
-						);
-					case "refund_initiation":
-						return handleRefundInitiation(
-							job.data.data,
-							deps.context,
-							internalAdapter,
-							adapter,
-							apiVersion,
-							breakers,
-							darajaAdapterFor,
-						).catch(
-							delayWhileBreakerOpen(job, token, REVERSAL_BREAKER_WAIT_CAP_MS),
-						);
-					case "refund_result":
-						return handleRefundResult(
-							job.data.data,
-							deps.context,
-							internalAdapter,
-							adapter,
-							apiVersion,
-						);
-					case "refund_reversal_status_check":
-						return handleRefundReversalStatusCheck(
-							job.data.data,
-							deps.context,
-							darajaClientFor,
-						);
-					case "payout_initiation":
-						return handlePayoutInitiation(
-							job.data.data,
-							deps.context,
-							internalAdapter,
-							adapter,
-							apiVersion,
-							breakers,
-							darajaAdapterFor,
-						).catch(
-							delayWhileBreakerOpen(job, token, REVERSAL_BREAKER_WAIT_CAP_MS),
-						);
-					case "payout_result":
-						return handlePayoutResult(
-							job.data.data,
-							deps.context,
-							internalAdapter,
-							adapter,
-							apiVersion,
-						);
-					case "payout_status_check":
-						return handlePayoutStatusCheck(
-							job.data.data,
-							deps.context,
-							internalAdapter,
-							adapter,
-							darajaClientFor,
-						);
+
 					case "payout_status_sweep":
-						return sweepStalePayouts(
-							deps.context,
-							internalAdapter,
-							adapter,
-							queues,
-							darajaClientFor,
-							{
-								limit: SCHEDULED_CHECK_BATCH_LIMIT,
-								onError: (payoutId, error) => {
-									createWorkerLog({
-										queue: {
-											queueName: "payment",
-											jobId: job.id ? String(job.id) : null,
-											workerName: "payment-worker",
-										},
-										outcome: "degraded",
-									}).error(error, {
-										idempotency: { scope: "payout.sweep", key: payoutId },
-									});
-								},
-							},
-						);
-					case "status_check":
-						return handlePaymentStatusCheck(
-							job.data.data,
-							deps.context,
-							internalAdapter,
-							queues,
-							breakers,
-							darajaAdapterFor,
-						);
-					case "status_poll": {
-						const pollStaleBefore = new Date(
-							realClock.now().getTime() - PAYMENT_STATUS_POLL_STALE_MS,
-						);
-						await resolveUnconfirmedPaymentInitiations(
-							deps.context,
-							internalAdapter,
-							queues,
-							{
-								before: pollStaleBefore,
-								limit: SCHEDULED_CHECK_BATCH_LIMIT,
-							},
-						);
-						return handlePaymentStatusPoll(internalAdapter, queues, {
-							paymentRegistry: deps.context.paymentRegistry,
-							staleBefore: pollStaleBefore,
+						return sweepStalePayouts(deps.context, internalAdapter, queues, {
 							limit: SCHEDULED_CHECK_BATCH_LIMIT,
-							onError: (paymentIntentId, error) => {
+							onError: (payoutId, error) => {
 								createWorkerLog({
 									queue: {
 										queueName: "payment",
@@ -1566,10 +1370,12 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 										workerName: "payment-worker",
 									},
 									outcome: "degraded",
-								}).error(error, { payment: { paymentIntentId } });
+								}).error(error, {
+									idempotency: { scope: "payout.sweep", key: payoutId },
+								});
 							},
 						});
-					}
+
 					case "ledger_conservation_check": {
 						const jobId = job.id ? String(job.id) : null;
 						const findings = await checkLedgerConservation(adapter);
@@ -1618,403 +1424,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 								maxBatches: RETENTION_PURGE_MAX_BATCHES,
 							},
 						);
-					case "refund_status_sweep": {
-						const staleBefore = new Date(
-							realClock.now().getTime() - REFUND_STATUS_STALE_AFTER_MS,
-						);
-						const candidates = await internalAdapter.findStaleProcessingRefunds(
-							staleBefore,
-							SCHEDULED_CHECK_BATCH_LIMIT,
-						);
-						const stale = selectStaleRefunds(
-							candidates.map((refund) => ({
-								id: refund.id,
-								// SAFETY: refunds.status is persisted only from RefundStatus enum values.
-								status: refund.status as RefundStatus,
-								updatedAtMs: refund.updated_at
-									? refund.updated_at * 1000
-									: realClock.now().getTime(),
-							})),
-							{
-								now: realClock.now().getTime(),
-								thresholdMs: REFUND_STATUS_STALE_AFTER_MS,
-							},
-						);
-						const staleIds = new Set(stale.map((r) => r.id));
-
-						let queried = 0;
-						let queryFailed = 0;
-						let errored = 0;
-						let reenqueued = 0;
-						let unconfirmed = 0;
-						let rechecked = 0;
-						let receiptRequeued = 0;
-						let receiptExpired = 0;
-						const written = new Set<string>();
-						for (const candidate of candidates) {
-							if (!staleIds.has(candidate.id)) continue;
-							if (hasUnreadableReversalState(candidate)) {
-								await holdRefundSendState(
-									deps.context,
-									internalAdapter,
-									adapter,
-									candidate.id,
-								);
-								continue;
-							}
-							let refund = candidate;
-							try {
-								if (isRefundUnsent(candidate) || isAwaitingReceipt(candidate)) {
-									refund =
-										(await recordUnknownReversal(
-											deps.context.paymentRegistry,
-											adapter,
-											internalAdapter,
-											candidate.id,
-											"recover",
-										)) ?? candidate;
-								}
-								if (isAwaitingReceipt(refund)) {
-									const fresh = await internalAdapter.findRefundById(refund.id);
-									if (fresh && isAwaitingReceipt(fresh)) {
-										if (await expireRefundAwaitingReceipt(neutralDeps, fresh)) {
-											written.add(fresh.id);
-											receiptExpired++;
-											continue;
-										}
-										await requeueRefundReceiptLookup(
-											queues,
-											{
-												refund_id: fresh.id,
-												provider: fresh.provider,
-												provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
-											},
-											refundReceiptLookupAttempt(fresh),
-										);
-										receiptRequeued++;
-									}
-									continue;
-								}
-								const claimantId = conflictingRefundId(refund);
-								const claimant = claimantId
-									? await internalAdapter.findRefundById(claimantId)
-									: null;
-								if (claimant && isReversalRecheckDue(refund, claimant)) {
-									await requeueStoredReversalResult(queues, refund, claimant);
-									rechecked++;
-									continue;
-								}
-								if (isRefundUnsent(refund)) {
-									await requeueRefundInitiation(
-										queues,
-										{
-											refund_id: refund.id,
-											provider: refund.provider,
-											provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
-										},
-										refundProcessingAttempt(refund),
-									);
-									reenqueued++;
-									continue;
-								}
-								if (!refund.provider_reference) {
-									if (
-										await flagUnconfirmedReversal(
-											deps.context.paymentRegistry,
-											adapter,
-											internalAdapter,
-											refund,
-											realClock.now().getTime(),
-										)
-									) {
-										written.add(refund.id);
-										unconfirmed++;
-										createWorkerLog({
-											queue: {
-												queueName: "payment",
-												jobId: job.id ? String(job.id) : null,
-												workerName: "payment-worker",
-											},
-											outcome: "degraded",
-										}).error(
-											new Error(
-												`Refund ${refund.id}: reversal request sent, but M-PESA returned no reference within 24 hours`,
-											),
-											{
-												idempotency: { scope: "refund.sweep", key: refund.id },
-											},
-										);
-									}
-									continue;
-								}
-								const outcome = await reconcileStaleRefund(
-									{ id: refund.id },
-									{
-										queryReversalStatus: async () => {
-											if (!refund.provider_reference) {
-												throw new Error(
-													"Refund has no reversal reference (OriginatorConversationID) to query",
-												);
-											}
-											await issueTransactionStatusQuery(
-												await darajaClientFor(refund.test_clock_id),
-												deps.context.options.redis,
-												{ original_conversation_id: refund.provider_reference },
-												{ signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS) },
-											);
-										},
-										markReconciliationPending: async (statusQueried) => {
-											if (
-												await markReversalResultNotReceived(
-													adapter,
-													internalAdapter,
-													refund.id,
-													statusQueried,
-												)
-											) {
-												written.add(refund.id);
-											}
-										},
-										logger: deps.context.logger,
-									},
-								);
-								if (outcome.action === "status_query_initiated") queried++;
-								else queryFailed++;
-							} catch (error) {
-								errored++;
-								createWorkerLog({
-									queue: {
-										queueName: "payment",
-										jobId: job.id ? String(job.id) : null,
-										workerName: "payment-worker",
-									},
-									outcome: "degraded",
-								}).error(
-									error instanceof Error ? error : new Error(String(error)),
-									{ idempotency: { scope: "refund.sweep", key: refund.id } },
-								);
-							}
-						}
-						await internalAdapter.touchProcessingRefunds(
-							candidates
-								.map((refund) => refund.id)
-								.filter((refundId) => !written.has(refundId)),
-						);
-						const recordedRequeued = await requeueRecordedRefundChecks(
-							{ context: deps.context, internalAdapter },
-							queues,
-							SCHEDULED_CHECK_BATCH_LIMIT,
-						);
-
-						return {
-							candidates: candidates.length,
-							queried,
-							queryFailed,
-							errored,
-							reenqueued,
-							unconfirmed,
-							rechecked,
-							receiptRequeued,
-							receiptExpired,
-							recordedRequeued,
-						};
-					}
-					case "pull_recovery_sweep": {
-						const owner = deps.context.paymentRegistry
-							.router()
-							.byNetwork(DARAJA_CATALOG_NETWORK.id);
-						const streamAdapter = owner?.adapter.observe
-							? owner.adapter
-							: darajaAdapter.observe
-								? darajaAdapter
-								: null;
-						const stream = streamAdapter?.observe
-							?.streams()
-							.find((candidate) => candidate.historyMs !== null);
-						const network =
-							owner?.network ??
-							streamAdapter
-								?.describe()
-								.networks.find((candidate) => candidate.id === stream?.network);
-						const pulledCurrency = networkCurrency(network);
-						const asset = network?.assets[0];
-						const account = network?.accounts[0];
-						if (
-							!streamAdapter ||
-							!stream ||
-							!asset ||
-							!account ||
-							pulledCurrency === null
-						) {
-							return { skipped: "pull_not_configured" as const };
-						}
-
-						// SAFETY: recoverPulledC2BTransaction reads only ctx.context.
-						const recoveryCtx = {
-							context: deps.context,
-						} as GenericEndpointContext;
-						return sweepWindowStreamPull({
-							context: deps.context,
-							provider: streamAdapter.id,
-							stream,
-							account,
-							asset,
-							currency: pulledCurrency,
-							now: realClock.now(),
-							calls: deps.context.paymentRegistry.callsFor(streamAdapter),
-							recover: (tx) => recoverPulledC2BTransaction(recoveryCtx, tx),
-						});
-					}
-					case "c2b_confirmation_verification": {
-						const verification = job.data.data;
-						// SAFETY: recoverPulledC2BTransaction reads only ctx.context.
-						const recoveryCtx = {
-							context: deps.context,
-						} as GenericEndpointContext;
-						const outcome = await verifyC2BConfirmation(verification, {
-							nowMs: realClock.now().getTime(),
-							logger: deps.context.logger,
-							pullPage: (window, offset) =>
-								darajaClient
-									.pullTransactions(
-										{
-											short_code: verification.business_short_code,
-											...window,
-											offset,
-										},
-										{ signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS) },
-									)
-									.then(darajaClient.parsePullTransactions),
-							recover: (tx) => recoverPulledC2BTransaction(recoveryCtx, tx),
-							reschedule: async (data, delay) => {
-								const storedReceipt =
-									await internalAdapter.findPaymentReceiptByProviderTransactionId(
-										"DARAJA",
-										DARAJA_CATALOG_NETWORK.id,
-										data.transaction_id,
-									);
-								await enqueueReceiptVerifyJob(
-									queues,
-									{
-										receipt_id: storedReceipt?.id ?? data.transaction_id,
-										attempt: data.attempt,
-										flow: "UNSOLICITED",
-										network: "mpesa",
-									},
-									{ delay },
-								);
-							},
-						});
-						await recordC2BConfirmationVerificationOutcome(
-							deps.context,
-							verification,
-							outcome,
-						);
-						return outcome;
-					}
-					case "c2b_held_confirmation": {
-						if (!deps.context.paymentRegistry.has("DARAJA")) {
-							await job.moveToDelayed(
-								realClock.now().getTime() + HELD_C2B_RECHECK_MS,
-								token,
-							);
-							throw delayedError();
-						}
-						// SAFETY: settleHeldC2BConfirmation and the C2B settle path read only ctx.context.
-						return settleHeldC2BConfirmation(
-							{ context: deps.context } as GenericEndpointContext,
-							queues,
-							job.data.data,
-						);
-					}
-					case "stk_receipt_verification":
-						return handleStkReceiptVerification(
-							job.data.data,
-							deps.context,
-							internalAdapter,
-							queues,
-							darajaAdapterFor,
-						);
-					case "stk_prompt_charge_check":
-						return handleStkPromptChargeCheck(
-							job.data.data,
-							deps.context,
-							internalAdapter,
-							adapter,
-							apiVersion,
-							{ queues, breakers, darajaAdapterFor },
-						);
-					case "c2b_transaction_status_verification": {
-						const verification = job.data.data;
-						const outcome = await verifyC2BWithTransactionStatus(verification, {
-							logger: deps.context.logger,
-							isSettled: (transactionId) =>
-								isC2BReceiptSettled(internalAdapter, transactionId),
-							isContradicted: (transactionId) =>
-								isC2BContradicted(deps.context.options.redis, transactionId),
-							isConflicting: (transactionId) =>
-								isC2BConfirmationConflicting(
-									deps.context.options.redis,
-									internalAdapter,
-									transactionId,
-								),
-							query: (data) =>
-								issueTransactionStatusQuery(
-									darajaClient,
-									deps.context.options.redis,
-									{ transaction_id: data.transaction_id },
-									{
-										signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS),
-										c2bConfirmation: data.confirmation,
-									},
-								),
-							reschedule: async (data, delay) => {
-								const storedReceipt =
-									await internalAdapter.findPaymentReceiptByProviderTransactionId(
-										"DARAJA",
-										DARAJA_CATALOG_NETWORK.id,
-										data.transaction_id,
-									);
-								await enqueueReceiptVerifyJob(
-									queues,
-									{
-										receipt_id: storedReceipt?.id ?? data.transaction_id,
-										attempt: data.attempt,
-										flow: "UNSOLICITED",
-										network: "mpesa",
-									},
-									{ delay },
-								);
-							},
-							isUnavailable: isTransactionStatusQueryUnavailable,
-							storeUnverified: (data, reason) => {
-								// SAFETY: recordUnverifiedC2BConfirmation reads only ctx.context.
-								const unverifiedCtx = {
-									context: deps.context,
-								} as GenericEndpointContext;
-								return recordUnverifiedC2BConfirmation(
-									unverifiedCtx,
-									restoreC2BConfirmation(
-										data.confirmation,
-										deps.context.secret,
-										deps.context.logger,
-									),
-									reason,
-								);
-							},
-							review: (data) =>
-								reviewUnverifiedC2BReceipt(
-									internalAdapter,
-									data.transaction_id,
-								),
-						});
-						await recordC2BStatusVerificationOutcome(
-							deps.context,
-							verification,
-							outcome,
-						);
-						return outcome;
-					}
+					case "refund_status_sweep":
+						return sweepStaleRefunds(deps);
 					default:
 						return failUnknownJob(job, token, job.data);
 				}
@@ -2029,20 +1440,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 	});
 
 	onFinalFailure(paymentWorker, "payment_job_failed", async (job, err) => {
-		if (
-			job.data.type !== "attempt_send" &&
-			job.data.type !== "refund_send" &&
-			job.data.type !== "payout_send" &&
-			job.data.type !== "payment_initiation" &&
-			job.data.type !== "refund_initiation" &&
-			job.data.type !== "refund_result" &&
-			job.data.type !== "payout_initiation" &&
-			job.data.type !== "payout_result" &&
-			job.data.type !== "callback" &&
-			job.data.type !== "c2b_confirmation_verification" &&
-			job.data.type !== "c2b_transaction_status_verification" &&
-			job.data.type !== "c2b_held_confirmation"
-		) {
+		if (job.data.type !== "attempt_send") {
 			return;
 		}
 
@@ -2157,225 +1555,6 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			}
 			return;
 		}
-
-		if (job.data.type === "refund_send") {
-			const sendState = await internalAdapter.findRefundSendState(
-				job.data.data.refund_id,
-			);
-			if (sendState?.send_status === ProviderRequestStatus.NOT_SENT) {
-				await markRefundInitiationExhausted(
-					deps.context,
-					internalAdapter,
-					adapter,
-					apiVersion,
-					job.data.data.refund_id,
-					err,
-				);
-			}
-			return;
-		}
-
-		if (job.data.type === "payout_send") {
-			const sendState = await internalAdapter.findPayoutSendState(
-				job.data.data.payout_id,
-			);
-			if (sendState?.send_status === ProviderRequestStatus.NOT_SENT) {
-				await markPayoutInitiationExhausted(
-					deps.context,
-					internalAdapter,
-					adapter,
-					apiVersion,
-					job.data.data.payout_id,
-					err,
-				);
-			}
-			return;
-		}
-
-		if (
-			job.data.type === "callback" ||
-			job.data.type === "c2b_confirmation_verification" ||
-			job.data.type === "c2b_transaction_status_verification" ||
-			job.data.type === "c2b_held_confirmation"
-		) {
-			await recordCallbackOutcome(
-				deps.context,
-				job.data.data.provider_callback_id,
-				{
-					outcome: ProviderCallbackOutcome.FAILED,
-					outcome_code:
-						job.data.type === "callback" ||
-						job.data.type === "c2b_held_confirmation"
-							? "internal_error"
-							: "verification_failed",
-				},
-			);
-			return;
-		}
-
-		if (job.data.type === "refund_result") {
-			await markRefundResultExhausted(
-				deps.context.paymentRegistry,
-				internalAdapter,
-				adapter,
-				job.data.data.refund_id,
-				job.data.data.provider_event_id,
-			);
-			await recordCallbackOutcome(
-				deps.context,
-				job.data.data.provider_callback_id,
-				{
-					outcome: ProviderCallbackOutcome.FAILED,
-					outcome_code: "reversal_result_unapplied",
-					refund_id: job.data.data.refund_id,
-				},
-			);
-			return;
-		}
-
-		if (job.data.type === "payout_result") {
-			await markPayoutResultExhausted(
-				deps.context.paymentRegistry,
-				internalAdapter,
-				adapter,
-				job.data.data.payout_id,
-				job.data.data.provider_event_id,
-			);
-			await recordCallbackOutcome(
-				deps.context,
-				job.data.data.provider_callback_id,
-				{
-					outcome: ProviderCallbackOutcome.FAILED,
-					outcome_code: "payout_result_unapplied",
-				},
-			);
-			return;
-		}
-
-		if (job.data.type === "payout_initiation") {
-			await markPayoutInitiationExhausted(
-				deps.context,
-				internalAdapter,
-				adapter,
-				apiVersion,
-				job.data.data.payout_id,
-				err,
-			);
-			return;
-		}
-
-		if (job.data.type === "refund_initiation") {
-			await markRefundInitiationExhausted(
-				deps.context,
-				internalAdapter,
-				adapter,
-				apiVersion,
-				job.data.data.refund_id,
-				err,
-			);
-			return;
-		}
-
-		const paymentIntentId = job.data.data.payment_intent_id;
-		const jobAttempt = job.data.data.initiation_attempt;
-		const { provider } = job.data.data;
-		const live = await internalAdapter.findPaymentIntentById(paymentIntentId);
-		await runOnRowClock(
-			internalAdapter,
-			live?.test_clock_id ?? null,
-			async () => {
-				const paymentError = paymentErrorFromCause(
-					deps.context,
-					{ provider },
-					err,
-					now(),
-					"payment_initiation_failed",
-				);
-				const failed = await atomicStateChange(adapter, internalAdapter, {
-					requireTransaction: true,
-					execute: async () => {
-						if (live?.invoice_id) {
-							await internalAdapter.lockInvoiceWithOwners(live.invoice_id);
-						}
-						await internalAdapter.lockPaymentIntent(paymentIntentId);
-						const locked =
-							await internalAdapter.findPaymentIntentById(paymentIntentId);
-						const round = await readAttemptRound(
-							internalAdapter,
-							paymentIntentId,
-							{
-								lock: true,
-							},
-						);
-						if (!locked || currentPromptRound(round) !== jobAttempt) {
-							return {
-								paymentIntent: null,
-								invoiceFailure: null,
-								attemptId: null,
-							};
-						}
-						const paymentIntent =
-							await internalAdapter.updatePaymentIntentStatusIfCurrent(
-								paymentIntentId,
-								ATTEMPT_FAILED_INTENT_SOURCES,
-								{
-									status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-								},
-							);
-						if (paymentIntent) {
-							await closeLiveAttempts(
-								{ adapter, internalAdapter },
-								paymentIntentId,
-								"FAIL",
-								{ last_error: paymentError },
-							);
-						}
-						const refreshed = paymentIntent
-							? ((await internalAdapter.findPaymentIntentById(
-									paymentIntentId,
-								)) ?? paymentIntent)
-							: null;
-						const attemptId =
-							round.latest?.id ?? refreshed?.latest_attempt?.id ?? null;
-						const invoiceFailure = refreshed
-							? await recordInvoicePaymentFailure(internalAdapter, refreshed, {
-									apiVersion,
-									requestId: `job:${job.id}`,
-									attemptId,
-									error: {
-										code: paymentError.code,
-										message: paymentError.message,
-									},
-									dunning: dunningPolicyOf(deps.context),
-								})
-							: null;
-						return { paymentIntent: refreshed, invoiceFailure, attemptId };
-					},
-					event: ({ paymentIntent, attemptId }) =>
-						paymentIntent
-							? {
-									type: EventsEnum.PAYMENT_INTENT_FAILED,
-									data: {
-										payment_intent: paymentIntent,
-										error: paymentError,
-									},
-									object_type: "payment_intent",
-									object_id: paymentIntentId,
-									api_version: apiVersion,
-									request_id: `job:${job.id}`,
-									idempotency_key: generateEventIdempotencyKey(
-										EventsEnum.PAYMENT_INTENT_FAILED,
-										`${paymentIntentId}:${attemptId ?? jobAttempt ?? job.id}`,
-									),
-								}
-							: null,
-				});
-				await runInvoicePaymentFailureEffects(
-					deps.context,
-					failed.result.invoiceFailure,
-				);
-			},
-		);
 	});
 
 	onFinalFailure(invoiceWorker, "invoice_job_failed", async (job, err) => {
@@ -2410,25 +1589,32 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		);
 	};
 
+	const renderEmail = async (data: EmailJobData | WebhookAlert) => {
+		if (data.type === "webhook.alert") return webhookAlertEmail(data);
+		const timeZone = await dueDateTimeZone(data);
+		const resolved = await resolveEmailJobPaymentLines(deps, data);
+		return applyEmailBrand(
+			await writeEmailContent(
+				deps.context.options.emailWriters,
+				resolved,
+				timeZone,
+				buildEmailContent(resolved.type, resolved.data, timeZone),
+				emailAdapter?.brand,
+			),
+			emailAdapter?.brand,
+		);
+	};
+
 	const emailWorker = emailAdapter
-		? new BullWorker<EmailJobData | WebhookAlert>(
+		? new BullWorker<QueuedEmail>(
 				getQueueName("QUEUE_EMAIL", prefix),
 				traceJob(
 					tracing,
 					"email",
-					async (job: Job<EmailJobData | WebhookAlert>, token?: string) => {
-						if (job.data.type === "webhook.alert") {
-							const message = webhookAlertEmail(job.data);
-							return sendEmailOnce(
-								{
-									redis: deps.context.options.redis,
-									logger: deps.context.logger,
-									jobId: job.id,
-								},
-								() => emailAdapter.send(message),
-							);
-						}
-						switch (job.data.type) {
+					async (job: Job<QueuedEmail>, token?: string) => {
+						const { data } = job;
+						switch (data.type) {
+							case "webhook.alert":
 							case "invoice.finalized":
 							case "invoice.reminder":
 							case "invoice.paid":
@@ -2444,78 +1630,57 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							case "usage_alert.threshold_reached":
 								break;
 							default:
-								return failUnknownJob(job, token, job.data);
+								return failUnknownJob(job, token, data);
 						}
 						const reminder =
-							job.data.type === "invoice.payment_retry_upcoming" &&
+							data.type === "invoice.payment_retry_upcoming" &&
 							currencySupportsPushPrompt(
-								job.data.data.currency ?? PUBLISHED_CURRENCY,
+								data.data.currency ?? PUBLISHED_CURRENCY,
 							)
-								? job.data
+								? data
 								: null;
 						const receiptId = reminder?.delivery_id;
+						const { prepare, keyed, canReplay } = emailSubmission(
+							deps.context,
+							emailAdapter,
+							job,
+							reminder,
+							() => renderEmail(data),
+						);
 						try {
-							const timeZone = await dueDateTimeZone(job.data);
-							const resolvedJob = await resolveEmailJobPaymentLines(
-								deps,
-								job.data,
-							);
-							const { subject, html, text } = applyEmailBrand(
-								await writeEmailContent(
-									deps.context.options.emailWriters,
-									resolvedJob,
-									timeZone,
-									buildEmailContent(
-										resolvedJob.type,
-										resolvedJob.data,
-										timeZone,
-									),
-									emailAdapter.brand,
-								),
-								emailAdapter.brand,
-							);
+							const prepared = keyed && !receiptId ? await prepare() : null;
 							const result = await sendEmailOnce(
 								{
 									redis: deps.context.options.redis,
 									logger: deps.context.logger,
 									jobId: receiptId ? undefined : job.id,
+									canReplay,
 								},
 								async () => {
-									const message = { to: job.data.to, subject, html, text };
-									if (!reminder) return emailAdapter.send(message);
-									const idempotencyKey = receiptId ?? job.id;
+									if (!reminder) {
+										const send = prepared ?? (await prepare());
+										return send();
+									}
 									return dispatchRenewalReminder(
 										deps.context,
 										internalAdapter,
 										reminder,
-										async () => {
-											try {
-												return await emailAdapter.send({
-													...message,
-													idempotencyKey,
-												});
-											} catch (error) {
-												if (
-													(emailAdapter.supportsIdempotency &&
-														idempotencyKey) ||
-													(error instanceof EmailDeliveryError &&
-														!error.deliveryUnknown)
-												)
-													throw error;
-												throw new UnconfirmedEmailDelivery(
-													"Renewal reminder delivery is unconfirmed. Check the email provider before resending.",
-												);
-											}
-										},
+										prepared ? async () => prepared : prepare,
 										async (due) => {
 											await job.moveToDelayed(due.getTime(), token);
 											throw delayedError();
 										},
-										emailAdapter.supportsIdempotency,
+										keyed,
 									);
 								},
 							);
-
+							if (
+								result &&
+								emailAdapter.getDelivery &&
+								data.type !== "webhook.alert" &&
+								"invoice_id" in data.data
+							)
+								await recordInvoiceEmail(deps.context, data, result);
 							return result;
 						} catch (error) {
 							const message =

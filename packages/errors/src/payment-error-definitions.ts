@@ -1,3 +1,6 @@
+import type { ProviderErrorOperation } from "@senly/shared";
+
+import type { ServedPaymentErrorCode } from "./served-payment-error-codes";
 import {
 	GENERIC_CUSTOMER_PAYMENT_MESSAGE,
 	GENERIC_CUSTOMER_PAYOUT_MESSAGE,
@@ -5,7 +8,7 @@ import {
 	NEW_ATTEMPT_INSTRUCTION,
 } from "./shared";
 import { ERROR_TYPE } from "./types";
-import type { AgentGuidance, ErrorType } from "./types";
+import type { AgentGuidance, ErrorGuidance, ErrorType } from "./types";
 
 /** One Senly payment error: its code, HTTP status, wording and guidance for engineers, agents and buyers. */
 export type PaymentErrorDefinition<C extends string = string> = {
@@ -28,17 +31,28 @@ export type PaymentErrorWording = {
 };
 
 /** The provider operation a result code came from. */
-export type ProviderErrorContext = "collect" | "refund" | "payout" | "balance";
+export type ProviderErrorContext = ProviderErrorOperation;
 
 /** What a payment provider adds to the core payment errors: its result code maps, its fallback code, its own codes and its wording. */
 export type ProviderErrors<C extends string = string> = {
-	codes: Readonly<
+	readonly providerId?: string;
+	readonly codes: Readonly<
 		Record<ProviderErrorContext, ReadonlyMap<string, PaymentErrorCode | C>>
 	>;
-	fallback: PaymentErrorCode | C;
-	definitions?: { readonly [K in C]: PaymentErrorDefinition<K> };
+	readonly fallback: PaymentErrorCode | C;
+	apiGuidance?: Readonly<Record<string, ErrorGuidance>>;
 	wording?: Partial<Record<PaymentErrorCode, PaymentErrorWording>>;
-};
+} & (string extends C
+	? { readonly definitions?: Readonly<Record<string, PaymentErrorDefinition>> }
+	: [Exclude<C, PaymentErrorCode>] extends [never]
+		? { readonly definitions?: never }
+		: {
+				readonly definitions: {
+					readonly [
+						K in Exclude<C, PaymentErrorCode>
+					]: PaymentErrorDefinition<K>;
+				};
+			});
 
 /** The payment network whose wording a payment error takes: its display name and its provider's errors. */
 export type PaymentErrorSource = {
@@ -51,6 +65,23 @@ const FIX_PROVIDER_CREDENTIALS_INSTRUCTION =
 
 /** Senly's payment errors keyed by code, with `{network}` standing for the payment network's name. */
 export const PAYMENT_ERROR_DEFINITIONS = {
+	test_clocks_disabled: {
+		code: "test_clocks_disabled",
+		type: ERROR_TYPE.INVALID_REQUEST,
+		statusCode: 404,
+		message:
+			"Test clocks are turned off, and this payment belongs to a test clock customer.",
+		action:
+			"Set testClocks: true in createSenly and run the app with NODE_ENV=development, then try again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry; set testClocks: true in createSenly and NODE_ENV=development, then start the payment again.",
+		},
+		customerMessage: "The payment could not be started. Try again.",
+		url: "https://senly.dev/docs/errors/test-clocks-disabled",
+	},
 	insufficient_funds: {
 		code: "insufficient_funds",
 		type: ERROR_TYPE.PAYMENT,
@@ -488,6 +519,24 @@ export const PAYMENT_ERROR_DEFINITIONS = {
 		},
 		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
 		url: "https://senly.dev/docs/errors/refund-transfer-not-found",
+	},
+	send_state_unreadable: {
+		code: "send_state_unreadable",
+		type: ERROR_TYPE.API,
+		statusCode: 409,
+		message:
+			"Senly cannot read the send state for this payment or refund. The provider may already have received it.",
+		action:
+			"Check the original transaction with the provider before repairing the send state. Do not send it again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Report the record ID to an operator. Do not start another payment or refund.",
+		},
+		customerMessage:
+			"Contact the seller to check the payment before trying again.",
+		url: "https://senly.dev/docs/errors/send-state-unreadable",
 	},
 	unknown_error: {
 		code: "unknown_error",
@@ -989,22 +1038,31 @@ export const PAYMENT_ERROR_DEFINITIONS = {
 		customerMessage: GENERIC_CUSTOMER_PAYMENT_MESSAGE,
 		url: "https://senly.dev/docs/errors/account-balance-not-accepted",
 	},
-} as const satisfies Record<string, PaymentErrorDefinition>;
+} as const satisfies {
+	readonly [Code in ServedPaymentErrorCode]?: PaymentErrorDefinition<Code>;
+};
+
+for (const definition of Object.values(PAYMENT_ERROR_DEFINITIONS)) {
+	Object.freeze(definition.agent);
+	Object.freeze(definition);
+}
+Object.freeze(PAYMENT_ERROR_DEFINITIONS);
 
 export type PaymentErrorCode = keyof typeof PAYMENT_ERROR_DEFINITIONS;
 
 /** A core payment error's definition with the provider's wording applied and `{network}` filled in. */
-export const renderPaymentErrorDefinition = (
-	code: PaymentErrorCode,
+export const renderPaymentErrorDefinition = <Code extends PaymentErrorCode>(
+	code: Code,
 	networkName: string,
 	wording?: ProviderErrors["wording"],
-): PaymentErrorDefinition<PaymentErrorCode> => {
+): PaymentErrorDefinition<Code> => {
 	const definition: PaymentErrorDefinition<PaymentErrorCode> =
 		PAYMENT_ERROR_DEFINITIONS[code];
 	const override = wording?.[code];
 	const fill = (text: string) => text.replaceAll("{network}", networkName);
 	return {
 		...definition,
+		code,
 		message: fill(override?.message ?? definition.message),
 		action: fill(override?.action ?? definition.action),
 		agent: {

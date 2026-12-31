@@ -867,11 +867,12 @@ describe.skipIf(skip !== null)(
 				detail.redemptions.map((redemption) => [
 					redemption.customerId,
 					redemption.discountAmount,
+					redemption.currency,
 				]),
 			).toEqual(
 				expect.arrayContaining([
-					[customers[0], 10_000],
-					[customers[0], 7_500],
+					[customers[0], 10_000, "KES"],
+					[customers[0], 7_500, "KES"],
 				]),
 			);
 			expect(detail.redemptions).toHaveLength(2);

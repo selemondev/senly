@@ -59,9 +59,9 @@ import {
 	useCreatePrice,
 	useCreateProduct,
 	useDeleteProduct,
-	useProviderReport,
 	useUpdateProduct,
 } from "../../lib/queries";
+import { useBillingCurrencies } from "../../lib/use-billing-currencies";
 import { useDomainClient } from "../customers/client";
 import {
 	ConfirmDeleteDialog,
@@ -444,12 +444,7 @@ export const ProductCreateDialog = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const report = useProviderReport(client);
-	const currencies = useMemo(
-		() => report.data?.currencies ?? [],
-		[report.data],
-	);
-	const defaultCurrency = currencies[0] ?? "";
+	const { currencies, defaultCurrency } = useBillingCurrencies(client);
 	const emptyPriceTrace = useMemo(
 		() => JSON.stringify(emptyPriceForm(defaultCurrency)),
 		[defaultCurrency],

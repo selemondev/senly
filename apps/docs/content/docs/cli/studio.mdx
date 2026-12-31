@@ -9,7 +9,7 @@ The `studio` command discovers your billing file, resolves the project `@senlys/
 
 ## Prerequisites
 
-Install `@senlys/studio` in your project before invoking `senly studio`:
+Install `@senlys/studio` in your project before invoking `npx @senlys/cli studio`:
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install -D @senlys/studio
@@ -28,8 +28,10 @@ bun add -D @senlys/studio
 ```
 
 <Callout type="warn">
-	Set `NODE_ENV` to `development` or `dev` before starting Studio. Any other
-	value, or an unset `NODE_ENV`, stops Studio at startup.
+	For local development, set `NODE_ENV` to `development` or `dev`. For
+	[production
+	Studio](/docs/plugins/built-in/cloudflare-tunnel#deploy-studio-to-production),
+	set `NODE_ENV=production` and pass `--production`.
 </Callout>
 
 ## Usage
@@ -49,6 +51,8 @@ NODE_ENV=development yarn dlx @senlys/cli studio
 ```bash tab="bun" tab-group="senly-pm"
 NODE_ENV=development bunx @senlys/cli studio
 ```
+
+If you [deploy Studio on Cloudflare](/docs/plugins/built-in/cloudflare-tunnel#deploy-the-worker), the pairing link opens your HTTPS hostname. To open Studio on localhost, run `npx @senlys/cli studio --local`.
 
 Start Studio in read-only mode on a specific port without opening a browser tab:
 
@@ -74,6 +78,8 @@ The `studio` command accepts [global flags](/docs/cli/global-flags) such as `--c
 
 | Flag                    | Default         | Description                                                                                         |
 | ----------------------- | --------------- | --------------------------------------------------------------------------------------------------- |
+| `--local`               | `false`         | Open Studio on localhost even when you configured a Cloudflare hostname.                            |
+| `--production`          | `false`         | Connect to production Studio. Omit `--local` and `--port`.                                          |
 | `--read-only`           | `false`         | Refuse every write and mutation in Studio.                                                          |
 | `--port <NUMBER>`       | Auto-selected   | Whole number from `1` to `65535` passed to Studio (`@senlys/studio` binds within `4983` to `4993`). |
 | `--open`, `--no-open`   | `true`          | Open Studio in a browser tab. Pass `--no-open` to print URLs without launching a browser.           |
@@ -95,18 +101,17 @@ With `--json`, the command returns the resolved billing file path, the Studio ex
 }
 ```
 
-When Studio exits with a non-zero code, `senly studio` exits with code `1`.
+When Studio exits with a non-zero code, `npx @senlys/cli studio` exits with code `1`.
 
 ## Common errors
 
-| Code                | Exit | Cause                                                                                 |
-| ------------------- | ---- | ------------------------------------------------------------------------------------- |
-| `command_not_found` | `1`  | `@senlys/studio` is not installed in the project.                                     |
-| `production_app`    | `1`  | `NODE_ENV` is not `development` or `dev`. Studio refuses startup outside development. |
-| `invalid_arguments` | `2`  | `--port` is not a whole number from `1` to `65535`.                                   |
-| `config_not_found`  | `1`  | No billing file matched default paths and you omitted `--config`.                     |
-| `invalid_config`    | `1`  | The billing file threw during import or exported no `createSenly(...)` instance.      |
-| `spawn_failed`      | `1`  | The runtime failed to spawn the `@senlys/studio` binary.                              |
+| Code                | Exit | Cause                                                                            |
+| ------------------- | ---- | -------------------------------------------------------------------------------- |
+| `command_not_found` | `1`  | `@senlys/studio` is not installed in the project.                                |
+| `invalid_arguments` | `2`  | The port is invalid, or you combined `--production` with `--local` or `--port`.  |
+| `config_not_found`  | `1`  | No billing file matched default paths and you omitted `--config`.                |
+| `invalid_config`    | `1`  | The billing file threw during import or exported no `createSenly(...)` instance. |
+| `spawn_failed`      | `1`  | The runtime failed to spawn the `@senlys/studio` binary.                         |
 
 ## Related
 

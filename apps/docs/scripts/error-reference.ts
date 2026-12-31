@@ -1,6 +1,5 @@
 import type { PaymentErrorDefinition } from "../../../packages/errors/src/payment-error-definitions";
 import { paymentErrorDefinitionFor } from "../../../packages/errors/src/payment-errors";
-import { MPESA_ERROR_SOURCE } from "../../../packages/errors/src/providers/daraja/provider-errors";
 import { SERVED_PAYMENT_ERROR_CODES } from "../../../packages/errors/src/served-payment-error-codes";
 import { GENERIC_CUSTOMER_REFUND_MESSAGE } from "../../../packages/errors/src/shared";
 import {
@@ -8,6 +7,7 @@ import {
 	ERROR_TYPE,
 	type ErrorType,
 } from "../../../packages/errors/src/types";
+import { MPESA_ERROR_SOURCE } from "../../../packages/provider/src/daraja/errors";
 
 /** A file of the error reference, with its path relative to the docs `content` folder. */
 export interface ErrorReferenceFile {
@@ -98,8 +98,7 @@ export const mpesaErrorDefinitions = (): PaymentErrorDefinition[] =>
 		cleanEntry(paymentErrorDefinitionFor(code, MPESA_ERROR_SOURCE)),
 	);
 
-function groups(): Group[] {
-	const entries = mpesaErrorDefinitions();
+function groups(entries: PaymentErrorDefinition[]): Group[] {
 	return GROUP_ORDER.flatMap((group) => {
 		const members = entries.filter((entry) => groupOf(entry) === group);
 		return members.length === 0 ? [] : [{ ...group, entries: members }];
@@ -214,8 +213,12 @@ function sidebar(all: Group[]): ErrorReferenceFile {
 }
 
 /** Every page of the error reference, built from the `@senly/errors` registry. */
-export function buildErrorReference(): ErrorReferenceFile[] {
-	const all = groups();
+export function buildErrorReference(
+	archive?: PaymentErrorDefinition[],
+): ErrorReferenceFile[] {
+	const all = groups(
+		archive ? archive.map(cleanEntry) : mpesaErrorDefinitions(),
+	);
 	return [
 		indexPage(all),
 		sidebar(all),

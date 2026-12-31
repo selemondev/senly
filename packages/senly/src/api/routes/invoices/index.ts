@@ -87,9 +87,8 @@ import {
 import { isUnsentPaymentIntent } from "@/core/payments/attempts/attempt-rounds";
 import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
+import { consumePhonePromptAllowance } from "@/core/payments/phone-prompt-limit";
 import { PaymentPromptEnqueueError } from "@/core/payments/prompt-enqueue-error";
-import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { enqueueInvoiceAutoCharge } from "@/core/queue/queues/jobs";
 import type {
 	InvoiceCreateRequest,
@@ -109,6 +108,7 @@ import {
 	invoiceUpdateRequestSchema,
 	invoiceVatBadDebtReliefRequestSchema,
 	PUBLISHED_CURRENCY,
+	publishedCurrencySchema,
 	vatBadDebtReliefResponseSchema,
 } from "@/core/schemas";
 import { runSubscriptionRestoredEffects } from "@/core/subscriptions/dunning";
@@ -1142,7 +1142,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 					summary: "Pay an invoice",
 					tags: ["Invoices"],
 					description:
-						"Attempt to pay an open or uncollectible invoice. Triggers an STK push to the customer's payment method for amount_due, or for `amount` when it pays part of the invoice. " +
+						"Attempt to pay an open or uncollectible invoice. The provider prompts the customer to pay `amount_due` or the specified partial `amount`. " +
 						"A retry with the same Idempotency-Key and body returns the first response; the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
 					parameters: [idempotencyKeyParameter(true)],
 					requestBodyExample: {
@@ -1172,7 +1172,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 						},
 						"400": errorResponseOpenApi(
 							400,
-							"Invalid request or Idempotency-Key, the invoice is a draft, paid or void, the payment method is missing, mismatched or inactive on this server, the amount is not in whole shillings or is above the M-PESA limit, or amount is not a positive integer (INVOICE_PAYMENT_AMOUNT_INVALID with reason not_positive_integer)",
+							"Invalid request or Idempotency-Key, the invoice is a draft, paid or void, the payment method is missing, mismatched or inactive on this server, the amount falls outside the provider's limits or payment increments, or amount is not a positive integer (INVOICE_PAYMENT_AMOUNT_INVALID with reason not_positive_integer)",
 							[
 								"IDEMPOTENCY_KEY_REQUIRED",
 								"IDEMPOTENCY_KEY_TOO_LONG",
@@ -1209,7 +1209,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 						),
 						"422": errorResponseOpenApi(
 							422,
-							"Idempotency key reused with a different request, or amount is above amount_due (exceeds_amount_due), not in whole shillings (not_whole_shillings), below the minimum (below_minimum), or less than amount_due on an invoice that takes only full payments (partial_payments_disallowed); error.context holds reason, amount, amount_due, minimum and partial_payments",
+							"Idempotency key reused with a different request, or amount is above amount_due (exceeds_amount_due), outside the allowed payment increments, below the minimum (below_minimum), or less than amount_due on an invoice that takes only full payments (partial_payments_disallowed); error.context holds reason, amount, amount_due, minimum and partial_payments",
 							["IDEMPOTENCY_KEY_REUSE", "INVOICE_PAYMENT_AMOUNT_INVALID"],
 						),
 						"429": paymentPromptLimitResponse,
@@ -1306,13 +1306,6 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							);
 						}
 
-						if (paymentMethod.provider !== "DARAJA") {
-							throw new ApiError(
-								`Provider ${paymentMethod.provider} is not supported for invoice STK push payments`,
-								"PAYMENT_PROVIDER_NOT_SUPPORTED",
-								400,
-							);
-						}
 						const paymentMethodPayer =
 							await ctx.context.internalAdapter.findPaymentMethodPayer(
 								effectivePaymentMethodId,
@@ -1365,7 +1358,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 								await runInvoicePaymentEffects(
 									ctx.context,
 									invoicePayment,
-									DARAJA_PROVIDER_ACCOUNT_ID,
+									"default",
 								);
 								await claimed.complete(invoicePayment.invoice, 200);
 								return ctx.json(invoicePayment.invoice, { status: 200 });
@@ -1473,7 +1466,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							);
 						}
 
-						await consumeStkPromptAllowance(ctx.context, {
+						await consumePhonePromptAllowance(ctx.context, {
 							paymentLinkId: existing.id,
 							phoneNumber: paymentMethodPhone,
 							testClockId: customer.test_clock_id,
@@ -1578,7 +1571,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 												currency: current.currency,
 												phone_number: paymentMethodPhone,
 												customer_id: current.customer_id,
-												provider: "DARAJA",
+												provider: paymentMethod.provider,
 												description:
 													current.description ??
 													`Payment for invoice ${current.number}`,
@@ -2198,7 +2191,10 @@ export const recordVatBadDebtRelief = (rateLimiter: RateLimiters) =>
 												enum: ["vat_bad_debt_relief"],
 											},
 											invoice_id: publicIdOpenApi("in"),
-											currency: { type: "string", enum: [PUBLISHED_CURRENCY] },
+											currency: {
+												type: "string",
+												enum: publishedCurrencySchema.options,
+											},
 											amount: { type: "integer" },
 											actor: { type: "string" },
 											note: { type: "string" },

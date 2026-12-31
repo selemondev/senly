@@ -389,6 +389,78 @@ test("Clearing a status preserves the selected transaction type", async ({
 	await expect(browser).toHaveURL(/type=PAYMENT/);
 });
 
+test("Studio job runs keep queue activity separate from table search and time filters", async ({
+	app,
+	browser,
+	screen,
+}) => {
+	await app.open(
+		"/studio/app/index.html#/jobs/runs?queue=senly-callback-intake&state=failed&q=ingest-callback&from=2026-12-29T01%3A00%3A00.000Z&columns=job,state",
+	);
+	const queue = screen.getByRole("combobox", "Filter by queue");
+	await expect(queue).toBeVisible({ timeout: BOOT_TIMEOUT });
+	await expect(queue).toHaveText("Callback intake");
+	const state = screen.getByRole("combobox", "Filter by state");
+	await state.tap();
+	await expect(screen.getByRole("option", "Failed")).toBeVisible();
+	await browser.keyboard.press("ArrowUp");
+	const alignment = await browser.evaluate(async () => {
+		const items = document.querySelectorAll('[role="option"] .domain-status');
+		const check = document.querySelector(".senly-select__item-indicator");
+		const selected = document.querySelector(
+			'[role="option"][data-selected] .domain-status',
+		);
+		if (!check || !selected || !items.length)
+			throw new Error("Missing status options");
+		const highlighted = document.querySelector(
+			'[role="option"][data-highlighted]',
+		);
+		if (!highlighted) throw new Error("No highlighted option");
+		await Promise.all(
+			highlighted.getAnimations().map((animation) => animation.finished),
+		);
+		const sample = document.createElement("span");
+		sample.style.color = "var(--senly-color-brand-emphasis)";
+		sample.style.backgroundColor = "var(--senly-color-option-hover)";
+		highlighted.append(sample);
+		const expected = getComputedStyle(sample);
+		const brandCheck = getComputedStyle(check).color === expected.color;
+		const brandHighlight =
+			getComputedStyle(highlighted).backgroundColor ===
+			expected.backgroundColor;
+		sample.remove();
+		const bounds = selected.getBoundingClientRect();
+		return {
+			brandCheck,
+			brandHighlight,
+			sameStart: Array.from(items).every(
+				(item) => item.getBoundingClientRect().left === bounds.left,
+			),
+			checkAfterBadge: check.getBoundingClientRect().left >= bounds.right,
+		};
+	});
+	expect(alignment).toEqual({
+		sameStart: true,
+		checkAfterBadge: true,
+		brandCheck: true,
+		brandHighlight: true,
+	});
+	await browser.keyboard.press("Escape");
+	const toolbar = screen.getByRole("group", "Table controls");
+	const search = toolbar.getByRole("textbox", /Search runs/);
+	await expect(search).toHaveValue("ingest-callback");
+	await expect(screen.getByRole("button", /Clear time range/)).toHaveCount(1);
+	await browser.setViewport({ width: 360, height: 800 });
+	await toolbar.getByRole("button", /Clear time range/).tap();
+	await expect(search).toHaveValue("ingest-callback");
+	await expect(queue).toHaveText("Callback intake");
+	await expect(browser).not.toHaveURL(/from=/);
+	await toolbar.getByRole("button", "Reset filters").tap();
+	await expect(queue).toHaveText("All queues");
+	await expect(search).toHaveValue("");
+	await expect(browser).toHaveURL(/columns=/);
+});
+
 test("Studio invoice filters and pagination fit a narrow screen", async ({
 	app,
 	screen,
@@ -495,11 +567,31 @@ test("Studio settings switch themes from the mobile navigation", async ({
 	await screen.getByRole("button", "Toggle sidebar").tap();
 	await screen.getByRole("button", "Settings", { exact: true }).tap();
 	await screen.getByRole("button", /^Appearance/).tap();
+	const previewsFit = () =>
+		browser.evaluate(() => {
+			const dialog = document.querySelector(
+				'[role="dialog"].studio-personalization',
+			);
+			if (!dialog || dialog.scrollWidth > dialog.clientWidth) return false;
+			const previews = dialog.querySelectorAll(".studio-theme-card__preview");
+			return (
+				previews.length === 3 &&
+				Array.from(previews).every(
+					(preview) =>
+						preview.clientWidth > preview.clientHeight &&
+						preview.clientWidth >= (innerWidth >= 640 ? 144 : 88),
+				)
+			);
+		});
+	expect(await previewsFit()).toBe(true);
 	for (const theme of ["Dark", "Light", "System"]) {
 		const button = screen.getByRole("button", theme, { exact: true });
 		await button.tap();
 		await expect(button).toHaveAttribute("aria-pressed", "true");
 	}
+	await browser.setViewport({ width: 1440, height: 900 });
+	expect(await previewsFit()).toBe(true);
+	await browser.setViewport({ width: 360, height: 800 });
 	await browser.keyboard.press("Escape");
 	await expect(screen.getByRole("button", "Toggle sidebar")).toHaveAttribute(
 		"aria-expanded",

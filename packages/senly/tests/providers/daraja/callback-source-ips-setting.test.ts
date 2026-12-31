@@ -1,11 +1,11 @@
-import { describe, expect, it } from "vitest";
-
-import { activate } from "@/core/providers/activation";
 import {
 	darajaCallbackSourceIps,
 	PROVIDER_CATALOG,
-} from "@/core/providers/catalog";
-import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
+} from "@senly/provider/catalog";
+import { isAllowedDarajaCallbackIp } from "@senly/provider/daraja/protocol";
+import { describe, expect, it } from "vitest";
+
+import { activate } from "@/core/providers/activation";
 import type { EnvSnapshot } from "@/core/providers/types";
 
 const COLLECT = {
@@ -55,7 +55,7 @@ describe("DARAJA_CALLBACK_SOURCE_IPS", () => {
 
 			expect(darajaNetwork(env)?.reasons).toContainEqual(
 				expect.objectContaining({
-					kind: "invalid_variable",
+					type: "invalid_variable",
 					variable: "DARAJA_CALLBACK_SOURCE_IPS",
 					code: "DARAJA_CALLBACK_SOURCE_IPS_INVALID",
 				}),

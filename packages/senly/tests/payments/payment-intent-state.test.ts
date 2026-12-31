@@ -3,11 +3,19 @@ import { describe, expect, test } from "vitest";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
 import { latestAttemptsOf } from "@/core/db/adapters/internal/payment-attempts";
 import {
+	mergeAttemptRawWithProviderMetadata,
 	mergeIntentUserMetadata,
+	resolvedIntentProvider,
 	storedIntentPhone,
 	storedIntentProvider,
 	stripIntentInternalMetadata,
 } from "@/core/db/adapters/internal/responses/payment-intent-state";
+import {
+	attemptProviderMetadata,
+	providerOfIntent,
+	readIntentProviderState,
+} from "@/core/payments/attempts/intent-provider-state";
+import type { PaymentAttemptRecord } from "@/core/types/context";
 import type {
 	DbPaymentAttempt,
 	DbPaymentIntent,
@@ -119,5 +127,68 @@ describe("mergeIntentUserMetadata", () => {
 		expect(storedIntentPhone(merged)).toBe("+254708374149");
 		expect(storedIntentProvider(merged)).toBe("DARAJA");
 		expect(stripIntentInternalMetadata(merged)).toEqual({ order_id: "1" });
+	});
+});
+
+describe("payment intent ownership", () => {
+	test("leaves an intent unassigned until a provider is recorded", async () => {
+		const reader = {
+			findLatestPaymentAttempts: async () =>
+				new Map<string, PaymentAttemptRecord>(),
+			findPaymentIntentPayer: async () => ({
+				phone_number: "+254708374149",
+				provider: null,
+			}),
+		};
+		expect(
+			(await readIntentProviderState(reader, "pi_pending")).provider,
+		).toBeNull();
+		expect(await providerOfIntent(reader, "pi_pending")).toBeNull();
+		expect(resolvedIntentProvider({}, undefined)).toBeNull();
+		expect(resolvedIntentProvider({ _senly_provider: "shop" }, undefined)).toBe(
+			"shop",
+		);
+	});
+
+	test("only reconstructs a checkout request for historical Daraja prompts", () => {
+		const attempt = {
+			flow: "PUSH_PROMPT",
+			provider: "bank",
+			provider_reference: "reference",
+			raw: { initiation_attempt: 2 },
+		} as const;
+		expect(attemptProviderMetadata(attempt)).toBeNull();
+		const historical = { ...attempt, provider: "DARAJA" };
+		expect(attemptProviderMetadata(historical)).toEqual({
+			checkout_request_id: "reference",
+		});
+		expect(
+			attemptProviderMetadata({
+				...historical,
+				raw: { checkout_request_id: "original" },
+			}),
+		).toEqual({ checkout_request_id: "original" });
+		expect(
+			attemptProviderMetadata({
+				...historical,
+				raw: { configured_charge: "private" },
+			}),
+		).toBeNull();
+	});
+
+	test("preserves private delivery state when replacing provider metadata", () => {
+		const raw = mergeAttemptRawWithProviderMetadata(
+			{ charge_delivery: "pending", previous: "reference" },
+			{ receipt: "new" },
+		);
+		expect(raw).toEqual({ charge_delivery: "pending", receipt: "new" });
+		expect(
+			attemptProviderMetadata({
+				raw,
+				provider: "bank",
+				flow: "PUSH_PROMPT",
+				provider_reference: null,
+			}),
+		).toEqual({ receipt: "new" });
 	});
 });

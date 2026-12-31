@@ -3,7 +3,7 @@ title: "createSenly Options"
 description: "Configure Senly with createSenly: defaults, security, billing, dunning, payments, webhooks, retention, and observability."
 ---
 
-Only three options are required to start Senly: `version`, `database`, and `redis`. Every other option ships with a default configuration that is safe for production.
+Senly requires `version`, `database` and `redis`. Add [payment providers](/docs/payments) to accept payments.
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senlys/core";
@@ -12,7 +12,7 @@ import Redis from "ioredis";
 import { Pool } from "pg";
 
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	appName: "Acme",
 	database: new Pool({ connectionString: process.env.DATABASE_URL }),
 	redis: ioRedisAdapter({ client: new Redis(process.env.REDIS_URL!) }),
@@ -21,7 +21,7 @@ export const billing = createSenly({
 
 Senly enforces three rules at startup:
 
-- Set `version` to `"2026-11-26"`. A missing or unsupported version stops startup.
+- Set `version` to `"2026-12-27"` for new integrations. The previous `"2026-11-26"` contract remains available. A missing or unsupported version stops startup.
 - Keep secrets out of the options object. Unknown keys, secret-like key names (`secret`, `*Key`, `*Token`, `*Password`), and URLs with `user:password@` fail startup with `SecretInOptionsError`. Load secrets from environment variables as shown in [Secrets](/docs/secrets).
 - Pass every money amount as an integer in [minor units](/docs/glossary#minor-unit) paired with its three-letter ISO code. For example, `{ amount: 150000, currency: "KES" }` is KES 1,500.00. `USD` covers `USDC` and `USDT` at 1:1.
 
@@ -57,7 +57,7 @@ Set your app name, public URL, API version, and route prefix.
 
 | Option     | Default              | Meaning                                                                                                                      |
 | ---------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `version`  | Required             | API contract version (`"2026-11-26"`). See [API reference](/docs/api).                                                       |
+| `version`  | Required             | API contract version (`"2026-12-27"` or `"2026-11-26"`). See [API reference](/docs/api).                                     |
 | `appName`  | `"Senly"`            | Name printed in emails, logs, and as the default invoice seller name.                                                        |
 | `baseURL`  | From the environment | Public origin (`SENLY_URL`, `NEXT_PUBLIC_SENLY_URL`, `PUBLIC_SENLY_URL`, `NUXT_PUBLIC_SENLY_URL`, or `BASE_URL` when unset). |
 | `basePath` | `"/api/billing"`     | Route prefix where the HTTP handler mounts.                                                                                  |
@@ -68,7 +68,7 @@ Pass `baseURL` and `basePath` when you mount Senly under a custom prefix:
 
 ```ts title="src/billing.ts"
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	appName: "Acme Cloud",
 	baseURL: "https://billing.acme.example",
 	basePath: "/api/v2/billing",
@@ -77,7 +77,7 @@ export const billing = createSenly({
 });
 ```
 
-With this configuration, callback URLs resolve to `https://billing.acme.example/api/v2/billing/providers/...`. Checkout links use `https://billing.acme.example`. Every log record sets `runtime.service` to `"Acme Cloud"`.
+For callbacks that need manual setup, [provider status](/docs/cli/providers) lists the full URLs under `https://billing.acme.example/api/v2/billing/`. Test URLs include a `/scopes/` segment. Checkout links use `https://billing.acme.example`. Every log record sets `runtime.service` to `"Acme Cloud"`.
 
 ## Database and services
 
@@ -102,7 +102,7 @@ import { upstashAdapter } from "@senlys/redis/upstash-adapter";
 import { Redis as UpstashRedis } from "@upstash/redis";
 
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: upstashAdapter({
 		client: new UpstashRedis({
@@ -122,7 +122,7 @@ By default, BullMQ keeps completed jobs for `86400` seconds (24 hours, maximum `
 
 ```ts title="src/billing.ts"
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	queues: {
@@ -148,7 +148,7 @@ import { s3StorageAdapter } from "@senlys/core/storage";
 import { email } from "./email.ts";
 
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	email,
@@ -190,7 +190,7 @@ If you leave both `trustedIpHeaders` and `trustSocketAddress` unset, Senly logs 
 
 ```ts title="src/billing.ts" tab="Behind a proxy (Cloudflare)"
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	trustedIpHeaders: ["cf-connecting-ip"],
@@ -200,7 +200,7 @@ export const billing = createSenly({
 
 ```ts title="src/billing.ts" tab="Direct server (no proxy)"
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	trustedIpHeaders: [],
@@ -216,7 +216,7 @@ Pass `trustedOrigins` when your frontend runs on a different origin from `baseUR
 
 ```ts title="src/billing.ts"
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	baseURL: "https://billing.acme.example",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
@@ -232,7 +232,7 @@ Default 60-second limits per IP are `read` 500, `create` 200, `update` 200, `del
 
 ```ts title="src/billing.ts"
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	rateLimit: {
@@ -269,7 +269,7 @@ Set `billingTimeZone` to the default IANA time zone for monthly and yearly renew
 
 ```ts title="src/billing.ts"
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	billingTimeZone: "Africa/Nairobi",
@@ -284,7 +284,7 @@ Suppose a buyer checks out a KES 10,000.00 plan with two coupons: 20% off and KE
 
 ```ts title="src/billing.ts" tab="Add (KES 7,000.00)"
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	discounts: {
@@ -296,7 +296,7 @@ export const billing = createSenly({
 
 ```ts title="src/billing.ts" tab="Largest only (KES 8,000.00)"
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	discounts: {
@@ -314,7 +314,7 @@ Set `tax.vatBasis` to `"cash"` or `"accrual"` to match your tax registration:
 
 ```ts title="src/billing.ts"
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	tax: { vatBasis: "cash" },
@@ -329,7 +329,7 @@ Set `metering.finalizationGraceMinutes` (a whole number from `0` to `4,320`) to 
 
 ```ts title="src/billing.ts"
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	metering: {
@@ -347,7 +347,7 @@ Configure sequential invoice prefixes, the legal header on generated PDFs, [part
 
 ```ts title="src/billing.ts"
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	invoices: {
@@ -377,7 +377,7 @@ Senly invoices always use the `SEND_INVOICE` [collection method](/docs/glossary#
 
 ```ts title="src/billing.ts" tab="Consumer mobile money"
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	subscriptions: {
@@ -401,7 +401,7 @@ export const billing = createSenly({
 
 ```ts title="src/billing.ts" tab="B2B Net-14 invoices"
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	subscriptions: {
@@ -429,6 +429,8 @@ Limit [STK prompts](/docs/glossary#stk-prompt), set [payout](/docs/glossary#payo
 
 | Option                   | Default                          | Meaning                                                                                                                                |
 | ------------------------ | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `providers`              | `[]`                             | Identifies [payment providers](/docs/payments#register-providers) by provider ID or registration name.                                 |
+| `mode`                   | `"test"`                         | Use `"test"` or `"live"` with `providers`. Each mode requires a separate database.                                                     |
 | `promptLimits`           | `5` / link, `3` / phone, `60`m   | Limits M-PESA STK pushes (`perPaymentLink` 1 to 20, `perPhone` 1 to 10, `windowMinutes` 10 to 1,440).                                  |
 | `payouts`                | No limits                        | M-PESA B2C `fee`, per-currency `maxAmount`, rolling 24-hour `dailyLimit`, and `authorize` hook. See [Payouts](/docs/payments/payouts). |
 | `screenTransfer`         | No screening                     | Screens refund addresses before value moves (5-second timeout, fails closed to `"review"`). See [Refunds](/docs/payments/refunds).     |
@@ -440,7 +442,7 @@ Set `promptLimits` to stop repeated STK prompts on one link or phone number:
 
 ```ts title="src/billing.ts"
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	promptLimits: {
@@ -459,7 +461,7 @@ Use `payouts` to book provider fees, cap payout amounts, and require approval ab
 
 ```ts title="src/billing.ts"
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	payouts: {
@@ -482,7 +484,7 @@ Pass `screenTransfer` to check refund destination addresses against an external 
 
 ```ts title="src/billing.ts"
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	screenTransfer: async (input, signal) => {
@@ -531,7 +533,7 @@ const ed25519 = await webhooks.importSigningKey(
 );
 
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	email,
@@ -567,7 +569,7 @@ Override `retention` to adjust replay windows and wallet-address deletion timeli
 
 ```ts title="src/billing.ts"
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	retention: {
@@ -586,14 +588,14 @@ Deliveries stay replayable for 60 days. Replaying a redacted delivery returns `4
 
 Register plugins, customize logging and tracing, control telemetry, and enable local [test clocks](/docs/glossary#test-clock).
 
-| Option                | Default                                   | Meaning                                                                                                                             |
-| --------------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `plugins`             | `[]`                                      | Plugins such as `betterAuth()` and `cloudflare()`. See [Plugins](/docs/plugins).                                                    |
-| `pluginHookTimeoutMs` | `30000`                                   | Milliseconds before a slow plugin hook logs a warning and the next hook starts (does not cancel it).                                |
-| `logger`              | Built-in redacting logger                 | Drains, redaction, sampling, and enrichers. See [Logging and errors](/docs/logging-and-errors).                                     |
-| `tracing`             | On when `@opentelemetry/api` is installed | `{ tracer?, enabled? }` for OpenTelemetry spans.                                                                                    |
-| `telemetry`           | On, off in tests                          | `{ enabled?, debug? }` for anonymous telemetry (`SENLY_TELEMETRY` and `DO_NOT_TRACK` also apply). See [Telemetry](/docs/telemetry). |
-| `testClocks`          | `false`                                   | Enables test clocks and the payment simulator. Refused in `NODE_ENV=production`. See [Test clocks](/docs/test-clocks).              |
+| Option                | Default                                   | Meaning                                                                                                                                                 |
+| --------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plugins`             | `[]`                                      | Plugins such as `betterAuth()` and `cloudflare()`. See [Plugins](/docs/plugins).                                                                        |
+| `pluginHookTimeoutMs` | `30000`                                   | Milliseconds before a slow plugin hook logs a warning and the next hook starts (does not cancel it).                                                    |
+| `logger`              | Built-in redacting logger                 | Drains, redaction, sampling, and enrichers. See [Logging and errors](/docs/logging-and-errors).                                                         |
+| `tracing`             | On when `@opentelemetry/api` is installed | `{ tracer?, enabled? }` for OpenTelemetry spans.                                                                                                        |
+| `telemetry`           | On, off in tests                          | `{ enabled?, debug? }` for anonymous telemetry (`SENLY_TELEMETRY` and `DO_NOT_TRACK` also apply). See [Telemetry](/docs/telemetry).                     |
+| `testClocks`          | `false`                                   | Enables test clocks. Register a simulator to test payments without credentials. Refused in `NODE_ENV=production`. See [Test clocks](/docs/test-clocks). |
 
 ### Plugins and hook timeout warnings
 
@@ -603,7 +605,7 @@ Pass `plugins` to extend Senly and `pluginHookTimeoutMs` to warn early on slow l
 import { cloudflare } from "@senlys/core/plugins";
 
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	plugins: [cloudflare()],
@@ -611,7 +613,7 @@ export const billing = createSenly({
 });
 ```
 
-`cloudflare()` exposes a local HTTPS callback URL in development only. If a plugin hook runs past 15 seconds, Senly logs a warning and starts the next hook without cancelling the unfinished one.
+`cloudflare()` hosts Studio on your domain and forwards test callbacks to your development server over HTTPS. If a plugin hook runs past 15 seconds, Senly logs a warning and starts the next hook without cancelling the unfinished one.
 
 ### Redacting, sampling, and enriching logs
 
@@ -621,7 +623,7 @@ Configure `logger` to mask sensitive fields, sample high-volume info logs, and a
 import { createConsoleDrain, createEnricher } from "@senlys/core/logger";
 
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	logger: {
@@ -651,7 +653,7 @@ Pass a named tracer, control anonymous telemetry, and enable test clocks only in
 import { trace } from "@opentelemetry/api";
 
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	tracing: {

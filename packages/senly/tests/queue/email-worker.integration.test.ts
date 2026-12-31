@@ -4,7 +4,9 @@ import { EmailDeliveryError } from "@senly/email";
 import type { EmailAdapter, SendParams } from "@senly/email";
 import { flushRuntimeLogs, initRuntimeLogger } from "@senly/logger";
 import type { LogDrainRecord } from "@senly/logger";
+import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import type { Job } from "bullmq";
+import { Redis } from "ioredis";
 import {
 	afterAll,
 	beforeAll,
@@ -29,7 +31,6 @@ import type {
 	InternalQueues,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import { createTestDarajaAdapter } from "@/test-support/daraja";
 import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import { createTestDatabase } from "@/test-support/pg-harness";
@@ -57,6 +58,8 @@ describe.skipIf(redisUnavailableReason() !== null)(
 		setDefaultTimeout(60_000);
 		let redis: TestRedis;
 		let kit: TestDatabase;
+		let client: Redis;
+		let renders = 0;
 		let queues: InternalQueues;
 		let workers: WorkerInstances;
 		let send: (params: Readonly<SendParams>) => Promise<void>;
@@ -64,6 +67,7 @@ describe.skipIf(redisUnavailableReason() !== null)(
 		const logged: LogDrainRecord[] = [];
 
 		const emailAdapter: EmailAdapter = {
+			provider: "test",
 			async send(params) {
 				sent.push(params);
 				await send(params);
@@ -97,6 +101,7 @@ describe.skipIf(redisUnavailableReason() !== null)(
 				},
 			});
 			redis = await createTestRedis();
+			client = new Redis({ host: redis.host, port: redis.port });
 			kit = await createTestDatabase();
 			const prefix = `test-email-${Math.trunc(process.hrtime()[1]).toString(36)}`;
 			queues = createQueues({
@@ -104,10 +109,19 @@ describe.skipIf(redisUnavailableReason() !== null)(
 				prefix,
 				email: true,
 			});
-			// SAFETY: only email jobs run, so the context, billing, Daraja and breaker dependencies are never read.
+			// SAFETY: only email jobs run, so the context, billing and breaker dependencies are never read.
 			workers = createWorkers({
 				context: partialFake<PaymentContext>({
-					options: { redis: {} },
+					secret: "test-secret-for-email-worker",
+					options: {
+						redis: ioRedisAdapter({ client }),
+						emailWriters: {
+							"invoice.paid": (_, { defaults }) => ({
+								...defaults,
+								subject: `Private receipt ${++renders}`,
+							}),
+						},
+					},
 					logger: {
 						info: () => {},
 						warn: () => {},
@@ -118,7 +132,7 @@ describe.skipIf(redisUnavailableReason() !== null)(
 				prefix,
 				adapter: kit.adapter,
 				internalAdapter: {} as InternalAdapter,
-				darajaAdapter: createTestDarajaAdapter({}),
+
 				breakers: {} as ProviderCircuitBreakers,
 				queues,
 				apiVersion: DEFAULT_VERSION,
@@ -133,12 +147,16 @@ describe.skipIf(redisUnavailableReason() !== null)(
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
 			);
+			client?.disconnect();
 			await redis?.teardown();
 			await kit?.teardown();
 		});
 
 		beforeEach(() => {
 			sent.length = 0;
+			renders = 0;
+			emailAdapter.deliveryScope = "merchant";
+			emailAdapter.supportsIdempotency = true;
 			logged.length = 0;
 			send = async () => undefined;
 		});
@@ -152,6 +170,100 @@ describe.skipIf(redisUnavailableReason() !== null)(
 			expect(sent[0]?.html).toContain("KES 1,500.00");
 			expect(sent[0]?.text).not.toContain("150000");
 		});
+
+		test("a lost acknowledgement retries the saved receipt, while an intentional resend has a new key", async () => {
+			send = async () => {
+				throw new EmailDeliveryError("Timed out", {
+					provider: "test",
+					deliveryUnknown: true,
+				});
+			};
+			const first = await enqueueEmail(queues, INVOICE_PAID, {
+				jobId: "large-" + "x".repeat(200),
+				attempts: 1,
+			});
+			expect(await settle(first)).toBe("failed");
+			const retry = await queues.email?.getJob(first?.id ?? "");
+			if (!retry) throw new Error("Missing failed receipt");
+			expect(JSON.stringify(retry.data)).not.toContain("Private receipt");
+			await client.set(
+				`senly:coord:email:send:${retry.id}`,
+				JSON.stringify("stalled-worker"),
+			);
+			send = async () => undefined;
+			await retry.retry("failed");
+			expect(await settle(retry)).toBe("completed");
+			expect(sent[0]?.idempotencyKey).toMatch(/^[a-zA-Z0-9_-]{1,128}$/);
+			expect(sent[1]).toEqual(sent[0]);
+			expect(sent[1]?.subject).toBe("Private receipt 1");
+			expect(await settle(await enqueueEmail(queues, INVOICE_PAID))).toBe(
+				"completed",
+			);
+			expect(sent[2]?.idempotencyKey).not.toBe(sent[0]?.idempotencyKey);
+			expect(sent[2]?.subject).toBe("Private receipt 2");
+		});
+
+		test.each(["another account", "an unkeyed adapter"])(
+			"a failed receipt cannot be replayed through %s",
+			async (change) => {
+				send = async () => {
+					throw new Error("Missing response");
+				};
+				const first = await enqueueEmail(queues, INVOICE_PAID, { attempts: 1 });
+				expect(await settle(first)).toBe("failed");
+				const retry = await queues.email?.getJob(first?.id ?? "");
+				if (!retry) throw new Error("Missing failed receipt");
+				if (change === "another account")
+					emailAdapter.deliveryScope = "another-merchant";
+				else emailAdapter.supportsIdempotency = false;
+				send = async () => undefined;
+				await retry.retry("failed");
+				expect(await settle(retry)).toBe("failed");
+				expect(sent).toHaveLength(1);
+			},
+		);
+
+		test("a permanent alert rejection stops after one keyed submission", async () => {
+			send = async () => {
+				throw new EmailDeliveryError("Out of credits", {
+					provider: "test",
+					retryable: false,
+				});
+			};
+			const job = await queues.email?.add("email:webhook.alert", {
+				type: "webhook.alert",
+				to: "ops@example.com",
+				endpointId: "endpoint-1",
+				state: "disabled",
+				status: 410,
+			});
+			expect(await settle(job ?? null)).toBe("failed");
+			expect(sent).toHaveLength(1);
+			expect(sent[0]?.idempotencyKey).toBeTruthy();
+			expect(sent[0]?.text).toContain("endpoint-1");
+		});
+
+		test.each([
+			new EmailDeliveryError("Timed out", {
+				provider: "test",
+				deliveryUnknown: true,
+			}),
+			new TypeError("fetch failed"),
+		])(
+			"an unkeyed send that throws %s requires confirmation",
+			async (failure) => {
+				emailAdapter.supportsIdempotency = false;
+				send = async () => {
+					throw failure;
+				};
+				const job = await enqueueEmail(queues, INVOICE_PAID);
+				expect(await settle(job)).toBe("failed");
+				expect(
+					(await queues.email?.getJob(job?.id ?? ""))?.failedReason,
+				).toContain("delivery is unconfirmed");
+				expect(sent).toHaveLength(1);
+			},
+		);
 
 		test("fails a non-retryable delivery error on the first attempt", async () => {
 			send = async () => {

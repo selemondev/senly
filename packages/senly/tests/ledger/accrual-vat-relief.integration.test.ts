@@ -27,7 +27,10 @@ import { router } from "@/core/api";
 import { runWithTransaction } from "@/core/context";
 import { fixedClock, runWithClock } from "@/core/context/clock";
 import { createPaymentContext } from "@/core/context/create-payment-context";
-import { createCreditNote } from "@/core/credit-notes/credit-notes";
+import {
+	createCreditNote,
+	voidCreditNote,
+} from "@/core/credit-notes/credit-notes";
 import { applyBalanceToInvoice, creditBalance } from "@/core/customer-balance";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { getAdapterOperations } from "@/core/db/hooks";
@@ -54,7 +57,7 @@ import { postPaymentCapture } from "@/core/payments/capture";
 import { postSettledRefund } from "@/core/payments/refund-ledger";
 import { buildRevenueReport } from "@/core/reports/build";
 import type { SenlyOptions } from "@/core/types/init";
-import { KES_DARAJA } from "@/test-support/ledger-network";
+import { darajaRegistryFactory } from "@/test-support/daraja";
 import { partialFake } from "@/test-support/partial-fake";
 import {
 	createTestDatabase,
@@ -203,9 +206,11 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		let db: TestDatabase;
 		let seq = 0;
 
+		let registry: Awaited<ReturnType<typeof darajaRegistryFactory>>;
 		beforeAll(async () => {
+			registry = await darajaRegistryFactory();
 			vi.stubEnv("SENLY_SECRET", TEST_SECRET);
-			db = await createTestDatabase();
+			db = await createTestDatabase(undefined, registry);
 		}, 120_000);
 
 		afterAll(async () => {
@@ -217,10 +222,20 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await db.reset();
 		});
 
+		async function configuredContext(
+			adapter: TestDatabase["adapter"],
+			options: SenlyOptions,
+		) {
+			const context = await createPaymentContext(adapter, options);
+			context.paymentRegistry = registry();
+			return context;
+		}
+
 		const internalFor = (vatBasis: VatBasis) =>
 			createInternalAdapter(db.adapter, {
 				apiVersion: "2026-11-26",
 				instanceSecret: TEST_SECRET,
+				paymentRegistry: registry,
 				vatBasis,
 			});
 
@@ -284,7 +299,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					currency: Currency.KES,
 					phone_number: "+254701000001",
 					customer_id: invoice.customer_id,
-					provider: "DARAJA",
+					provider: "daraja",
 					invoice_id: invoice.id,
 				});
 				await runWithTransaction(
@@ -324,6 +339,44 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			assertInvariants(snapshot, ALL_INVARIANTS);
 		};
 
+		it("voiding and reissuing an accrual credit restores the same VAT allowance", async () => {
+			const internal = internalFor("accrual");
+			const customer = await seedCustomer(internal, "reissue");
+			const invoice = await createAndFinalizeKes1500(
+				internal,
+				customer.id,
+				new Date("2026-03-10T10:00:00Z"),
+			);
+			const writer = {
+				apiVersion: "2026-11-26",
+				audit: { actor_type: AuditActor.API },
+			} as const;
+			const issue = () =>
+				createCreditNote(
+					internal,
+					db.adapter,
+					{
+						invoice_id: invoice.id,
+						amount: 120_000,
+						outcome: CreditNoteOutcome.REDUCE_AMOUNT_DUE,
+					},
+					writer,
+				);
+			const original = await issue();
+			expect(original.creditNote.tax).toBe(16_552);
+			await voidCreditNote(
+				internal,
+				db.adapter,
+				original.creditNote.id,
+				writer,
+			);
+			const replacement = await issue();
+			expect(replacement.creditNote.tax).toBe(16_552);
+			expect(await readVatTotalsByCurrencyAndBasis(db.adapter)).toMatchObject([
+				{ currency: "KES", basis: "accrual", balance: 4138 },
+			]);
+			await assertClean();
+		});
 		it("AC1 & AC2: KES 1,500 invoice finalized in March and paid in April puts vat_due in March under accrual and April under cash, and VAT_PAYABLE ends equal", async () => {
 			const march = new Date("2026-03-15T12:00:00Z");
 			const april = new Date("2026-04-15T12:00:00Z");
@@ -397,7 +450,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		});
 
 		it("AC3: relief endpoint enforces UNCOLLECTIBLE + accrual + once, recovers tax on later capture, and handles refunds, credit notes, and voids", async () => {
-			const ctx = await createPaymentContext(
+			const ctx = await configuredContext(
 				db.adapter,
 				partialFake<SenlyOptions>({
 					version: "2026-11-26",
@@ -588,12 +641,12 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			]);
 			await assertClean();
 
-			const plainRefund = await accrualInternal.createRefund({
+			const plainRefund = await internalFor("accrual").createRefund({
 				payment_intent_id: finalIntent.id,
 				customer_id: customer.id,
 				amount: 50_000,
 				currency: Currency.KES,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			await accrualInternal.updateRefundStatusIfCurrent(
 				plainRefund.id,
@@ -611,7 +664,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					await postSettledRefund(
 						db.adapter,
 						accrualInternal,
-						{ ...plainRefund, ...KES_DARAJA },
+						{ ...plainRefund, provider: "daraja", currency: Currency.KES },
 						0,
 					);
 				},
@@ -829,7 +882,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const march = new Date("2026-03-10T10:00:00Z");
 			const april = new Date("2026-04-10T10:00:00Z");
 
-			const cashCtx = await createPaymentContext(
+			const cashCtx = await configuredContext(
 				db.adapter,
 				partialFake<SenlyOptions>({
 					version: "2026-11-26",
@@ -846,7 +899,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			);
 			expect(await readVatTotalsByCurrencyAndBasis(db.adapter)).toEqual([]);
 
-			const accrualCtx = await createPaymentContext(
+			const accrualCtx = await configuredContext(
 				db.adapter,
 				partialFake<SenlyOptions>({
 					version: "2026-11-26",
@@ -908,7 +961,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				},
 			]);
 
-			const restartedCashCtx = await createPaymentContext(
+			const restartedCashCtx = await configuredContext(
 				db.adapter,
 				partialFake<SenlyOptions>({
 					version: "2026-11-26",
@@ -953,7 +1006,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 		it("books VAT_PAYABLE on a standalone taxed checkout capture under tax.vatBasis = 'accrual'", async () => {
 			const march = new Date("2026-03-20T10:00:00Z");
-			const accrualCtx = await createPaymentContext(
+			const accrualCtx = await configuredContext(
 				db.adapter,
 				partialFake<SenlyOptions>({
 					version: "2026-11-26",
@@ -971,7 +1024,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				currency: Currency.KES,
 				phone_number: "+254701000099",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const session = await accrualCtx.internalAdapter.createCheckoutSession({
 				mode: "PAYMENT",
@@ -1059,7 +1112,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 		it("AC5: an absent vatBasis option resolves to accrual on an empty DB and cash on a DB with a cash-stamped invoice", async () => {
 			expect(await resolveVatBasis(db.adapter, {})).toBe("accrual");
-			const emptyCtx = await createPaymentContext(
+			const emptyCtx = await configuredContext(
 				db.adapter,
 				partialFake<SenlyOptions>({
 					version: "2026-11-26",
@@ -1092,7 +1145,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			);
 			expect(await resolveVatBasis(db.adapter, {})).toBe("cash");
 
-			const existingCashCtx = await createPaymentContext(
+			const existingCashCtx = await configuredContext(
 				db.adapter,
 				partialFake<SenlyOptions>({
 					version: "2026-11-26",

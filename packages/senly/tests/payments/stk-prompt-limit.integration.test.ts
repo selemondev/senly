@@ -6,10 +6,10 @@ import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
-	consumeStkPromptAllowance,
+	consumePhonePromptAllowance,
 	PAYMENT_PROMPT_LIMIT_EXCEEDED,
-	STK_PROMPT_LIMITS,
-} from "@/core/payments/stk-prompt-limit";
+	PROMPT_LIMITS,
+} from "@/core/payments/phone-prompt-limit";
 import { deriveInstanceKey } from "@/core/security/instance-key";
 import { partialFake } from "@/test-support/partial-fake";
 import type { TestRedis } from "@/test-support/redis-harness";
@@ -25,7 +25,7 @@ const KEY_PREFIX = "stk-test:";
 describe.skipIf(skip !== null)("STK prompt allowance (real Redis)", () => {
 	let redis: TestRedis;
 	let raw: Redis;
-	let context: Parameters<typeof consumeStkPromptAllowance>[0];
+	let context: Parameters<typeof consumePhonePromptAllowance>[0];
 	let run = 0;
 
 	beforeAll(async () => {
@@ -38,7 +38,7 @@ describe.skipIf(skip !== null)("STK prompt allowance (real Redis)", () => {
 			},
 			secret: SECRET,
 			logger: partialFake<
-				Parameters<typeof consumeStkPromptAllowance>[0]["logger"]
+				Parameters<typeof consumePhonePromptAllowance>[0]["logger"]
 			>({ logWarning: () => {} }),
 		};
 	}, 60_000);
@@ -64,7 +64,7 @@ describe.skipIf(skip !== null)("STK prompt allowance (real Redis)", () => {
 
 	const prompt = async (paymentLinkId: string, phoneNumber: string) => {
 		try {
-			await consumeStkPromptAllowance(context, {
+			await consumePhonePromptAllowance(context, {
 				paymentLinkId,
 				phoneNumber,
 				testClockId: null,
@@ -78,11 +78,7 @@ describe.skipIf(skip !== null)("STK prompt allowance (real Redis)", () => {
 
 	it("refuses a phone at its limit without spending the link's allowance", async () => {
 		const phone = uniquePhone();
-		for (
-			let index = 0;
-			index < STK_PROMPT_LIMITS.perPhone.maxPrompts;
-			index++
-		) {
+		for (let index = 0; index < PROMPT_LIMITS.perPhone.maxPrompts; index++) {
 			expect(await prompt(uniqueLink(), phone)).toBeNull();
 		}
 
@@ -92,14 +88,14 @@ describe.skipIf(skip !== null)("STK prompt allowance (real Redis)", () => {
 		expect(refused?.statusCode).toBe(429);
 		expect(refused?.errorCode).toBe(PAYMENT_PROMPT_LIMIT_EXCEEDED);
 		expect(await linkCount(link)).toBe(0);
-		expect(await phoneCount(phone)).toBe(STK_PROMPT_LIMITS.perPhone.maxPrompts);
+		expect(await phoneCount(phone)).toBe(PROMPT_LIMITS.perPhone.maxPrompts);
 	});
 
 	it("refuses a link at its limit without spending the phone's allowance", async () => {
 		const link = uniqueLink();
 		for (
 			let index = 0;
-			index < STK_PROMPT_LIMITS.perPaymentLink.maxPrompts;
+			index < PROMPT_LIMITS.perPaymentLink.maxPrompts;
 			index++
 		) {
 			expect(await prompt(link, uniquePhone())).toBeNull();
@@ -110,9 +106,7 @@ describe.skipIf(skip !== null)("STK prompt allowance (real Redis)", () => {
 
 		expect(refused?.statusCode).toBe(429);
 		expect(await phoneCount(phone)).toBe(0);
-		expect(await linkCount(link)).toBe(
-			STK_PROMPT_LIMITS.perPaymentLink.maxPrompts,
-		);
+		expect(await linkCount(link)).toBe(PROMPT_LIMITS.perPaymentLink.maxPrompts);
 	});
 
 	it("counts an allowed prompt once in the link bucket and once in the phone bucket", async () => {
@@ -134,14 +128,12 @@ describe.skipIf(skip !== null)("STK prompt allowance (real Redis)", () => {
 		);
 
 		expect(results.filter((result) => result === null)).toHaveLength(
-			STK_PROMPT_LIMITS.perPaymentLink.maxPrompts,
+			PROMPT_LIMITS.perPaymentLink.maxPrompts,
 		);
-		expect(await linkCount(link)).toBe(
-			STK_PROMPT_LIMITS.perPaymentLink.maxPrompts,
-		);
+		expect(await linkCount(link)).toBe(PROMPT_LIMITS.perPaymentLink.maxPrompts);
 		const phoneCounts = await Promise.all(phones.map(phoneCount));
 		expect(phoneCounts.reduce((sum, count) => sum + count, 0)).toBe(
-			STK_PROMPT_LIMITS.perPaymentLink.maxPrompts,
+			PROMPT_LIMITS.perPaymentLink.maxPrompts,
 		);
 	});
 
@@ -152,12 +144,12 @@ describe.skipIf(skip !== null)("STK prompt allowance (real Redis)", () => {
 		const results = await Promise.all(links.map((link) => prompt(link, phone)));
 
 		expect(results.filter((result) => result === null)).toHaveLength(
-			STK_PROMPT_LIMITS.perPhone.maxPrompts,
+			PROMPT_LIMITS.perPhone.maxPrompts,
 		);
-		expect(await phoneCount(phone)).toBe(STK_PROMPT_LIMITS.perPhone.maxPrompts);
+		expect(await phoneCount(phone)).toBe(PROMPT_LIMITS.perPhone.maxPrompts);
 		const linkCounts = await Promise.all(links.map(linkCount));
 		expect(linkCounts.reduce((sum, count) => sum + count, 0)).toBe(
-			STK_PROMPT_LIMITS.perPhone.maxPrompts,
+			PROMPT_LIMITS.perPhone.maxPrompts,
 		);
 	});
 });

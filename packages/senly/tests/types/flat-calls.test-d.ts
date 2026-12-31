@@ -1,7 +1,9 @@
+import type { PaymentProvider } from "@senly/provider";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import type { Redis } from "ioredis";
 import { expectTypeOf } from "vitest";
 
+import { createSenly } from "@/core/init";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 
@@ -66,3 +68,21 @@ void senly.paymentIntents.confirm({});
 void senly.customers.update({ first_name: "Hopper" });
 // @ts-expect-error every path param is required, not just the first.
 void senly.subscriptionItems.seats.revoke({ id: "si_0192" });
+
+declare const provider: PaymentProvider;
+declare const baseOptions: SenlyOptions;
+// @ts-expect-error Only provider definitions can register payment channels.
+void createSenly({ ...baseOptions, providers: { shop: { apiKey: "inline" } } });
+
+const december = { ...baseOptions, version: "2026-12-27" } as const;
+const standard = createSenly(december);
+const configured = createSenly({ ...december, providers: { shop: provider } });
+expectTypeOf(configured.checkout.sessions).toEqualTypeOf<
+	typeof standard.checkout.sessions
+>();
+expectTypeOf<
+	Extract<
+		keyof typeof configured.checkout.sessions,
+		"options" | "pay" | "payment"
+	>
+>().toBeNever();

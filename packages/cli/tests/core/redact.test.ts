@@ -23,6 +23,32 @@ describe("redact", () => {
 		);
 	});
 
+	it("hides Paystack credentials in messages and quoted fields", () => {
+		expect(redact('{"PAYSTACK_SECRET_KEY":"one two"}')).toBe(
+			'{"PAYSTACK_SECRET_KEY":…}',
+		);
+		expect(
+			redact(
+				'{"PAYSTACK_CALLBACK_URL":\n "https://shop.example/?token=secret"}',
+			),
+		).toBe('{"PAYSTACK_CALLBACK_URL":\n …}');
+		expect(redact("rejected sk_test_abc-123")).toBe("rejected sk_test_…");
+		expect(redact("PAYSTACK_WEBHOOK_SECRET=private")).toBe(
+			"PAYSTACK_WEBHOOK_SECRET=…",
+		);
+		expect(plain("PAYSTACK_WEBHOOK_SECRET:\n  synthetic value\nfailed")).toBe(
+			"PAYSTACK_WEBHOOK_SECRET:\n  …\nfailed",
+		);
+		for (const prefix of [
+			"PAYSTACK_SECRET_KEY=\n",
+			"PAYSTACK_SECRET_KEY=foo ",
+		]) {
+			expect(
+				plain(prefix + "PAYSTACK_WEBHOOK_SECRET:\n  synthetic value"),
+			).not.toContain("synthetic");
+		}
+	});
+
 	it("hides Daraja keys by name", () => {
 		expect(redact("DARAJA_CONSUMER_SECRET=abc123def")).toBe(
 			"DARAJA_CONSUMER_SECRET=…",
@@ -81,4 +107,16 @@ describe("urlWithoutPassword", () => {
 	it("passes through text that is not a URL after redaction", () => {
 		expect(urlWithoutPassword("not a url whsec_abc")).toBe("not a url whsec_…");
 	});
+});
+
+it("redacts every endpoint and the full password in a multiline configuration", () => {
+	const text = [
+		"SENLY_BASE_RPC_URLS=https://first.example/secret, https://second.example/token",
+		"DARAJA_INITIATOR_PASSWORD=one two three",
+		"PAYSTACK_CALLBACK_URL=https://shop.example/?id=1,token=secret",
+		"configuration failed",
+	].join("\n");
+	expect(redact(text)).toBe(
+		"SENLY_BASE_RPC_URLS=…\nDARAJA_INITIATOR_PASSWORD=…\nPAYSTACK_CALLBACK_URL=…\nconfiguration failed",
+	);
 });

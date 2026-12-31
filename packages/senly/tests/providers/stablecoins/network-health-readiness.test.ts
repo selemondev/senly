@@ -1,13 +1,29 @@
 import { ProviderUnavailableError } from "@senly/errors";
 import type { PublicLogger } from "@senly/logger";
+import { createProviderRegistry } from "@senly/provider";
+import {
+	createEvmAdapter,
+	createEvmFamily,
+	EVM_PROVIDER_ID,
+	type HexString,
+	type ViemModule,
+	type ViemPublicClient,
+} from "@senly/provider/evm";
+import {
+	createChainAdapter,
+	foldSourceChecks,
+	findEvmNetworkById,
+} from "@senly/provider/stablecoins";
+import { STABLECOIN_CATALOG } from "@senly/provider/stablecoins/catalog";
 import { Currency, EventsEnum } from "@senly/shared";
 import { describe, expect, it, vi } from "vitest";
 
+import { checkoutOptions } from "@/core/api/routes/checkout-sessions/configured";
 import {
 	buildBuyerAttemptView,
 	buildBuyerPaymentOptions,
 } from "@/core/api/routes/pay/buyer-views";
-import { runWithClock } from "@/core/context/clock";
+import { now, runWithClock } from "@/core/context/clock";
 import type {
 	ProviderNetworkHealthRecord,
 	RecordProviderNetworkHealthInput,
@@ -31,19 +47,7 @@ import {
 } from "@/core/payments/observe/worker-heartbeat";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { loadProviders } from "@/core/providers/load";
-import {
-	createChainAdapter,
-	foldSourceChecks,
-} from "@/core/providers/stablecoins/adapter";
-import { createEvmAdapter } from "@/core/providers/stablecoins/evm";
-import { createEvmFamily } from "@/core/providers/stablecoins/evm/family";
-import { EVM_PROVIDER_ID } from "@/core/providers/stablecoins/evm/settings";
-import type {
-	HexString,
-	ViemModule,
-	ViemPublicClient,
-} from "@/core/providers/stablecoins/evm/viem-types";
-import { findEvmNetworkById } from "@/core/providers/stablecoins/registry";
+import { providerScope } from "@/core/providers/scope";
 import {
 	handleAttemptExpire,
 	type NeutralJobDependencies,
@@ -55,6 +59,7 @@ import {
 	handleReceiptRecheck,
 	handleReceiptVerify,
 } from "@/core/queue/workers/neutral-receipts";
+import type { CheckoutSessionResponse } from "@/core/schemas";
 import type {
 	InternalAdapter,
 	PaymentAttemptRecord,
@@ -394,6 +399,7 @@ const createCapturingLogger = () => {
 describe("Stablecoin network health, worker heartbeat, outage recovery, and post-settle recheck", () => {
 	it("keeps NetworkReport status-free", async () => {
 		const report = await loadProviders({
+			catalog: STABLECOIN_CATALOG,
 			env: {},
 			baseURL: null,
 			storedMode: null,
@@ -402,6 +408,77 @@ describe("Stablecoin network health, worker heartbeat, outage recovery, and post
 			for (const network of provider.networks) {
 				expect("status" in network).toBe(false);
 			}
+		}
+	});
+
+	it("offers registered transfers only while workers and network checks are healthy", async () => {
+		const net = baseNetwork();
+		const adapter = createEvmAdapter({
+			viem: createFakeViemForClients([createHealthyEvmClient()]),
+			networks: [
+				{
+					network: net,
+					receivingAccount: RECEIVING_ADDRESS,
+					rpcUrls: ["https://rpc.base-1.internal"],
+					assets: net.assets,
+				},
+			],
+		});
+		const payments = await createProviderRegistry({
+			providers: {},
+			mode: "test",
+			baseURL: "https://merchant.example",
+		});
+		const registry = new ProviderRegistry(null, {}, payments).register(adapter);
+		expect(registry.networkAccount(EVM_PROVIDER_ID, "base")).toBe(
+			RECEIVING_ADDRESS,
+		);
+		const { redis } = createMemoryRedis();
+		const health = createHealthStore();
+		const ctx = partialFake<PaymentContext>({
+			version: "2026-12-27",
+			paymentRegistry: registry,
+			options: { walletConnectProjectId: "project" },
+			internalAdapter: {
+				findAgentOrderByCheckoutSessionId: async () => null,
+				findProviderNetworkHealth: health.findProviderNetworkHealth,
+			},
+		});
+		const session = partialFake<CheckoutSessionResponse>({
+			id: "cs_merchant",
+			status: "OPEN",
+			mode: "PAYMENT",
+			currency: Currency.USD,
+			alternate_currencies: [],
+			expires_at: 4_102_444_800,
+		});
+		const options = () =>
+			providerScope.run({ catalog: [], redis }, () =>
+				checkoutOptions(ctx, session, Currency.USD, 500),
+			);
+		const stop = await startWorkerHeartbeats({
+			redis,
+			paymentRegistry: registry,
+		});
+		try {
+			expect(await options()).toEqual([]);
+			await health.recordProviderNetworkHealth({
+				provider: EVM_PROVIDER_ID,
+				network: "base",
+				outcome: "passed",
+				code: null,
+				checkedAt: new Date(),
+			});
+			expect(await options()).toMatchObject([
+				{
+					type: "stablecoin",
+					currency: "USD",
+					networks: [{ id: "base", wallet_connect_project_id: "project" }],
+				},
+			]);
+		} finally {
+			await stop();
+			await registry.shutdown();
 		}
 	});
 
@@ -972,6 +1049,7 @@ describe("Stablecoin network health, worker heartbeat, outage recovery, and post
 
 		const nowSec = BigInt(Math.floor(recoveredAt.getTime() / 1000));
 		const adapter = createEvmAdapter({
+			now,
 			viem: createFakeViemForClients([
 				createHealthyEvmClient({
 					chainId: net.chainId,

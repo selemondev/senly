@@ -9,6 +9,7 @@ import { WebSocketServer } from "ws";
 import { realClock } from "@/core/context/clock";
 import type { Relay, RelayNotice } from "@/core/plugins/tunnel/client";
 import { startRelay } from "@/core/plugins/tunnel/client";
+import { RELAY_COMPATIBILITY } from "@/core/plugins/tunnel/cloudflare";
 import { deriveRelayKey } from "@/core/plugins/tunnel/reconcile";
 import { RELAY_WORKER_SOURCE } from "@/core/plugins/tunnel/relay-worker.generated";
 import {
@@ -16,14 +17,48 @@ import {
 	connectHeaderValue,
 	signFrame,
 } from "@/core/plugins/tunnel/worker/protocol";
-import type { RelayToApp } from "@/core/plugins/tunnel/worker/protocol";
+import type {
+	RelayToApp,
+	RelayCallback,
+} from "@/core/plugins/tunnel/worker/protocol";
 
 export const KEY = deriveRelayKey("test-token");
 export const SAFARICOM_IP = "196.201.214.200";
 export const STK_PATH = "/api/senly/payment_intents/callback";
 export const CONFIRMATION_PATH = "/api/senly/providers/daraja/c2b/confirmation";
 export const VALIDATION_PATH = "/api/senly/providers/daraja/c2b/validation";
-export const CALLBACK_PATHS = [STK_PATH, CONFIRMATION_PATH, VALIDATION_PATH];
+export const callbackPolicy = (
+	path: string,
+	label = "plugin",
+): RelayCallback => ({
+	path,
+	kind: "event",
+	relay: {
+		delivery: "queue",
+		label,
+		allowedIps: [SAFARICOM_IP],
+		responseBody: JSON.stringify({ ResultCode: 0, ResultDesc: "Accepted" }),
+	},
+});
+
+export const validationPolicy = (path: string): RelayCallback => ({
+	path,
+	kind: "validation",
+	relay: {
+		delivery: "validation",
+		allowedIps: [SAFARICOM_IP],
+		rejectionBody: JSON.stringify({
+			ResultCode: "C2B00011",
+			ResultDesc: "Rejected",
+		}),
+	},
+});
+
+const callbacks = [
+	callbackPolicy(STK_PATH, "stk"),
+	callbackPolicy(CONFIRMATION_PATH, "c2b_confirmation"),
+	validationPolicy(VALIDATION_PATH),
+];
 
 export type RelayWorker = {
 	url: URL;
@@ -47,8 +82,8 @@ export const connectHeaders = (
 });
 
 type WorkerBindings = {
-	CALLBACK_PATHS: string;
-	ALLOWED_IPS: string;
+	CALLBACKS: string;
+	EXPOSE?: "app" | "callbacks" | "studio";
 	RELAY_KEY: string;
 	RETENTION_MS?: string;
 	MAX_QUEUED?: string;
@@ -58,13 +93,14 @@ export const startWorker = async (
 	options: {
 		retentionMs?: number;
 		maxQueued?: number;
-		callbackPaths?: readonly string[];
+		expose?: "app" | "callbacks" | "studio";
+		callbacks?: readonly RelayCallback[];
 	} = {},
 ): Promise<RelayWorker> => {
 	const bindings: WorkerBindings = {
-		CALLBACK_PATHS: JSON.stringify(options.callbackPaths ?? CALLBACK_PATHS),
-		ALLOWED_IPS: JSON.stringify([SAFARICOM_IP]),
+		CALLBACKS: JSON.stringify(options.callbacks ?? callbacks),
 		RELAY_KEY: KEY,
+		...(options.expose && { EXPOSE: options.expose }),
 	};
 	if (options.retentionMs !== undefined) {
 		bindings.RETENTION_MS = String(options.retentionMs);
@@ -76,8 +112,8 @@ export const startWorker = async (
 		modules: [
 			{ type: "ESModule", path: "worker.js", contents: RELAY_WORKER_SOURCE },
 		],
-		compatibilityDate: "2025-09-01",
-		compatibilityFlags: ["nodejs_compat"],
+		compatibilityDate: RELAY_COMPATIBILITY.date,
+		compatibilityFlags: [...RELAY_COMPATIBILITY.flags],
 		durableObjects: { RELAY: { className: "SenlyRelay", useSQLite: true } },
 		bindings,
 	});

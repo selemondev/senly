@@ -45,6 +45,7 @@ const mount = async (element: ReactElement): Promise<HTMLElement> => {
 };
 
 const baseRefund = (overrides: Partial<RefundFull> = {}): RefundFull => ({
+	supportedMode: "provider",
 	id: "ref_40080000-0001-4000-8000-000004c4b401",
 	paymentIntentId: "pi_40050000-0001-4000-8000-000004c4b401",
 	provider: "DARAJA",
@@ -124,6 +125,7 @@ const baseIntentDetail = (
 		lastError: null,
 	},
 	attempts: [],
+	attemptsTruncated: false,
 	callbacks: [],
 	transactions: [],
 	refunds: [],
@@ -217,6 +219,8 @@ describe("provider-neutral per-currency Studio views", () => {
 				paymentIntentId: refund.paymentIntentId,
 				currency: "KES",
 				target: {
+					partialRefunds: true,
+					externalReversal: false,
 					mode: "provider",
 					network: null,
 					networkName: null,
@@ -271,6 +275,8 @@ describe("provider-neutral per-currency Studio views", () => {
 			<RefundDetailView
 				refund={baseRefund({
 					mode: "recorded",
+					network: "base",
+					supportedMode: "recorded",
 					transferStatus: "awaiting_transfer",
 				})}
 				events={[]}
@@ -333,6 +339,7 @@ describe("provider-neutral per-currency Studio views", () => {
 					network: "base",
 					networkName: "Base",
 					flow: "payer_transfer",
+					providerReference: null,
 					amount: 775,
 					currency: "USD",
 					assetId: "usdc-base",
@@ -409,6 +416,7 @@ describe("provider-neutral per-currency Studio views", () => {
 					network: "base",
 					networkName: "Base",
 					flow: "payer_transfer",
+					providerReference: null,
 					amount: 770,
 					currency: "USD",
 					assetId: "eip155:8453/erc20:0xusdc",
@@ -458,7 +466,12 @@ describe("provider-neutral per-currency Studio views", () => {
 	it("only permits attaching a transfer to a pending refund awaiting its transfer", () => {
 		expect(
 			refundAllowsAttachTransaction(
-				baseRefund({ transferStatus: "awaiting_transfer" }),
+				baseRefund({
+					mode: "recorded",
+					network: "base",
+					supportedMode: "recorded",
+					transferStatus: "awaiting_transfer",
+				}),
 			),
 		).toBe(true);
 		expect(refundAllowsAttachTransaction(baseRefund())).toBe(false);

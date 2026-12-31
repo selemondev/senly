@@ -26,7 +26,7 @@ import {
 	discountListRequestSchema,
 	discountRetrieveRequestSchema,
 	discountUpdateRequestSchema,
-	PUBLISHED_CURRENCIES,
+	publishedCurrencySchema,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -150,7 +150,7 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 											amount_off: { type: "integer", nullable: true },
 											currency: {
 												type: "string",
-												enum: [...PUBLISHED_CURRENCIES],
+												enum: publishedCurrencySchema.options,
 												nullable: true,
 											},
 											minimum_amount: { type: "integer" },
@@ -507,7 +507,7 @@ export const retrieveDiscount = (rateLimiter: RateLimiters) =>
 											amount_off: { type: "integer", nullable: true },
 											currency: {
 												type: "string",
-												enum: [...PUBLISHED_CURRENCIES],
+												enum: publishedCurrencySchema.options,
 												nullable: true,
 											},
 											minimum_amount: { type: "integer" },
@@ -698,7 +698,7 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 											amount_off: { type: "integer", nullable: true },
 											currency: {
 												type: "string",
-												enum: [...PUBLISHED_CURRENCIES],
+												enum: publishedCurrencySchema.options,
 												nullable: true,
 											},
 											minimum_amount: { type: "integer" },
@@ -1116,7 +1116,7 @@ export const listDiscounts = (rateLimiter: RateLimiters) =>
 														amount_off: { type: "integer", nullable: true },
 														currency: {
 															type: "string",
-															enum: [...PUBLISHED_CURRENCIES],
+															enum: publishedCurrencySchema.options,
 															nullable: true,
 														},
 														minimum_amount: { type: "integer" },

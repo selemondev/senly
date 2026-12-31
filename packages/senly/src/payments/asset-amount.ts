@@ -1,6 +1,6 @@
 import { currencyExponent, type Money, money } from "@senly/shared";
 
-import type { ProviderAsset } from "./contract/network";
+import type { ProviderAsset } from "./contract";
 
 type AssetScale = Pick<ProviderAsset, "decimals" | "step" | "unit">;
 

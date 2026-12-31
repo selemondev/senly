@@ -21,7 +21,10 @@ import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { Metadata } from "@/core/utils/metadata";
 
-import { providerOfIntent } from "./attempts/intent-provider-state";
+import {
+	providerOfIntent,
+	requireIntentProvider,
+} from "./attempts/intent-provider-state";
 import { ledgerNetwork } from "./ledger-network";
 import { providerAmountStep, quantizeToAmountStep } from "./money-scale";
 import { findPaymentTransactionId } from "./payment-transaction";
@@ -184,6 +187,21 @@ const resolveCaptureEffectiveAt = async (
 	);
 };
 
+const captureExcess = (
+	registry: PaymentContext["paymentRegistry"] | undefined,
+	provider: string,
+	{ amount, currency }: { amount: number; currency: Currency },
+) => {
+	if (
+		registry?.configured?.sources.some(
+			(source) => source.registration === provider,
+		)
+	)
+		return 0;
+	const step = providerAmountStep(registry?.router(), provider, currency);
+	return quantizeToAmountStep(amount, step) - amount;
+};
+
 export const postPaymentCapture = async (
 	adapter: DBAdapter,
 	internalAdapter: InternalAdapter,
@@ -200,9 +218,10 @@ export const postPaymentCapture = async (
 	},
 	createdAt?: Date,
 ) => {
-	const provider =
+	const provider = requireIntentProvider(
 		paymentIntent.provider ??
-		(await providerOfIntent(internalAdapter, paymentIntent.id));
+			(await providerOfIntent(internalAdapter, paymentIntent.id)),
+	);
 	let applied: number | undefined;
 	let invoiceVatBasis: VatBasis | null = null;
 	if (paymentIntent.invoice_id) {
@@ -233,15 +252,11 @@ export const postPaymentCapture = async (
 		paymentIntent.effective_at !== undefined
 			? paymentIntent.effective_at
 			: await resolveCaptureEffectiveAt(adapter, paymentIntent.id);
-	const settlementExcess =
-		quantizeToAmountStep(
-			paymentIntent.amount,
-			providerAmountStep(
-				context.paymentRegistry?.router(),
-				provider,
-				paymentIntent.currency,
-			),
-		) - paymentIntent.amount;
+	const settlementExcess = captureExcess(
+		context.paymentRegistry,
+		provider,
+		paymentIntent,
+	);
 	const x402Payment = paymentIntent.invoice_id
 		? null
 		: await internalAdapter.lockX402PaymentByIntent(paymentIntent.id);
@@ -301,15 +316,11 @@ export const postRefundableCapture = async (
 			currency: capture.currency,
 			network: ledgerNetwork(capture.provider),
 			applied: 0,
-			settlementExcess:
-				quantizeToAmountStep(
-					capture.amount,
-					providerAmountStep(
-						capture.paymentRegistry?.router(),
-						capture.provider,
-						capture.currency,
-					),
-				) - capture.amount,
+			settlementExcess: captureExcess(
+				capture.paymentRegistry,
+				capture.provider,
+				capture,
+			),
 			sourceId: stripPrefix(capture.paymentIntentId),
 			transactionId: stripPrefix(capture.transactionId),
 			effectiveAt,

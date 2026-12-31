@@ -90,6 +90,7 @@ import {
 	refuseUnsellablePrice,
 } from "@/core/prices/availability";
 import { findPriceAmountIn } from "@/core/prices/currency-options";
+import { promptProvider } from "@/core/providers/catalog";
 import {
 	enqueueInvoiceAutoCharge,
 	enqueueRefundSendJob,
@@ -426,7 +427,7 @@ const recoverSubscriptionPaymentIntentInitiationFailure = (
 			const paymentError = paymentErrorForOwner(
 				ctx.context.paymentRegistry,
 				{
-					provider: livePayer?.provider ?? "DARAJA",
+					provider: livePayer?.provider ?? "",
 					network: live.latest_attempt?.network,
 				},
 				"payment_initiation_failed",
@@ -469,7 +470,7 @@ const recordProrationChargeRefusal = (
 					last_error: paymentErrorFromCause(
 						ctx.context,
 						{
-							provider: payer?.provider ?? "DARAJA",
+							provider: payer?.provider ?? "",
 							network: paymentIntent.latest_attempt?.network,
 						},
 						cause,
@@ -586,7 +587,13 @@ const chargeProrationInvoice = async (
 	const intentPayer = await ctx.context.internalAdapter.findPaymentIntentPayer(
 		paymentIntent.id,
 	);
-	const intentProvider = intentPayer?.provider ?? "DARAJA";
+	const intentProvider =
+		intentPayer?.provider ??
+		promptProvider(
+			paymentIntent.currency,
+			ctx.context.paymentRegistry.catalog,
+			paymentIntent.test_clock_id,
+		);
 	const intentPhone = intentPayer?.phone_number ?? "";
 	let paymentRoute: PaymentRoute;
 	try {
@@ -844,7 +851,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 						},
 						"400": errorResponseOpenApi(
 							400,
-							"Invalid request or Idempotency-Key, a price that is inactive, not recurring or on a different interval, a missing or mismatched payment method, a discount that cannot apply, or an amount above the M-PESA limit",
+							"Invalid request or Idempotency-Key, a price that is inactive, not recurring or on a different interval, a missing or mismatched payment method, a discount that cannot apply, or an amount above the provider's limit",
 							[
 								"BILLING_THRESHOLDS_NOT_SUPPORTED",
 								"CURRENCY_MISMATCH",
@@ -1545,7 +1552,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 						},
 						"400": errorResponseOpenApi(
 							400,
-							"Invalid request body, a price that is inactive or not recurring, items on more than one interval, a missing or mismatched payment method, a discount that cannot apply, or a proration charge that is invalid or above the M-PESA limit",
+							"Invalid request body, a price that is inactive or not recurring, items on more than one interval, a missing or mismatched payment method, a discount that cannot apply, or a proration charge that is invalid or above the provider's limit",
 							[
 								"BILLING_THRESHOLDS_NOT_SUPPORTED",
 								"CURRENCY_MISMATCH",
@@ -3113,7 +3120,7 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 						},
 						"400": errorResponseOpenApi(
 							400,
-							"Invalid request, or the proration charge is invalid or above the M-PESA limit",
+							"Invalid request, or the proration charge is invalid or above the provider's limit",
 							["INVOICE_TOTAL_NEGATIVE", "PAYMENT_AMOUNT_EXCEEDS_LIMIT"],
 						),
 						"404": errorResponseOpenApi(404, "Subscription not found", [

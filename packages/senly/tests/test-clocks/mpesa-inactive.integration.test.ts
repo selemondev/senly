@@ -1,3 +1,5 @@
+import { daraja } from "@senly/provider/daraja";
+import { simulator } from "@senly/provider/testing";
 import {
 	BillingInterval,
 	CollectionMethod,
@@ -7,9 +9,14 @@ import {
 	Price,
 	Product,
 } from "@senly/shared";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
+import { fixedClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
+import { normalizePromptPhone } from "@/core/payments/phone";
+import { buildProviderCatalog, promptProvider } from "@/core/providers/catalog";
+import { captureProviders } from "@/core/providers/configured";
+import { providersStartupLine } from "@/core/providers/startup-line";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
@@ -19,21 +26,110 @@ import {
 
 const skip = testClockUnavailable();
 
+test("implicit prompts use the connected channel outside a clock and the simulator on a clock", () => {
+	const mobile = daraja();
+	const method = mobile.methods.mpesa;
+	if (method?.flow !== "PUSH_PROMPT") throw new Error("Missing mobile channel");
+	const connected = {
+		phone: {
+			...method,
+			network: "phone",
+			simulation: undefined,
+			normalizePhone: () => null,
+		},
+	};
+	const catalog = buildProviderCatalog(
+		{
+			mode: "test",
+			providers: {
+				connected: { ...mobile, methods: connected },
+				simulated: simulator(mobile),
+			},
+			transfers: [],
+		},
+		{ connected },
+	);
+	expect(promptProvider(Currency.KES, catalog)).toBe("connected");
+	expect(
+		normalizePromptPhone("+254708000121", Currency.KES, catalog),
+	).toBeNull();
+	runWithClock(fixedClock("clock_prompt", new Date(0)), () => {
+		expect(promptProvider(Currency.KES, catalog)).toBe("simulated");
+		expect(promptProvider(Currency.KES, catalog, null)).toBe("connected");
+		expect(normalizePromptPhone("+254708000121", Currency.KES, catalog)).toBe(
+			"+254708000121",
+		);
+		const connectedOnly = catalog.filter((entry) => entry.key === "connected");
+		expect(() => promptProvider(Currency.KES, connectedOnly)).toThrow(
+			"one available provider",
+		);
+	});
+});
+
+test("development-only simulators refuse production even with clocks enabled", () => {
+	vi.stubEnv("NODE_ENV", "production");
+	try {
+		expect(() =>
+			captureProviders({
+				providers: { mobile: simulator(daraja()) },
+				testClocks: true,
+			}),
+		).toThrow("test clocks");
+	} finally {
+		vi.unstubAllEnvs();
+	}
+});
 describe.skipIf(skip !== null)(
 	"test-clock payments while M-PESA is inactive (real PostgreSQL + Redis + worker)",
 	() => {
 		let app: TestClockApp;
 
 		beforeAll(async () => {
-			app = await createTestClockApp({ mpesa: "inactive" });
+			app = await createTestClockApp({
+				providers: { mobile: simulator(daraja()) },
+			});
 		}, 120_000);
 
 		afterAll(async () => {
 			await app?.teardown();
 		}, 120_000);
 
+		test("only an explicit development test clock may use a simulated provider", () => {
+			const providers = { mobile: simulator(daraja()) };
+			expect(() => captureProviders({ providers })).toThrow("test clocks");
+			expect(() =>
+				captureProviders({ providers, mode: "live", testClocks: true }),
+			).toThrow("test clocks");
+			expect(app.context.paymentRegistry.configured?.sources).toEqual([]);
+			expect(app.context.paymentRegistry.configured?.callbacks).toEqual([]);
+			expect(app.context.paymentRegistry.has("mobile", null)).toBe(false);
+		});
+		test("reports a simulator as an intentional configuration without live payment ports", () => {
+			const report = app.context.paymentRegistry.activation!;
+			expect(
+				providersStartupLine(report, { production: false, studio: false }),
+			).toEqual({
+				level: "info",
+				message: "Payment providers: M-PESA (test clocks only).",
+			});
+			expect(report.providers[0]).toMatchObject({
+				status: "inactive",
+				testClockOnly: true,
+				callbacks: [],
+			});
+		});
+		test("offers the configured simulator payout limits only on a test clock", () => {
+			const registry = app.context.paymentRegistry;
+			expect(registry.customerPayout({ testClock: false })).toBeNull();
+			expect(registry.customerPayout({ testClock: true })).toMatchObject({
+				provider: "mobile",
+				currency: "KES",
+				step: 100,
+				min: 100,
+			});
+		});
 		const seedOpenInvoice = async (clockId: string | null, phone: string) => {
-			const internalAdapter = app.database.internalAdapter;
+			const internalAdapter = app.context.internalAdapter;
 			const customer = await internalAdapter.createCustomer({
 				email: `inactive-${crypto.randomUUID().slice(0, 8)}@example.com`,
 				first_name: "Akinyi",
@@ -43,7 +139,7 @@ describe.skipIf(skip !== null)(
 			const paymentMethod = await internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: phone },
-				provider: "DARAJA",
+				provider: "mobile",
 			});
 			const invoice = await internalAdapter.createInvoice({
 				currency: "KES",
@@ -53,14 +149,14 @@ describe.skipIf(skip !== null)(
 			await app.database.pool.query(
 				`update invoices
 				   set status = 'OPEN', number = 'INV-' || substr(md5(id::text), 1, 8), subtotal = 10000, total = 10000, amount_due = 10000,
-				       finalized_at = now(), updated_at = now()
+				       vat_basis='cash', finalized_at = now(), updated_at = now()
 				 where id = $1`,
 				[stripPrefix(invoice.id)],
 			);
 			return { invoiceId: invoice.id, paymentMethodId: paymentMethod.id };
 		};
 
-		test("the M-PESA callback paths answer 404 while a simulated callback on a test clock still pays the invoice", async () => {
+		test("the M-PESA callback paths answer 404 while a simulated payment on a test clock still pays the invoice", async () => {
 			const callbackRows = async () =>
 				(
 					await app.database.pool.query<{ route: string }>(
@@ -70,9 +166,9 @@ describe.skipIf(skip !== null)(
 			const before = await callbackRows();
 
 			for (const path of [
-				"/payment_intents/callback",
-				"/providers/daraja/c2b/validation",
-				"/providers/daraja/c2b/confirmation",
+				"/providers/mobile/stk",
+				"/providers/mobile/c2b/validation",
+				"/providers/mobile/c2b/confirmation",
 			]) {
 				const live = await app.request(
 					"POST",
@@ -94,18 +190,25 @@ describe.skipIf(skip !== null)(
 			});
 			expect(paid.status, JSON.stringify(paid.json)).toBe(200);
 			await app.waitFor(
-				() => app.database.internalAdapter.findInvoiceById(invoiceId),
+				() => app.context.internalAdapter.findInvoiceById(invoiceId),
 				(row) => row?.status === InvoiceStatus.PAID,
 			);
-			expect((await callbackRows()).slice(before.length)).toContainEqual({
-				route: "/api/billing/payment_intents/callback",
-			});
+			expect(await callbackRows()).toEqual(before);
+			expect(
+				(
+					await app.database.pool.query(
+						"select simulated from payment_receipts where payment_intent_id=(select payment_intent_id from invoices where id=$1)",
+						[stripPrefix(invoiceId)],
+					)
+				).rows,
+			).toEqual([{ simulated: true }]);
+			expect(app.safaricomCalls()).toEqual([]);
 		}, 90_000);
 
 		test("an invoice payment on a test clock succeeds through the simulator without a Safaricom call", async () => {
-			expect(app.context.paymentRegistry.has("DARAJA")).toBe(false);
+			expect(app.context.paymentRegistry.has("mobile")).toBe(false);
 			const clock = await app.clock("inactive mpesa");
-			await app.database.internalAdapter.pushTestClockOutcomes(clock.id, [
+			await app.context.internalAdapter.pushTestClockOutcomes(clock.id, [
 				{ kind: "payment", network: "mpesa", outcome: "success" },
 			]);
 			const { invoiceId, paymentMethodId } = await seedOpenInvoice(
@@ -119,12 +222,12 @@ describe.skipIf(skip !== null)(
 			expect(paid.status, JSON.stringify(paid.json)).toBe(200);
 
 			const invoice = await app.waitFor(
-				() => app.database.internalAdapter.findInvoiceById(invoiceId),
+				() => app.context.internalAdapter.findInvoiceById(invoiceId),
 				(row) => row?.status === InvoiceStatus.PAID,
 			);
 			expect(invoice?.amount_paid).toBe(10000);
 			expect(
-				await app.database.internalAdapter.findPaymentIntentById(
+				await app.context.internalAdapter.findPaymentIntentById(
 					invoice?.payment_intent_id ?? "",
 				),
 			).toMatchObject({
@@ -222,6 +325,7 @@ describe.skipIf(skip !== null)(
 				| number
 				| { price_id: string; quantity: number }[]
 				| { currency: string; max_amount: number }[]
+				| string[]
 			>,
 		): Promise<T> => {
 			const result = await app.request<T>("POST", path, body);
@@ -251,7 +355,7 @@ describe.skipIf(skip !== null)(
 		const payLink = async (invoiceId: string, phone: string) =>
 			app.request<{ error?: { code: string } }>(
 				"POST",
-				`/pay/${await app.database.internalAdapter.ensureInvoicePaymentToken(stripPrefix(invoiceId))}`,
+				`/pay/${await app.context.internalAdapter.ensureInvoicePaymentToken(stripPrefix(invoiceId))}`,
 				{ phone_number: phone },
 			);
 
@@ -276,12 +380,14 @@ describe.skipIf(skip !== null)(
 			const policy = await created<{ id: string }>("/agents/policies", {
 				agent_identity_id: identity.id,
 				name: "Inactive policy",
+				allowed_providers: ["mobile"],
 				limits: [{ currency: Currency.KES, max_amount: 1_000_000 }],
 			});
 			const quote = await created<{ id: string }>("/agents/quotes", {
 				agent_identity_id: identity.id,
 				customer_id: customerId,
 				authorization_policy_id: policy.id,
+				provider: "mobile",
 				line_items: [{ price_id: price.id, quantity: 1 }],
 			});
 			const order = await created<{ id: string }>("/agents/orders", {
@@ -312,7 +418,7 @@ describe.skipIf(skip !== null)(
 			expect(paid.status, JSON.stringify(paid.json)).toBe(202);
 
 			const invoice = await app.waitFor(
-				() => app.database.internalAdapter.findInvoiceById(invoiceId),
+				() => app.context.internalAdapter.findInvoiceById(invoiceId),
 				(row) => row?.status === InvoiceStatus.PAID,
 			);
 			expect(invoice?.amount_paid).toBe(10000);
@@ -348,7 +454,7 @@ describe.skipIf(skip !== null)(
 			expect(
 				await app.waitFor(
 					() =>
-						app.database.internalAdapter.findPaymentIntentById(
+						app.context.internalAdapter.findPaymentIntentById(
 							started.json.payment_intent_id,
 						),
 					(row) => row?.status === PaymentIntentStatus.SUCCEEDED,
@@ -371,7 +477,7 @@ describe.skipIf(skip !== null)(
 			const intentId = checkout.json.order.payment_intent_id ?? "";
 			await created(`/payment_intents/${intentId}/confirm`, {});
 			await app.waitFor(
-				() => app.database.internalAdapter.findPaymentIntentById(intentId),
+				() => app.context.internalAdapter.findPaymentIntentById(intentId),
 				(row) => row?.status === PaymentIntentStatus.SUCCEEDED,
 			);
 
@@ -429,10 +535,23 @@ describe.skipIf(skip !== null)(
 				),
 			).toMatchObject({ status: "SUCCEEDED" });
 
-			const held = await payout(unclocked.id);
-			refusedInactive(
-				await app.request("POST", `/payouts/${held.id}/process`, {}),
-			);
+			const refused = await app.request("POST", "/payouts", {
+				customer_id: unclocked.id,
+				amount: 25000,
+				currency: Currency.KES,
+			});
+			expect(refused).toMatchObject({
+				status: 409,
+				json: { error: { code: "PAYMENT_CAPABILITY_UNSUPPORTED" } },
+			});
+			expect(
+				(
+					await app.database.pool.query(
+						"select id from payouts where customer_id=$1",
+						[stripPrefix(unclocked.id)],
+					)
+				).rows,
+			).toEqual([]);
 			expect(app.safaricomCalls()).toEqual([]);
 		}, 120_000);
 	},

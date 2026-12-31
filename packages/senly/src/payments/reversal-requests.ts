@@ -1,0 +1,67 @@
+import * as z from "zod";
+
+import { readSendState } from "@/core/payments/send-state";
+import type { RedisClient } from "@/core/types/redis";
+
+const RETIRED_REVERSAL_REQUEST_TTL_MS = 90 * 24 * 60 * 60_000;
+
+const retiredReversalRequestKey = (originatorConversationId: string) =>
+	`provider:retired_reversal_request:${originatorConversationId}`;
+
+const reversalRequestSchema = z.object({
+	originator_conversation_id: z.string().min(1),
+	conversation_id: z.string().min(1).optional().catch(undefined),
+	reversal_amount: z.number().int().optional().catch(undefined),
+});
+
+export type ReversalRequest = z.infer<typeof reversalRequestSchema>;
+
+export const REVERSAL_REQUESTED_AT = "reversal_requested_at_ms";
+
+const requestStateSchema = z.object({
+	originator_conversation_id: z.string().min(1).optional(),
+	[REVERSAL_REQUESTED_AT]: z.number().optional(),
+	awaiting_receipt: z.boolean().optional(),
+	processing_attempt: z.number().int().positive().optional(),
+	reversal_attempts: z.number().int().optional(),
+	conversation_id: z.string().min(1).optional().catch(undefined),
+	reversal_amount: z.number().int().optional().catch(undefined),
+	retired_reversal_requests: z
+		.array(reversalRequestSchema)
+		.catch([])
+		.default([]),
+});
+
+export const reversalSendStateFields = (refund: {
+	provider_metadata: unknown;
+}) => readSendState("refund", requestStateSchema, refund.provider_metadata);
+
+const requestState = reversalSendStateFields;
+
+export const currentReversalRequest = (refund: {
+	provider_metadata: unknown;
+}): ReversalRequest | null => {
+	const state = requestState(refund);
+	return state.originator_conversation_id
+		? {
+				originator_conversation_id: state.originator_conversation_id,
+				conversation_id: state.conversation_id,
+				reversal_amount: state.reversal_amount,
+			}
+		: null;
+};
+
+export const retiredReversalRequests = (refund: {
+	provider_metadata: unknown;
+}): ReversalRequest[] => requestState(refund).retired_reversal_requests;
+
+export const recordRetiredReversalRequest = (
+	redis: Pick<RedisClient, "set">,
+	refundId: string,
+	request: ReversalRequest,
+) =>
+	redis.set<string>(
+		retiredReversalRequestKey(request.originator_conversation_id),
+		refundId,
+		RETIRED_REVERSAL_REQUEST_TTL_MS,
+	);

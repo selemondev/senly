@@ -1,15 +1,16 @@
+import {
+	createEvmFamily,
+	type ViemModule,
+	type ViemPublicClient,
+	type ViemRawLog,
+	type ViemTransferLog,
+} from "@senly/provider/evm";
+import { findEvmNetworkById } from "@senly/provider/stablecoins";
+import { STABLECOIN_CATALOG } from "@senly/provider/stablecoins/catalog";
 import { type Hex, pad, parseAbi, toEventSelector, toHex } from "viem";
 import { describe, expect, it } from "vitest";
 
 import { loadCatalogPeer } from "@/core/providers/catalog";
-import { createEvmFamily } from "@/core/providers/stablecoins/evm";
-import type {
-	ViemModule,
-	ViemPublicClient,
-	ViemRawLog,
-	ViemTransferLog,
-} from "@/core/providers/stablecoins/evm/viem-types";
-import { findEvmNetworkById } from "@/core/providers/stablecoins/registry";
 import { partialFake } from "@/test-support/partial-fake";
 
 const [TRANSFER_EVENT, AUTHORIZATION_USED_EVENT] = parseAbi([
@@ -66,7 +67,10 @@ const setup = async (input: {
 }) => {
 	const { network, usdc } = baseUsdc();
 	// SAFETY: loadCatalogPeer("evm") returns the installed viem module matching ViemModule.
-	const realViem = (await loadCatalogPeer("evm")) as ViemModule;
+	const realViem = (await loadCatalogPeer(
+		"evm",
+		STABLECOIN_CATALOG,
+	)) as ViemModule;
 	const receiptReads: Hex[] = [];
 	const block = (number: bigint) => ({
 		number,

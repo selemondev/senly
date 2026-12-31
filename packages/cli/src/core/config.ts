@@ -1,6 +1,11 @@
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
+import type { inspectProviders, SenlyOptions } from "@senly/core";
+import type {
+	CloudflarePluginOptions,
+	RelayCallback,
+} from "@senly/core/plugins";
 import {
 	BILLING_FILE_CANDIDATES,
 	type BillingModuleExports,
@@ -17,12 +22,23 @@ export interface LoadedConfig {
 	path: string;
 	instance: {
 		$schema: unknown;
-		options: {
-			basePath?: string;
-			baseURL?: string;
+		options: Pick<
+			SenlyOptions,
+			"baseURL" | "basePath" | "providers" | "mode" | "testClocks"
+		> & {
+			appName?: string;
 			billingTimeZone?: string;
 			database?: unknown;
-			plugins?: { id: string }[];
+			plugins?: readonly {
+				id: string;
+				cloudflare?: CloudflarePluginOptions;
+				prepareCallbacks?: (
+					options: LoadedConfig["instance"]["options"],
+				) => Promise<readonly RelayCallback[]>;
+				deployCallbacks?: (
+					options: LoadedConfig["instance"]["options"],
+				) => Promise<{ url: string; workerName: string; uploaded: boolean }>;
+			}[];
 			tax?: { vatBasis?: "cash" | "accrual" };
 		};
 	};
@@ -30,6 +46,28 @@ export interface LoadedConfig {
 	baseURL: string | undefined;
 	envOrigins: Record<string, string>;
 }
+
+type Inspection = NonNullable<Parameters<typeof inspectProviders>[0]>;
+type ProviderSettings = {
+	[K in Exclude<keyof Inspection, "storedMode">]: Inspection[K];
+};
+
+export const providerSettings = (
+	config: LoadedConfig | null,
+): ProviderSettings => {
+	const { providers, mode, plugins, testClocks } =
+		config?.instance.options ?? {};
+	return {
+		baseURL: config?.baseURL,
+		basePath: config?.basePath,
+		providers,
+		mode,
+		testClocks,
+		plugins: plugins?.map(({ id, cloudflare }) =>
+			cloudflare ? { id, cloudflare } : { id },
+		),
+	};
+};
 
 export const instanceSecret = (
 	env: Record<string, string | undefined>,
@@ -80,12 +118,13 @@ const isInstance = (value: unknown): value is LoadedConfig["instance"] =>
 export const discoverConfig = async (opts: {
 	cwd: string;
 	config?: string;
+	production?: boolean;
 }): Promise<LoadedConfig> => {
 	const cwd = resolve(opts.cwd);
 	const path = await findConfig(cwd, opts.config);
 	const shown = relative(cwd, path) || path;
 
-	const entries = await readEnvEntries(cwd);
+	const entries = await readEnvEntries(cwd, opts.production);
 	const decrypted = resolveEncryptedEnv(cwd, entries);
 	const envOrigins: Record<string, string> = {};
 	for (const [key, entry] of Object.entries(entries)) {

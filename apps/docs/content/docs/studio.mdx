@@ -42,8 +42,10 @@ NODE_ENV=development bunx @senlys/studio ./src/billing.ts
 Studio loads your database connection from your billing file, starts a local connector server, and opens the dashboard in your browser. See [Launch Studio](/docs/studio/launch) for all CLI flags and auto-discovery paths.
 
 <Callout type="warn">
-	Never expose Studio directly on the public internet. Studio starts only in
-	local development when `NODE_ENV` is `development` or `dev`.
+	Never expose the local connector directly on the public internet. For
+	[production
+	Studio](/docs/plugins/built-in/cloudflare-tunnel#deploy-studio-to-production),
+	the owner signs in through Cloudflare Access.
 </Callout>
 
 ## What you can do in Studio

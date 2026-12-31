@@ -34,39 +34,42 @@ type IsValidUpperSnakeCase<S extends string> = S extends `${infer F}${infer R}`
 		: false
 	: true;
 
-type InvalidKeyError<K extends string> =
-	`Invalid error code key: "${K}" - must only contain uppercase letters (A-Z), digits (0-9) and underscores (_)`;
-
 type ValidateErrorCodes<T> = {
-	[K in keyof T]: K extends string
-		? IsValidUpperSnakeCase<K> extends false
-			? InvalidKeyError<K>
-			: T[K]
-		: T[K];
+	[K in keyof T]: K extends string | number
+		? K extends ""
+			? never
+			: IsValidUpperSnakeCase<`${K}`> extends true
+				? T[K]
+				: never
+		: never;
 };
 
 export type RawError<K extends string = string> = {
 	readonly code: K;
-	message: string;
+	readonly message: string;
 };
 
-export const defineErrorCodes = <
-	T extends Record<string, string>,
-	R extends {
-		[K in keyof T & string]: RawError<K>;
-	},
->(
+type ErrorCodes<T> = {
+	readonly [K in keyof T & (string | number) as `${K}`]: RawError<`${K}`>;
+};
+
+export const defineErrorCodes = <T extends Record<string, string>>(
 	codes: ValidateErrorCodes<T>,
-): R => {
-	// SAFETY: Object.fromEntries widens keys to string, but each entry preserves its key from `codes` as a RawError<K>.
-	return Object.fromEntries(
-		Object.entries(codes).map(([key, value]) => [
-			key,
-			{
-				code: key,
-				message: value,
-				toString: () => key,
-			},
-		]),
-	) as R;
+): ErrorCodes<T> => {
+	const entries = Object.entries(codes).map(([code, message]) => {
+		if (!/^[A-Z0-9_]+$/.test(code))
+			throw new TypeError(
+				"Use uppercase letters, digits and underscores in error codes.",
+			);
+		// oxlint-disable-next-line anti-slop/no-runtime-typeof -- JavaScript callers can supply non-string messages.
+		if (typeof message !== "string" || !message.trim())
+			throw new TypeError(`Expected a message for error "${code}".`);
+		return [
+			code,
+			Object.freeze({ code, message, toString: () => code }),
+		] as const;
+	});
+	const catalog: Record<string, RawError> = Object.fromEntries(entries);
+	// SAFETY: every own string key is copied into the corresponding frozen value.
+	return Object.freeze(catalog) as ErrorCodes<T>;
 };

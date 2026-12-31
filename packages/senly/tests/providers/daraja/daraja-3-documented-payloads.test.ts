@@ -1,10 +1,9 @@
-import { describe, expect, test } from "vitest";
-
 import {
 	parseC2BCallbackBody,
 	parseStkCallbackBody,
 	parseTransactionStatusResultBody,
-} from "@/core/providers/daraja/contracts";
+} from "@senly/provider/daraja/contracts";
+import { describe, expect, test } from "vitest";
 
 describe("payloads printed in the current Daraja developer documentation", () => {
 	test("the C2B v2 confirmation with a masked MSISDN parses and flags the mask", () => {

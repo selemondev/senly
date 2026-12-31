@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { PaybillRegistration } from "@senly/core/daraja";
+import type { PaybillRegistration } from "@senly/provider/daraja";
 import { AuditAction, AuditActor } from "@senly/shared";
 
 import type { Database } from "./database";
@@ -10,12 +10,14 @@ const OBJECT_TYPE = "paybill_url_registration";
 export interface StoredPaybillRegistration {
 	shortCode: string;
 	baseURL: string | null;
+	validationURL?: string | null;
+	confirmationURL?: string | null;
 	recordedAt: Date;
 }
 
 export const recordPaybillRegistration = async (
 	database: Database,
-	registration: PaybillRegistration,
+	registration: Extract<PaybillRegistration, { status: "registered" }>,
 	recordedAt: Date,
 ): Promise<void> => {
 	const postgres = database.dialect === "postgres";
@@ -51,14 +53,18 @@ export const readPaybillRegistration = async (
 ): Promise<StoredPaybillRegistration | null> => {
 	const { rows } = await database.query(
 		database.dialect === "postgres"
-			? "select object_id, metadata->>'base_url' as base_url, created_at from audit_logs where object_type = $1 order by created_at desc limit 1"
-			: "select object_id, json_unquote(json_extract(metadata, '$.base_url')) as base_url, created_at from audit_logs where object_type = ? order by created_at desc limit 1",
+			? "select object_id, metadata->>'base_url' as base_url, metadata->>'validation_url' as validation_url, metadata->>'confirmation_url' as confirmation_url, created_at from audit_logs where object_type = $1 and metadata->>'status' = 'registered' order by created_at desc limit 1"
+			: "select object_id, json_unquote(json_extract(metadata, '$.base_url')) as base_url, json_unquote(json_extract(metadata, '$.validation_url')) as validation_url, json_unquote(json_extract(metadata, '$.confirmation_url')) as confirmation_url, created_at from audit_logs where object_type = ? and json_unquote(json_extract(metadata, '$.status')) = 'registered' order by created_at desc limit 1",
 		[OBJECT_TYPE],
 	);
 	const row = rows[0];
 	if (row === undefined || row.object_id == null) return null;
 	return {
 		shortCode: String(row.object_id),
+		validationURL:
+			row.validation_url == null ? null : String(row.validation_url),
+		confirmationURL:
+			row.confirmation_url == null ? null : String(row.confirmation_url),
 		baseURL: row.base_url == null ? null : String(row.base_url),
 		recordedAt:
 			row.created_at instanceof Date

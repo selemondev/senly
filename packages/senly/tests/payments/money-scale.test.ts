@@ -1,3 +1,12 @@
+import {
+	DARAJA_MAX_TRANSACTION_MINOR_UNITS,
+	isWholeShillingAmount,
+	KES_MINOR_UNITS_PER_SHILLING,
+	minorUnitsToShillings,
+	quantizeToShillingMinorUnits,
+	refuseAmountNotWholeShillings,
+	shillingsToMinorUnits,
+} from "@senly/provider/daraja/protocol";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -9,15 +18,6 @@ import {
 	refuseAmountOffStep,
 	refuseUnchargeableAmount,
 } from "@/core/payments/money-scale";
-import {
-	DARAJA_MAX_TRANSACTION_MINOR_UNITS,
-	isWholeShillingAmount,
-	KES_MINOR_UNITS_PER_SHILLING,
-	minorUnitsToShillings,
-	quantizeToShillingMinorUnits,
-	refuseAmountNotWholeShillings,
-	shillingsToMinorUnits,
-} from "@/core/providers/daraja/money-scale";
 
 it("refuses an amount step that would round beyond the safe range", () => {
 	expect(() => quantizeToAmountStep(Number.MAX_SAFE_INTEGER, 100)).toThrow(

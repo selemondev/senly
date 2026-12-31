@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { daraja } from "@senly/provider/daraja";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import {
 	CollectionMethod,
@@ -9,17 +10,24 @@ import {
 	RefundStatus,
 } from "@senly/shared";
 import { Redis } from "ioredis";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	attemptSendJobId,
-	enqueueRefundInitiation,
+	enqueueRefundSendJob,
+	refundSendJobId,
 } from "@/core/queue/queues/jobs";
 import { resetRedis } from "@/core/redis";
-import { tunnelEventsToken } from "@/core/security";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import { DEFAULT_VERSION } from "@/core/utils/version";
@@ -33,10 +41,9 @@ import {
 	createTestRedis,
 	redisUnavailableReason,
 } from "@/test-support/redis-harness";
-import { answerSafaricom, callsSafaricomApi } from "@/test-support/safaricom";
 
 const unavailable = integrationUnavailableReason() ?? redisUnavailableReason();
-const BASE_URL = "http://localhost:3000";
+const BASE_URL = "https://merchant.example";
 
 const ENV_OVERRIDES = {
 	NODE_ENV: "development",
@@ -47,6 +54,10 @@ const ENV_OVERRIDES = {
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
 	DARAJA_PASS_KEY: "test-pass-key",
+	DARAJA_CALLBACK_TOKEN_SECRET: "a-test-secret-unique-to-the-store",
+	DARAJA_INITIATOR_NAME: "tester",
+	DARAJA_SECURITY_CREDENTIAL: "test-credential",
+	DARAJA_INITIATOR_PASSWORD: "",
 };
 
 describe.skipIf(unavailable !== null)(
@@ -57,10 +68,12 @@ describe.skipIf(unavailable !== null)(
 		let redis: TestRedis;
 		let client: Redis;
 		let senly: Payment<SenlyOptions>;
-		const realFetch = globalThis.fetch;
+
 		const fetchSpy = vi
 			.spyOn(globalThis, "fetch")
-			.mockImplementation(answerSafaricom(realFetch));
+			.mockImplementation(async () => {
+				throw new Error("Unexpected network call");
+			});
 
 		beforeAll(async () => {
 			for (const [key, value] of Object.entries(ENV_OVERRIDES)) {
@@ -79,21 +92,39 @@ describe.skipIf(unavailable !== null)(
 			});
 			await client.connect();
 			resetRedis();
-
-			// SAFETY: database.adapter and ioRedisAdapter supply the runtime SenlyOptions dependencies.
+		}, 120_000);
+		const start = async (testClocks: boolean) => {
+			if (testClocks) process.env.SENLY_STUDIO = "1";
+			else delete process.env.SENLY_STUDIO;
 			senly = createSenly<SenlyOptions>({
+				testClocks,
 				appName: "clocks-disabled-test",
 				baseURL: BASE_URL,
 				version: DEFAULT_VERSION,
 				database: () => database.adapter,
 				redis: ioRedisAdapter({ client }),
-			} as SenlyOptions);
-			await senly.$context;
-		}, 120_000);
+				providers: { daraja: daraja() },
+				mode: "test",
+				telemetry: { enabled: false },
+			});
+			return (await senly.$context).internalAdapter;
+		};
+
+		const restartWithoutClocks = async () => {
+			await senly.close();
+			resetRedis();
+			return start(false);
+		};
+
+		afterEach(async () => {
+			await senly?.close();
+			resetRedis();
+			await database.reset();
+			expect(fetchSpy).not.toHaveBeenCalled();
+		});
 
 		afterAll(async () => {
 			fetchSpy.mockRestore();
-			await senly?.close();
 			resetRedis();
 			client?.disconnect();
 			await redis?.teardown();
@@ -103,9 +134,6 @@ describe.skipIf(unavailable !== null)(
 				else process.env[key] = value;
 			}
 		}, 120_000);
-
-		const safaricomCalls = () =>
-			fetchSpy.mock.calls.filter(([input]) => callsSafaricomApi(input));
 
 		const eventsFor = async (type: string, objectId: string) => {
 			const { rows } = await database.pool.query<{ id: string }>(
@@ -121,12 +149,15 @@ describe.skipIf(unavailable !== null)(
 			return queues;
 		};
 
-		const expectFailedOnce = async (jobId: string) => {
+		const expectProcessedOnce = async (
+			jobId: string,
+			state: "completed" | "failed",
+		) => {
 			const queues = await requireQueues();
 			await vi.waitFor(
 				async () => {
 					expect(await (await queues.payment.getJob(jobId))?.getState()).toBe(
-						"failed",
+						state,
 					);
 				},
 				{ timeout: 10_000, interval: 100 },
@@ -134,147 +165,177 @@ describe.skipIf(unavailable !== null)(
 			expect((await queues.payment.getJob(jobId))?.attemptsMade).toBe(1);
 		};
 
-		it("fails the STK job without retries, fails the attempt once, and never calls Safaricom", async () => {
-			const internalAdapter = database.internalAdapter;
-			const clock = await internalAdapter.createTestClock({
-				name: "left on",
-				frozen_time: new Date("2030-01-01T00:00:00Z"),
-			});
-			const customer = await internalAdapter.createCustomer({
-				email: "clocked@example.com",
-				first_name: "Wanjiku",
-				phone_number: "+254708000003",
-				test_clock_id: clock.id,
-			});
-			const paymentMethod = await internalAdapter.createPaymentMethod({
-				customer_id: customer.id,
-				payer: { type: "phone", value: "+254708000003" },
-				provider: "DARAJA",
-			});
-			const invoice = await internalAdapter.createInvoice({
-				currency: "KES",
-				customer_id: customer.id,
-				collection_method: CollectionMethod.SEND_INVOICE,
-			});
-			await database.pool.query(
-				`update invoices
+		it.each(["unsent", "outcome unknown"])(
+			"fails only an unsent phone prompt without retrying or calling the provider (%s)",
+			async (dispatch) => {
+				const sent = dispatch === "outcome unknown";
+				const internalAdapter = await start(true);
+				const clock = await internalAdapter.createTestClock({
+					name: "left on",
+					frozen_time: new Date("2030-01-01T00:00:00Z"),
+				});
+				const customer = await internalAdapter.createCustomer({
+					email: "clocked@example.com",
+					first_name: "Wanjiku",
+					phone_number: "+254708000003",
+					test_clock_id: clock.id,
+				});
+				const paymentMethod = await internalAdapter.createPaymentMethod({
+					customer_id: customer.id,
+					payer: { type: "phone", value: "+254708000003" },
+					provider: "daraja",
+				});
+				const invoice = await internalAdapter.createInvoice({
+					currency: "KES",
+					customer_id: customer.id,
+					collection_method: CollectionMethod.SEND_INVOICE,
+				});
+				await database.pool.query(
+					`update invoices
 				   set status = 'OPEN', number = 'INV-' || substr(md5(id::text), 1, 8), subtotal = 10000, total = 10000, amount_due = 10000,
 				       finalized_at = now(), updated_at = now()
 				 where id = $1`,
-				[stripPrefix(invoice.id)],
-			);
+					[stripPrefix(invoice.id)],
+				);
 
-			const paid = await senly.handler(
-				new Request(`${BASE_URL}/api/billing/invoices/${invoice.id}/pay`, {
-					method: "POST",
-					headers: {
-						"content-type": "application/json",
-						"idempotency-key": crypto.randomUUID(),
-						authorization: `Bearer ${tunnelEventsToken("5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a")}`,
-					},
-					body: JSON.stringify({ payment_method_id: paymentMethod.id }),
-				}),
-			);
-			expect(paid.status).toBe(200);
+				const paid = await senly.invoices.pay(
+					{ id: invoice.id, payment_method_id: paymentMethod.id },
+					{ idempotencyKey: randomUUID() },
+				);
 
-			const intent = await vi.waitFor(
-				async () => {
-					const row = await internalAdapter.findInvoiceById(invoice.id);
-					const found = row?.payment_intent_id
-						? await internalAdapter.findPaymentIntentById(row.payment_intent_id)
-						: null;
-					if (found?.latest_attempt?.status !== "FAILED") {
-						throw new Error(
-							`Attempt not failed yet: ${found?.latest_attempt?.status}`,
-						);
-					}
-					return found;
-				},
-				{ timeout: 30_000, interval: 100 },
-			);
-			expect(intent.status).toBe(PaymentIntentStatus.REQUIRES_CONFIRMATION);
-			expect(intent.test_clock_id).toBe(clock.id);
-			expect(intent.latest_attempt?.last_error).toMatchObject({
-				type: "invalid_request_error",
-				code: "test_clocks_disabled",
-				message:
-					"Test clocks are turned off, and this payment belongs to a test clock customer.",
-				provider_code: null,
-			});
-			expect(
-				await eventsFor(EventsEnum.PAYMENT_INTENT_FAILED, intent.id),
-			).toHaveLength(1);
+				const pending = await internalAdapter.findPaymentIntentById(
+					paid.payment_intent_id!,
+				);
+				if (!pending?.latest_attempt)
+					throw new Error("Expected a queued phone prompt");
+				const jobId = attemptSendJobId(pending.latest_attempt.id);
+				expect(
+					await (await requireQueues()).payment.getJob(jobId),
+				).toBeDefined();
+				if (sent) {
+					await database.pool.query(
+						"update payment_attempts set status = 'OUTCOME_UNKNOWN', sent_at = now() where id = $1",
+						[stripPrefix(pending.latest_attempt.id)],
+					);
+				}
+				const restarted = await restartWithoutClocks();
+				await expectProcessedOnce(jobId, sent ? "completed" : "failed");
+				const intent = await restarted.findPaymentIntentById(pending.id);
+				if (!intent) throw new Error("Missing payment intent");
+				if (sent) {
+					expect(intent.latest_attempt?.status).toBe("OUTCOME_UNKNOWN");
+					expect(intent.status).toBe(PaymentIntentStatus.PROCESSING);
+					expect(
+						await eventsFor(EventsEnum.PAYMENT_INTENT_FAILED, intent.id),
+					).toHaveLength(0);
+					return;
+				}
+				expect(intent.latest_attempt?.status).toBe("FAILED");
+				expect(intent.status).toBe(PaymentIntentStatus.REQUIRES_CONFIRMATION);
+				expect(intent.test_clock_id).toBe(clock.id);
+				expect(intent.latest_attempt?.last_error).toMatchObject({
+					type: "invalid_request_error",
+					code: "test_clocks_disabled",
+					message:
+						"Test clocks are turned off, and this payment belongs to a test clock customer.",
+					provider_code: null,
+				});
+				expect(
+					await eventsFor(EventsEnum.PAYMENT_INTENT_FAILED, intent.id),
+				).toHaveLength(1);
+			},
+			90_000,
+		);
 
-			await expectFailedOnce(attemptSendJobId(intent.latest_attempt?.id ?? ""));
-			expect(safaricomCalls()).toHaveLength(0);
-		}, 90_000);
-
-		it("fails the reversal job without retries, fails the refund, and never calls Safaricom", async () => {
-			const internalAdapter = database.internalAdapter;
-			const clock = await internalAdapter.createTestClock({
-				name: "left on for a refund",
-				frozen_time: new Date("2030-01-01T00:00:00Z"),
-			});
-			const customer = await internalAdapter.createCustomer({
-				email: "clocked-refund@example.com",
-				first_name: "Otieno",
-				phone_number: "+254708000004",
-				test_clock_id: clock.id,
-			});
-			const intent = await internalAdapter.createPaymentIntent({
-				amount: 10_000,
-				currency: Currency.KES,
-				phone_number: "+254708000004",
-				customer_id: customer.id,
-				provider: "DARAJA",
-			});
-			await database.pool.query(
-				`update payment_intents
+		it.each(["unsent", "outcome unknown", "receipt recorded"])(
+			"fails only an unsent refund without retrying or calling the provider (%s)",
+			async (dispatch) => {
+				const sent = dispatch !== "unsent";
+				const internalAdapter = await start(true);
+				const clock = await internalAdapter.createTestClock({
+					name: "left on for a refund",
+					frozen_time: new Date("2030-01-01T00:00:00Z"),
+				});
+				const customer = await internalAdapter.createCustomer({
+					email: "clocked-refund@example.com",
+					first_name: "Otieno",
+					phone_number: "+254708000004",
+					test_clock_id: clock.id,
+				});
+				const intent = await internalAdapter.createPaymentIntent({
+					amount: 10_000,
+					currency: Currency.KES,
+					phone_number: "+254708000004",
+					customer_id: customer.id,
+					provider: "daraja",
+				});
+				await database.pool.query(
+					`update payment_intents
 				   set status = 'SUCCEEDED', completed_at = now(), test_clock_id = $2
 				 where id = $1`,
-				[stripPrefix(intent.id), stripPrefix(clock.id)],
-			);
-			await internalAdapter.updatePaymentIntent(intent.id, {
-				provider_transaction_id: "SIMRCPT001",
-			});
-			const refundId = randomUUID();
-			await database.pool.query(
-				`insert into refunds
+					[stripPrefix(intent.id), stripPrefix(clock.id)],
+				);
+				await internalAdapter.updatePaymentIntent(intent.id, {
+					provider_transaction_id: "SIMRCPT001",
+				});
+				const refundId = randomUUID();
+				await database.pool.query(
+					`insert into refunds
 				   (currency, id, payment_intent_id, customer_id, amount, provider, status, test_clock_id, updated_at)
-				 values ('KES', $1, $2, $3, 10000, 'DARAJA', 'PROCESSING', $4, now())`,
-				[
-					refundId,
-					stripPrefix(intent.id),
-					stripPrefix(customer.id),
-					stripPrefix(clock.id),
-				],
-			);
+				 values ('KES', $1, $2, $3, 10000, 'daraja', 'PROCESSING', $4, now())`,
+					[
+						refundId,
+						stripPrefix(intent.id),
+						stripPrefix(customer.id),
+						stripPrefix(clock.id),
+					],
+				);
 
-			const queues = await requireQueues();
-			await enqueueRefundInitiation(queues, {
-				refund_id: refundId,
-				provider: "DARAJA",
-				provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
-			});
+				if (dispatch === "receipt recorded") {
+					await database.pool.query(
+						"update refunds set provider_receipt='REV0000123' where id=$1",
+						[refundId],
+					);
+				} else if (sent) {
+					await database.pool.query(
+						"update refunds set send_status='outcome_unknown', sent_at=now() where id=$1",
+						[refundId],
+					);
+				}
+				await enqueueRefundSendJob(await requireQueues(), {
+					refund_id: refundId,
+				});
+				const restarted = await restartWithoutClocks();
+				await expectProcessedOnce(
+					refundSendJobId(refundId),
+					sent ? "completed" : "failed",
+				);
+				const refund = await restarted.findRefundById(refundId);
+				if (!refund) throw new Error("Missing refund");
+				if (sent) {
+					expect(refund.status).toBe(RefundStatus.PROCESSING);
+					expect(
+						(await restarted.findRefundSendState(refund.id))?.send_status,
+					).toBe(
+						dispatch === "receipt recorded" ? "not_sent" : "outcome_unknown",
+					);
+					expect(
+						await eventsFor(EventsEnum.REFUND_FAILED, refundId),
+					).toHaveLength(0);
+					return;
+				}
+				expect(refund.status).toBe(RefundStatus.FAILED);
+				expect(refund.last_error).toMatchObject({
+					type: "invalid_request_error",
+					code: "test_clocks_disabled",
+					provider_code: null,
+				});
 
-			const refund = await vi.waitFor(
-				async () => {
-					const found = await internalAdapter.findRefundById(refundId);
-					if (found?.status !== RefundStatus.FAILED) {
-						throw new Error(`Refund not failed yet: ${found?.status}`);
-					}
-					return found;
-				},
-				{ timeout: 30_000, interval: 100 },
-			);
-			expect(refund.last_error).toMatchObject({
-				type: "invalid_request_error",
-				code: "test_clocks_disabled",
-				provider_code: null,
-			});
-
-			await expectFailedOnce(`refund-init-${refundId}`);
-			expect(safaricomCalls()).toHaveLength(0);
-		}, 90_000);
+				expect(
+					await eventsFor(EventsEnum.REFUND_FAILED, refundId),
+				).toHaveLength(1);
+			},
+			90_000,
+		);
 	},
 );

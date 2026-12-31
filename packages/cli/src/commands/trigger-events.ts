@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { describeProviders, inspectProviders } from "@senly/core";
+import { inspectProviders } from "@senly/core";
+import { providersByKey } from "@senly/provider";
+import { PROVIDER_CATALOG } from "@senly/provider/catalog";
 
+import type { providerSettings } from "../core/config";
 import {
 	apiErrorAgent,
 	apiErrorMessage,
@@ -106,13 +109,12 @@ const isAssetString = (entry: ProviderReportAssetEntry): entry is string =>
 
 const inferMethodType = (
 	flow: string | undefined,
-	provider: string,
 	asset: string,
 	currency: string,
 ): "mobile_money" | "stablecoin" => {
 	if (flow === "PAYER_TRANSFER") return "stablecoin";
 	if (flow === "PUSH_PROMPT") return "mobile_money";
-	if (provider.toUpperCase() === "DARAJA" || asset === currency) {
+	if (asset === currency) {
 		return "mobile_money";
 	}
 	return "stablecoin";
@@ -130,7 +132,7 @@ const optionsFromReportBody = (
 			if (CURRENCY_CODE.test(code)) reportCurrencies.push(code);
 		}
 	}
-	const catalog = describeProviders();
+	const catalogNetworks = PROVIDER_CATALOG.flatMap((entry) => entry.networks);
 	const active: TriggerPaymentOption[] = [];
 	const simulated: TriggerPaymentOption[] = [];
 	for (const provider of providers) {
@@ -148,16 +150,14 @@ const optionsFromReportBody = (
 				network.simulated === true ||
 				state === "simulated";
 			if (state !== undefined && state !== "active" && !isSimulated) continue;
-			const flowRaw = network.flow;
 			const assets = Array.isArray(network.assets) ? network.assets : [];
-			const catalogNetwork = catalog
-				.flatMap((entry) => entry.networks)
-				.find(
-					(entry) =>
-						entry.id === networkId ||
-						entry.slug === networkId ||
-						entry.slug === network.slug,
-				);
+			const catalogNetwork = catalogNetworks.find(
+				(entry) =>
+					entry.id === networkId ||
+					entry.slug === networkId ||
+					entry.slug === network.slug,
+			);
+			const flowRaw = network.flow ?? catalogNetwork?.flow;
 			for (const assetEntry of assets) {
 				let unit: string | undefined;
 				let symbol: string | undefined;
@@ -194,19 +194,14 @@ const optionsFromReportBody = (
 					symbol = assetEntry.symbol ?? assetEntry.id ?? unit;
 				}
 				if (!unit || !symbol) continue;
-				const methodType = inferMethodType(flowRaw, providerId, symbol, unit);
+				const methodType = inferMethodType(flowRaw, symbol, unit);
 				const option: TriggerPaymentOption = {
 					provider: providerId,
 					network: networkId,
 					asset: symbol,
 					currency: unit,
 					methodType,
-					flow:
-						flowRaw === "PAYER_TRANSFER"
-							? "PAYER_TRANSFER"
-							: methodType === "stablecoin"
-								? "PAYER_TRANSFER"
-								: "PUSH_PROMPT",
+					flow: methodType === "stablecoin" ? "PAYER_TRANSFER" : "PUSH_PROMPT",
 					simulated: isSimulated,
 				};
 				(isSimulated ? simulated : active).push(option);
@@ -218,12 +213,11 @@ const optionsFromReportBody = (
 
 const catalogSimulatedOptions = (): TriggerPaymentOption[] => {
 	const options: TriggerPaymentOption[] = [];
-	for (const provider of describeProviders()) {
+	for (const provider of PROVIDER_CATALOG) {
 		for (const network of provider.networks) {
 			for (const asset of network.assets) {
 				const methodType = inferMethodType(
-					undefined,
-					provider.adapterId,
+					network.flow,
 					asset.symbol,
 					asset.unit,
 				);
@@ -242,43 +236,57 @@ const catalogSimulatedOptions = (): TriggerPaymentOption[] => {
 	return options;
 };
 
-const envActiveOptions = async (
-	baseURL: string | undefined,
+type TriggerSettings = ReturnType<typeof providerSettings>;
+
+const configuredOptions = async (
+	settings: TriggerSettings,
 ): Promise<TriggerPaymentOption[]> => {
-	try {
-		const report = await inspectProviders({ baseURL: baseURL ?? null });
-		const catalog = describeProviders();
-		const active: TriggerPaymentOption[] = [];
-		for (const provider of report.providers) {
-			const desc = catalog.find((entry) => entry.key === provider.key);
-			for (const network of provider.networks) {
-				if (network.state !== "active") continue;
-				const netDesc = desc?.networks.find((entry) => entry.id === network.id);
-				const assets = netDesc?.assets ?? [];
-				for (const asset of assets) {
-					const methodType = inferMethodType(
-						undefined,
-						provider.adapterId,
-						asset.symbol,
-						asset.unit,
-					);
-					active.push({
+	const report = await inspectProviders(settings);
+	const definitions = providersByKey(settings.providers ?? []);
+	const options: TriggerPaymentOption[] = [];
+	for (const provider of report.providers) {
+		const definition = definitions[provider.key];
+		if (!definition) continue;
+		for (const network of provider.networks) {
+			if (network.state !== "active" && !provider.testClockOnly) continue;
+			if ("type" in definition) {
+				const registered = definition
+					.catalog()
+					.networks.find((entry) => entry.id === network.id);
+				for (const asset of registered?.assets ?? []) {
+					if (!network.assets.includes(asset.symbol)) continue;
+					options.push({
 						provider: provider.adapterId,
 						network: network.id,
 						asset: asset.symbol,
-						currency: asset.unit.toUpperCase(),
-						methodType,
-						flow:
-							methodType === "stablecoin" ? "PAYER_TRANSFER" : "PUSH_PROMPT",
+						currency: asset.unit,
+						methodType: "stablecoin",
+						flow: "PAYER_TRANSFER",
 						simulated: false,
+					});
+				}
+				continue;
+			}
+			for (const [channel, method] of Object.entries(definition.methods)) {
+				if ((method.network ?? channel) !== network.id) continue;
+				if (method.flow !== "PUSH_PROMPT" && method.flow !== "PAYER_TRANSFER")
+					continue;
+				for (const currency of method.currencies) {
+					options.push({
+						provider: provider.key,
+						network: network.id,
+						asset: method.asset ?? currency,
+						currency,
+						methodType:
+							method.flow === "PUSH_PROMPT" ? "mobile_money" : "stablecoin",
+						flow: method.flow,
+						simulated: provider.testClockOnly === true,
 					});
 				}
 			}
 		}
-		return active;
-	} catch {
-		return [];
 	}
+	return options;
 };
 
 export const normalizeCurrencyOption = (
@@ -299,13 +307,32 @@ export const normalizeCurrencyOption = (
 
 export const resolveTriggerOption = async (input: {
 	app?: DevApp;
-	baseURL?: string | undefined;
+	settings: TriggerSettings;
 	currency?: string | undefined;
 	network?: string | undefined;
 	rerun: string;
 }): Promise<TriggerPaymentOption> => {
 	const currency = normalizeCurrencyOption(input.currency, input.rerun);
 	const network = input.network?.trim() || undefined;
+
+	if (input.settings.providers !== undefined) {
+		const registered = await configuredOptions(input.settings);
+		const match = registered.find(
+			(option) =>
+				(network === undefined || option.network === network) &&
+				(currency === undefined || option.currency === currency),
+		);
+		if (match) return match;
+		throw new CliError({
+			reason: "no_network_option",
+			message: "No registered payment prompt or transfer matches this trigger.",
+			fix: {
+				text: "Check the available payment networks:",
+				command: cli("providers", "status"),
+			},
+			data: { currency: currency ?? null, network: network ?? null },
+		});
+	}
 
 	let reportOptions: TriggerPaymentOption[] = [];
 	if (input.app !== undefined) {
@@ -325,13 +352,9 @@ export const resolveTriggerOption = async (input: {
 		}
 	}
 
-	const envActive =
-		reportOptions.length > 0 ? [] : await envActiveOptions(input.baseURL);
-	const simulated = catalogSimulatedOptions();
-
 	const seen = new Set<string>();
 	const ordered: TriggerPaymentOption[] = [];
-	for (const option of [...reportOptions, ...envActive, ...simulated]) {
+	for (const option of [...reportOptions, ...catalogSimulatedOptions()]) {
 		const key = `${option.network}\u0000${option.currency}\u0000${option.asset}`;
 		if (seen.has(key)) continue;
 		seen.add(key);
@@ -415,14 +438,14 @@ interface Run {
 
 const requireOption = async (
 	run: Run,
-	baseURL: string | undefined,
+	settings: TriggerSettings,
 	currency: string | undefined,
 	network: string | undefined,
 ): Promise<TriggerPaymentOption> => {
 	if (run.option !== null) return run.option;
 	run.option = await resolveTriggerOption({
 		app: run.app,
-		baseURL,
+		settings,
 		currency,
 		network,
 		rerun: cli("trigger", run.event),
@@ -1025,12 +1048,12 @@ export const triggerApiEvent = async (input: {
 	output: Output;
 	event: ApiTriggerEvent;
 	url: string | undefined;
-	baseURL: string | undefined;
+	settings: TriggerSettings;
 	currency: string | undefined;
 	network: string | undefined;
 	phone: string | undefined;
 }): Promise<CommandResult> => {
-	const { app, output, event, url, baseURL, currency, network, phone } = input;
+	const { app, output, event, url, settings, currency, network, phone } = input;
 	normalizeCurrencyOption(currency, cli("trigger", event));
 	const after = await latestEventId(app, event);
 	const run: Run = {
@@ -1043,7 +1066,7 @@ export const triggerApiEvent = async (input: {
 		phone,
 	};
 	await FIXTURES[event](run, () =>
-		requireOption(run, baseURL, currency, network),
+		requireOption(run, settings, currency, network),
 	);
 	const found = await withSpinner(
 		output,

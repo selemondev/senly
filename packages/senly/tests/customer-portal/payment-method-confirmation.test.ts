@@ -17,6 +17,7 @@ import type {
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBTransactionAdapter } from "@/core/types/db/adapter";
 import type {
+	AttemptSendJobData,
 	InternalQueues,
 	PaymentJobData,
 } from "@/core/types/queues.interface";
@@ -278,11 +279,10 @@ const toInternalAdapter = (
 	});
 };
 
-const initiated: Array<{ attempt_id?: string; payment_intent_id?: string }> =
-	[];
+const initiated: AttemptSendJobData[] = [];
 const paymentQueue = partialFake<InternalQueues["payment"]>({
 	async add(_name: string, job: PaymentJobData) {
-		if (job.type === "attempt_send" || job.type === "payment_initiation") {
+		if (job.type === "attempt_send") {
 			initiated.push(job.data);
 		}
 		return {};

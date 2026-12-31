@@ -84,7 +84,8 @@ describe.skipIf(skip !== null)(
 		let context: PaymentContext;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			const paymentRegistry = createTestPaymentRegistry();
+			kit = await createTestDatabase("2026-11-26", () => paymentRegistry);
 			context = partialFake<PaymentContext>({
 				options: partialFake<PaymentContext["options"]>({
 					version: "2026-11-26",
@@ -95,8 +96,8 @@ describe.skipIf(skip !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				paymentRegistry: createTestPaymentRegistry(),
-				networkDirectory: readNetworkDirectory(),
+				paymentRegistry,
+				networkDirectory: readNetworkDirectory(paymentRegistry.catalog),
 				runtimeEvents: { emit: <T>(value: T) => value },
 				plugins: [],
 				pluginEvents: {},
@@ -109,6 +110,7 @@ describe.skipIf(skip !== null)(
 		}, 120_000);
 
 		afterAll(async () => {
+			context?.paymentRegistry.shutdown();
 			await kit?.teardown();
 		});
 
@@ -321,13 +323,13 @@ describe.skipIf(skip !== null)(
 				currency: input.currency,
 				phone_number: "+254700000000",
 				customer_id: input.customerId,
-				provider: "DARAJA",
+				provider: "daraja",
 				invoice_id: finalized.id,
 			});
 
 			const receiptOccurred = new Date(input.occurredAt ?? input.paidAt);
 			const receipt = await kit.internalAdapter.createPaymentReceipt({
-				provider: "DARAJA",
+				provider: "daraja",
 				network: "mpesa",
 				asset_id: input.currency,
 				asset_amount: String(finalized.total),
@@ -662,7 +664,7 @@ describe.skipIf(skip !== null)(
 			});
 
 			const mpesaReceipt = await kit.internalAdapter.createPaymentReceipt({
-				provider: "DARAJA",
+				provider: "daraja",
 				network: "mpesa",
 				asset_id: "KES",
 				asset_amount: "150000",
@@ -704,7 +706,7 @@ describe.skipIf(skip !== null)(
 
 			const attempt = await kit.internalAdapter.createPaymentAttempt({
 				payment_intent_id: intent.id,
-				provider: "DARAJA",
+				provider: "daraja",
 				network: "mpesa",
 				account: "174379",
 				flow: "PUSH_PROMPT",
@@ -744,9 +746,14 @@ describe.skipIf(skip !== null)(
 
 		it("preserves receipt references and custom networkMeta/explorer_url across creditPaymentReceipt and lifecycle events", async () => {
 			const customer = await seedCustomer();
-			const customRegistry = new ProviderRegistry();
+			const customRegistry = new ProviderRegistry(
+				null,
+				{},
+				undefined,
+				context.paymentRegistry.catalog,
+			);
 			customRegistry.register({
-				id: "DARAJA",
+				id: "daraja",
 				describe: () => ({
 					networks: [
 						{
@@ -810,13 +817,13 @@ describe.skipIf(skip !== null)(
 				collect: {
 					normalizePayer: (_network, value) => value,
 					prepare: () => ({
-						kind: "prepared",
+						type: "prepared",
 						amount: 150_000n,
 						account: "174379",
 						matchKeys: ["ref"],
 						nextAction: { type: "approve_on_phone" },
 					}),
-					send: async () => ({ kind: "started", providerReference: "ws_1" }),
+					send: async () => ({ type: "started", providerReference: "ws_1" }),
 					query: async () => ({ status: "pending", raw: {} }),
 					lookup: async () => ({ status: "not_found" }),
 				},
@@ -829,6 +836,7 @@ describe.skipIf(skip !== null)(
 			const lifecycleEvents: EventResponse[] = [];
 			const adapterWithRegistry = createInternalAdapter(kit.adapter, {
 				apiVersion: "2026-11-26",
+				paymentRegistry: () => customRegistry,
 				paymentErrorRegistry: () => customRegistry,
 				onInternalEventCreated: async (evt) => {
 					lifecycleEvents.push(evt);
@@ -836,7 +844,7 @@ describe.skipIf(skip !== null)(
 			});
 
 			const receipt = await adapterWithRegistry.createPaymentReceipt({
-				provider: "DARAJA",
+				provider: "daraja",
 				network: "mpesa",
 				asset_id: "KES",
 				asset_amount: "150000",

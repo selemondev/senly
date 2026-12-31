@@ -3,7 +3,7 @@ title: Overview
 description: Extend Senly with lifecycle hooks, retried background jobs, API endpoints, custom tables, and benefit delivery.
 ---
 
-A plugin is a TypeScript module built with `defineSenlyPlugin()` and passed to `createSenly({ version: "2026-11-26", plugins: [...] })`. Plugins execute inside the same application process as Senly. They share its database adapter, structured logger, and background job queues.
+A plugin is a TypeScript module built with `defineSenlyPlugin()` and passed to `createSenly({ version: "2026-12-27", plugins: [...] })`. Plugins execute inside the same application process as Senly. They share its database adapter, structured logger, and background job queues.
 
 ## What plugins are used for
 
@@ -65,7 +65,7 @@ import { createSenly } from "@senlys/core";
 import { auditPaid } from "./plugins/audit-paid";
 
 export const billing = createSenly({
-	version: "2026-11-26",
+	version: "2026-12-27",
 	appName: "Acme",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
@@ -80,7 +80,7 @@ Official plugins ship under `@senlys/core/plugins`:
 | Factory                | Plugin ID     | Purpose                                                                                                                      | Documentation                                                 |
 | ---------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
 | `betterAuth({ auth })` | `better-auth` | Links Better Auth users to Senly customers and syncs email updates when `email_verified` is `true`.                          | [Better Auth](/docs/plugins/built-in/better-auth)             |
-| `cloudflare()`         | `tunnel`      | Exposes a local development server over HTTPS on Cloudflare for provider callbacks.                                          | [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) |
+| `cloudflare()`         | `tunnel`      | Hosts Studio in your Cloudflare account and forwards registered test callbacks over HTTPS.                                   | [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) |
 | `splits(options?)`     | `splits`      | Splits collected payments across recipients with ledger balances, refund offsets, and mobile money payouts.                  | [Splits](/docs/plugins/built-in/splits)                       |
 | `whatsapp(options?)`   | `whatsapp`    | Sends Meta Cloud API invoice templates, authenticates Quick Reply pay buttons, and invoices WhatsApp Catalog orders.         | [WhatsApp](/docs/plugins/built-in/whatsapp)                   |
 | `telegram(options?)`   | `telegram`    | Gates paid Telegram channels on benefits, links accounts with deep links, starts bot checkouts, and authenticates Mini Apps. | [Telegram](/docs/plugins/built-in/telegram)                   |

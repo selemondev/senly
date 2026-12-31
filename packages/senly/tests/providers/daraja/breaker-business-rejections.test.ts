@@ -1,86 +1,44 @@
 import { afterEach, expect, test, vi } from "vitest";
 
-import {
-	createDarajaClient,
-	type DarajaFetch,
-} from "@/core/providers/daraja/client";
-import { classifyProviderInitiationFailure } from "@/core/providers/daraja/initiation-outcome";
-import { callDarajaThroughBreaker } from "@/core/queue/workers/provider-calls";
-import {
-	createDarajaBreakers,
-	shutdownBreakers,
-	TEST_DARAJA_SETTINGS,
-} from "@/test-support/daraja";
+import { accepted } from "./client-fixture";
+import { connectDaraja, token } from "./token-provider-fixture";
 
-type MockDarajaFetchResponse = {
-	data: unknown;
-	error: {
-		status: number;
-		statusText?: string;
-		errorCode?: string;
-		errorMessage?: string;
-	} | null;
-};
+afterEach(() => vi.unstubAllGlobals());
 
-const fetchMock = vi.fn<() => Promise<MockDarajaFetchResponse>>();
-const fetch: DarajaFetch = () => fetchMock();
-
-const breakers = createDarajaBreakers();
-
-const push = (phone_number: string) =>
-	callDarajaThroughBreaker(breakers, null, "collect.send", (signal) =>
-		createDarajaClient({
-			baseURL: "https://acme.test/api/billing",
-			fetch,
-			settings: () => TEST_DARAJA_SETTINGS,
-		}).stkPush(
-			{
-				phone_number,
-				amount: 10_000,
-				account_reference: "pi_1",
-			},
-			{ signal },
-		),
-	);
-
-afterEach(() => {
-	fetchMock.mockReset();
-	shutdownBreakers(breakers);
-});
-
-test("five customers' invalid phone rejections do not stop the next customer's STK push", async () => {
-	fetchMock.mockResolvedValue({
-		data: null,
-		error: {
-			status: 400,
-			statusText: "Bad Request",
-			errorCode: "400.002.02",
-			errorMessage: "Bad Request - Invalid PhoneNumber",
-		},
-	});
-	const rejections = await Promise.allSettled(
-		Array.from({ length: 5 }, () => push("254712345678")),
-	);
-	expect(
-		rejections.map((outcome) =>
-			outcome.status === "rejected"
-				? classifyProviderInitiationFailure(outcome.reason).kind
-				: "accepted",
-		),
-	).toEqual(Array.from({ length: 5 }, () => "definitive_rejection"));
-
-	fetchMock.mockResolvedValue({
-		data: {
-			ResponseCode: "0",
-			MerchantRequestID: "mr_6",
-			CheckoutRequestID: "ws_CO_6",
-			ResponseDescription: "Success. Request accepted for processing",
-			CustomerMessage: "Success. Request accepted for processing",
-		},
-		error: null,
-	});
-
-	await expect(push("254722000006")).resolves.toMatchObject({
-		CheckoutRequestID: "ws_CO_6",
-	});
-});
+test.each([
+	["400.002.02", "Bad Request - Invalid PhoneNumber", 400, "400.002.02"],
+	["400.002.02", "Bad Request - Invalid Amount", 400, "400.002.05"],
+	["400.002.02", "Bad Request - Invalid Account Reference", 400, "400.002.05"],
+	["400.002.02", "Bad Request - Invalid CallBackURL", 400, "400.002.05"],
+	[
+		"500.001.1001",
+		"Unable to lock subscriber, a transaction is already in process for the current subscriber",
+		500,
+		"500.001.1001",
+	],
+] as const)(
+	"five customer refusals for %s (%s) do not block another customer's prompt",
+	async (errorCode, errorMessage, status, providerCode) => {
+		const phones: string[] = [];
+		const { prompt } = await connectDaraja((_url, init) => {
+			if (init.method === "GET") return token();
+			const phone = JSON.parse(String(init.body)).PhoneNumber;
+			phones.push(phone);
+			return phone === "254722000006"
+				? accepted()
+				: Response.json({ errorCode, errorMessage }, { status });
+		});
+		const rejected = await Promise.all(
+			Array.from({ length: 5 }, (_, i) =>
+				prompt(`pi_${i + 1}`, `25472200000${i + 1}`),
+			),
+		);
+		expect(rejected).toEqual(Array(5).fill({ type: "refused", providerCode }));
+		await expect(prompt("pi_6", "254722000006")).resolves.toMatchObject({
+			type: "started",
+			providerReference: "ws_CO_1",
+		});
+		expect(phones).toHaveLength(6);
+		expect(phones.at(-1)).toBe("254722000006");
+	},
+);

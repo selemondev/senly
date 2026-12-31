@@ -1,4 +1,5 @@
-import { formatMoney, money, parseCurrency } from "@senly/shared";
+import { formatMoney, isCurrency, money, parseCurrency } from "@senly/shared";
+import * as z from "zod/mini";
 
 import { isAbortError } from "./checkout-client";
 import {
@@ -15,7 +16,12 @@ import type {
 	CustomerPortalSubscription,
 	CustomerPortalSubscriptionStatus,
 } from "./customer-portal";
-import { portalBillingInterval } from "./customer-portal";
+import {
+	CUSTOMER_PORTAL_DEFAULTS,
+	portalBillingInterval,
+} from "./customer-portal";
+import { DEFAULT_NETWORKS } from "./networks";
+import { novemberPaymentNetwork } from "./portal-compatibility";
 import type { UsageMeter } from "./usage-meters";
 import { maskPhone } from "./validation";
 
@@ -32,6 +38,8 @@ type PortalSubscription = CustomerPortalSubscription & {
 };
 
 export type CustomerPortalData = {
+	/** Absent on November servers. A null value means no phone confirmation is available. */
+	phoneConfirmation?: { label: string; amount: string } | null;
 	customer: CustomerPortalCustomer;
 	/** The merchant's name, shown as the portal title; null when the merchant has none. */
 	merchantName: string | null;
@@ -81,7 +89,7 @@ export type CustomerPortalClient = {
 	resumeSubscription(subscriptionId: string): Promise<void>;
 	/** Makes a saved payment method the default, then refreshes. Failures land in `actionError`. */
 	makeDefaultPaymentMethod(paymentMethodId: string): Promise<void>;
-	/** Adds an M-Pesa number. When the number needs a confirmation prompt, `methodConfirmation` tracks it until the new method appears or 120 seconds pass. Failures land in `actionError`. */
+	/** Adds a phone number. When the number needs a confirmation prompt, `methodConfirmation` tracks it until the new method appears or 120 seconds pass. Failures land in `actionError`. */
 	addPaymentMethod(phoneNumber: string): Promise<void>;
 	/** Hides `methodConfirmation`. A prompt approved later still shows the new method. */
 	dismissMethodConfirmation(): void;
@@ -112,8 +120,7 @@ export const CUSTOMER_PORTAL_ACTION_ERRORS = {
 } satisfies Readonly<{ [Action in CustomerPortalAction]: string }>;
 
 const PORTAL_INVOICE_LIMIT = 100;
-const PROVIDER_LABELS = new Map([["DARAJA", "M-Pesa"]]);
-const PROVIDER_CURRENCIES = new Map([["DARAJA", "KES"]]);
+
 const METHOD_POLL_MS = 3_000;
 const METHOD_APPROVAL_WINDOW_MS = 120_000;
 
@@ -132,7 +139,16 @@ type WireCustomer = {
 	phone_number?: string | null;
 };
 
+const confirmationText = z.string().check(z.trim(), z.minLength(1));
+const phoneConfirmation = z.object({
+	network: confirmationText,
+	label: confirmationText,
+	currency: z.string().check(z.refine(isCurrency)),
+	amount: z.int().check(z.positive()),
+});
+
 type WireSummary = {
+	phone_confirmation?: unknown;
 	customer?: WireCustomer;
 	merchant?: { name?: string | null };
 	balances?: { [currency: string]: number } | null;
@@ -141,6 +157,7 @@ type WireSummary = {
 type WirePaymentMethod = {
 	id?: string;
 	provider?: string;
+	network?: { id: string; label: string; currency?: string };
 	phone_number?: string;
 	is_default?: boolean;
 };
@@ -253,9 +270,12 @@ function mapPaymentMethods(
 ): (CustomerPortalPaymentMethod & { id: string })[] {
 	return raw.flatMap((method) => {
 		if (!method.id) return [];
-		const provider = method.provider ?? "";
-		const label = PROVIDER_LABELS.get(provider) ?? provider;
-		const currency = PROVIDER_CURRENCIES.get(provider);
+		const network = method.network ?? novemberPaymentNetwork(method.provider);
+		const label =
+			DEFAULT_NETWORKS.find(({ id }) => id === network?.id)?.label ??
+			network?.label ??
+			CUSTOMER_PORTAL_DEFAULTS.methodLabel;
+		const currency = network?.currency;
 		const mapped: CustomerPortalPaymentMethod & { id: string } = {
 			id: method.id,
 			label,
@@ -476,6 +496,19 @@ export function createCustomerPortalClient({
 				invoices: mapInvoices(invoices, format, Date.now() / 1000),
 				balances: mapBalances(summary?.balances),
 			};
+			if (summary?.phone_confirmation !== undefined) {
+				const { data: quote } = phoneConfirmation.safeParse(
+					summary.phone_confirmation,
+				);
+				data.phoneConfirmation = quote
+					? {
+							label:
+								DEFAULT_NETWORKS.find(({ id }) => id === quote.network)
+									?.label ?? quote.label,
+							amount: format.money(quote.amount, quote.currency),
+						}
+					: null;
+			}
 			const subscription = mapSubscription(subscriptions, format);
 			if (subscription) data.subscription = subscription;
 			const meters = mapUsage(usage, format);

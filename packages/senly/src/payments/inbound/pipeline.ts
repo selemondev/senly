@@ -12,6 +12,7 @@ import type {
 import type { PaymentContext } from "@/core/types/context";
 import { getCallbackSourceIp } from "@/core/utils/request-ip";
 
+import { MAX_INBOUND_BODY_BYTES, readCallbackBody } from "./body-limit";
 import {
 	type CallbackLog,
 	type CallbackLogClose,
@@ -28,7 +29,7 @@ import {
 	recordInboundFailure,
 } from "./failure-limit";
 
-export const MAX_INBOUND_BODY_BYTES = 65_536;
+export { MAX_INBOUND_BODY_BYTES };
 
 export const INBOUND_EVENT_ACCOUNT = "default";
 
@@ -43,7 +44,7 @@ export interface AcceptedInbound {
 	provider: string;
 	request: InboundRequest;
 	log: CallbackLog;
-	result: Extract<InboundResult, { kind: "accepted" }>;
+	result: Extract<InboundResult, { type: "accepted" }>;
 }
 
 export interface InboundApplied {
@@ -72,15 +73,8 @@ const tooLarge = (size: number, requestId: string | null) =>
 export const readInboundBody = async (
 	request: Request,
 	requestId: string | null,
-): Promise<Uint8Array> => {
-	const declared = Number(request.headers.get("content-length"));
-	if (declared > MAX_INBOUND_BODY_BYTES) throw tooLarge(declared, requestId);
-	const bytes = new Uint8Array(await request.arrayBuffer());
-	if (bytes.byteLength > MAX_INBOUND_BODY_BYTES) {
-		throw tooLarge(bytes.byteLength, requestId);
-	}
-	return bytes;
-};
+): Promise<Uint8Array> =>
+	readCallbackBody(request, (size) => tooLarge(size, requestId));
 
 export const toInboundRequest = (
 	request: Request,
@@ -96,10 +90,14 @@ export const toInboundRequest = (
 	body,
 });
 
-export const sourceRefusal = (sourceIp: string | null): ApiError =>
+export const sourceRefusal = (
+	sourceIp: string | null,
+	helpUrl?: string,
+): ApiError =>
 	sourceIp === null
 		? new ApiError(
-				SENLY_BASE_ERROR_CODES.CALLBACK_SOURCE_IP_MISSING.message,
+				SENLY_BASE_ERROR_CODES.CALLBACK_SOURCE_IP_MISSING.message +
+					(helpUrl ? ` See ${helpUrl}` : ""),
 				"CALLBACK_SOURCE_IP_MISSING",
 				403,
 			)
@@ -121,7 +119,7 @@ const adapterUnavailable = (
 	);
 
 const unparseable = (
-	result: Extract<InboundResult, { kind: "unreadable" }>,
+	result: Extract<InboundResult, { type: "unreadable" }>,
 ): ApiError =>
 	new ApiError(
 		result.detail,
@@ -205,13 +203,13 @@ export const receiveInbound = async (
 				},
 			);
 			await recordInboundFailure(context.options, from);
-			throw sourceRefusal(sourceIp);
+			throw sourceRefusal(sourceIp, owner.adapter.inbound?.sourceIpHelpUrl);
 		}
 
 		const handled = await calls.handle(inbound);
 		if (!handled.ok) throw adapterUnavailable("handle", handled.failure);
 		const result = handled.value;
-		if (result.kind === "unreadable") {
+		if (result.type === "unreadable") {
 			const response = result.response;
 			const outcome: CallbackLogOutcome = {
 				outcome: ProviderCallbackOutcome.FAILED,
@@ -229,7 +227,7 @@ export const receiveInbound = async (
 			close = closeWith(outcome, response);
 			return httpResponse(response);
 		}
-		if (result.kind === "ignored") {
+		if (result.type === "ignored") {
 			const response = result.response ?? EMPTY_RESPONSE;
 			close = closeWith(
 				{

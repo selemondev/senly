@@ -4,7 +4,7 @@ import type { DbMeter, DbSubscription } from "@/core/types/db/schema/db";
 const UNSETTLED_USAGE_END = new Date("9999-12-31T00:00:00.000Z");
 
 export interface LiveMeterCreditDeps {
-	ops: Pick<AdapterOperations, "findMany">;
+	ops: Pick<AdapterOperations, "findMany" | "findAll">;
 	measuredMeterUsage: (
 		meter: DbMeter,
 		customerId: string,
@@ -15,30 +15,24 @@ export interface LiveMeterCreditDeps {
 }
 
 export const createLiveMeterCredits = ({
-	ops: { findMany },
+	ops: { findMany, findAll },
 	measuredMeterUsage,
 	openUsageBoundary,
 }: LiveMeterCreditDeps) => {
 	const billedUsageStarts = async (
 		customerId: string,
 	): Promise<Map<string, number>> => {
-		const subscriptions = await findMany(
-			"subscriptions",
-			[{ field: "customer_id", value: customerId }],
-			{ limit: 1000 },
-		);
+		const subscriptions = await findAll("subscriptions", [
+			{ field: "customer_id", value: customerId },
+		]);
 		if (subscriptions.length === 0) return new Map();
-		const items = await findMany(
-			"subscription_items",
-			[
-				{
-					field: "subscription_id",
-					value: subscriptions.map((subscription) => subscription.id),
-					operator: "in",
-				},
-			],
-			{ limit: 1000 },
-		);
+		const items = await findAll("subscription_items", [
+			{
+				field: "subscription_id",
+				value: subscriptions.map((subscription) => subscription.id),
+				operator: "in",
+			},
+		]);
 		const priceIds = [
 			...new Set(
 				items.flatMap((item) => (item.meter_id ? [] : [item.price_id])),

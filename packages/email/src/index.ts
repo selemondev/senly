@@ -31,10 +31,35 @@ export interface SendResult {
 	rejected?: readonly string[];
 }
 
+export interface EmailDelivery {
+	id: string;
+	status: "queued" | "processing" | "accepted" | "failed";
+	deliveryStatus:
+		| "delivered"
+		| "delayed"
+		| "bounced"
+		| "complaint"
+		| "rejected"
+		| null;
+	detail: string | null;
+	deliveryAt: number | null;
+}
+
+export interface EmailDeliveryEvent {
+	eventId: string;
+	id: string;
+	deliveryStatus: NonNullable<EmailDelivery["deliveryStatus"]>;
+	occurredAt: number;
+	failureCode: string | null;
+}
+
 export interface EmailAdapter<TResult = SendResult> {
 	/** Provider name reported in telemetry; built-in adapters set it, custom adapters may omit it. */
 	provider?: string;
 	supportsIdempotency?: boolean;
+	deliveryScope?: string;
+	getDelivery?(id: string): Promise<EmailDelivery>;
+	verifyWebhook?(body: Uint8Array, headers: Headers): EmailDeliveryEvent | null;
 	/** Brand whose name and logo head every customer email; built-in adapters expose their `brand` option. */
 	brand?: EmailBrand;
 	send(params: Readonly<SendParams>): Promise<TResult>;

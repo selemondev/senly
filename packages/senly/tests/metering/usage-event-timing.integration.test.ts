@@ -13,7 +13,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
-import { drainDeliveries } from "@/core/providers/daraja/simulator";
 import { resetRedis } from "@/core/redis";
 import { tunnelEventsToken } from "@/core/security";
 import type { SenlyOptions } from "@/core/types/init";
@@ -28,11 +27,12 @@ import type {
 	JsonObject,
 	TestClockApp,
 } from "@/test-support/test-clock-harness";
-import {
-	createTestClockApp,
-	testClockUnavailable,
-} from "@/test-support/test-clock-harness";
+import { testClockUnavailable } from "@/test-support/test-clock-harness";
 
+import {
+	createClockBillingApp,
+	clockProviders,
+} from "../subscriptions/clock-prompts";
 import { createMeteringKit, type MeteringSeeds } from "./kit";
 
 const unavailable = testClockUnavailable();
@@ -40,7 +40,7 @@ const START = new Date("2030-01-01T00:00:00Z");
 const unix = (iso: string) => Math.floor(new Date(iso).getTime() / 1000);
 const SECRET =
 	"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
-const BASE_URL = "http://localhost:3000";
+const BASE_URL = "https://merchant.example";
 
 type ErrorBody = {
 	error: { code: string; type: string; message: string; param?: string };
@@ -109,6 +109,7 @@ const createGraceApp = async (minutes: number): Promise<GraceApp> => {
 		database: () => database.adapter,
 		redis: ioRedisAdapter({ client }),
 		testClocks: true,
+		providers: clockProviders(),
 		metering: { finalizationGraceMinutes },
 	});
 	const senly = createSenly<SenlyOptions>(options(minutes));
@@ -148,7 +149,6 @@ const createGraceApp = async (minutes: number): Promise<GraceApp> => {
 				to: Math.floor(to.getTime() / 1000),
 				timeoutMs: 60_000,
 			});
-			await drainDeliveries();
 		},
 		teardown: async () => {
 			await senly.close();
@@ -246,7 +246,7 @@ describe.skipIf(unavailable !== null)(
 		let flows: ReturnType<typeof makeFlows>;
 
 		beforeAll(async () => {
-			app = await createTestClockApp();
+			app = await createClockBillingApp();
 			seeds = createMeteringKit(app.database);
 			flows = makeFlows(app);
 		}, 120_000);

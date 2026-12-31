@@ -1,90 +1,25 @@
 import { randomUUID } from "node:crypto";
 
-import { ApiError } from "@senly/errors";
 import { CollectionMethod, Currency } from "@senly/shared";
-import type { Job } from "bullmq";
-import { vi } from "vitest";
+import { vi, expect } from "vitest";
 
-import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
-import { finalizeInvoice, payInvoice } from "@/core/api/routes/invoices/index";
+import { attemptSendJobId } from "@/core/queue/queues/jobs";
 import {
-	cancelPaymentIntent,
-	confirmPaymentIntent,
-	retrievePaymentIntent,
-	updatePaymentIntent,
-} from "@/core/api/routes/payment-intents/index";
-import { stripPrefix } from "@/core/db/utils";
-import type { ProviderRegistry } from "@/core/payments/provider-registry";
-import { DARAJA_PROVIDER_ID } from "@/core/providers/daraja";
-import { processStkCallback } from "@/core/providers/daraja/process";
-import { createQueues } from "@/core/queue/queues/queue.config";
-import {
-	handlePaymentCallbackDurable,
-	handlePaymentInitiation,
-	handlePaymentStatusCheck,
-	resolveUnconfirmedPaymentInitiations,
-} from "@/core/queue/workers/payments";
-import { resolveDunningConfig } from "@/core/subscriptions/retry-policy";
-import type { PaymentContext } from "@/core/types/context";
-import type {
-	AttemptSendJobData,
-	InternalQueues,
-	PaymentCallbackJobData,
-	PaymentStatusCheckJobData,
-} from "@/core/types/queues.interface";
-import type { RateLimiters } from "@/core/types/redis";
-import { DEFAULT_VERSION } from "@/core/utils/version";
-import {
-	createDarajaBreakers,
-	NO_CANCEL,
-	testDarajaAdapterFor,
-} from "@/test-support/daraja";
-import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
-import type {
-	DirectEndpoint,
-	DirectEndpointInput,
-} from "@/test-support/direct-endpoint";
-import type {
-	MigratedDatabase,
-	MigratedEngine,
-} from "@/test-support/migrated-database";
-import {
-	schemaWithout,
-	startMigratedDatabase,
-} from "@/test-support/migrated-database";
-import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
-import type { TestRedis } from "@/test-support/redis-harness";
-import { createTestRedis } from "@/test-support/redis-harness";
+	handleAttemptCheck,
+	handleAttemptSend,
+} from "@/core/queue/workers/neutral-payment-jobs";
+import type { MigratedEngine } from "@/test-support/migrated-database";
 
-export const SHORT_CODE = "600000";
-export const AMOUNT = 150_000;
+import { AMOUNT, setupPromptMerchant } from "./configured-stk";
+const SHORT_CODE = "600000";
 
-const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = partialFake<RateLimiters>({
-	read: passthrough,
-	create: passthrough,
-	update: passthrough,
-	delete: passthrough,
-});
-
-type Deferred = PromiseWithResolvers<{
-	MerchantRequestID: string;
-	CheckoutRequestID: string;
-	ResponseCode: string;
-	ResponseDescription: string;
-	CustomerMessage: string;
-}>;
-
-export type StkPushPlan =
+type StkPushPlan =
 	| {
 			kind: "accept";
 			checkoutRequestId: string;
 			beforeAnswer?: () => Promise<void>;
 	  }
-	| { kind: "hang_up"; beforeAnswer?: () => Promise<void> }
-	| { kind: "refuse"; beforeAnswer?: () => Promise<void> }
-	| { kind: "time_out"; late: Deferred };
+	| { kind: "hang_up" | "refuse"; beforeAnswer?: () => Promise<void> };
 
 export const acceptedPush = (checkoutRequestId: string) => ({
 	MerchantRequestID: `mr_${checkoutRequestId}`,
@@ -132,213 +67,114 @@ export const stkCallbackBody = (
 	return { Body: { stkCallback } };
 };
 
-export const startStkHarness = async (
-	engine: MigratedEngine,
-	label: string,
-	paymentRegistry: ProviderRegistry = createTestPaymentRegistry(),
-) => {
-	stubDarajaCollectEnv(SHORT_CODE);
-	const db: MigratedDatabase = await startMigratedDatabase(
-		engine,
-		schemaWithout([]),
-		{ paymentRegistry: () => paymentRegistry },
-	);
-	const redis: TestRedis = await createTestRedis();
-	const queues: InternalQueues = createQueues({
-		email: true,
-		connection: redis.connection,
-		prefix: `${label}-${engine.replace(/\W/g, "")}-${Math.trunc(process.hrtime()[1]).toString(36)}`,
-	});
-	const context = partialFake<PaymentContext & { requestId: string }>({
-		options: {
-			version: DEFAULT_VERSION,
-			redis: {
-				consumeAll: async (buckets) =>
-					buckets.map(() => ({
-						admitted: true,
-						count: 0,
-						remaining: 1,
-						reset: Date.now(),
-					})),
-			},
-		},
-		dunning: resolveDunningConfig({
-			retryHours: { start: 0, end: 24 },
-			spreadMinutes: 0,
-		}),
-		secret: "attempt-dual-write-secret-0123456789abcdef",
-		version: DEFAULT_VERSION,
-		appName: "test",
-		baseURL: "https://merchant.example.com",
-		tunnelURL: "",
-		adapter: db.adapter,
-		internalAdapter: db.internal,
-		internalQueues: queues,
-		paymentRegistry,
-		runtimeEvents: { emit: <T>(value: T) => value },
-		plugins: [],
-		pluginEvents: {},
-		requestId: "req_attempt_dual_write",
-		logger: {
-			info: () => {},
-			warn: () => {},
-			error: () => {},
-			logWarning: () => {},
-		},
-	});
-
+export async function startStkHarness(engine: MigratedEngine) {
 	const pushPlans: StkPushPlan[] = [];
-	const queryResults = new Map<string, string>();
-	const daraja = testDarajaAdapterFor({
-		stkPush: async () => {
+	const queryResults = new Map<string, string | Error | Promise<string>>();
+	const queried: string[] = [];
+	const sends: string[] = [];
+	const prompts = new Map<string, { url: string; attempt: string }>();
+	let last: { url: string; attempt: string } | undefined;
+	const {
+		db,
+		queues,
+		billing,
+		context,
+		deps,
+		createCustomer,
+		resetRedis,
+		payOpenInvoice,
+		close,
+	} = await setupPromptMerchant(
+		engine,
+		SHORT_CODE,
+		undefined,
+		async (url: string, init: RequestInit) => {
+			if (!url.startsWith("https://sandbox.safaricom.co.ke/"))
+				throw new Error("Unexpected host");
+			if (init.method === "GET")
+				return Response.json({ access_token: "test", expires_in: 3600 });
+			const body = JSON.parse(String(init.body));
+			if (url.endsWith("/query")) {
+				const id = body.CheckoutRequestID;
+				queried.push(id);
+				const result = await queryResults.get(id);
+				if (result instanceof Error) throw result;
+				return Response.json({
+					...acceptedPush(id),
+					ResultCode: result ?? "0",
+				});
+			}
+			sends.push(body.PhoneNumber);
 			const plan = pushPlans.shift();
-			if (!plan) throw new Error("no STK push was expected");
-			if (plan.kind === "accept") {
-				await plan.beforeAnswer?.();
-				return acceptedPush(plan.checkoutRequestId);
-			}
-			if (plan.kind === "hang_up") {
-				await plan.beforeAnswer?.();
-				throw new Error("socket hang up");
-			}
-			if (plan.kind === "refuse") {
-				await plan.beforeAnswer?.();
-				throw new ApiError(
-					"Bad Request - Invalid PhoneNumber",
-					"DARAJA_ERROR",
-					400,
+			if (!plan || !last) throw new Error("Unexpected prompt");
+			last.url = body.CallBackURL;
+			await plan.beforeAnswer?.();
+			if (plan.kind === "hang_up") throw new Error("socket hang up");
+			if (plan.kind === "refuse")
+				return Response.json(
+					{
+						errorCode: "400.002.02",
+						errorMessage: "Bad Request - Invalid PhoneNumber",
+					},
+					{ status: 400 },
 				);
-			}
-			return plan.late.promise;
+			if (plan.kind !== "accept") throw new Error("Unexpected plan");
+			prompts.set(plan.checkoutRequestId, last);
+			return Response.json(acceptedPush(plan.checkoutRequestId));
 		},
-		stkQuery: async ({
-			checkout_request_id,
-		}: {
-			checkout_request_id: string;
-		}) => {
-			const resultCode = queryResults.get(checkout_request_id) ?? "0";
-			return {
-				ResponseCode: "0",
-				ResponseDescription:
-					"The service request has been accepted successsfully",
-				MerchantRequestID: `mr_${checkout_request_id}`,
-				CheckoutRequestID: checkout_request_id,
-				ResultCode: resultCode,
-				ResultDesc:
-					resultCode === "0"
-						? "The service request is processed successfully."
-						: "Request cancelled by user",
-			};
-		},
-	});
-	const breakers = createDarajaBreakers();
-	vi.spyOn(
-		breakers.providers.calls(DARAJA_PROVIDER_ID),
-		"callThroughBreaker",
-	).mockImplementation(async (_network, _method, run) => {
-		const timesOut = pushPlans[0]?.kind === "time_out";
-		const call = run(NO_CANCEL.signal);
-		if (!timesOut) return call;
-		call.catch(() => {});
-		throw new Error("socket hang up");
-	});
-	const verifier = { queues, breakers, darajaAdapterFor: daraja };
-
-	// STRUCTURAL: type-erased direct-call wrapper for payment-intent and invoice route builders.
-	const callRoute = (endpoint: unknown, input: DirectEndpointInput) =>
-		// SAFETY: every payment-intent route builder returns a better-call endpoint callable with its input.
-		(endpoint as DirectEndpoint)({ context, ...input });
-
-	const jobsOf = async <T>(type: string) => {
-		const jobs = (
-			await queues.payment.getJobs(["waiting", "delayed", "prioritized"])
-		)
-			.filter((job) => job?.data.type === type)
-			.sort((a, b) => a!.timestamp - b!.timestamp);
-		// SAFETY: the filter keeps only jobs whose data.type names T's job kind.
-		return jobs as Job<{
-			type: string;
-			data: T;
-		}>[];
+	);
+	const attemptsOf = (id: string) =>
+		db.internal.listPaymentAttemptsForIntent(id);
+	const intentOf = async (id: string) =>
+		(await db.internal.findPaymentIntentById(id))!;
+	const sendJob = async (id: string) => {
+		const attempt = (await attemptsOf(id)).at(-1)!;
+		const job = await queues.payment.getJob(attemptSendJobId(attempt.id));
+		if (job?.data.type !== "attempt_send")
+			throw new Error("Missing prompt job");
+		last = { url: "", attempt: attempt.id };
+		return job.data.data;
 	};
-
 	const runInitiations = async () => {
-		for (const job of await jobsOf<AttemptSendJobData>("attempt_send")) {
+		for (const job of await queues.payment.getJobs([
+			"waiting",
+			"delayed",
+			"prioritized",
+		])) {
+			if (job?.data.type !== "attempt_send") continue;
+			last = { url: "", attempt: job.data.data.attempt_id };
 			await job.remove();
-			const attempt = await db.internal.findPaymentAttempt(
-				job.data.data.attempt_id,
-			);
-			if (!attempt) continue;
-			const intent = await db.internal.findPaymentIntentById(
-				attempt.payment_intent_id,
-			);
-			if (!intent) continue;
-			await handlePaymentInitiation(
-				{
-					payment_intent_id: intent.id,
-					provider: attempt.provider,
-					provider_account_id: attempt.account,
-					amount: attempt.amount,
-					currency: intent.currency,
-					initiation_attempt: attempt.id,
-					explicit_confirmation: job.data.data.explicit_confirmation,
-				},
-				context,
-				db.internal,
-				queues,
-				breakers,
-				daraja,
-			);
+			await handleAttemptSend(job.data.data, deps);
 		}
 	};
-
-	const drainCallbacks = async () => {
-		for (const job of await jobsOf<PaymentCallbackJobData>("callback")) {
-			await job.remove();
-			await handlePaymentCallbackDurable(
-				job.data.data,
-				context,
-				db.internal,
-				db.adapter,
-				DEFAULT_VERSION,
-				verifier,
-			);
-		}
+	const deliverStkCallback = async (
+		body: ReturnType<typeof stkCallbackBody>,
+		override?: string,
+	) => {
+		const target = prompts.get(body.Body.stkCallback.CheckoutRequestID) ?? last;
+		if (!target) throw new Error("No prompt");
+		const response = await billing.handler(
+			new Request(override ?? target.url, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify(body),
+			}),
+			{ remoteAddress: "203.0.113.8" },
+		);
+		if (override) return response;
+		expect(await response.json()).toMatchObject({ ResultCode: 0 });
+		await handleAttemptCheck(
+			{ attempt_id: target.attempt, network: "mpesa" },
+			deps,
+		);
+		return response;
 	};
-
-	const runStatusChecks = async () => {
-		for (const job of await jobsOf<PaymentStatusCheckJobData>("status_check")) {
-			await job.remove();
-			await handlePaymentStatusCheck(
-				job.data.data,
-				context,
-				db.internal,
-				queues,
-				breakers,
-				daraja,
-			);
-		}
-	};
-
-	let seq = 0;
-	const createCustomer = async (phone?: string) => {
-		seq += 1;
-		const input: Parameters<typeof db.internal.createCustomer>[0] = {
-			email: `dual-write-${Date.now()}-${seq}@example.com`,
-			first_name: "Amina",
-		};
-		if (phone !== undefined) {
-			input.phone_number = phone;
-		}
-		return db.internal.createCustomer(input);
-	};
-
 	const openInvoice = async (phone: string) => {
 		const customer = await createCustomer(phone);
 		const method = await db.internal.createPaymentMethod({
 			customer_id: customer.id,
 			payer: { type: "phone", value: phone },
-			provider: "DARAJA",
+			provider: "daraja",
 		});
 		const draft = await db.internal.createInvoice({
 			currency: Currency.KES,
@@ -353,152 +189,73 @@ export const startStkHarness = async (
 			unit_amount: AMOUNT,
 			currency: Currency.KES,
 		});
-		await callRoute(finalizeInvoice(rateLimiters), {
-			method: "POST",
-			params: { id: draft.id },
-			body: {},
-			headers: { "idempotency-key": randomUUID() },
-		});
+		await db.internal.finalizeInvoice(draft.id);
 		return { invoiceId: draft.id, methodId: method.id };
 	};
-
-	const payOpenInvoice = (invoiceId: string, methodId: string) =>
-		callRoute(payInvoice(rateLimiters), {
-			method: "POST",
-			params: { id: invoiceId },
-			body: { payment_method_id: methodId },
-			headers: { "idempotency-key": randomUUID() },
-		});
-
 	const createIntent = async (phone: string) => {
-		const customer = await createCustomer();
+		const customer = await db.internal.createCustomer({
+			email: randomUUID() + "@example.com",
+			first_name: "Amina",
+		});
 		const intent = await db.internal.createPaymentIntent({
 			amount: AMOUNT,
 			currency: Currency.KES,
 			phone_number: phone,
 			customer_id: customer.id,
-			provider: "DARAJA",
+			provider: "daraja",
 		});
 		return intent.id;
 	};
-
 	const confirm = (id: string) =>
-		callRoute(confirmPaymentIntent(rateLimiters), {
-			method: "POST",
-			params: { id },
-			query: {},
-			body: {},
-			headers: { "idempotency-key": randomUUID() },
-		});
-
+		billing.paymentIntents.confirm({ id }, { idempotencyKey: randomUUID() });
 	const cancel = (id: string) =>
-		callRoute(cancelPaymentIntent(rateLimiters), {
-			method: "POST",
-			params: { id },
-			body: {},
-			headers: { "idempotency-key": randomUUID() },
-		});
-
-	const retrieve = (id: string) =>
-		callRoute(retrievePaymentIntent(rateLimiters), {
-			method: "GET",
-			params: { id },
-		});
-
-	const patch = (
-		id: string,
-		body: {
-			phone_number?: string;
-			description?: string;
-			metadata?: Record<string, string>;
-		},
-	) =>
-		callRoute(updatePaymentIntent(rateLimiters), {
-			method: "POST",
-			params: { id },
-			body,
-		});
-
-	const deliverStkCallback = async (
-		body: ReturnType<typeof stkCallbackBody>,
-	) => {
-		await processStkCallback(
-			// SAFETY: processStkCallback reads only these context fields for an STK callback.
-			{
-				internalAdapter: db.internal,
-				internalQueues: queues,
-				options: { version: DEFAULT_VERSION },
-				logger: context.logger,
-			} as never,
-			body,
+		billing.paymentIntents.cancel({ id }, { idempotencyKey: randomUUID() });
+	const patch = (id: string, body: { phone_number: string }) =>
+		billing.paymentIntents.update(
+			{ id, ...body },
+			{ idempotencyKey: randomUUID() },
 		);
-		await drainCallbacks();
-	};
-
-	const sweepUnconfirmed = async (id: string) => {
-		await db.update(
-			"payment_intents",
-			{ updated_at: new Date(Date.now() - 10 * 60_000) },
-			{ id: stripPrefix(id) },
-		);
-		await resolveUnconfirmedPaymentInitiations(context, db.internal, queues, {
-			before: new Date(Date.now() - 5 * 60_000),
-			limit: 100,
-		});
-		await drainCallbacks();
-	};
-
-	const intentOf = async (id: string) =>
-		(await db.internal.findPaymentIntentById(id))!;
-
-	const attemptsOf = (id: string) =>
-		db.internal.listPaymentAttemptsForIntent(id);
-
-	const intentRow = async (id: string) =>
-		(await db.select("payment_intents", { id: stripPrefix(id) }))[0]!;
-
 	const reset = async () => {
 		pushPlans.length = 0;
 		queryResults.clear();
+		queried.length = 0;
+		sends.length = 0;
+		prompts.clear();
+		last = undefined;
 		await Promise.all(
-			Object.values(queues).map((queue) => queue.obliterate({ force: true })),
+			Object.values(queues).map((q) => q.obliterate({ force: true })),
 		);
+		await resetRedis();
 	};
-
 	const teardown = async () => {
+		await close();
+		vi.unstubAllGlobals();
 		vi.unstubAllEnvs();
-		await Promise.allSettled(
-			Object.values(queues ?? {}).map((queue) => queue.close()),
-		);
-		await redis?.teardown();
-		await db?.teardown();
 	};
-
 	return {
+		billing,
 		db,
 		queues,
 		context,
+		deps,
+		sendJob,
+		sends,
+		callbackUrl: () => last!.url,
 		pushPlans,
 		queryResults,
+		queried,
 		runInitiations,
-		drainCallbacks,
-		runStatusChecks,
-		createCustomer,
 		createIntent,
 		openInvoice,
 		payOpenInvoice,
 		confirm,
 		cancel,
-		retrieve,
 		patch,
 		deliverStkCallback,
-		sweepUnconfirmed,
 		intentOf,
 		attemptsOf,
-		intentRow,
 		reset,
 		teardown,
 	};
-};
-
+}
 export type StkHarness = Awaited<ReturnType<typeof startStkHarness>>;

@@ -1,20 +1,70 @@
+import { ApiError } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
 import * as z from "zod";
 
+import { publishedPromptMetadata } from "@/core/providers/published-provider";
 import { lastErrorSchema } from "@/core/schemas/versions/2026-11-26/api/payment-intent.schema";
-import { PUBLISHED_PROVIDER } from "@/core/schemas/versions/2026-11-26/api/published-provider";
 import type {
 	InternalAdapter,
 	PaymentAttemptRecord,
 } from "@/core/types/context";
-import { type JsonValue, jsonValueSchema } from "@/core/utils/metadata";
+import { jsonValueSchema, type Metadata } from "@/core/utils/metadata";
 
-const INTERNAL_ATTEMPT_RAW_KEYS = new Set([
+export const INTERNAL_ATTEMPT_RAW_KEYS: ReadonlySet<string> = new Set([
 	"initiation_attempt",
 	"initiation_not_before",
 	"held_provider_reference",
+	"configured_charge",
+	"charge_delivery",
 ]);
 
+export const chargeEnvelope = z.object({ configured_charge: z.string() });
+export function isConfiguredCharge(attempt: Pick<PaymentAttemptRecord, "raw">) {
+	return chargeEnvelope.safeParse(attempt.raw).success;
+}
+const pendingCharge = chargeEnvelope.extend({
+	charge_delivery: z.string(),
+});
+
+export function chargeDelivery(attempt: PaymentAttemptRecord) {
+	return pendingCharge.safeParse(attempt.raw).data?.charge_delivery;
+}
+
+export interface ChargeCheck {
+	delivery?: string;
+	providerReference?: string;
+}
+
+export function closedChargeSchedule(
+	attempt: PaymentAttemptRecord,
+	at: Date,
+	check?: ChargeCheck,
+) {
+	const delivery = chargeDelivery(attempt);
+	const reference = check?.providerReference;
+	if (
+		reference &&
+		attempt.provider_reference &&
+		attempt.provider_reference !== reference
+	)
+		throw new ApiError(
+			"The verified payment belongs to a different checkout.",
+			"INVALID_STATUS_TRANSITION",
+			409,
+		);
+	const verified =
+		reference && !attempt.provider_reference
+			? { provider_reference: reference }
+			: {};
+	if (
+		!delivery ||
+		delivery === check?.delivery ||
+		attempt.receipt_id ||
+		attempt.payer_removed_at
+	)
+		return { ...verified, next_check_at: null };
+	return { ...verified, next_check_at: at, reconciliation_required_at: at };
+}
 const jsonObjectSchema = z.record(z.string(), jsonValueSchema).catch({});
 const nonEmptyString = z.string().min(1).optional().catch(undefined);
 const heldReferenceSchema = z
@@ -22,8 +72,6 @@ const heldReferenceSchema = z
 		held_provider_reference: nonEmptyString,
 	})
 	.catch({});
-
-type JsonObject = Record<string, JsonValue>;
 
 export const attemptProviderTransactionId = (
 	attempt: Pick<PaymentAttemptRecord, "provider_reference" | "raw"> | undefined,
@@ -38,22 +86,23 @@ export const attemptProviderTransactionId = (
 
 export const attemptProviderMetadata = (
 	attempt:
-		| Pick<PaymentAttemptRecord, "raw" | "flow" | "provider_reference">
+		| Pick<
+				PaymentAttemptRecord,
+				"raw" | "provider" | "flow" | "provider_reference"
+		  >
 		| undefined,
-): JsonObject | null => {
+): Metadata | null => {
 	if (!attempt) return null;
-	const result: JsonObject = {};
+	if (isConfiguredCharge(attempt)) return null;
+	const result = publishedPromptMetadata(
+		attempt,
+		attemptProviderTransactionId(attempt),
+	);
 	if (attempt.raw !== null && attempt.raw !== undefined) {
 		const parsed = jsonObjectSchema.parse(attempt.raw);
 		for (const [key, value] of Object.entries(parsed)) {
 			if (INTERNAL_ATTEMPT_RAW_KEYS.has(key)) continue;
 			result[key] = value;
-		}
-	}
-	if (attempt.flow === "PUSH_PROMPT" && !("checkout_request_id" in result)) {
-		const reference = attemptProviderTransactionId(attempt);
-		if (reference !== null) {
-			result.checkout_request_id = reference;
 		}
 	}
 	return Object.keys(result).length === 0 ? null : result;
@@ -80,10 +129,10 @@ export const attemptLastError = (
 
 export type IntentProviderState = {
 	attempt: PaymentAttemptRecord | null;
-	provider: string;
+	provider: string | null;
 	phone_number: string;
 	provider_transaction_id: string | null;
-	provider_metadata: JsonObject | null;
+	provider_metadata: Metadata | null;
 	last_error: PaymentError | null;
 };
 
@@ -103,7 +152,7 @@ export const readIntentProviderState = async (
 	const attempt = attempts.get(intentId) ?? null;
 	return {
 		attempt,
-		provider: attempt?.provider ?? payer?.provider ?? PUBLISHED_PROVIDER,
+		provider: attempt?.provider ?? payer?.provider ?? null,
 		phone_number:
 			payer?.phone_number ??
 			(attempt?.payer_type === "phone" ? attempt.payer_identifier : null) ??
@@ -117,6 +166,15 @@ export const readIntentProviderState = async (
 export const providerOfIntent = async (
 	reader: Pick<InternalAdapter, "findPaymentIntentPayer">,
 	intentId: string,
-): Promise<string> =>
-	(await reader.findPaymentIntentPayer(intentId))?.provider ??
-	PUBLISHED_PROVIDER;
+): Promise<string | null> =>
+	(await reader.findPaymentIntentPayer(intentId))?.provider ?? null;
+
+export function requireIntentProvider(provider: string | null): string {
+	if (!provider?.trim())
+		throw new ApiError(
+			"The payment has no recorded provider.",
+			"PAYMENT_METHOD_INACTIVE",
+			409,
+		);
+	return provider;
+}

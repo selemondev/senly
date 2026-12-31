@@ -1,22 +1,14 @@
 import * as z from "zod";
 
+import { INTERNAL_ATTEMPT_RAW_KEYS } from "@/core/payments/attempts/intent-provider-state";
 import { phoneNumberOfPayer } from "@/core/payments/payer-identifier";
-import {
-	PUBLISHED_PROVIDER,
-	publishedProviderSchema,
-} from "@/core/schemas/versions/2026-11-26/api/published-provider";
 import type { PaymentAttemptRecord } from "@/core/types/context";
 import type { DbPaymentIntent } from "@/core/types/db/schema/db";
 import { jsonValueSchema, type Metadata } from "@/core/utils/metadata";
 
 const INTENT_PHONE_KEY = "_senly_phone_number";
 const INTENT_PROVIDER_KEY = "_senly_provider";
-
-const INTERNAL_ATTEMPT_RAW_KEYS = new Set([
-	"initiation_attempt",
-	"initiation_not_before",
-	"held_provider_reference",
-]);
+export const PAYMENT_METHOD_CONFIRMATION_KIND = "payment_method_confirmation";
 
 const jsonObjectSchema = z.record(z.string(), jsonValueSchema).catch({});
 const nonEmptyString = z.string().min(1).optional().catch(undefined);
@@ -83,7 +75,11 @@ export const callerIntentMetadata = (metadata: Metadata): Metadata => {
 	const result: Metadata = {};
 	for (const [key, value] of Object.entries(metadata)) {
 		if (key.startsWith("_senly_")) continue;
-		if (key === "kind" && value === "x402") continue;
+		if (
+			key === "kind" &&
+			(value === "x402" || value === PAYMENT_METHOD_CONFIRMATION_KIND)
+		)
+			continue;
 		result[key] = value;
 	}
 	return result;
@@ -126,7 +122,4 @@ export const resolvedIntentPhone = (
 export const resolvedIntentProvider = (
 	metadata: RawIntentMetadata,
 	attempt: Pick<PaymentAttemptRecord, "provider"> | undefined,
-): typeof PUBLISHED_PROVIDER =>
-	publishedProviderSchema
-		.catch(PUBLISHED_PROVIDER)
-		.parse(attempt?.provider ?? storedIntentProvider(metadata));
+): string | null => attempt?.provider ?? storedIntentProvider(metadata);

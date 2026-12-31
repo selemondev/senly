@@ -9,7 +9,7 @@ Use this reference to diagnose startup refusals, browser pairing failures, and r
 
 ### Non-development environment refusal
 
-Studio refuses to start unless `NODE_ENV` is `development` or `dev`. Start the connector with `NODE_ENV=development`:
+Without `--production`, Studio refuses to start unless `NODE_ENV` is `development` or `dev`. Start the connector with `NODE_ENV=development`:
 
 ```bash tab="npm" tab-group="senly-pm"
 NODE_ENV=development npx @senlys/studio ./src/billing.ts
@@ -44,7 +44,7 @@ Studio binds a port in the `4983` to `4993` range. Earlier Studio instances or o
 | Error or status        | Cause                                                                           | Fix                                                                                                                                                            |
 | ---------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `401` (`unauthorized`) | Missing or expired `x-studio-token`.                                            | Tokens change on every connector restart. Open the new pairing URL in your terminal, or click Forget pairing and paste the latest link.                        |
-| `403` (`forbidden`)    | Browser `Origin` is not in the connector allowlist.                             | Open Studio from the exact `https://studio.senly.dev` pairing URL printed at startup.                                                                          |
+| `403` (`forbidden`)    | Browser `Origin` is not in the connector allowlist.                             | Open Studio from the exact pairing URL printed at startup.                                                                                                     |
 | `No connector at ...`  | The connector stopped, or the browser blocked local network access.             | Make sure that Senly Studio is active in your terminal. In Chrome or Chromium browsers, allow local network access when prompted, then click Retry connection. |
 | `protocol` mismatch    | Studio UI and the local Senly Studio connector use different protocol versions. | Update `@senlys/studio` in your project, restart the connector, and open the new pairing URL.                                                                  |
 

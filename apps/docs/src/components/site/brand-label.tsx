@@ -1,6 +1,10 @@
 import { cn } from "../landing/kit/cn";
 
 const marks = {
+	Daraja: "/logos/daraja.png",
+	Stripe: "/logos/stripe.svg",
+	Bachs: "/logos/bachs.svg",
+	Flutterwave: "/logos/flutterwave.png",
 	Tron: "tron",
 	TRON: "tron",
 	Solana: "solana",
@@ -22,6 +26,7 @@ const marks = {
 	ioredis: "redis",
 	Upstash: "upstash-icon",
 	Resend: "resend-icon",
+	Sendy: "/logos/sendy.svg",
 	SendGrid: "sendgrid-icon",
 	Postmark: "/logos/postmark.svg",
 	Nodemailer: "/logos/nodemailer.png",
@@ -71,11 +76,11 @@ export function BrandLogo({ name }: { name: Brand }) {
 }
 
 export function renderBrandText(text: string, seen = new Set<Brand>()) {
-	return text.split(brandPattern).map((part, index) => {
+	return text.split(brandPattern).map((part) => {
 		if (!isBrand(part) || seen.has(part)) return part;
 		seen.add(part);
 		return (
-			<span className="not-prose whitespace-nowrap [&>img]:mr-1" key={index}>
+			<span className="not-prose whitespace-nowrap [&>img]:mr-1" key={part}>
 				<BrandLogo name={part} />
 				{part}
 			</span>

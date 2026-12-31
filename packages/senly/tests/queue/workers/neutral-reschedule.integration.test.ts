@@ -11,7 +11,10 @@ import {
 	receiptVerifyJobId,
 } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
+import {
+	handleAttemptCheck,
+	type NeutralJobDependencies,
+} from "@/core/queue/workers/neutral-payment-jobs";
 import { handleReceiptVerify } from "@/core/queue/workers/neutral-receipts";
 import type {
 	InternalAdapter,
@@ -149,14 +152,14 @@ describe.skipIf(skipRedis !== null)(
 				collect: {
 					normalizePayer: (_network, value) => value,
 					prepare: () => ({
-						kind: "prepared",
+						type: "prepared",
 						amount: 10_000n,
 						account: "174379",
 						matchKeys: ["ref"],
 						nextAction: { type: "approve_on_phone" },
 					}),
 					send: async () => ({
-						kind: "started",
+						type: "started",
 						providerReference: "ws_CO_resched",
 					}),
 					query: async () => {
@@ -177,7 +180,7 @@ describe.skipIf(skipRedis !== null)(
 								status: "pending",
 								transfers: [
 									{
-										kind: "transfer",
+										type: "transfer",
 										transaction: "TX_VERIFY_FINAL",
 										origin: null,
 										network: "mpesa",
@@ -198,7 +201,7 @@ describe.skipIf(skipRedis !== null)(
 							status: "final",
 							transfers: [
 								{
-									kind: "transfer",
+									type: "transfer",
 									transaction: "TX_VERIFY_FINAL",
 									origin: null,
 									network: "mpesa",
@@ -231,6 +234,7 @@ describe.skipIf(skipRedis !== null)(
 				id: "pi_attempt_1",
 				amount: 10_000,
 				currency: Currency.KES,
+				amount_received: 0,
 				status: PaymentIntentStatus.PROCESSING,
 			};
 			// SAFETY: minimal intent double for neutral worker test.
@@ -240,6 +244,7 @@ describe.skipIf(skipRedis !== null)(
 				id: "pi_verify_1",
 				amount: 15_000,
 				currency: Currency.KES,
+				amount_received: 0,
 				status: PaymentIntentStatus.PROCESSING,
 			};
 			// SAFETY: minimal intent double for neutral worker test.
@@ -319,6 +324,13 @@ describe.skipIf(skipRedis !== null)(
 							row.provider_transaction_id === txId,
 					) ?? null;
 			const partialInternal: Partial<InternalAdapter> = {
+				addPaymentIntentAmountReceived: async (id, delta) => {
+					const intent = intents.get(id);
+					if (!intent) throw new Error("Missing payment intent");
+					const amount_received = intent.amount_received + delta;
+					intents.set(id, { ...intent, amount_received });
+					return amount_received;
+				},
 				findPaymentAttempt: async (id) => attempts.get(id) ?? null,
 				listPaymentAttemptsForIntent: async (intentId) =>
 					[...attempts.values()].filter(
@@ -409,7 +421,7 @@ describe.skipIf(skipRedis !== null)(
 			const worker = new Worker<PaymentJobData>(
 				queues.payment.name,
 				async (job, token) => {
-					const deps = {
+					const deps: NeutralJobDependencies = {
 						context,
 						adapter: dbAdapter,
 						internalAdapter,

@@ -37,6 +37,7 @@ import {
 } from "@/core/db/adapters/internal/responses/reporting";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix } from "@/core/db/utils";
+import { normalizeInvoiceNumber } from "@/core/invoices/invoice-number";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
 import { postInvoiceFinalized, postInvoiceVoided } from "@/core/ledger/accrual";
 import { parseVatBasis } from "@/core/ledger/tax-allocation";
@@ -97,7 +98,7 @@ export const createInvoicesMethods = (
 		reconcilePendingProrationAfterVoid,
 		removeMany,
 		restoreMeterCreditsForInvoice,
-		roundInvoiceToWholeShilling,
+		roundInvoiceToPaymentStep,
 		sweepPageSize,
 		update,
 		vatBasis,
@@ -110,7 +111,7 @@ export const createInvoicesMethods = (
 		buildInvoiceResponseWithLines(
 			row,
 			findMany,
-			runningMode,
+			ctx.options,
 			await hydrateReporting(adapter, "invoice", row.id),
 		);
 
@@ -118,7 +119,7 @@ export const createInvoicesMethods = (
 		buildInvoiceResponsesWithLines(
 			rows,
 			findMany,
-			runningMode,
+			ctx.options,
 			await hydrateReportingMap(
 				adapter,
 				"invoice",
@@ -156,7 +157,7 @@ export const createInvoicesMethods = (
 				createData.due_date = dueDate;
 			}
 			const result = await create("invoices", createData);
-			return buildInvoiceResponseWithLines(result, findMany, runningMode);
+			return buildInvoiceResponseWithLines(result, findMany, ctx.options);
 		},
 
 		findInvoiceById: async (invoiceId) => {
@@ -186,7 +187,7 @@ export const createInvoicesMethods = (
 
 		findInvoiceByNumber: async (number) => {
 			const result = await findOne("invoices", [
-				{ field: "number", value: number.trim().toUpperCase() },
+				{ field: "number", value: normalizeInvoiceNumber(number) },
 			]);
 			if (!result) return null;
 			return hydrateInvoice(result);
@@ -318,7 +319,7 @@ export const createInvoicesMethods = (
 		},
 
 		findInvoicesDue: async (before) => {
-			const results = await findMany("invoices", [
+			const results = await findAll("invoices", [
 				{ field: "due_date", value: before, operator: "lte" },
 				{ field: "status", value: "OPEN" },
 			]);
@@ -483,7 +484,7 @@ export const createInvoicesMethods = (
 					if (application) options?.balance?.events.push(...application.events);
 					let result = application?.invoice ?? opened;
 					if (result.due_date === null) {
-						result = (await roundInvoiceToWholeShilling(invoiceId)) ?? result;
+						result = (await roundInvoiceToPaymentStep(invoiceId)) ?? result;
 					}
 					await postInvoiceFinalized(
 						adapter,
@@ -603,7 +604,7 @@ export const createInvoicesMethods = (
 					const voidedLines = await findAll("invoice_line_items", [
 						{ field: "invoice_id", value: result.id },
 					]);
-					const heldRedemptions = await findMany("discount_redemptions", [
+					const heldRedemptions = await findAll("discount_redemptions", [
 						{ field: "customer_id", value: result.customer_id },
 						{ field: "invoice_id", value: result.id },
 					]);

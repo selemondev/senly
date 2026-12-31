@@ -131,7 +131,7 @@
 		CHECKOUT_DEFAULTS,
 		fill,
 		portalNextCharge,
-		validateMobileMoneyPhone,
+		validatePortalPhone,
 		canCancelPortalSubscription,
 		canResumePortalSubscription,
 		CUSTOMER_PORTAL_DEFAULTS,
@@ -305,7 +305,7 @@
 		titleProp ?? clientData?.merchantName ?? CUSTOMER_PORTAL_DEFAULTS.title,
 	);
 	const methodConfirmation = $derived(snapshot?.methodConfirmation ?? null);
-	const addsMethodInline = $derived(client !== undefined && onAddPaymentMethod === undefined);
+	const addsMethodInline = $derived(client !== undefined && onAddPaymentMethod === undefined && clientData?.phoneConfirmation !== null);
 	let addFormGroup = $state<string | null>(null);
 	let phoneValue = $state("");
 	let phoneError = $state<string | null>(null);
@@ -352,12 +352,10 @@
 	function submitAddMethod(event: SubmitEvent) {
 		event.preventDefault();
 		if (!client || addingMethod) return;
-		const error = validateMobileMoneyPhone(
+		const error = validatePortalPhone(
 			phoneValue,
-			"mpesa",
 			CHECKOUT_DEFAULTS.requiredMessage,
-			CHECKOUT_DEFAULTS.invalidMessage,
-			CHECKOUT_DEFAULTS.kenyanPhoneMessage,
+			labels.phoneInvalid,
 		);
 		phoneError = error;
 		if (error) {
@@ -1057,11 +1055,11 @@
 					{@render methodRow(method, true)}
 				{/each}
 			</ul>
-			{#if addsMethodInline && group.currency === "KES"}
-				{@render addMethod(group.key)}
-			{/if}
 		</section>
 	{/each}
+	{#if methodGroups.length > 0 && addsMethodInline}
+		{@render addMethod("saved")}
+	{/if}
 	{#if mobileMoney && methodGroups.length === 0}
 		<div class="senly-customer-portal__stack">
 			<p class="senly-customer-portal__empty">{labels.noPaymentMethod}</p>
@@ -1132,6 +1130,9 @@
 			novalidate
 			onsubmit={submitAddMethod}
 		>
+			{#if clientData?.phoneConfirmation}
+				<p class="senly-customer-portal__muted">{clientData.phoneConfirmation.label} · {clientData.phoneConfirmation.amount}</p>
+			{/if}
 			<label class="senly-customer-portal__label">
 				{labels.phoneNumberLabel}
 				<input
@@ -1141,7 +1142,6 @@
 					type="tel"
 					autocomplete="tel"
 					inputmode="tel"
-					placeholder={CHECKOUT_DEFAULTS.phonePlaceholder}
 					aria-invalid={phoneError ? "true" : undefined}
 					aria-describedby={phoneError ? `${id}-add-phone-error` : undefined}
 				/>

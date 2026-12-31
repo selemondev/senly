@@ -35,6 +35,7 @@ const makeDetail = (
 		status: "PENDING",
 		sendStatus: "not_sent",
 		mode: "provider",
+		supportedMode: "provider",
 		reference: "ref-001",
 		error: null,
 		review: null,
@@ -132,7 +133,49 @@ const refundApi = () => {
 	return { api, create, process, cancel, recordExternal };
 };
 
+const providerTarget = async () => ({
+	mode: "provider" as const,
+	partialRefunds: true,
+	externalReversal: true,
+	network: "mpesa",
+	networkName: "M-PESA",
+	step: 100,
+	refundable: 150000,
+	payer: null,
+});
+const recordedTarget = async () => ({
+	...(await providerTarget()),
+	mode: "recorded" as const,
+	partialRefunds: false,
+	externalReversal: false,
+	network: "base",
+	networkName: "Base",
+	step: 1,
+	refundable: 775,
+});
+
 describe("refund domain writes", () => {
+	it("applies the registered refund step to explicit and implicit full refunds", async () => {
+		const { api, create } = refundApi();
+		const target = {
+			...(await providerTarget()),
+			strictStep: true as const,
+			refundable: 105,
+		};
+		for (const amount of [undefined, target.refundable]) {
+			const error = await rejection(() =>
+				createRefund(
+					api,
+					{ paymentIntentId: INTENT_ID, mode: "provider", amount },
+					async () => makeDetail(),
+					async () => target,
+				),
+			);
+			expect(error.code).toBe("invalid_input");
+		}
+		expect(create).not.toHaveBeenCalled();
+	});
+
 	it("creates a provider refund, a chain refund and an external reversal through their own calls", async () => {
 		const { api, create, recordExternal } = refundApi();
 		const detailOf: RefundDetailOf = async () => makeDetail();
@@ -146,6 +189,7 @@ describe("refund domain writes", () => {
 				reference: "prov-1",
 			},
 			detailOf,
+			providerTarget,
 		);
 		expect(create).toHaveBeenLastCalledWith({
 			body: {
@@ -160,18 +204,17 @@ describe("refund domain writes", () => {
 			{
 				paymentIntentId: INTENT_ID,
 				mode: "recorded",
-				amount: 775,
 				reason: "REQUESTED_BY_CUSTOMER",
 				actor: "ops-wanjiku",
 				destination: DESTINATION,
 				destinationOverride: true,
 			},
 			detailOf,
+			recordedTarget,
 		);
 		expect(create).toHaveBeenLastCalledWith({
 			body: {
 				payment_intent_id: INTENT_ID,
-				amount: 775,
 				reason: "REQUESTED_BY_CUSTOMER",
 				actor: "ops-wanjiku",
 				destination: DESTINATION,
@@ -189,6 +232,7 @@ describe("refund domain writes", () => {
 				actor: "ops-wanjiku",
 			},
 			detailOf,
+			providerTarget,
 		);
 		expect(recordExternal).toHaveBeenCalledWith({
 			params: { id: INTENT_ID },
@@ -216,6 +260,7 @@ describe("refund domain writes", () => {
 						...missing,
 					},
 					async () => makeDetail(),
+					recordedTarget,
 				),
 			);
 			expect(error.code).toBe("invalid_input");
@@ -234,6 +279,7 @@ describe("refund domain writes", () => {
 					providerReference: "EXT-REF-9",
 				},
 				async () => makeDetail(),
+				providerTarget,
 			),
 		);
 		expect(error.code).toBe("invalid_input");
@@ -260,6 +306,7 @@ describe("refund domain writes", () => {
 					actor: "ops-wanjiku",
 				},
 				async () => makeDetail(),
+				providerTarget,
 			),
 		);
 		expect(error.code).toBe("operator_approval_pending");
@@ -282,6 +329,7 @@ describe("refund domain writes", () => {
 					reference: "dup-ref-42",
 				},
 				detailOf,
+				providerTarget,
 				lookup,
 			),
 		);
@@ -303,12 +351,53 @@ describe("refund domain writes", () => {
 					reference: "dup-ref-42",
 				},
 				detailOf,
+				providerTarget,
 				async () => {
 					throw new Error("db unreachable");
 				},
 			),
 		).rejects.toThrow("db unreachable");
 		expect(create).not.toHaveBeenCalled();
+	});
+
+	it("rejects stale modes, missing modes, partial transfers and unsupported reversals before calling Core", async () => {
+		const { api, create, recordExternal } = refundApi();
+		const detail = async () => makeDetail();
+		const input = {
+			paymentIntentId: INTENT_ID,
+			actor: "ops-wanjiku",
+			reason: "OTHER",
+			destination: DESTINATION,
+		};
+		for (const request of [
+			input,
+			{ ...input, mode: "provider" },
+			{ ...input, mode: "recorded", amount: 100 },
+			{ ...input, mode: "external_reversal", providerReference: "ext" },
+		]) {
+			const error = await rejection(() =>
+				createRefund(api, request, detail, recordedTarget),
+			);
+			expect(error.code).toBe("invalid_input");
+		}
+		expect(create).not.toHaveBeenCalled();
+		expect(recordExternal).not.toHaveBeenCalled();
+	});
+
+	it("refuses to create or resend when the provider is no longer configured", async () => {
+		const { api, create, process } = refundApi();
+		const detail = async () => makeDetail({ supportedMode: null });
+		await expect(
+			createRefund(
+				api,
+				{ paymentIntentId: INTENT_ID, mode: "provider" },
+				detail,
+				async () => null,
+			),
+		).rejects.toThrow();
+		await expect(processRefund(api, REFUND_ID, detail)).rejects.toThrow();
+		expect(create).not.toHaveBeenCalled();
+		expect(process).not.toHaveBeenCalled();
 	});
 
 	it("starts a provider refund through the process call and refuses one stored as outcome_unknown", async () => {
@@ -328,6 +417,29 @@ describe("refund domain writes", () => {
 		);
 		expect(error.code).toBe("refund_outcome_unknown");
 		expect(process).toHaveBeenCalledTimes(1);
+	});
+
+	it("never starts a provider refund via the transfer endpoint", async () => {
+		const { api, process } = refundApi();
+		for (const row of [
+			makeDetail({ network: "mpesa" }),
+			makeDetail({
+				network: "base",
+				mode: "recorded",
+				transferStatus: "checking",
+				status: "PROCESSING",
+			}),
+		]) {
+			await expect(
+				attachRefundTransaction(
+					api,
+					REFUND_ID,
+					{ reference: "0x9f2c" },
+					async () => row,
+				),
+			).rejects.toThrow();
+		}
+		expect(process).not.toHaveBeenCalled();
 	});
 
 	it("refuses attaching a transfer while awaiting_approval and attaches it through process once awaiting_transfer", async () => {
@@ -352,6 +464,7 @@ describe("refund domain writes", () => {
 		const ready = makeDetail({
 			mode: "recorded",
 			network: "base",
+			supportedMode: "recorded",
 			transferStatus: "awaiting_transfer",
 		});
 		await attachRefundTransaction(

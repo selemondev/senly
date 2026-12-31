@@ -1,3 +1,14 @@
+import {
+	createEvmAdapter,
+	type ViemModule,
+	type ViemPublicClient,
+} from "@senly/provider/evm";
+import {
+	authorizationMatchKey,
+	matchKeysForAttempt,
+	matchKeysForTransfer,
+	findEvmNetworkById,
+} from "@senly/provider/stablecoins";
 import { maxUint256 } from "viem";
 import { describe, expect, it } from "vitest";
 
@@ -10,17 +21,6 @@ import {
 	ProviderRegistrationError,
 	ProviderRegistry,
 } from "@/core/payments/provider-registry";
-import {
-	authorizationMatchKey,
-	matchKeysForAttempt,
-	matchKeysForTransfer,
-} from "@/core/providers/stablecoins";
-import { createEvmAdapter } from "@/core/providers/stablecoins/evm";
-import type {
-	ViemModule,
-	ViemPublicClient,
-} from "@/core/providers/stablecoins/evm/viem-types";
-import { findEvmNetworkById } from "@/core/providers/stablecoins/registry";
 import { partialFake } from "@/test-support/partial-fake";
 
 const RECEIVING = "0x70997970c51812dc3a010c7d01b50e0d17dc79c8";
@@ -83,7 +83,7 @@ const required = (
 		assetId: base().usdc.id,
 		amount,
 	});
-	if (result.kind !== "required") throw new Error(result.code);
+	if (result.type !== "required") throw new Error(result.code);
 	return result.requirements;
 };
 
@@ -135,21 +135,21 @@ describe("EVM authorization port", () => {
 				assetId: usdc.id,
 				amount: 0n,
 			}),
-		).toEqual({ kind: "refused", code: "INVALID_AMOUNT" });
+		).toEqual({ type: "refused", code: "INVALID_AMOUNT" });
 		expect(
 			authorization.requirements({
 				network: "base",
 				assetId: usdc.id,
 				amount: 100_001n,
 			}),
-		).toEqual({ kind: "refused", code: "PAYMENT_AMOUNT_EXCEEDS_LIMIT" });
+		).toEqual({ type: "refused", code: "PAYMENT_AMOUNT_EXCEEDS_LIMIT" });
 	});
 
 	it("accepts an exact payload and returns the ref:auth match key", () => {
 		const { authorization, usdc } = setup();
 		const expected = required(authorization, 5n);
 		expect(authorization.inspect(payloadFor(expected), expected, NOW)).toEqual({
-			kind: "accepted",
+			type: "accepted",
 			payer: PAYER,
 			nonce: NONCE,
 			validAfter: new Date((NOW_SECONDS - 10) * 1000),
@@ -167,7 +167,7 @@ describe("EVM authorization port", () => {
 				expected,
 				NOW,
 			),
-		).toEqual({ kind: "refused", code: "X402_AMOUNT_MISMATCH" });
+		).toEqual({ type: "refused", code: "X402_AMOUNT_MISMATCH" });
 	});
 
 	it("refuses another chain id or contract without reading any payload address", () => {
@@ -180,28 +180,28 @@ describe("EVM authorization port", () => {
 				expected,
 				NOW,
 			),
-		).toEqual({ kind: "refused", code: "X402_NETWORK_MISMATCH" });
+		).toEqual({ type: "refused", code: "X402_NETWORK_MISMATCH" });
 		expect(
 			authorization.inspect(
 				payloadFor(expected, { accepted: { asset: otherContract } }),
 				expected,
 				NOW,
 			),
-		).toEqual({ kind: "refused", code: "X402_ASSET_MISMATCH" });
+		).toEqual({ type: "refused", code: "X402_ASSET_MISMATCH" });
 		expect(
 			authorization.inspect(
 				payloadFor(expected),
 				{ ...expected, network: "eip155:1" },
 				NOW,
 			),
-		).toEqual({ kind: "refused", code: "X402_NETWORK_MISMATCH" });
+		).toEqual({ type: "refused", code: "X402_NETWORK_MISMATCH" });
 		expect(
 			authorization.inspect(
 				payloadFor(expected),
 				{ ...expected, asset: otherContract },
 				NOW,
 			),
-		).toEqual({ kind: "refused", code: "X402_ASSET_MISMATCH" });
+		).toEqual({ type: "refused", code: "X402_ASSET_MISMATCH" });
 		expect(calls).toEqual([]);
 	});
 
@@ -217,27 +217,27 @@ describe("EVM authorization port", () => {
 				NOW,
 			);
 		expect(inspect({ to: PAYER })).toEqual({
-			kind: "refused",
+			type: "refused",
 			code: "X402_RECIPIENT_MISMATCH",
 		});
 		expect(inspect({ nonce: "0x01" })).toEqual({
-			kind: "refused",
+			type: "refused",
 			code: "X402_NONCE_INVALID",
 		});
 		expect(inspect({ validAfter: String(NOW_SECONDS + 1) })).toEqual({
-			kind: "refused",
+			type: "refused",
 			code: "X402_NOT_YET_VALID",
 		});
 		expect(inspect({ validBefore: String(NOW_SECONDS) })).toEqual({
-			kind: "refused",
+			type: "refused",
 			code: "X402_EXPIRED",
 		});
 		expect(inspect({ validBefore: "-1" })).toEqual({
-			kind: "refused",
+			type: "refused",
 			code: "X402_WINDOW_INVALID",
 		});
 		expect(inspect({ validBefore: maxUint256.toString() })).toEqual({
-			kind: "refused",
+			type: "refused",
 			code: "X402_WINDOW_INVALID",
 		});
 	});

@@ -1,4 +1,5 @@
 import { ApiError, EndpointError } from "@senly/errors";
+import { DARAJA_PROVIDER_ID } from "@senly/provider/daraja";
 import { CollectionMethod, Currency, InvoiceStatus } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
@@ -13,12 +14,12 @@ import { stripPrefix } from "@/core/db/utils";
 import type { InvoiceResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
-import { createDarajaRegistry } from "@/test-support/daraja";
 import type {
 	DirectEndpoint,
 	DirectEndpointInput,
 } from "@/test-support/direct-endpoint";
 import { partialFake } from "@/test-support/partial-fake";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -71,7 +72,8 @@ describe.skipIf(skip !== null)(
 		let context: PaymentContext;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			const paymentRegistry = createTestPaymentRegistry();
+			kit = await createTestDatabase(undefined, () => paymentRegistry);
 			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
@@ -80,7 +82,7 @@ describe.skipIf(skip !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				paymentRegistry: createDarajaRegistry(),
+				paymentRegistry,
 				runtimeEvents: { emit: <T>(value: T) => value },
 				requestId: "payment-intent-invoice-link-test",
 				plugins: [],
@@ -483,13 +485,14 @@ describe.skipIf(skip !== null)(
 			const created = await create({
 				amount: 50_000,
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: DARAJA_PROVIDER_ID,
 			});
+			expect(created.body?.id).toBeDefined();
 			const id = String(created.body?.id);
 			const initialPayer = await kit.internalAdapter.findPaymentIntentPayer(id);
 			expect(initialPayer).toEqual({
 				phone_number: "+254712345678",
-				provider: "DARAJA",
+				provider: DARAJA_PROVIDER_ID,
 			});
 
 			const updated = await invoke(updatePaymentIntent(rateLimiters), {
@@ -548,9 +551,10 @@ describe.skipIf(skip !== null)(
 			const created = await create({
 				amount: 50_000,
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: DARAJA_PROVIDER_ID,
 				description: "Before",
 			});
+			expect(created.body?.id).toBeDefined();
 			const id = String(created.body?.id);
 
 			const updated = await invoke(updatePaymentIntent(rateLimiters), {

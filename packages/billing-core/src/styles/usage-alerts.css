@@ -318,14 +318,14 @@
 }
 
 :where(.senly-usage-alerts__chip:focus-visible) {
-	outline: 2px solid var(--senly-color-ring, #c94600);
-	outline-offset: 2px;
+	outline: var(--senly-focus-width, 2px) solid var(--senly-color-ring, #c94600);
+	outline-offset: var(--senly-focus-offset, 2px);
 }
 
 :where(.senly-usage-alerts__custom:focus-within) {
 	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
-	outline: 1px solid var(--senly-color-ring, #c94600);
-	outline-offset: -2px;
+	outline: var(--senly-focus-width, 2px) solid var(--senly-color-ring, #c94600);
+	outline-offset: var(--senly-focus-offset, 2px);
 	transition-property: background-color, color;
 }
 

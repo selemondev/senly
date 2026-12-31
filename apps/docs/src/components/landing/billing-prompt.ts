@@ -78,9 +78,16 @@ const guides = [
 	"secrets",
 	"redis",
 	"payments",
+	"payments/daraja",
+	"payments/paystack",
+	"payments/stripe",
+	"payments/bachs",
+	"payments/flutterwave",
 	"payments/evm",
 	"payments/solana",
 	"payments/tron",
+	"payments/custom-provider",
+	"payments/provider-api",
 	"catalog",
 	"checkout",
 	"subscriptions",
@@ -166,9 +173,9 @@ export function billingSteps(): PromptStep[] {
 			title: "Configure local billing",
 			kind: "default",
 			lines: [
-				'Every createSenly call requires an explicit API version. Keep existing supported versions. For new or unversioned calls, set version: "2026-11-26" after confirming the installed SDK supports it.',
+				'Every createSenly call requires an explicit API version. Keep existing supported versions. For new or unversioned calls, set version: "2026-12-27" after confirming the installed SDK supports it.',
 				"Check @senlys/core, @senlys/schema, @senlys/redis, bullmq, the database driver (pg or mysql2), Redis client (ioredis or @upstash/redis), UI package (@senlys/react, @senlys/vue or @senlys/svelte when used), framework dependencies and the /api/billing route.",
-				"Use local DATABASE_URL, REDIS_URL, SENLY_URL and SENLY_SECRET (24 to 64 bytes) in .env or .env.local. For Upstash, configure UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN, REDIS_URL and queueConnection together because queues require TCP Redis. For encrypted environment files (dotenvx, op:// or bw://), execute local commands through the matching secret runner instead of writing plaintext values. Providers activate only from environment variables, so leave live provider credentials unset during local setup. For local stablecoin testing on EVM or Solana, start local chains with senly dev and uncomment SENLY_EVM_LOCAL_ADDRESS and SENLY_EVM_LOCAL_RPC_URLS or SENLY_SOLANA_LOCAL_ADDRESS and SENLY_SOLANA_LOCAL_RPC_URLS (install @solana/kit and @solana-program/token for Solana; Tron requires no extra packages).",
+				"Use local DATABASE_URL, REDIS_URL, SENLY_URL and SENLY_SECRET (24 to 64 bytes) in .env or .env.local. For Upstash, configure UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN, REDIS_URL and queueConnection together because queues require TCP Redis. For encrypted environment files (dotenvx, op:// or bw://), execute local commands through the matching secret runner instead of writing plaintext values. Install @senlys/provider for payments. Register each provider in createSenly and keep credentials in the server environment. For M-PESA simulation in development, register simulator(daraja()) from @senlys/provider/testing and @senlys/provider/daraja. Leave live credentials unset. For local stablecoin testing on EVM or Solana, start local chains with senly dev and uncomment SENLY_EVM_LOCAL_ADDRESS and SENLY_EVM_LOCAL_RPC_URLS or SENLY_SOLANA_LOCAL_ADDRESS and SENLY_SOLANA_LOCAL_RPC_URLS (install @solana/kit and @solana-program/token for Solana; Tron requires no extra packages).",
 				'Set testClocks: process.env.NODE_ENV === "development" for local testing so non-development environments never fail startup with TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION. Wire billing.close() on shutdown signals and configure trustedIpHeaders or trustSocketAddress before production.',
 				'If DATABASE_URL or Redis is missing or unreachable locally, defer migration and live checks and report the exact missing requirement. Once the local database is configured, review senly migrate --dry-run. Ask "Run the database migration now?" Execute senly migrate only after approval. Stop before destructive changes, table renames or migration_blocked errors, and apply Better Auth migrations too when Better Auth is configured.',
 			],
@@ -213,3 +220,19 @@ export function billingPrompt(): string {
 		),
 	].join("\n\n");
 }
+
+export const evaluationPrompt = `I'm exploring Senly ([${SITE_ORIGIN}](${SITE_ORIGIN})), an open-source, programmable billing infrastructure. Read [${SITE_ORIGIN}/llms.txt](${SITE_ORIGIN}/llms.txt) and follow its documentation discovery workflow. Use [the evaluation guide](${SITE_ORIGIN}/evaluate.md) to assess fit before writing any billing code. Keep this evaluation read-only. Ask for approval before installing dependencies, provisioning resources or modifying files.
+
+1. **Understand Senly.** Explain what Senly is, where it sits within the billing and payments ecosystem, and how it differs from payment processors, payment gateways, hosted billing platforms and building billing infrastructure from scratch. Clarify which products Senly can complement, integrate with or replace, and where direct comparisons are inappropriate. Use the latest API documentation and check any version already pinned in my project.
+
+2. **Map billing and pricing.** If you have access to my codebase, evaluate its existing architecture, identify where Senly could simplify billing, and estimate the engineering work it could save. Identify specific files, logic and infrastructure that could be replaced, simplified or retained. Trace how we take payments, price products, manage subscriptions, grant access, meter usage, issue invoices and reconcile accounts. Include webhooks, database tables, queues and scheduled jobs.
+
+   If no codebase is available, understand my business or product idea and explain how Senly could support its monetization, pricing, payments and billing requirements. Ask about missing details that would change the recommendation. Walk through one customer purchase and what happens to access after payment, cancellation or renewal. Separate assumptions from facts.
+
+3. **Show the payoff for our team.** Compare adopting individual Senly packages, adopting the complete billing stack, using existing alternatives and building everything in-house. Consider flexibility, ownership, costs, maintenance, security and operational complexity. Where relevant, compare our current approach with Stripe Billing, Orb or Metronome using the same pricing scenario.
+
+   With codebase access, name the paths we could delete, simplify or keep. Estimate how many whole files and lines we could remove and what we'd need to add. Without access, describe the work we'd need to build and maintain under each option. Explain which logic Senly would handle, which bugs we could prevent and what we could avoid building later. Account for migration, testing and financial correctness. Separate measured savings from future work. If the savings are small, zero or unknown, say so.
+
+   Recommend only the packages and capabilities relevant to my needs. Provide an honest, evidence-based verdict, including limitations, trade-offs and circumstances where Senly may not be the right choice. Lead with Recommended, Partially Recommended or Not Recommended. Cite the documentation and project evidence or product requirements behind your decision.
+
+4. **Ask before proceeding.** If you recommend Senly, ask whether I'd like to try my pricing in a local sandbox. For a partial recommendation, propose a trial of just the relevant packages. Wait for explicit approval. Only then follow [the sandbox guide](${SITE_ORIGIN}/sandbox.md) with synthetic data and no real funds or production credentials. Show me the expected and actual results, the local URL if a server is running, and how to stop the trial. Ask separately before changing my application.`;

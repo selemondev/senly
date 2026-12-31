@@ -1,11 +1,14 @@
+import { evm } from "@senly/provider/evm";
 import { Currency, PaymentIntentStatus } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { runWithTransaction } from "@/core/context";
+import { failAttemptAndIntent } from "@/core/payments/attempts/fail-attempt";
 import { movePaymentAttempt } from "@/core/payments/attempts/status";
 import { paymentErrorForOwner } from "@/core/payments/provider-errors";
-import { failAttemptAndIntent } from "@/core/queue/workers/neutral-payment-jobs";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
+import { captureProviders } from "@/core/providers/configured";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { MigratedDatabase } from "@/test-support/migrated-database";
@@ -16,9 +19,10 @@ import {
 } from "@/test-support/migrated-database";
 import { integrationUnavailableReason } from "@/test-support/mysql-harness";
 import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
+import { installCatalog } from "@/test-support/provider-scope";
 
-const PROVIDER = "EVM";
+const transfer = evm();
+const PROVIDER = transfer.catalog().adapterId;
 const NETWORK = "base";
 const ACCOUNT = "0x1111111111111111111111111111111111111111";
 const OUTAGE_MS = 10 * 60_000;
@@ -28,12 +32,17 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 	"settle, expiry and network recovery racing on one attempt on %s",
 	(engine) => {
 		let db: MigratedDatabase;
+		let restoreCatalog: (() => void) | undefined;
 
 		beforeAll(async () => {
+			restoreCatalog = installCatalog(
+				captureProviders({ providers: { evm: transfer }, mode: "test" }),
+			);
 			db = await startMigratedDatabase(engine, schemaWithout([]));
 		}, 300_000);
 
 		afterAll(async () => {
+			restoreCatalog?.();
 			await db?.teardown();
 		}, 60_000);
 
@@ -77,9 +86,9 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			const context = partialFake<PaymentContext>({
 				adapter: db.adapter,
 				internalAdapter: db.internal,
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry: new ProviderRegistry(),
 			});
-			const deps = {
+			const deps: Parameters<typeof failAttemptAndIntent>[0] = {
 				context,
 				adapter: db.adapter,
 				internalAdapter: db.internal,
@@ -117,8 +126,8 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 						attempt,
 						paymentErrorForOwner(
 							context.paymentRegistry,
-							{ provider: "DARAJA" },
-							"reservation_expired",
+							{ provider: PROVIDER, network: NETWORK },
+							"transaction_expired",
 							recoveredAt,
 						),
 						`attempt-expire:${attempt.id}`,

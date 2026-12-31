@@ -3,6 +3,7 @@ import * as z from "zod";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { getCurrentAdapter, runWithTransaction } from "@/core/context";
+import { SUPERSEDED_PAYMENT_RECOVERY_MS } from "@/core/db/adapters/internal/adapter-constants";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
 import {
 	createTimestampPair,
@@ -21,6 +22,7 @@ import type {
 	PaymentAttemptRecord,
 	PaymentAttemptStatus,
 } from "@/core/types/context";
+import type { Where } from "@/core/types/db/adapter";
 import type {
 	DbPaymentAttempt,
 	DbPaymentIntent,
@@ -30,7 +32,7 @@ import { DEFAULT_VERSION } from "@/core/utils/version";
 type PaymentAttemptsMethodKeys =
 	| "createPaymentAttempt"
 	| "findPaymentAttempt"
-	| "findDueLivePaymentAttempts"
+	| "findDuePaymentAttemptChecks"
 	| "findPaymentAttemptByProviderReference"
 	| "listPaymentAttemptsForIntent"
 	| "listPaymentAttemptsForIntents"
@@ -311,20 +313,50 @@ export const createPaymentAttemptsMethods = (
 			return row ? paymentAttemptRecord(row) : null;
 		},
 
-		findDueLivePaymentAttempts: async (asOf, limit) => {
-			const rows = await findMany(
-				"payment_attempts",
-				[
+		findDuePaymentAttemptChecks: async (asOf, limit) => {
+			const due: Where[] = [
+				{ field: "next_check_at", value: asOf, operator: "lte" },
+				{
+					field: "payment_intent_id",
+					operator: "in",
+					value: {
+						model: "payment_intents",
+						field: "id",
+						where: [{ field: "test_clock_id", value: null }],
+					},
+				},
+			];
+			const findDue = (where: Where[]) =>
+				findMany("payment_attempts", [...due, ...where], {
+					limit,
+					sortBy: { field: "next_check_at", direction: "asc" },
+				});
+			const [active, closed] = await Promise.all([
+				findDue([
 					{
 						field: "status",
 						value: ["STARTED", "PENDING", "OUTCOME_UNKNOWN"],
 						operator: "in",
 					},
-					{ field: "next_check_at", value: asOf, operator: "lte" },
-				],
-				{ limit, sortBy: { field: "next_check_at", direction: "asc" } },
+				]),
+				findDue([
+					{ field: "status", value: ["FAILED", "SUPERSEDED"], operator: "in" },
+					{
+						field: "reconciliation_required_at",
+						value: new Date(asOf.getTime() - SUPERSEDED_PAYMENT_RECOVERY_MS),
+						operator: "gte",
+					},
+					{ field: "receipt_id", value: null },
+					{ field: "payer_removed_at", value: null },
+				]),
+			]);
+			const attempts = new Map(
+				[...active, ...closed].map((row) => [row.id, row]),
 			);
-			return rows.map(paymentAttemptRecord);
+			return [...attempts.values()]
+				.sort((a, b) => a.next_check_at!.getTime() - b.next_check_at!.getTime())
+				.slice(0, limit)
+				.map(paymentAttemptRecord);
 		},
 
 		findPaymentAttemptByProviderReference: async (

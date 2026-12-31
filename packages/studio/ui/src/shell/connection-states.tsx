@@ -8,13 +8,13 @@ import { CommandHint } from "../components/command-hint";
 import { useFieldErrors } from "../components/use-field-errors";
 import { ConnectorError } from "../lib/connector";
 import {
-	CONNECTOR_COPY,
+	connectorErrorCopy,
 	explainDomainError,
 	RECONNECT_INSTRUCTION,
 	UNEXPLAINED_FAILURE_COPY,
 } from "../lib/domain-errors";
 import { DEV_INSTALLERS, STUDIO_RUNNERS } from "../lib/package-manager";
-import { parsePairingLink } from "../lib/pairing";
+import { parsePairingLink, usesCloudflareAccess } from "../lib/pairing";
 import { useConnectionCheck } from "./use-connection-check";
 
 export const STUDIO_ARGS = "@senly/studio ./src/billing.ts";
@@ -58,7 +58,7 @@ const PairingLinkForm = () => {
 						value={link}
 						spellCheck={false}
 						autoComplete="off"
-						placeholder="https://studio.senly.dev/#token=…&port=4983"
+						placeholder="http://127.0.0.1:4983/#token=…&port=4983"
 						aria-invalid={error === undefined ? undefined : true}
 						aria-describedby={
 							error === undefined ? undefined : "pairing-link-error"
@@ -156,12 +156,25 @@ export const ConnectorErrorState = ({
 	baseUrl: string;
 }) => {
 	const kind = error instanceof ConnectorError ? error.kind : null;
-	const copy = kind === null ? UNEXPLAINED_FAILURE_COPY : CONNECTOR_COPY[kind];
+	const copy =
+		kind === null ? UNEXPLAINED_FAILURE_COPY : connectorErrorCopy(kind);
 	const heading =
-		kind === "unreachable" ? `No connector at ${baseUrl}` : copy.title;
+		kind === "unreachable" && !usesCloudflareAccess()
+			? `No connector at ${baseUrl}`
+			: copy.title;
 	useLayoutEffect(() => {
 		document.title = `${heading} · Senly Studio`;
 	}, [heading]);
+
+	if (usesCloudflareAccess()) {
+		return (
+			<div className="studio-state">
+				<h1 className="studio-state__title">{heading}</h1>
+				<p className="studio-state__body">{copy.body}</p>
+				<Button onClick={() => window.location.reload()}>Reload page</Button>
+			</div>
+		);
+	}
 
 	if (kind === "unauthorized") {
 		return (
@@ -228,7 +241,15 @@ export const ConnectionLostBanner = ({
 			<p className="studio-connection-banner__text">
 				<strong>{copy.title}.</strong> {copy.body}
 			</p>
-			{kind === "forbidden" ? null : kind === "unauthorized" ? (
+			{usesCloudflareAccess() ? (
+				<Button
+					variant="outline"
+					size="xs"
+					onClick={() => window.location.reload()}
+				>
+					Reload page
+				</Button>
+			) : kind === "forbidden" ? null : kind === "unauthorized" ? (
 				<Button variant="outline" size="xs" onClick={onUnpair}>
 					Forget pairing
 				</Button>

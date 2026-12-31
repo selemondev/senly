@@ -3,6 +3,8 @@ import { House } from "lucide-react";
 export function SenlyNotFound() {
 	return (
 		<main className="flex flex-1 flex-col items-center justify-center gap-4 px-8 text-center">
+			<title>Page not found | Senly</title>
+			<meta name="robots" content="noindex" />
 			<p className="font-mono text-sm text-fd-muted-foreground tabular-nums">
 				404
 			</p>

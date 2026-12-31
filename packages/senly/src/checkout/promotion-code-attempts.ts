@@ -7,7 +7,6 @@ import {
 	formatRateLimitMessage,
 } from "@/core/api/middlewares/rate-limit";
 import { realClock } from "@/core/context/clock";
-import { isSimulatorRequest } from "@/core/providers/daraja/simulator/deliver";
 import { RateLimitStore } from "@/core/redis/store";
 import type { SenlyOptions } from "@/core/types/init";
 import { getRateLimitClientId } from "@/core/utils/request-ip";
@@ -38,28 +37,26 @@ export const consumePromotionCodeAttempt = async (input: {
 
 	const windowSeconds = PROMOTION_CODE_ATTEMPT_WINDOW_SECONDS;
 	const failureBuckets: RateLimitBucket[] = [];
-	if (!input.request || !isSimulatorRequest(input.request)) {
-		const clientId = input.request
-			? getRateLimitClientId(input.request, input.options)
-			: null;
-		if (clientId) {
-			failureBuckets.push({
-				key: `{promotion-code}:ip:${clientId}`,
-				maxRequests:
-					input.options.rateLimit?.promotionCodeFailures?.perClient ??
-					PROMOTION_CODE_FAILURE_LIMITS.perClient,
-				windowSeconds,
-			});
-		}
-		if (input.paymentLinkId) {
-			failureBuckets.push({
-				key: `{promotion-code}:link:${input.paymentLinkId}`,
-				maxRequests:
-					input.options.rateLimit?.promotionCodeFailures?.perPaymentLink ??
-					PROMOTION_CODE_FAILURE_LIMITS.perPaymentLink,
-				windowSeconds,
-			});
-		}
+	const clientId = input.request
+		? getRateLimitClientId(input.request, input.options)
+		: null;
+	if (clientId) {
+		failureBuckets.push({
+			key: `{promotion-code}:ip:${clientId}`,
+			maxRequests:
+				input.options.rateLimit?.promotionCodeFailures?.perClient ??
+				PROMOTION_CODE_FAILURE_LIMITS.perClient,
+			windowSeconds,
+		});
+	}
+	if (input.paymentLinkId) {
+		failureBuckets.push({
+			key: `{promotion-code}:link:${input.paymentLinkId}`,
+			maxRequests:
+				input.options.rateLimit?.promotionCodeFailures?.perPaymentLink ??
+				PROMOTION_CODE_FAILURE_LIMITS.perPaymentLink,
+			windowSeconds,
+		});
 	}
 	const buckets: RateLimitBucket[] = [
 		{

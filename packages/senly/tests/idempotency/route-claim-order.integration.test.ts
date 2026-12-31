@@ -17,7 +17,6 @@ import {
 	describe,
 	expect,
 	test,
-	vi,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -42,24 +41,23 @@ import {
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
-import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { createSettlementFixture } from "@/test-support/configured-settlement";
 import type {
 	DirectEndpoint,
 	DirectEndpointInput,
 } from "@/test-support/direct-endpoint";
 import { partialFake } from "@/test-support/partial-fake";
-import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
-import {
-	createTestDatabase,
-	integrationUnavailableReason,
-} from "@/test-support/pg-harness";
+import { integrationUnavailableReason } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import {
 	createTestRedis,
 	redisUnavailableReason,
 } from "@/test-support/redis-harness";
 
+const { settlementRegistry, settlePurchase, createSettlementDatabase } =
+	await createSettlementFixture();
+const secret = "test-instance-secret-0123456789abcdef";
 const skip = integrationUnavailableReason() ?? redisUnavailableReason();
 
 const passthrough = createPaymentMiddleware(async () => ({}));
@@ -177,11 +175,8 @@ describe.skipIf(skip !== null)(
 		let emitted: { type: string }[] = [];
 
 		beforeAll(async () => {
-			stubDarajaCollectEnv();
-			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
-			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			[kit, redis] = await Promise.all([
-				createTestDatabase(),
+				createSettlementDatabase(() => context, secret),
 				createTestRedis(),
 			]);
 			queues = createQueues({
@@ -220,12 +215,12 @@ describe.skipIf(skip !== null)(
 				},
 				version: "2026-11-26",
 				appName: "test",
-				secret: "test-instance-secret-0123456789abcdef",
+				secret,
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: faulty,
-				paymentRegistry: createTestPaymentRegistry(),
+				paymentRegistry: settlementRegistry,
 				internalQueues: queues,
 				runtimeEvents: {
 					emit: <T extends { type: string }>(value: T) => {
@@ -247,7 +242,6 @@ describe.skipIf(skip !== null)(
 		}, 180_000);
 
 		afterAll(async () => {
-			vi.unstubAllEnvs();
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
 			);
@@ -349,13 +343,9 @@ describe.skipIf(skip !== null)(
 				currency: Currency.KES,
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
-			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
-				intent.id,
-				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
-				{ status: PaymentIntentStatus.SUCCEEDED, completed_at: new Date() },
-			);
+			await settlePurchase(context, intent);
 			return { customer, intent };
 		};
 
@@ -364,7 +354,7 @@ describe.skipIf(skip !== null)(
 			const method = await kit.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				payer: { type: "phone", value: "+254711111111" },
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			const draft = await kit.internalAdapter.createInvoice({
 				currency: "KES",
@@ -417,7 +407,7 @@ describe.skipIf(skip !== null)(
 				const method = await kit.internalAdapter.createPaymentMethod({
 					customer_id: customer.id,
 					payer: { type: "phone", value: "+254711111111" },
-					provider: "DARAJA",
+					provider: "daraja",
 				});
 				const post = (body: ReturnType<typeof subscriptionBody>, key: string) =>
 					invoke(createSubscriptionRoute, { body, context }, key);
@@ -494,7 +484,7 @@ describe.skipIf(skip !== null)(
 				const method = await kit.internalAdapter.createPaymentMethod({
 					customer_id: customer.id,
 					payer: { type: "phone", value: "+254711111111" },
-					provider: "DARAJA",
+					provider: "daraja",
 				});
 				const checkoutBody = (
 					customerId: string,
@@ -553,7 +543,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					customer_id: customerId,
 					phone_number: "+254700000001",
-					provider: "DARAJA",
+					provider: "daraja",
 					...extra,
 				});
 				const post = (body: ReturnType<typeof intentBody>, key: string) =>
@@ -619,7 +609,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: customer.phone_number ?? "+254700000000",
 					customer_id: customer.id,
-					provider: "DARAJA",
+					provider: "daraja",
 				});
 				const post = (paymentIntentId: string, key: string) =>
 					invoke(
@@ -857,7 +847,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: confirmCustomer.phone_number ?? "+254700000000",
 					customer_id: confirmCustomer.id,
-					provider: "DARAJA",
+					provider: "daraja",
 				});
 				const checkoutCustomer = await seedCustomer();
 				const checkoutPrice = await seedOneTimePrice();
@@ -906,7 +896,7 @@ describe.skipIf(skip !== null)(
 										currency: Currency.KES,
 										customer_id: piCustomer.id,
 										phone_number: "+254700000001",
-										provider: "DARAJA",
+										provider: "daraja",
 									},
 									context,
 								},
@@ -1092,7 +1082,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: "+254711111111",
 					customer_id: customer.id,
-					provider: "DARAJA",
+					provider: "daraja",
 					invoice_id: invoice.id,
 				});
 				await kit.internalAdapter.updateInvoice(invoice.id, {
@@ -1160,7 +1150,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					customer_id: customer.id,
 					phone_number: "+254700000001",
-					provider: "DARAJA",
+					provider: "daraja",
 					...extra,
 				});
 				const outcomes = [
@@ -1311,7 +1301,7 @@ describe.skipIf(skip !== null)(
 					currency: Currency.KES,
 					phone_number: customer.phone_number ?? "+254700000000",
 					customer_id: customer.id,
-					provider: "DARAJA",
+					provider: "daraja",
 				});
 				failFailedStore = true;
 

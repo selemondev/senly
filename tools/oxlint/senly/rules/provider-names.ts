@@ -15,6 +15,13 @@ export const DARAJA_TERMS = [
 	"resultcode",
 ] as const;
 
+const HOSTED_PROVIDERS = [
+	"bachs",
+	"flutterwave",
+	"paystack",
+	"stripe",
+] as const;
+
 export const CHAIN_TERMS = [
 	"evm",
 	"ethereum",
@@ -38,7 +45,11 @@ export const CHAIN_TERMS = [
 
 export const STUDIO_PROVIDER_TERMS = ["safaricom"] as const;
 
-export type TermList = "daraja" | "chain" | "studio";
+export type TermList =
+	| "daraja"
+	| (typeof HOSTED_PROVIDERS)[number]
+	| "chain"
+	| "studio";
 
 export interface TermHit {
 	list: TermList;
@@ -70,23 +81,10 @@ const LOCKED_PATHS = [
 	"packages/senly/src/generated/drizzle/",
 ];
 
-const LIST_HOMES: Readonly<Record<TermList, readonly string[]>> = {
-	daraja: [
-		"packages/senly/src/providers/daraja/",
-		"packages/errors/src/providers/daraja/",
-		"packages/senly/src/providers/catalog.ts",
-		"packages/senly/src/providers/published-provider.ts",
-	],
-	chain: [
-		"packages/senly/src/providers/stablecoins/",
-		"packages/senly/src/providers/catalog.ts",
-	],
-	studio: [],
-};
-
 const TERMS = new Map<string, { list: TermList; term: string }>(
 	[
 		...DARAJA_TERMS.map((term) => ["daraja", term] as const),
+		...HOSTED_PROVIDERS.map((term) => [term, term] as const),
 		...CHAIN_TERMS.map((term) => ["chain", term] as const),
 		...STUDIO_PROVIDER_TERMS.map((term) => ["studio", term] as const),
 	].map(([list, term]) => {
@@ -97,7 +95,12 @@ const TERMS = new Map<string, { list: TermList; term: string }>(
 
 const LONGEST_TERM = Math.max(...[...TERMS.keys()].map((key) => key.length));
 
-const PREFIX_TERMS = ["stk", "daraja", "mpesa"];
+const PREFIX_TERMS = [
+	"stk",
+	"daraja",
+	"mpesa",
+	...HOSTED_PROVIDERS.filter((term) => term !== "stripe"),
+];
 
 const termFor = (joined: string) => {
 	const exact = TERMS.get(joined === "resultcodes" ? "resultcode" : joined);
@@ -143,8 +146,7 @@ export const providerNamesFile = (filename: string): string | null => {
 
 export const listApplies = (file: string, list: TermList): boolean =>
 	(list !== "studio" || file.startsWith("packages/studio/")) &&
-	!LOCKED_PATHS.some((path) => file.startsWith(path)) &&
-	!LIST_HOMES[list].some((path) => file.startsWith(path));
+	!LOCKED_PATHS.some((path) => file.startsWith(path));
 
 export const fileTerms = (file: string, text: string): TermHit[] =>
 	providerTermsIn(text).filter((hit) => listApplies(file, hit.list));
@@ -184,7 +186,7 @@ export const createProviderNamesRule = (baseline: ProviderNamesBaseline) =>
 					const allowed = baseline.get(file);
 					const text = context.sourceCode.text;
 					for (const hit of fileTerms(file, text)) {
-						if (allowed?.has(hit.term)) continue;
+						if (allowed?.has(hit.word)) continue;
 						context.report({
 							loc: {
 								start: context.sourceCode.getLocFromIndex(hit.index),

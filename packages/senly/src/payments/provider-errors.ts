@@ -7,10 +7,13 @@ import {
 	paymentErrorFor,
 	providerPaymentError,
 } from "@senly/errors";
+import { ENVELOPE_ERROR_TYPE } from "@senly/errors/types";
 import type { PaymentError, ProviderErrorCode } from "@senly/errors/types";
 import { createPaymentLog, type PublicLogger } from "@senly/logger";
+import type { ResolvedProviderError } from "@senly/provider";
 import * as z from "zod";
 
+import { realClock } from "@/core/context/clock";
 import { lastErrorSchema } from "@/core/schemas/versions/2026-11-26/api/payment-intent.schema";
 
 import type { NetworkMetaLookup } from "./payment-line";
@@ -22,6 +25,7 @@ export type PaymentErrorAdapter = {
 };
 
 export type PaymentErrorRegistry = {
+	configured?: { sources: readonly { registration: string }[] };
 	errorWording: (id: string) => PaymentErrorAdapter | undefined;
 	networkMeta?: NetworkMetaLookup;
 };
@@ -36,7 +40,7 @@ const NO_PROVIDER_CODES: ReadonlyMap<string, PaymentErrorCode> = new Map<
 	PaymentErrorCode
 >();
 
-const NEUTRAL_ERROR_SOURCE: PaymentErrorSource = {
+export const neutralPaymentErrorSource: PaymentErrorSource = {
 	networkName: "Payment network",
 	errors: {
 		codes: {
@@ -59,9 +63,16 @@ const resolvePaymentErrorSource = (
 	owner: PaymentErrorOwner,
 ): ResolvedErrorSource => {
 	const adapter = registry.errorWording(owner.provider);
+	if (
+		!adapter &&
+		registry.configured?.sources.some(
+			(source) => source.registration === owner.provider,
+		)
+	)
+		return { source: neutralPaymentErrorSource, neutralReason: null };
 	if (adapter === undefined) {
 		return {
-			source: NEUTRAL_ERROR_SOURCE,
+			source: neutralPaymentErrorSource,
 			neutralReason: `Payment provider ${owner.provider} is not in this server's provider catalogue.`,
 		};
 	}
@@ -75,7 +86,7 @@ const resolvePaymentErrorSource = (
 			: networks.find(({ id }) => id === storedNetwork);
 	if (network === undefined) {
 		return {
-			source: NEUTRAL_ERROR_SOURCE,
+			source: neutralPaymentErrorSource,
 			neutralReason:
 				storedNetwork === null
 					? `Payment provider ${owner.provider} serves ${networks.length} networks and the record stores none.`
@@ -111,7 +122,7 @@ export const routeErrorSource = (route: PaymentRoute): PaymentErrorSource => ({
 	errors: route.adapter.errors,
 });
 
-export const paymentErrorForOwner = (
+export const storedErrorForOwner = (
 	registry: PaymentErrorRegistry,
 	owner: PaymentErrorOwner,
 	code: string,
@@ -120,6 +131,48 @@ export const paymentErrorForOwner = (
 ): PaymentError =>
 	paymentErrorFor(code, at, paymentErrorSource(registry, owner), providerCode);
 
+export const paymentErrorForOwner: (
+	registry: PaymentErrorRegistry,
+	owner: PaymentErrorOwner,
+	code: PaymentErrorCode,
+	at: Date,
+	providerCode?: ProviderErrorCode | null,
+) => PaymentError = storedErrorForOwner;
+
+export function configuredFailure(
+	registry: PaymentErrorRegistry,
+	owner: PaymentErrorOwner,
+	operation: "collect" | "refund" | "payout",
+	reason?: ResolvedProviderError,
+) {
+	const source = paymentErrorSource(registry, owner);
+	const at = realClock.now();
+	if (reason && source.errors.providerId) {
+		const error = paymentErrorFor(reason.code, at, source, reason.providerCode);
+		if (error.code === reason.code) return error;
+	}
+	const fallbackCode = {
+		collect: "payment_initiation_failed",
+		refund: "refund_initiation_failed",
+		payout: "payout_initiation_failed",
+	} as const;
+	const fallback = paymentErrorFor(
+		fallbackCode[operation],
+		at,
+		source,
+		reason?.providerCode,
+	);
+	if (!reason) return fallback;
+	return {
+		...fallback,
+		code: reason.code,
+		message: reason.message,
+		action: reason.action,
+		agent: reason.agent ?? fallback.agent,
+		url: reason.url ?? fallback.url,
+		type: reason.type ? ENVELOPE_ERROR_TYPE[reason.type] : fallback.type,
+	};
+}
 type ServedPaymentError = z.infer<typeof lastErrorSchema>;
 
 const storedPaymentErrorSchema = z.object({
@@ -136,6 +189,14 @@ export const servedPaymentError = <Stored>(
 ): Stored | ServedPaymentError => {
 	const stored = storedPaymentErrorSchema.safeParse(lastError);
 	if (!stored.success) return lastError;
+	if (
+		registry.configured?.sources.some(
+			(source) => source.registration === owner.provider,
+		) &&
+		!registry.errorWording(owner.provider)?.errors.providerId &&
+		lastErrorSchema.safeParse(lastError).success
+	)
+		return lastError;
 	const { code, timestamp } = stored.data;
 	const { source, neutralReason } = resolvePaymentErrorSource(registry, owner);
 	if (

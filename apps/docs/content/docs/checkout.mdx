@@ -3,9 +3,9 @@ title: Checkout Sessions
 description: Create checkout sessions for one-time payments, subscriptions, guest buyers, and promo codes.
 ---
 
-A checkout session (`cs_...`) is a short-lived payment flow created on the merchant's server so one buyer can purchase one or more [prices](/docs/catalog). For example, an application creates a `PAYMENT` session for two items totaling `KES 3,000.00` (or `24.00 USDC`). It can also create a `SUBSCRIPTION` session for a monthly plan, then redirect the buyer to `session.url`.
+A checkout session (`cs_...`) is a short-lived payment flow created on the merchant's server so one buyer can purchase one or more [prices](/docs/catalog). For example, an application creates a `PAYMENT` session for two items totaling `KES 3,000.00`. It can also create a `SUBSCRIPTION` session for a monthly plan, then redirect the buyer to `session.url`.
 
-Checkout sessions calculate totals, discounts, and tax, switch currencies, and collect payments through mobile money prompts and stablecoin transfers on your `/checkout/<token>` route. Payments settle asynchronously, so start fulfillment only from signed [webhooks](/docs/webhooks) (`checkout_session.completed`). Senly refunds or credits late payments on expired or currency-switched sessions automatically.
+Checkout sessions calculate totals, discounts, and tax, switch currencies, and offer hosted checkout, mobile money prompts and stablecoin transfers on your `/checkout/<token>` route. Payments settle asynchronously, so start fulfillment only from signed [webhooks](/docs/webhooks) (`checkout_session.completed`). Senly refunds or credits late payments on expired or currency-switched sessions automatically.
 
 Session totals use integer minor units paired with ISO 4217 currency codes with no automatic conversion. Creation accepts idempotency keys (`idempotencyKey`) to prevent duplicate sessions on retries. Public session endpoints return `Cache-Control: no-store`.
 
@@ -18,6 +18,36 @@ A checkout session moves through `CheckoutSessionStatus` values: `OPEN` to eithe
 3. Submitting payment (`POST /checkout/sessions/public/{token}/pay`) starts a payment attempt. For `SUBSCRIPTION` mode, it also creates the subscription in `INCOMPLETE` or `TRIALING`. If the total due is `0`, the session completes immediately without a payment prompt.
 4. When payment settles or a zero-due checkout finishes, the session moves from `OPEN` to `COMPLETE`. Senly emits `checkout_session.completed`, records discount redemptions, and grants entitled benefits.
 5. A session moves from `OPEN` to `EXPIRED` and emits `checkout_session.expired` when its expiry time passes or the API expires it. It also expires if a discount is exhausted at settlement or you delete its test clock.
+
+## Hosted checkout
+
+By default, customers pick a payment method inside Senly before entering their payment details on the provider page. When `checkout.experience` is set to `"provider"`, customers select the payment method once on the provider page alongside their payment details, so they avoid choosing it twice.
+
+| Provider                                  | Channel                                                  |
+| ----------------------------------------- | -------------------------------------------------------- |
+| [Paystack](/docs/payments/paystack)       | `card`, `mobile_money`                                   |
+| [Stripe](/docs/payments/stripe)           | `card`                                                   |
+| [Bachs](/docs/payments/bachs)             | `card`, `bank_transfer`, `opay`, `mobile_money`          |
+| [Flutterwave](/docs/payments/flutterwave) | `card`, `bank_transfer`, `ussd`, `mpesa`, `mobile_money` |
+
+Start with [Register a provider](/docs/payments#register-providers) and create a session with a Senly price so the [Checkout component](/docs/ui#checkout) displays the payment options for your session currency. Paystack and Flutterwave require an email address, so when you use either provider, choose a customer with an email address or pass `customer_email` for guest checkout.
+
+For a custom checkout page on API version `2026-12-27`, use the public routes under `/api/billing/checkout/sessions/public/{token}`.
+
+1. Read `GET /payment_options`. Display the labels and use the ID of the selected `hosted` option.
+2. Send `POST /pay` with an `Idempotency-Key` header and the selection below. Replace the example ID with the ID from step 1. Reuse the same key for retries of this request.
+3. If `next_action.type` is `"redirect"`, send the buyer to `next_action.url`. After the buyer returns, read `GET /attempt` for the latest attempt. Wait for the signed `checkout_session.completed` event before fulfillment.
+
+```json title="Request body"
+{
+	"selection": {
+		"type": "hosted",
+		"id": "7bcf065e7232a824df7ed4833dc735b266dee507f561c2de7456a828069bc73a"
+	}
+}
+```
+
+Senly calculates the amount from the session. Keep the amount and card details out of this request.
 
 ## Modes and alternatives
 

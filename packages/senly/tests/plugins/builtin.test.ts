@@ -1,6 +1,7 @@
 import { buildSchema, generateSQL } from "@senly/schema/engine";
 import { describe, expect, it } from "vitest";
 
+import { senlyTables } from "@/core/db/schema";
 import {
 	betterAuth,
 	cloudflare,
@@ -79,7 +80,7 @@ describe("builtin plugins barrel", () => {
 		).not.toThrow();
 
 		const schemaPlugins = pluginSchemasToSchemaPlugins([sp, wa, tg]);
-		const schema = buildSchema({ tables: {}, plugins: schemaPlugins });
+		const schema = buildSchema({ tables: senlyTables, plugins: schemaPlugins });
 		for (const dialect of ["postgres", "mysql"] as const) {
 			const { sql } = generateSQL({ dialect, schema });
 			const joined = sql.join("\n");

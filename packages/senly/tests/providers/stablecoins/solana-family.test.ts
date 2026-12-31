@@ -4,11 +4,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { ProviderUnavailableError } from "@senly/errors";
-import * as token from "@solana-program/token";
-import { describe, expect, it, vi } from "vitest";
-
-import type { PrepareInput } from "@/core/payments/contract";
-import { loadProviders } from "@/core/providers/load";
 import {
 	amountMatchKey,
 	canonicalSolanaAddress,
@@ -17,7 +12,12 @@ import {
 	referenceMatchKey,
 	SOLANA_CATALOG_PEERS,
 	solanaReference,
-} from "@/core/providers/stablecoins";
+} from "@senly/provider/stablecoins";
+import * as token from "@solana-program/token";
+import { describe, expect, it, vi } from "vitest";
+
+import type { PrepareInput } from "@/core/payments/contract";
+import { loadProviders } from "@/core/providers/load";
 import type { CatalogEntry } from "@/core/providers/types";
 import { solanaTestNetwork } from "@/test-support/solana/conformance";
 
@@ -68,7 +68,7 @@ describe("Solana chain family", () => {
 		const reference = solanaReference(entropy);
 		expect(canonicalSolanaAddress(reference)).toBe(reference);
 		expect(first).toMatchObject({
-			kind: "prepared",
+			type: "prepared",
 			amount: PRO_PLAN_USD_ASSET_AMOUNT,
 			account: MERCHANT,
 			matchKeys: [
@@ -208,7 +208,7 @@ describe("Solana peers", () => {
 					warnWhenUnset: false,
 					requirements: [
 						{
-							kind: "all",
+							type: "all",
 							variables: [
 								"SENLY_SOLANA_TEST_ADDRESS",
 								"SENLY_SOLANA_TEST_RPC_URLS",
@@ -264,7 +264,7 @@ describe("Solana peers", () => {
 			state: "peer_missing",
 			reasons: [
 				{
-					kind: "missing_package",
+					type: "missing_package",
 					package: "@solana/kit",
 					install: {
 						npm: "npm install @solana/kit",
@@ -284,7 +284,7 @@ describe("Solana peers", () => {
 				entrypoints: [
 					resolve(
 						import.meta.dirname,
-						"../../../src/providers/stablecoins/solana/twin.ts",
+						"../../../../provider/src/stablecoins/solana/twin.ts",
 					),
 				],
 				target: "bun",

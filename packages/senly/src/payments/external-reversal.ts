@@ -28,7 +28,10 @@ import {
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { refundTaxPortion } from "@/core/ledger";
-import { providerOfIntent } from "@/core/payments/attempts/intent-provider-state";
+import {
+	providerOfIntent,
+	requireIntentProvider,
+} from "@/core/payments/attempts/intent-provider-state";
 import { postSettledRefund } from "@/core/payments/refund-ledger";
 import { sumRefundAmountHeld } from "@/core/payments/refund-reversal-claim";
 import type {
@@ -209,9 +212,26 @@ export const recordExternalReversal = async (
 			}
 			await internalAdapter.lockPaymentIntent(input.paymentIntentId);
 
-			const existing = await internalAdapter.findRefundByProviderReference(
-				input.providerReference,
+			const intent = await internalAdapter.findPaymentIntentById(
+				input.paymentIntentId,
 			);
+			if (!intent) {
+				throw new ApiError(
+					`Payment intent ${input.paymentIntentId} not found`,
+					"PAYMENT_INTENT_NOT_FOUND",
+					404,
+				);
+			}
+			const recordedProvider = await providerOfIntent(
+				internalAdapter,
+				intent.id,
+			);
+			const existing = recordedProvider
+				? await internalAdapter.findRefundByProviderReference({
+						provider: recordedProvider,
+						reference: input.providerReference,
+					})
+				: null;
 			if (existing) {
 				if (
 					input.reason === undefined &&
@@ -235,16 +255,6 @@ export const recordExternalReversal = async (
 				);
 			}
 
-			const intent = await internalAdapter.findPaymentIntentById(
-				input.paymentIntentId,
-			);
-			if (!intent) {
-				throw new ApiError(
-					`Payment intent ${input.paymentIntentId} not found`,
-					"PAYMENT_INTENT_NOT_FOUND",
-					404,
-				);
-			}
 			if (intent.status !== PaymentIntentStatus.SUCCEEDED) {
 				throw new ApiError(
 					`Payment intent ${intent.id} is not SUCCEEDED and cannot be reversed`,
@@ -252,6 +262,7 @@ export const recordExternalReversal = async (
 					400,
 				);
 			}
+			const intentProvider = requireIntentProvider(recordedProvider);
 			if (input.reversedAt) {
 				const reversedAt = Math.floor(input.reversedAt.getTime() / 1000);
 				const paidAt = intent.completed_at ?? intent.created_at;
@@ -329,7 +340,6 @@ export const recordExternalReversal = async (
 							amount,
 						);
 
-			const intentProvider = await providerOfIntent(internalAdapter, intent.id);
 			const takeBack =
 				input.reason === "TRANSFER_MISSING"
 					? await planLateCreditTakeBack(adapter, intent)
@@ -351,7 +361,7 @@ export const recordExternalReversal = async (
 				from_balance: fromBalance > 0,
 				description:
 					input.reason === undefined
-						? "M-PESA reversal made outside Senly"
+						? "Payment reversed outside Senly"
 						: "Settled transfer found missing from the chain",
 				external_reversal: {
 					provider_reference: input.providerReference,

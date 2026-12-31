@@ -1,8 +1,4 @@
 import { ProviderUnavailableError } from "@senly/errors";
-import { describe, expect, it } from "vitest";
-
-import type { TransferFact } from "@/core/payments/contract";
-import { activate } from "@/core/providers/activation";
 import {
 	canonicalTronAddress,
 	canonicalTronTransaction,
@@ -20,7 +16,11 @@ import {
 	tronSimulatedAccount,
 	tronSources,
 	validateTronNetwork,
-} from "@/core/providers/stablecoins";
+} from "@senly/provider/stablecoins";
+import { describe, expect, it } from "vitest";
+
+import type { TransferFact } from "@/core/payments/contract";
+import { activate } from "@/core/providers/activation";
 import type { Catalog, CatalogNetwork } from "@/core/providers/types";
 import {
 	createNileAdapter,
@@ -165,7 +165,7 @@ describe("Tron settings", () => {
 				name: "collect",
 				port: "collect",
 				warnWhenUnset: false,
-				requirements: [{ kind: "all", variables: [vars.address, vars.apiKey] }],
+				requirements: [{ type: "all", variables: [vars.address, vars.apiKey] }],
 			},
 			optional: [],
 			validate: (env) =>
@@ -207,7 +207,7 @@ describe("Tron settings", () => {
 		expect(inactive?.state).toBe("invalid");
 		expect(inactive?.reasons).toContainEqual(
 			expect.objectContaining({
-				kind: "invalid_variable",
+				type: "invalid_variable",
 				code: "STABLECOIN_RECEIVING_ADDRESS_INVALID",
 			}),
 		);
@@ -549,14 +549,14 @@ describe("Tron adapter", () => {
 				destination: lookAlike,
 				payer,
 			}),
-		).toEqual({ kind: "refused", reason: "look_alike" });
+		).toEqual({ type: "refused", reason: "look_alike" });
 		expect(
 			adapter.collect!.refundDestination!({
 				network: NILE_ID,
 				destination: payer,
 				payer,
 			}),
-		).toEqual({ kind: "accepted", address: payer, matchesPayer: true });
+		).toEqual({ type: "accepted", address: payer, matchesPayer: true });
 	});
 
 	it("stores a transaction reported as 0xABC… and scanned as abc… as one receipt", async () => {
@@ -573,7 +573,7 @@ describe("Tron adapter", () => {
 			signal(),
 		);
 		const scannedFact = scanned.facts.find(
-			(fact): fact is TransferFact => fact.kind === "transfer",
+			(fact): fact is TransferFact => fact.type === "transfer",
 		);
 		const reported = adapter.collect!.normalizeTransaction!(
 			NILE_ID,
@@ -646,7 +646,7 @@ describe("Tron adapter", () => {
 			entropy: new Uint8Array(16),
 		});
 		expect(prepared).toMatchObject({
-			kind: "prepared",
+			type: "prepared",
 			amount: 10_350_037n,
 			nextAction: {
 				type: "send_transfer",
@@ -779,12 +779,12 @@ describe("Tron scan cap", () => {
 				signal(),
 			);
 			expect(scanned.next.order).toBeGreaterThan(after.order);
-			expect(scanned.facts.every((fact) => fact.kind === "transfer")).toBe(
+			expect(scanned.facts.every((fact) => fact.type === "transfer")).toBe(
 				true,
 			);
 			stored.push(
 				...scanned.facts.flatMap((fact) =>
-					fact.kind === "transfer" ? [fact.transaction] : [],
+					fact.type === "transfer" ? [fact.transaction] : [],
 				),
 			);
 			after = scanned.next;

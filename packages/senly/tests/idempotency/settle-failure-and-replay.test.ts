@@ -5,9 +5,12 @@ import {
 	IdempotencyKeyReuseError,
 	IdempotencyOwnershipLostError,
 	IdempotencyRecordExpiredError,
-	MPESA_ERROR_SOURCE,
 } from "@senly/errors";
 import type { LogFieldInput } from "@senly/logger";
+import {
+	darajaApiErrors,
+	MPESA_ERROR_SOURCE,
+} from "@senly/provider/daraja/errors";
 import { describe, expect, test, vi } from "vitest";
 
 import { errorResponse, StoredErrorResponse } from "@/core/api/error-response";
@@ -22,6 +25,7 @@ import type {
 	IdempotencyRecord,
 	IdempotencyRecordStatus,
 } from "@/core/types/context";
+import { createInactivePaymentRegistry } from "@/test-support/inactive-payment-registry";
 
 type RecordPatch = Partial<{
 	status: IdempotencyRecordStatus;
@@ -405,6 +409,39 @@ describe("findIdempotencyReplay", () => {
 			key,
 			requestHash,
 		});
+
+	test("provider guidance releases a retryable key and survives replay of a final refusal", async () => {
+		const adapter = new MemoryIdempotencyAdapter();
+		const context = {
+			...contextFor(adapter).context,
+			paymentRegistry: createInactivePaymentRegistry(),
+		};
+		const key = "idem_provider";
+		const settle = async (error: ApiError) => {
+			const owner = await claimOwner(adapter, key);
+			return settleIdempotencyFailure(context, {
+				recordId: owner.recordId,
+				lockToken: owner.lockToken,
+				error: error.forProvider(darajaApiErrors.providerId),
+				requestId: "req_first",
+			});
+		};
+		const token = darajaApiErrors.tokenFetchFailure();
+		const retry = new ApiError(token.message, token.code, 500);
+		expect(await settle(retry)).toBe(retry);
+		expect(await adapter.findIdempotencyRecord(scope, key)).toBeNull();
+		const final = darajaApiErrors.invalidResponse();
+		expect(
+			await settle(new ApiError(final.message, final.code, 502)),
+		).toBeInstanceOf(StoredErrorResponse);
+		const replay = await captureRejection(find(adapter, key));
+		expect(errorResponse(replay, "req_second").body.error).toMatchObject({
+			code: final.code,
+			action: final.action,
+			agent: final.agent,
+			request_id: "req_first",
+		});
+	});
 
 	test("returns null for a key nobody used", async () => {
 		await expect(

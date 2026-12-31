@@ -1,27 +1,15 @@
 import { Buffer } from "node:buffer";
 import { createPublicKey } from "node:crypto";
 
-import { afterEach, describe, expect, it } from "vitest";
-
-import {
-	getDarajaCertificate,
-	PRODUCTION_CERTIFICATE,
-	SANDBOX_CERTIFICATE,
-} from "@/core/providers/daraja/certificates";
 import {
 	generateSecurityCredential,
+	getDarajaCertificate,
+	PRODUCTION_CERTIFICATE,
 	resolveSecurityCredential,
-} from "@/core/providers/daraja/security-credential";
-import type { DarajaInitiator } from "@/core/providers/daraja/settings";
-
-const originalEnvironment = { ...process.env };
-
-afterEach(() => {
-	for (const key of Object.keys(process.env)) {
-		if (!(key in originalEnvironment)) delete process.env[key];
-	}
-	Object.assign(process.env, originalEnvironment);
-});
+	SANDBOX_CERTIFICATE,
+} from "@senly/provider/daraja/credentials";
+import type { DarajaInitiator } from "@senly/provider/daraja/protocol";
+import { describe, expect, it } from "vitest";
 
 const modulusBytes = (certificate: string): number => {
 	const details = createPublicKey(certificate).asymmetricKeyDetails;
@@ -30,8 +18,9 @@ const modulusBytes = (certificate: string): number => {
 
 describe("generateSecurityCredential", () => {
 	it("produces an RSA ciphertext exactly the certificate modulus size", () => {
-		process.env.NODE_ENV = "development";
-		const credential = generateSecurityCredential("initiator-pass");
+		const credential = generateSecurityCredential("initiator-pass", {
+			environment: "sandbox",
+		});
 		const decoded = Buffer.from(credential, "base64");
 		expect(decoded.byteLength).toBe(modulusBytes(SANDBOX_CERTIFICATE));
 	});
@@ -47,9 +36,11 @@ describe("generateSecurityCredential", () => {
 	});
 
 	it("rejects an empty initiator password", () => {
-		expect(() => generateSecurityCredential("  ")).toThrow(
-			/non-empty initiator password/,
-		);
+		expect(() =>
+			generateSecurityCredential("  ", {
+				environment: "sandbox",
+			}),
+		).toThrow(/non-empty initiator password/);
 	});
 
 	it("honors an explicit certificate override", () => {
@@ -68,12 +59,11 @@ describe("getMpesaCertificate", () => {
 		expect(getDarajaCertificate("production")).toBe(PRODUCTION_CERTIFICATE);
 	});
 
-	it("derives sandbox from a development NODE_ENV and production otherwise", () => {
-		process.env.NODE_ENV = "development";
-		expect(getDarajaCertificate()).toBe(SANDBOX_CERTIFICATE);
-
-		process.env.NODE_ENV = "production";
-		expect(getDarajaCertificate()).toBe(PRODUCTION_CERTIFICATE);
+	it("requires an explicit environment outside the configured provider", () => {
+		expect(() => {
+			// @ts-expect-error JavaScript callers must also provide an environment or certificate.
+			generateSecurityCredential("password", {});
+		}).toThrow("environment or certificate");
 	});
 });
 

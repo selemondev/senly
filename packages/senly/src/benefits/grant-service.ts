@@ -653,6 +653,27 @@ export const announceRevokedGrant = async (
 	});
 };
 
+export async function announceRefundRevocations(
+	ctx: GrantContext,
+	grants: readonly BenefitGrantResponse[],
+) {
+	for (const grant of grants) {
+		try {
+			await announceRevokedGrant(ctx, grant);
+		} catch (error) {
+			ctx.logger.error(
+				error instanceof Error ? error : new Error(String(error)),
+				{
+					details: {
+						operation: "benefit_revoke_announce_failed",
+						grantId: grant.id,
+					},
+				},
+			);
+		}
+	}
+}
+
 const revokeGrants = async (
 	ctx: GrantContext,
 	grants: BenefitGrantResponse[],

@@ -23,14 +23,7 @@
   },
   "files": [
     "dist",
-    "src/index.ts",
-    "src/constants.ts",
-    "src/customer-state.ts",
-    "src/phone.ts",
-    "src/currency.ts",
-    "src/money.ts",
-    "src/money-format.ts",
-    "src/package-quantity.ts",
+    "src",
     "LICENSE"
   ],
   "type": "module",

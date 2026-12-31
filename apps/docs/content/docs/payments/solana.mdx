@@ -1,13 +1,17 @@
 ---
 title: Solana
-description: Accept USDC and USDT on Solana with a wallet address, RPC URLs, and two packages.
+description: "Accept USDC and USDT payments on Solana using a wallet address, RPC URLs, and two required packages."
 ---
 
-Senly accepts USDC and USDT on Solana. Senly also accepts USDC on Solana Devnet and the local Solana chain.
+[Solana](https://solana.com/docs) is a blockchain that customers can use to send digital tokens from their wallets. The Solana integration lets you accept USDC and USDT, two stablecoins tied to the US dollar, directly in your wallet.
+
+Once a customer picks Solana during checkout, Senly displays both the transfer amount and the receiving address so they can approve the payment inside their wallet. After the customer approves it, Senly verifies the transfer on Solana and then marks the order as paid.
+
+If you want to test the payment flow without moving real funds, send test USDC on Solana Devnet or run a [local Solana network](#local-development).
 
 ## Variables
 
-Set the address variable, set the RPC variable, and install both packages to activate a Solana network. You need no extra code.
+To enable Solana on your server, [register `providers: [solana()]`](/docs/payments#stablecoin-providers), install both Solana packages, and configure the address and RPC variables for each network you accept.
 
 | Network       | Slug            | Assets     | Variables                                                                                   |
 | ------------- | --------------- | ---------- | ------------------------------------------------------------------------------------------- |
@@ -21,7 +25,7 @@ Set the address variable, set the RPC variable, and install both packages to act
 | `_RPC_URLS`     | Yes    | RPC URLs separated by commas. Any key inside a URL stays secret.                           |
 | `_ASSETS`       | No     | Comma-separated assets to accept, such as `USDC`. When set, this variable cannot be empty. |
 
-Senly loads the USDC and USDT mints from its registry, so you do not set mint addresses in environment variables.
+Because Senly loads the USDC and USDT mints directly from its registry, do not put mint addresses inside your environment variables.
 
 | Network       | Asset | Mint                                           |
 | ------------- | ----- | ---------------------------------------------- |
@@ -31,7 +35,7 @@ Senly loads the USDC and USDT mints from its registry, so you do not set mint ad
 
 ## Install
 
-The server requires `@solana/kit` and `@solana-program/token`.
+Before activating the Solana provider, install both `@solana/kit` and `@solana-program/token` on your server because Senly requires those two packages.
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @solana/kit @solana-program/token
@@ -52,18 +56,18 @@ bun add @solana/kit @solana-program/token
 ## Setup
 
 1. Pick the wallet that receives payments.
-2. Create that wallet's associated token account for each mint it accepts (USDC, USDT, or both).
-3. Set `SENLY_SOLANA_ADDRESS` to the wallet address, not to a token account.
-4. Set `SENLY_SOLANA_RPC_URLS` to one or more RPC URLs from a paid or private provider.
-5. Set `SENLY_SOLANA_ASSETS` to limit the accepted assets, or leave it unset to accept every asset in the table above.
+2. Create that wallet's associated token account for every mint it will accept, whether that includes USDC, USDT, or both tokens.
+3. Assign the wallet address itself to `SENLY_SOLANA_ADDRESS`, and never enter a token account address in that variable.
+4. Populate `SENLY_SOLANA_RPC_URLS` with one or more RPC URLs issued by a paid or private provider.
+5. Configure `SENLY_SOLANA_ASSETS` if you want to restrict which assets you accept, or leave the variable unset to accept every asset listed in the table above.
 
-If `SENLY_SOLANA_ADDRESS` is a token account, the diagnostic fails with `STABLECOIN_RECEIVING_ACCOUNT_NOT_READY`. The same error occurs if the wallet lacks a token account for an accepted mint. A frozen token account fails with `STABLECOIN_RECEIVING_ADDRESS_BLOCKED`.
+If `SENLY_SOLANA_ADDRESS` is set to a token account or the wallet lacks a token account for an accepted mint, the diagnostic fails with `STABLECOIN_RECEIVING_ACCOUNT_NOT_READY`, while a frozen token account triggers `STABLECOIN_RECEIVING_ADDRESS_BLOCKED`.
 
 ## Prices in USD
 
-USDC and USDT equal USD at one to one. Senly never converts a price from another currency.
+Both USDC and USDT match USD at a one-to-one ratio, and Senly never converts prices from any other currency into USD.
 
-Each price paid on Solana needs a USD amount, either as a USD price or as a USD entry in `currency_options`. For example, a Pro plan at KES 1,500 a month offers Solana once its price carries a USD 11.50 option. A `SAVE10` promotion code applies to that USD amount directly.
+Every price paid on Solana requires a USD amount, supplied either as a USD price or as a USD entry in `currency_options`. For example, a Pro plan billed at KES 1,500 a month offers Solana once its price includes a USD 11.50 option, and a `SAVE10` promotion code applies straight to that USD amount.
 
 ## Limits and rules
 
@@ -76,13 +80,13 @@ Each price paid on Solana needs a USD amount, either as a USD price or as a USD 
 | Address change  | Changing the receiving address puts the network in `account_pending` with `receiving_account_changed` until an operator approves the change.                                                                                                      |
 | Late transfers  | Closed attempts recover late Solana transfers only when the finalized transfer covers the full expected amount. Underpayments and dust never settle closed attempts and wait for manual review.                                                   |
 
-All clusters allow one RPC URL, which works well for local development. On mainnet, one URL trusts a single operator for both the transfer and its finality. In that setup, `senly doctor` warns with `STABLECOIN_VERIFY_SOURCE_UNSET`.
+Every cluster permits a single RPC URL, which fits local development well. If you configure mainnet with only one URL, you trust a single operator for both the transfer and its finality, so `senly doctor` warns with `STABLECOIN_VERIFY_SOURCE_UNSET`.
 
-With multiple URLs, settlement requires two matching finalized observations, so a finalized signature can still appear as pending. If a source lags or goes offline, inspect the finalized slot, transaction history, and rate limits at both endpoints. Restore the second source and run `senly doctor` again. Senly enforces the two-source requirement during outages.
+When multiple URLs are configured, settlement demands two matching finalized observations, so a finalized signature can still appear pending while Senly enforces that two-source rule even during outages. If a source lags or goes offline, inspect the finalized slot, transaction history, and rate limits at both endpoints, restore the second source, and run `senly doctor` again.
 
 ## Local development
 
-`senly dev --only solana` starts `solana-test-validator` on port `8899`, loads a test USDC mint, and funds test buyers. Using the [Agave CLI](https://docs.anza.xyz/cli/install), the command prints the receiving address and the `.env` lines for `SENLY_SOLANA_LOCAL_ADDRESS` and `SENLY_SOLANA_LOCAL_RPC_URLS`.
+Running `senly dev --only solana` launches `solana-test-validator` on port `8899`, loads a test USDC mint, and funds test buyers. Using the [Agave CLI](https://docs.anza.xyz/cli/install), it then prints the receiving address along with the `.env` lines for `SENLY_SOLANA_LOCAL_ADDRESS` and `SENLY_SOLANA_LOCAL_RPC_URLS`.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli dev --only solana
@@ -100,11 +104,11 @@ yarn dlx @senlys/cli dev --only solana
 bunx @senlys/cli dev --only solana
 ```
 
-`dev fund <address>` mints test USDC to a Solana address. `dev pay <attempt>` sends the transfer for a `pat_…` attempt with its reference (see [`dev`](/docs/cli/dev)). A live instance keeps `solana_local` and `solana_devnet` inactive with `test_network_on_live_instance`.
+Use `dev fund <address>` to mint test USDC to a Solana address, and use `dev pay <attempt>` to send the transfer with its reference for a `pat_…` attempt, as detailed in [`dev`](/docs/cli/dev). On a live instance, Senly keeps `solana_local` and `solana_devnet` inactive with `test_network_on_live_instance`.
 
 ## Doctor checks
 
-[`doctor`](/docs/cli/doctor) lists each provider as active or names its missing variables. For each active Solana network, `doctor` inspects these conditions:
+When you run [`doctor`](/docs/cli/doctor), it marks each provider as active or names its missing variables, and `doctor` checks the conditions below for every active Solana network.
 
 | Code                                     | Meaning                                                                   |
 | ---------------------------------------- | ------------------------------------------------------------------------- |
@@ -116,28 +120,28 @@ bunx @senlys/cli dev --only solana
 | `STABLECOIN_RECEIVING_ACCOUNT_NOT_READY` | The address is a token account, or a token account for a mint is missing. |
 | `STABLECOIN_RECEIVING_ADDRESS_BLOCKED`   | The token account for a mint is frozen.                                   |
 
-A failure with `STABLECOIN_RECEIVING_ADDRESS_BLOCKED` pauses settlement on the network. Transfers that arrive during the pause do not settle and emit `payment_receipt.needs_review`. Once the diagnostic passes, live attempts settle and remaining transfers wait for [`paymentReceipts.resolve`](/docs/customer-balance#resolve-an-unmatched-transfer).
+If the diagnostic fails with `STABLECOIN_RECEIVING_ADDRESS_BLOCKED`, Senly pauses settlement on that network, so transfers arriving during the pause do not settle and emit `payment_receipt.needs_review`. Once the diagnostic passes again, live attempts settle and remaining transfers wait for [`paymentReceipts.resolve`](/docs/customer-balance#resolve-an-unmatched-transfer).
 
 ## Browser wallets
 
-By default, the buyer sends the amount manually. `solanaWallets` from `@senlys/react/wallets/solana` lets the buyer approve the transfer in a browser wallet. Vue and Svelte use `@senlys/vue/wallets/solana` and `@senlys/svelte/wallets/solana`.
+Buyers send the payment amount manually by default, while importing `solanaWallets` from `@senlys/react/wallets/solana` lets them approve the transfer inside a browser wallet. Projects built with Vue or Svelte load the corresponding wallet entry from `@senlys/vue/wallets/solana` and `@senlys/svelte/wallets/solana`.
 
-The wallet entry requires three more packages. `@solana-mobile/wallet-standard-mobile` lists wallets on the same Android phone:
+The wallet adapter requires the five Solana packages listed below, including `@solana-mobile/wallet-standard-mobile` for listing wallets on the same Android phone. This example also installs the optional `@walletconnect/universal-provider` package because it calls `walletConnect()`.
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install @wallet-standard/app @solana/wallet-standard-features @solana-mobile/wallet-standard-mobile
+npm install @solana/kit @solana-program/token @wallet-standard/app @solana/wallet-standard-features @solana-mobile/wallet-standard-mobile @walletconnect/universal-provider
 ```
 
 ```bash tab="pnpm"
-pnpm add @wallet-standard/app @solana/wallet-standard-features @solana-mobile/wallet-standard-mobile
+pnpm add @solana/kit @solana-program/token @wallet-standard/app @solana/wallet-standard-features @solana-mobile/wallet-standard-mobile @walletconnect/universal-provider
 ```
 
 ```bash tab="yarn"
-yarn add @wallet-standard/app @solana/wallet-standard-features @solana-mobile/wallet-standard-mobile
+yarn add @solana/kit @solana-program/token @wallet-standard/app @solana/wallet-standard-features @solana-mobile/wallet-standard-mobile @walletconnect/universal-provider
 ```
 
 ```bash tab="bun"
-bun add @wallet-standard/app @solana/wallet-standard-features @solana-mobile/wallet-standard-mobile
+bun add @solana/kit @solana-program/token @wallet-standard/app @solana/wallet-standard-features @solana-mobile/wallet-standard-mobile @walletconnect/universal-provider
 ```
 
 ```tsx title="src/checkout-page.tsx"
@@ -164,21 +168,21 @@ export const CheckoutPage = ({ client }: { client: CheckoutClient }) => (
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | RPC URL per network | `rpcUrls` maps a CAIP-2 chain ID to the JSON-RPC URL the browser uses for a recent blockhash. Solana mainnet (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`) has no default because the public endpoint refuses browser traffic. Without an entry, the transfer fails with `wallet_unavailable` before prompting the wallet. Solana Devnet defaults to `https://api.devnet.solana.com` and Local Solana defaults to `http://127.0.0.1:8899`. |
 | Browser-safe URL    | The `rpcUrls` value ships in the page bundle. Use a URL from your own RPC provider restricted to the checkout origin, not the secret `SENLY_SOLANA_RPC_URLS` value.                                                                                                                                                                                                                                                                      |
-| WalletConnect       | `@senlys/react/wallets/walletconnect` is optional and requires `@walletconnect/universal-provider`. Its row appears only when the server sets `SENLY_WALLETCONNECT_PROJECT_ID` from a [Reown Dashboard](https://dashboard.reown.com) project whose domain matches the checkout origin.                                                                                                                                                   |
+| WalletConnect       | The `@senlys/react/wallets/walletconnect` wallet integration is optional and requires `@walletconnect/universal-provider`, and its row appears only when the server resolves a project ID by using `walletConnectProjectId` first and falling back to `SENLY_WALLETCONNECT_PROJECT_ID`. The checkout origin must match the domain configured on that [Reown Dashboard](https://dashboard.reown.com) project.                             |
 | Checkout only       | The wallet flow exists only inside `Checkout`.                                                                                                                                                                                                                                                                                                                                                                                           |
 | Approval only       | The wallet approves the transfer. Senly never asks the wallet to sign a message.                                                                                                                                                                                                                                                                                                                                                         |
 
 ## Why Solana is hidden in checkout
 
-Checkout hides Solana when any of these conditions applies:
+Checkout hides Solana as a payment option whenever any of the conditions below applies.
 
-- `@solana/kit` or `@solana-program/token` is missing on the server (`missing_package`).
-- `SENLY_SOLANA_ADDRESS` or `SENLY_SOLANA_RPC_URLS` is unset (`missing_variable`).
-- A variable breaks its rule (`invalid_variable`), such as `STABLECOIN_RPC_URL_PUBLIC`.
-- A test network is set on a live instance (`test_network_on_live_instance`).
-- The receiving address changed and waits for approval (`receiving_account_changed`).
-- A `doctor` diagnostic fails, such as `STABLECOIN_RECEIVING_ACCOUNT_NOT_READY`.
-- The price has no USD amount, or the amount is under USD 1.00 or over USD 10,000.
+- Your server is missing either `@solana/kit` or `@solana-program/token` (`missing_package`).
+- You left `SENLY_SOLANA_ADDRESS` or `SENLY_SOLANA_RPC_URLS` unset in your environment (`missing_variable`).
+- One of your variables breaks its validation rule, such as `STABLECOIN_RPC_URL_PUBLIC` (`invalid_variable`).
+- You configured a test network on a live Senly instance (`test_network_on_live_instance`).
+- Your receiving address changed and is still waiting for approval (`receiving_account_changed`).
+- One of the `doctor` diagnostics fails, for example `STABLECOIN_RECEIVING_ACCOUNT_NOT_READY`.
+- The price omits a USD amount, or its USD amount falls below USD 1.00 or rises above USD 10,000.
 
 ## Custody and compliance
 
@@ -194,4 +198,4 @@ Checkout hides Solana when any of these conditions applies:
 1. Set the `solana` variables on the live instance.
 2. Run `doctor` and make sure that every Solana diagnostic passes.
 3. Pay a test invoice of USD 1.00, the asset's minimum, in USDC.
-4. Make sure that the payment settles and the funds reach the wallet.
+4. Verify that the payment settles and that the funds reach the wallet.

@@ -72,6 +72,31 @@ describe("relay script", () => {
 		expect(await bare.client.getRelayHash("senly-app")).toBeNull();
 	});
 
+	it("protects existing unrelated Workers and callback Workers for other domains", async () => {
+		const bare = clientWith(() => envelope({ bindings: [] }));
+		await expect(
+			bare.client.getRelayHash("senly-app", "pay.example.com"),
+		).rejects.toThrow("different Worker name");
+		const other = clientWith(() =>
+			envelope({
+				bindings: [
+					{ name: "SENLY_RELAY_HASH", type: "plain_text", text: "existing" },
+					{
+						name: "SENLY_RELAY_HOSTNAME",
+						type: "plain_text",
+						text: "other.example.com",
+					},
+				],
+			}),
+		);
+		await expect(
+			other.client.getRelayHash("senly-app", "pay.example.com"),
+		).rejects.toThrow("different Worker name");
+		expect(
+			await other.client.getRelayHash("senly-app", "other.example.com"),
+		).toBe("existing");
+	});
+
 	it("uploads the module as multipart with the Durable Object class, bindings and exports", async () => {
 		const { client, requests } = clientWith(() =>
 			envelope({ id: "senly-app" }),
@@ -104,7 +129,7 @@ describe("relay script", () => {
 		expect(metadata).toEqual({
 			main_module: "worker.js",
 			compatibility_date: "2025-09-01",
-			compatibility_flags: ["nodejs_compat"],
+			compatibility_flags: ["nodejs_compat", "enable_request_signal"],
 			bindings: [{ type: "plain_text", name: "SENLY_RELAY_HASH", text: "h1" }],
 			exports: { SenlyRelay: { type: "durable-object", storage: "sqlite" } },
 		});

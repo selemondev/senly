@@ -1,4 +1,9 @@
 import { ApiError } from "@senly/errors";
+import { DARAJA_CATALOG_NETWORK } from "@senly/provider/catalog";
+import {
+	comparePhones,
+	maskedPhoneMatches,
+} from "@senly/provider/daraja/protocol";
 import {
 	CheckoutSessionMode,
 	CollectionMethod,
@@ -16,14 +21,6 @@ import {
 
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
-import {
-	createDarajaAdapter,
-	DARAJA_NETWORK_ID,
-} from "@/core/providers/daraja";
-import {
-	comparePhones,
-	maskedPhoneMatches,
-} from "@/core/providers/daraja/utils";
 import {
 	agentLineItemRequestSchema,
 	CheckoutSessionCreateRequestSchema,
@@ -44,7 +41,9 @@ import {
 } from "@/test-support/pg-harness";
 
 import {
-	createFakeDarajaClient,
+	darajaFixtureEnv,
+	testDarajaProvider,
+	darajaRegistryFactory,
 	TEST_DARAJA_SETTINGS,
 } from "../../support/daraja";
 
@@ -70,13 +69,18 @@ describe("Daraja comparePhones hardening, C2B timestamp units, and schema bounds
 	});
 
 	test("Daraja C2B confirmation inbound fact computes occurredAt in milliseconds (2026, not 1970)", async () => {
-		const adapter = createDarajaAdapter({
-			client: createFakeDarajaClient(),
-			settings: TEST_DARAJA_SETTINGS,
+		const adapter = await testDarajaProvider({
+			...darajaFixtureEnv(),
+			DARAJA_C2B_ENABLED: "true",
+		}).connect({
+			key: "shop",
+			mode: "test",
+			baseURL: "https://acme.test/api/billing",
 		});
-		const c2bEndpoint = adapter.inbound?.routes.c2b_confirmation;
-		expect(c2bEndpoint).toBeDefined();
-
+		const c2bEndpoint = adapter.callbacks.find(
+			(route) => route.name === "c2bConfirmation",
+		);
+		if (!c2bEndpoint) throw new Error("Missing confirmation route");
 		const body = {
 			TransactionType: "Pay Bill",
 			TransID: "QKTSTIME01",
@@ -93,24 +97,24 @@ describe("Daraja comparePhones hardening, C2B timestamp units, and schema bounds
 			LastName: "Wanjiru",
 		};
 		const raw = JSON.stringify(body);
-		const result = await c2bEndpoint!.handle(
+		const result = await c2bEndpoint.dispatch(
 			{
-				route: c2bEndpoint!.path,
-				method: "POST",
-				query: {},
+				receivedAt: new Date(),
+
+				query: new URLSearchParams(),
 				body: new TextEncoder().encode(raw),
-				headers: { "content-type": "application/json" },
+				headers: new Headers({ "content-type": "application/json" }),
 				sourceIp: "196.201.214.200",
 			},
 			new AbortController().signal,
 		);
 
-		expect(result.kind).toBe("accepted");
-		if (result.kind !== "accepted") return;
+		expect(result.type).toBe("event");
+		if (result.type !== "event") return;
 		expect(result.facts).toHaveLength(1);
 		const fact = result.facts[0];
-		expect(fact?.kind).toBe("transfer");
-		if (fact?.kind !== "transfer") return;
+		expect(fact?.type).toBe("transfer");
+		if (fact?.type !== "transfer") return;
 		expect(fact.occurredAt.toISOString()).toBe("2026-11-05T09:00:00.000Z");
 	});
 
@@ -223,7 +227,7 @@ describe.skipIf(skip !== null)(
 		let kit: TestDatabase;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
+			kit = await createTestDatabase(undefined, await darajaRegistryFactory());
 		}, 120_000);
 
 		afterAll(async () => {
@@ -244,7 +248,7 @@ describe.skipIf(skip !== null)(
 				amount: 5_000,
 				currency: Currency.KES,
 				customer_id: customer.id,
-				provider: "DARAJA",
+				provider: "daraja",
 			});
 			return (await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
 				pi.id,
@@ -257,7 +261,7 @@ describe.skipIf(skip !== null)(
 		};
 
 		const receiptInputFor = (paymentIntentId: string, receiptNo: string) => ({
-			provider: "DARAJA" as const,
+			provider: "daraja" as const,
 			provider_transaction_id: receiptNo,
 			payment_reference: receiptNo,
 			amount: 5_000,
@@ -270,7 +274,7 @@ describe.skipIf(skip !== null)(
 			payer_is_masked: false,
 			payment_intent_id: paymentIntentId,
 			raw: { provider_receipt_number: receiptNo },
-			network: DARAJA_NETWORK_ID,
+			network: DARAJA_CATALOG_NETWORK.id,
 			asset_id: Currency.KES,
 			asset_amount: "5000",
 		});

@@ -1,3 +1,4 @@
+import { darajaCatalogEntry } from "@senly/provider/catalog";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -9,6 +10,7 @@ import {
 } from "@/core/providers/load";
 import type { EnvSnapshot } from "@/core/providers/types";
 import type { InternalAdapter } from "@/core/types/context";
+import { databasePaymentRegistry } from "@/test-support/database-payment-registry";
 import type { MigratedDatabase } from "@/test-support/migrated-database";
 import {
 	MIGRATED_ENGINES,
@@ -37,6 +39,7 @@ const LIVE_ENV: EnvSnapshot = Object.freeze({
 
 const startInput = (env: EnvSnapshot, storedMode: "live" | "test" | null) => ({
 	env,
+	catalog: [darajaCatalogEntry],
 	baseURL: null,
 	storedMode,
 });
@@ -136,7 +139,10 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		};
 
 		const instanceIn = (mode: "live" | "test") =>
-			createInternalAdapter(db.adapter, { runningPaymentMode: () => mode });
+			createInternalAdapter(db.adapter, {
+				paymentRegistry: databasePaymentRegistry(),
+				runningPaymentMode: () => mode,
+			});
 
 		const savedRows = async (intentId: string) => ({
 			attempts: (
@@ -223,7 +229,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			for (const network of configured) {
 				expect(network).toMatchObject({
 					state: "mode_blocked",
-					reasons: [{ kind: "instance_mode_changed", stored: "test" }],
+					reasons: [{ type: "instance_mode_changed", stored: "test" }],
 				});
 			}
 			expect(await db.internal.stampPaymentInstanceMode("live")).toEqual({

@@ -78,7 +78,8 @@ export const transactionSchema: any = pgTable(
 			table.type,
 			table.status,
 		),
-		uniqueIndex("transactions_provider_reference_idx").on(
+		uniqueIndex("transactions_provider_reference_key").on(
+			table.provider,
 			table.providerReference,
 		),
 		check("transactions_amount_check", sql.raw('"amount" > 0')),

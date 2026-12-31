@@ -1,16 +1,16 @@
 import { ApiError } from "@senly/errors";
+import { isCurrency } from "@senly/shared";
 
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
+import { requireSaleCurrency } from "@/core/payments/sale-currency";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
 import type {
 	DbDiscount,
 	DbDiscountCurrencyOption,
 } from "@/core/types/db/schema/db";
-
-const CURRENCY_CODE_RE = /^[A-Z]{3}$/;
 
 export type DiscountCurrencyOptionLike = {
 	currency: string;
@@ -80,17 +80,6 @@ const withTransaction = async <T>(
 ): Promise<T> =>
 	"transaction" in adapter ? await runWithTransaction(adapter, fn) : await fn();
 
-const assertValidCurrency = (currency: string): void => {
-	if (!CURRENCY_CODE_RE.test(currency)) {
-		throw new ApiError(
-			`Currency '${currency}' must be a 3-letter uppercase ISO code`,
-			"VALIDATION_ERROR",
-			400,
-			{ param: "currency" },
-		);
-	}
-};
-
 export const discountHoldsAmount = (
 	discount: Pick<
 		DiscountWithAmounts,
@@ -114,7 +103,7 @@ export const discountAmountsIn = (
 	currency: string,
 	currencyOptions: readonly DiscountCurrencyOptionLike[] = [],
 ): ResolvedDiscountAmounts | null => {
-	if (!CURRENCY_CODE_RE.test(currency)) return null;
+	if (!isCurrency(currency)) return null;
 
 	const holdsAmount = discountHoldsAmount(discount, currencyOptions);
 	if (discount.type === "PERCENTAGE" && !holdsAmount) {
@@ -173,14 +162,14 @@ export const resolveDiscountAmountsIn = async (
 	discount: DbDiscount,
 	currency: string,
 ): Promise<ResolvedDiscountAmounts | null> => {
-	if (!CURRENCY_CODE_RE.test(currency)) return null;
+	if (!isCurrency(currency)) return null;
 	const normalized = toDiscountWithAmounts(discount);
 	if (normalized.currency === currency) {
 		return discountAmountsIn(normalized, currency, []);
 	}
-	const { findMany } = getAdapterOperations(adapter);
+	const { findAll } = getAdapterOperations(adapter);
 	const options = (
-		await findMany("discount_currency_options", [
+		await findAll("discount_currency_options", [
 			{ field: "discount_id", value: stripPrefix(String(discount.id)) },
 		])
 	).map(toDiscountCurrencyOption);
@@ -233,7 +222,7 @@ export const setDiscountCurrencyOption = async (
 		maximum_discount_amount?: number;
 	},
 ): Promise<DbDiscountCurrencyOption> => {
-	assertValidCurrency(input.currency);
+	requireSaleCurrency(input.currency);
 	const minimumAmount = input.minimum_amount ?? 0;
 	const maximumDiscountAmount = input.maximum_discount_amount ?? 0;
 	if (!Number.isSafeInteger(minimumAmount) || minimumAmount < 0) {

@@ -166,6 +166,53 @@ const settled = (portal: CustomerPortalClient) =>
 	vi.waitFor(() => expect(portal.getSnapshot().status).not.toBe("loading"));
 
 describe("createCustomerPortalClient", () => {
+	it("distinguishes a quoted phone confirmation from a portal without the capability", async () => {
+		for (const quote of [
+			null,
+			{ network: "bank", label: "Bank prompt", currency: "GHS", amount: 150 },
+		]) {
+			const { fetch } = portalRoutes([
+				[
+					`GET ${PREFIX}`,
+					{ status: 200, body: { ...SUMMARY, phone_confirmation: quote } },
+				],
+			]);
+			const portal = client(fetch);
+			await settled(portal);
+			expect(portal.getSnapshot().data?.phoneConfirmation).toEqual(
+				quote ? { label: "Bank prompt", amount: "GHS 1.50" } : null,
+			);
+			portal.destroy();
+		}
+	});
+
+	it("shows the saved network instead of the merchant's provider registration", async () => {
+		const { fetch, routes } = portalRoutes();
+		routes.set(`GET ${PREFIX}/payment_methods`, {
+			status: 200,
+			body: list([
+				{
+					...method("pm_a", "…456", true),
+					provider: "custom",
+					network: { id: "mpesa", label: "M-PESA", currency: "KES" },
+				},
+				{
+					...method("pm_b", "…789", false),
+					provider: "mobile",
+					network: { id: "bank", label: "Bank prompt", currency: "GHS" },
+				},
+				{ ...method("pm_c", "…345", false), provider: "private-registration" },
+			]),
+		});
+		const portal = client(fetch);
+		await settled(portal);
+		expect(portal.getSnapshot().data?.paymentMethods).toMatchObject([
+			{ label: "M-Pesa", currency: "KES" },
+			{ label: "Bank prompt", currency: "GHS" },
+			{ label: "Mobile money" },
+		]);
+	});
+
 	afterEach(() => {
 		vi.useRealTimers();
 	});

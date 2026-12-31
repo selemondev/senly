@@ -441,7 +441,7 @@ describe.skipIf(skip !== null)(
 				await q(
 					`insert into discount_redemptions
 					 (currency, id, discount_id, customer_id, invoice_id, subscription_id, discount_amount, created_at)
-					 values ('KES', $1, $2, $3, $4, $5, $6, $7)`,
+					 values ($8, $1, $2, $3, $4, $5, $6, $7)`,
 					[
 						sid(KIND.redemption, n),
 						sid(KIND.discount, discountN),
@@ -450,6 +450,7 @@ describe.skipIf(skip !== null)(
 						subscription,
 						amount,
 						at(n),
+						n === 3 ? "JPY" : "KES",
 					],
 				);
 			}
@@ -911,32 +912,38 @@ describe.skipIf(skip !== null)(
 					invoiceId: `in_${sid(99, 1)}`,
 					subscriptionId: sub(1),
 					discountAmount: 1500,
+					currency: "KES",
 					createdAt: at(2).toISOString(),
 				});
 				expect(page.data[0]).toMatchObject({
 					customerId: ada,
 					customerName: "Ada Lovelace",
+					currency: "JPY",
 					invoiceId: null,
 					subscriptionId: null,
 				});
 			});
 
-			it("sorts by amount and created in both directions", async () => {
+			it("sorts by currency and creation date without comparing unrelated amounts", async () => {
 				const desc = await read(
 					"discounts.redemptions",
 					discount(1),
-					"sort=amount&order=desc",
+					"sort=currency&order=desc",
 				);
-				expect(desc.data.map((row) => row.discountAmount)).toEqual([
-					1500, 1000, 500,
+				expect(desc.data.map((row) => row.currency)).toEqual([
+					"KES",
+					"KES",
+					"JPY",
 				]);
 				const asc = await read(
 					"discounts.redemptions",
 					discount(1),
-					"sort=amount&order=asc",
+					"sort=currency&order=asc",
 				);
-				expect(asc.data.map((row) => row.discountAmount)).toEqual([
-					500, 1000, 1500,
+				expect(asc.data.map((row) => row.currency)).toEqual([
+					"JPY",
+					"KES",
+					"KES",
 				]);
 				const created = await read(
 					"discounts.redemptions",

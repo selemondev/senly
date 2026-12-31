@@ -36,6 +36,8 @@ const SNIPPET_RELATIVE_FILES: readonly { path: string; module: string }[] = [
 	{ path: "auth.ts", module: "auth" },
 	{ path: "billing.ts", module: "billing" },
 	{ path: "db.ts", module: "db" },
+	{ path: "demo-provider.ts", module: "demo-provider" },
+	{ path: "demo-webhook.ts", module: "demo-webhook" },
 	{ path: "ingestion.ts", module: "ingestion" },
 	{ path: "src/db.ts", module: "db" },
 	{ path: "webhook-redis.ts", module: "webhook-redis" },
@@ -99,10 +101,15 @@ export function computeTypesFingerprint(): string {
 	const probes = [
 		join(SNIPPETS_DIR, "billing.ts"),
 		join(SNIPPETS_DIR, "db.ts"),
+		join(SNIPPETS_DIR, "demo-provider.ts"),
+		join(SNIPPETS_DIR, "demo-webhook.ts"),
 		join(SNIPPETS_DIR, "ingestion.ts"),
 		join(SNIPPETS_DIR, "webhook-redis.ts"),
 		join(SNIPPETS_DIR, "auth.ts"),
 		join(PACKAGES_DIR, "senly/dist/index.d.ts"),
+		...Object.entries(snippetConfig.compilerOptions.paths)
+			.filter(([name]) => /^@senlys\/provider(?:\/|$)/.test(name))
+			.flatMap(([, files]) => files.map((file) => resolve(file))),
 		join(PACKAGES_DIR, "email/dist/index.d.ts"),
 		join(PACKAGES_DIR, "mcp/dist/index.d.ts"),
 		join(PACKAGES_DIR, "sandbox/dist/index.d.ts"),

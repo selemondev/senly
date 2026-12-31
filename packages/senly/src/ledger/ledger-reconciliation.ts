@@ -10,7 +10,7 @@ import {
 } from "@senly/shared";
 
 import { isBalanceFundingIntent } from "@/core/customer-balance";
-import { getAdapterOperations } from "@/core/db/hooks";
+import { getAdapterOperations, type ModelMap } from "@/core/db/hooks";
 import {
 	joinSql,
 	rawSql,
@@ -110,13 +110,15 @@ const readSuspectLegs = async (
 SELECT entry_group_id, account, direction, amount, currency, source_type, source_id
 FROM ledger_entries
 WHERE entry_group_id IN (
-	SELECT entry_group_id FROM ledger_entries
+	SELECT entry_group_id FROM (
+		SELECT entry_group_id, currency,
+			CASE WHEN COUNT(*) < 2 OR MIN(amount) <= 0 OR SUM(${SIGNED_LEG_AMOUNT}) <> 0
+				THEN 1 ELSE 0 END AS invalid_group
+		FROM ledger_entries
+		GROUP BY entry_group_id, currency
+	) AS currency_groups
 	GROUP BY entry_group_id
-	HAVING COUNT(*) < 2
-		OR SUM(CASE WHEN direction = ${LedgerDirection.DEBIT} THEN amount ELSE 0 END)
-			<> SUM(CASE WHEN direction = ${LedgerDirection.CREDIT} THEN amount ELSE 0 END)
-		OR MIN(amount) <= 0
-		OR COUNT(DISTINCT currency) > 1
+	HAVING COUNT(*) > 1 OR MAX(invalid_group) = 1
 )
 ORDER BY entry_group_id, id`,
 	);
@@ -1384,7 +1386,7 @@ export const reconcileInflows = async (
 		}
 	}
 
-	const correctionRefunds: Awaited<ReturnType<typeof findAll<"refunds">>> = [];
+	const correctionRefunds: ModelMap["refunds"]["select"][] = [];
 	for (const batch of chunkIds(clearingRefundIds)) {
 		const rows = await findAll("refunds", [
 			{ field: "id", value: batch, operator: "in" },
@@ -1398,10 +1400,8 @@ export const reconcileInflows = async (
 		...clearingIntentIds,
 		...correctionRefunds.map((row) => String(row.payment_intent_id)),
 	];
-	const allocations: Awaited<
-		ReturnType<typeof findAll<"payment_receipt_allocations">>
-	> = [];
-	const attempts: Awaited<ReturnType<typeof findAll<"payment_attempts">>> = [];
+	const allocations: ModelMap["payment_receipt_allocations"]["select"][] = [];
+	const attempts: ModelMap["payment_attempts"]["select"][] = [];
 	for (const batch of chunkIds(relevantIntentIds)) {
 		const [allocBatch, attemptBatch] = await Promise.all([
 			findAll("payment_receipt_allocations", [
@@ -1421,9 +1421,10 @@ export const reconcileInflows = async (
 	>();
 	for (const row of occurredReceipts) receiptsById.set(String(row.id), row);
 	for (const row of settledReceipts) receiptsById.set(String(row.id), row);
-	const missingReceiptIds = allocations
-		.map((row) => String(row.receipt_id))
-		.filter((id) => !receiptsById.has(id));
+	const missingReceiptIds = allocations.flatMap((row) => {
+		const id = String(row.receipt_id);
+		return receiptsById.has(id) ? [] : [id];
+	});
 	for (const batch of chunkIds(missingReceiptIds)) {
 		const extra = await findAll("payment_receipts", [
 			{ field: "id", value: batch, operator: "in" },

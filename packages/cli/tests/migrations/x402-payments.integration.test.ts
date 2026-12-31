@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 
+import { authorizationMatchKey } from "@senly/provider";
+import { evm } from "@senly/provider/evm";
 import { buildSchema } from "@senly/schema/engine";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { SENLY_TABLES_VERSION } from "@/core/db/schema";
-import { authorizationMatchKey } from "@/core/payments/match-keys";
 import { removePayer } from "@/core/payments/payer-identifier";
 import { resolveSenlyTablesAtVersion } from "@/core/schema-registry";
 import type { X402PaymentSave } from "@/core/types/context";
@@ -17,6 +18,7 @@ import {
 } from "@/test-support/migrated-database";
 import { integrationUnavailableReason } from "@/test-support/mysql-harness";
 
+import { installCatalog } from "../../../senly/tests/support/provider-scope";
 import { runPendingSteps } from "../../src/migrations/run-steps";
 import { x402Payments } from "../../src/migrations/steps/2026-11-28-04-x402-payments";
 
@@ -44,8 +46,14 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 	(engine) => {
 		let db: MigratedDatabase;
 		let customerId: string;
+		let restoreCatalog: () => void;
 
 		beforeAll(async () => {
+			restoreCatalog = installCatalog({
+				mode: "test",
+				providers: {},
+				transfers: [evm()],
+			});
 			db = await startMigratedDatabase(
 				engine,
 				schemaWithout(["x402_payments"]),
@@ -62,6 +70,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		}, 300_000);
 
 		afterAll(async () => {
+			restoreCatalog?.();
 			await db?.teardown();
 		}, 60_000);
 

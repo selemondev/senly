@@ -4,6 +4,7 @@ import {
 	SchemaVersionMismatchError,
 	SenlyError,
 } from "@senly/errors";
+import { CURRENCY_REGISTRY } from "@senly/shared";
 import * as z from "zod";
 
 import type { SqlReader } from "@/core/db/adapters/get-adapter";
@@ -118,6 +119,14 @@ export const refuseUnservableSchema = async (
 	}
 	const missing = await missingFromSchema(reader);
 	if (missing.length > 0) throw new SchemaIncompleteError(missing);
+	const definitions = await reader.rows(
+		"select code, exponent, active from currencies",
+	);
+	const mismatch = CURRENCY_REGISTRY.mismatch(definitions);
+	if (mismatch)
+		throw new SenlyError(
+			`Currency registry mismatch. ${mismatch} Verify the database before starting Senly.`,
+		);
 };
 
 export const DECIMAL_PROBE = "12345678901234567890123456789012345678";

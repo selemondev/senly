@@ -118,8 +118,10 @@ yarn dlx @senlys/cli listen --json --timeout 30s
 bunx @senlys/cli listen --json --timeout 30s
 ```
 
+The first object lists [callbacks that need manual setup](/docs/cli/listen#reconnection-and-json-streaming). For Daraja phone prompts alone, the list is empty.
+
 ```json title="NDJSON stream"
-{"event":"listening","callbackUrl":"https://dev.acme.com/api/billing/payment_intents/callback"}
+{"event":"listening","callbacks":[]}
 {"event":"payment.attempt_started","paymentIntentId":"pi_0192a7c4-5e1b-7c3a-9f20-3b8d1e6a4c21","at":"2026-10-06T09:15:01.102Z"}
 {"event":"payment.callback_received","id":"0192a7c4-5e1b-7c3a-9f20-3b8d1e6a4c21","at":"2026-10-06T09:15:02.418Z","latencyMs":1184}
 ```

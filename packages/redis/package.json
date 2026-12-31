@@ -1,6 +1,6 @@
 {
   "name": "@senly/redis",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Provider-neutral Redis contracts and client adapters for Senly.",
   "keywords": [
     "adapter",
@@ -26,6 +26,7 @@
     "src/ioredis-adapter.ts",
     "src/upstash-adapter.ts",
     "src/rate-limit-script.ts",
+    "src/compare-and-set.ts",
     "LICENSE"
   ],
   "type": "module",

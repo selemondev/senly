@@ -162,12 +162,10 @@ export const refundSchema: any = pgTable(
 		uniqueIndex("refunds_reference_idx")
 			.on(table.reference)
 			.where(sql.raw('"reference" IS NOT NULL')),
-		uniqueIndex("refunds_provider_reference_idx")
-			.on(table.providerReference)
-			.where(sql.raw('"provider_reference" IS NOT NULL')),
-		uniqueIndex("refunds_external_reversal_reference_idx")
-			.on(table.providerReference)
-			.where(sql.raw("\"reason\" = 'EXTERNAL_REVERSAL'")),
+		uniqueIndex("refunds_provider_reference_key").on(
+			table.provider,
+			table.providerReference,
+		),
 		uniqueIndex("refunds_in_flight_idx")
 			.on(table.paymentIntentId)
 			.where(sql.raw("\"status\" IN ('PENDING', 'PROCESSING')")),

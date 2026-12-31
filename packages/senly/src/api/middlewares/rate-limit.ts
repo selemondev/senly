@@ -2,7 +2,6 @@ import { ApiError, rateLimitGuidance } from "@senly/errors";
 import { isDevelopment } from "@senly/std-env";
 
 import { realClock } from "@/core/context/clock";
-import { isSimulatorRequest } from "@/core/providers/daraja/simulator/deliver";
 import type { RateLimitStore } from "@/core/redis/store";
 import type { RateLimitOptions } from "@/core/types/init";
 import type { RateLimitCategory, RateLimitConfig } from "@/core/types/redis";
@@ -71,10 +70,7 @@ export const createSlidingWindowRateLimitMiddleware = (
 		if (!enabled || !ctx.request) {
 			return {};
 		}
-		if (
-			isSimulatorRequest(ctx.request) ||
-			isReplayedCallbackRequest(ctx.request)
-		) {
+		if (isReplayedCallbackRequest(ctx.request)) {
 			return {};
 		}
 

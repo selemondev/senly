@@ -1,14 +1,3 @@
-import * as token from "@solana-program/token";
-import { getMintEncoder } from "@solana-program/token";
-import {
-	address,
-	createKeyPairSignerFromPrivateKeyBytes,
-	some,
-} from "@solana/kit";
-import { describe, expect, it } from "vitest";
-
-import { activate } from "@/core/providers/activation";
-import { PROVIDER_CATALOG } from "@/core/providers/catalog";
 import {
 	createSolanaAdapter,
 	createSolanaFamily,
@@ -19,7 +8,18 @@ import {
 	SOLANA_NETWORKS,
 	solanaMintAccountFile,
 	solanaSimulatedAccount,
-} from "@/core/providers/stablecoins";
+} from "@senly/provider/stablecoins";
+import { STABLECOIN_CATALOG } from "@senly/provider/stablecoins/catalog";
+import * as token from "@solana-program/token";
+import { getMintEncoder } from "@solana-program/token";
+import {
+	address,
+	createKeyPairSignerFromPrivateKeyBytes,
+	some,
+} from "@solana/kit";
+import { describe, expect, it } from "vitest";
+
+import { activate } from "@/core/providers/activation";
 import type { EnvSnapshot } from "@/core/providers/types";
 
 type RpcResult =
@@ -48,12 +48,12 @@ const localNetworkReport = (
 	storedMode: "live" | null,
 ) =>
 	activate({
-		catalog: PROVIDER_CATALOG,
+		catalog: STABLECOIN_CATALOG,
 		// SAFETY: test env fixtures contain only catalogue string variables.
 		env: { NODE_ENV: "test", ...env } as EnvSnapshot,
 		baseURL: null,
 		storedMode,
-		peers: { solana: { kind: "loaded" }, evm: { kind: "loaded" } },
+		peers: { solana: { type: "loaded" }, evm: { type: "loaded" } },
 		pins: {},
 	})
 		.providers.find((provider) => provider.key === "solana")
@@ -114,7 +114,7 @@ describe("solana_local registry row", () => {
 		});
 		expect(localNetworkReport(LOCAL_ENV, "live")).toMatchObject({
 			state: "mode_blocked",
-			reasons: [{ kind: "instance_mode_changed", stored: "live" }],
+			reasons: [{ type: "instance_mode_changed", stored: "live" }],
 		});
 		expect(
 			localNetworkReport(
@@ -127,7 +127,7 @@ describe("solana_local registry row", () => {
 			),
 		).toMatchObject({
 			state: "mode_blocked",
-			reasons: [{ kind: "test_network_on_live_instance" }],
+			reasons: [{ type: "test_network_on_live_instance" }],
 		});
 	});
 });

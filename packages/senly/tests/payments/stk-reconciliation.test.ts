@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { stkReconciliation } from "@/core/payments/stk-reconciliation";
+import { promptReconciliation } from "@/core/payments/prompt-reconciliation";
 
-describe("stkReconciliation", () => {
+describe("promptReconciliation", () => {
 	it("reads nothing from metadata without a reconciliation", () => {
-		expect(stkReconciliation({ provider_metadata: null })).toBeNull();
+		expect(promptReconciliation({ provider_metadata: null })).toBeNull();
 		expect(
-			stkReconciliation({ provider_metadata: { reconciliation: 3 } }),
+			promptReconciliation({ provider_metadata: { reconciliation: 3 } }),
 		).toBeNull();
 	});
 
@@ -20,7 +20,7 @@ describe("stkReconciliation", () => {
 		};
 
 		expect(
-			stkReconciliation({ provider_metadata: { reconciliation: stored } }),
+			promptReconciliation({ provider_metadata: { reconciliation: stored } }),
 		).toEqual(stored);
 	});
 });

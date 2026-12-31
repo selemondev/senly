@@ -11,15 +11,15 @@ import {
 	type TronLinkProvider,
 	tronWallets,
 } from "@senly/billing-core/wallets/tron";
+import { TRON_NETWORKS } from "@senly/provider/stablecoins";
+import { STABLECOIN_CATALOG } from "@senly/provider/stablecoins/catalog";
+import { tronAddressBody, TRON_PROVIDER_ID, tron } from "@senly/provider/tron";
 import { CollectionMethod, Currency } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import { stripPrefix } from "@/core/db/utils";
 import { describeProviders } from "@/core/providers/catalog";
-import { TRON_NETWORKS } from "@/core/providers/stablecoins/registry";
-import { tronAddressBody } from "@/core/providers/stablecoins/tron/address";
-import { TRON_PROVIDER_ID } from "@/core/providers/stablecoins/tron/settings";
 import type { JsonValue } from "@/core/utils/metadata";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
@@ -307,7 +307,7 @@ const simulatedTronLink = (
 };
 
 const UNSET: Record<string, undefined> = Object.fromEntries(
-	describeProviders()
+	describeProviders(STABLECOIN_CATALOG)
 		.flatMap((provider) =>
 			provider.networks.flatMap((network) => network.variables),
 		)
@@ -501,6 +501,7 @@ describe.skipIf(skip !== null)(
 			chain = nileChain(simulator);
 			const source = simulator.sources[0]!;
 			app = await createTestClockApp({
+				providers: { tron: tron() },
 				env: {
 					...UNSET,
 					SENLY_TRON_NILE_ADDRESS: MERCHANT,

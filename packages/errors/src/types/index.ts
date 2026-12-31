@@ -1,16 +1,14 @@
-import type { ServedPaymentErrorCode } from "../served-payment-error-codes";
+import type { AgentGuidance, ErrorType } from "@senly/shared";
 
 export type ProviderErrorCode = string | number;
 
-export type { ServedPaymentErrorCode };
-export const ERROR_TYPE = {
-	INVALID_REQUEST: "INVALID_REQUEST_ERROR",
-	PAYMENT: "PAYMENT_ERROR",
-	AUTHENTICATION: "AUTHENTICATION_ERROR",
-	RATE_LIMIT: "RATE_LIMIT_ERROR",
-	PROVIDER: "PROVIDER_ERROR",
-	API: "API_ERROR",
-} as const;
+export type { ServedPaymentErrorCode } from "../served-payment-error-codes";
+export {
+	ERROR_TYPE,
+	type AgentGuidance,
+	type AgentRetry,
+	type ErrorType,
+} from "@senly/shared";
 
 /** The lower-case `type` each `ERROR_TYPE` takes in HTTP error bodies and on a stored `last_error`. */
 export const ENVELOPE_ERROR_TYPE = {
@@ -75,33 +73,16 @@ export type ValidationErrorCode =
 	| "PLUGIN_COLUMN_COLLISION_PLUGIN"
 	| "PLUGIN_EXTENDS_UNKNOWN_TABLE";
 
-export type ErrorType = (typeof ERROR_TYPE)[keyof typeof ERROR_TYPE];
-
-export type AgentRetry =
-	| "same_request"
-	| "new_attempt"
-	| "new_request"
-	| "after_wait"
-	| "none";
-
-/** What an automated client does next: whether to retry, how long to wait, and whether the buyer must act first. */
-export type AgentGuidance = {
-	retry: AgentRetry;
-	wait_seconds?: number;
-	needs_customer: boolean;
-	instruction: string;
-};
-
 /** What the app's engineers do next (`action`) and what an automated client does next (`agent`). */
 export type ErrorGuidance = {
-	action: string;
-	agent: AgentGuidance;
+	readonly action: string;
+	readonly agent: AgentGuidance;
 };
 
 /** Senly's stored and published error for a payment, such as a payment intent's `last_error`. */
-export type PaymentError = {
+export type PaymentError<Code extends string = string> = {
 	type: EnvelopeErrorType;
-	code: ServedPaymentErrorCode;
+	code: Code;
 	message: string;
 	action: string;
 	agent: AgentGuidance;

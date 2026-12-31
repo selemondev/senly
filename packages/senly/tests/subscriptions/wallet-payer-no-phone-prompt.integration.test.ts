@@ -93,7 +93,7 @@ describe.skipIf(skip !== null)(
 			const method = await app.context.internalAdapter.createPaymentMethod({
 				customer_id: created.json.id,
 				payer: { type: "address", value: WALLET },
-				provider: "DARAJA",
+				provider: "mobile",
 			});
 			return { customer: created.json, method };
 		};
@@ -219,7 +219,7 @@ describe.skipIf(skip !== null)(
 				{
 					customer_id: customer.id,
 					phone_number: "+254708000092",
-					provider: "DARAJA",
+					provider: "mobile",
 				},
 			);
 			expect(phoneMethod.status, JSON.stringify(phoneMethod.json)).toBe(201);
@@ -227,7 +227,7 @@ describe.skipIf(skip !== null)(
 				await app.context.internalAdapter.createPaymentMethod({
 					customer_id: customer.id,
 					payer: { type: "address", value: WALLET },
-					provider: "DARAJA",
+					provider: "mobile",
 				});
 			const { priceId } = await seedPrice(150_000);
 			const callsBefore = app.safaricomCalls().length;
