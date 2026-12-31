@@ -124,10 +124,26 @@
 }
 
 :where(.senly-usage-alerts__channels) {
+	--senly-usage-alerts-edge: var(--senly-color-border-strong, #82828a);
+	--senly-usage-alerts-chip-on-edge: var(--senly-color-brand-emphasis, #c64500);
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 0.375rem 0.625rem;
+}
+
+:where(
+	.senly-usage-alerts__channels,
+	.senly-usage-alerts__channels .senly-usage-alerts__chips,
+	.senly-usage-alerts__channels .senly-usage-alerts__chip
+) {
+	min-width: 0;
+	max-width: 100%;
+}
+
+:where(.senly-usage-alerts__channels .senly-usage-alerts__chip > span) {
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 :where(.senly-usage-alerts__channels-label) {
@@ -270,7 +286,8 @@
 	gap: 0.375rem;
 }
 
-:where(.senly-usage-alerts__chip, .senly-usage-alerts__custom) {
+.senly-usage-alerts__chip,
+:where(.senly-usage-alerts__custom) {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.25rem;
@@ -301,17 +318,15 @@
 	user-select: none;
 }
 
-:where(
-	.senly-usage-alerts__chip[aria-pressed="true"],
-	.senly-usage-alerts__custom[data-filled]
-) {
+.senly-usage-alerts__chip:where([aria-pressed="true"]),
+:where(.senly-usage-alerts__custom[data-filled]) {
 	background-color: var(--senly-usage-alerts-chip-on);
 	box-shadow: inset 0 0 0 1px var(--senly-usage-alerts-chip-on-edge);
 	color: var(--senly-color-foreground, #131316);
 }
 
 @media (hover: hover) and (pointer: fine) {
-	:where(.senly-usage-alerts__chip[aria-pressed="false"]:hover) {
+	.senly-usage-alerts__chip:where([aria-pressed="false"]:hover) {
 		background-color: var(--senly-usage-alerts-fill);
 		color: var(--senly-color-foreground, #131316);
 	}
@@ -329,7 +344,7 @@
 	transition-property: background-color, color;
 }
 
-:where(.senly-usage-alerts__check) {
+.senly-usage-alerts__check {
 	width: 0;
 	height: 0.875rem;
 	flex-shrink: 0;
@@ -343,12 +358,24 @@
 	);
 }
 
-:where(
-	.senly-usage-alerts__chip[aria-pressed="true"] .senly-usage-alerts__check
-) {
+:where(.senly-usage-alerts__chip[aria-pressed="true"])
+	.senly-usage-alerts__check {
 	width: 0.875rem;
 	margin-inline: -0.125rem 0;
 	opacity: 1;
+}
+
+:where(.senly-usage-alerts__channels) .senly-usage-alerts__chip {
+	position: relative;
+	padding-inline: 1.25rem;
+}
+
+:where(.senly-usage-alerts__channels) .senly-usage-alerts__check {
+	position: absolute;
+	inset-inline-start: 0.25rem;
+	width: 0.875rem;
+	margin-inline: 0;
+	transition-property: opacity;
 }
 
 :where(.senly-usage-alerts__dot) {
@@ -504,12 +531,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	:where(
-		.senly-usage-alerts__indicator,
-		.senly-usage-alerts__chip,
-		.senly-usage-alerts__custom,
-		.senly-usage-alerts__check
-	) {
+	.senly-usage-alerts__chip,
+	.senly-usage-alerts__check,
+	:where(.senly-usage-alerts__indicator, .senly-usage-alerts__custom) {
 		transition-duration: 0.01ms;
 	}
 }

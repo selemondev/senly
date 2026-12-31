@@ -7,8 +7,10 @@ import { createSenlyEndpoint } from "@/core/init";
 import {
 	defineSenlyJob,
 	defineSenlyPlugin,
+	retryUsageAlert,
 	type SenlyPluginContext,
 } from "@/core/plugins";
+import { resolveUsageAlertRecipient } from "@/core/plugins/usage-alert-retry";
 import { unrecoverableError } from "@/core/queue/bullmq";
 import { publishedCurrencySchema } from "@/core/schemas/versions/2026-12-27/api/published-currency";
 
@@ -30,6 +32,7 @@ import { telegramErrors } from "./errors";
 import { telegramEvents } from "./events";
 import { telegramTables } from "./schema";
 import {
+	autoLinkTelegramCustomer,
 	consumeTelegramLinkToken,
 	createTelegramLinkToken,
 	deleteBenefitChannel,
@@ -132,8 +135,9 @@ const grantStatusSchema = z.enum([
 	"failed",
 ]);
 
+const telegramUserIdSchema = z.int().positive().max(0xffffffffff);
 const telegramUserSchema = z.object({
-	id: z.number().int(),
+	id: telegramUserIdSchema,
 	username: z.string().optional(),
 });
 
@@ -187,7 +191,10 @@ const parseStartToken = (text: string | undefined): string | null => {
 const parseNumericUserId = (raw: string | null | undefined): number | null => {
 	if (!raw) return null;
 	const parsed = Number(raw);
-	return Number.isSafeInteger(parsed) ? parsed : null;
+	return String(parsed) === raw &&
+		telegramUserIdSchema.safeParse(parsed).success
+		? parsed
+		: null;
 };
 
 export const telegram = (options: TelegramPluginOptions = {}) => {
@@ -372,6 +379,30 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 
 		init: () => {
 			getCredentials();
+		},
+
+		usageAlert: async ({ customerId, text, signal }, ctx) => {
+			const link = await resolveUsageAlertRecipient(signal, () =>
+				findTelegramLinkByCustomer(ctx.adapter, customerId),
+			);
+			if (!link || link.customerId !== customerId) return;
+			if (parseNumericUserId(link.telegramUserId) === null) return;
+			try {
+				await botClient.sendMessage({
+					botToken: getCredentials().botToken,
+					chatId: link.telegramUserId,
+					text,
+					signal,
+					disableLinkPreview: true,
+				});
+			} catch (error) {
+				if (
+					error instanceof TelegramBotApiError &&
+					(error.status === 429 || error.errorCode === 429)
+				)
+					throw retryUsageAlert(error.retryAfterMs);
+				throw error;
+			}
 		},
 
 		benefitHookDelivery: "event",
@@ -1130,7 +1161,7 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 								idempotencyKey: body.idempotencyKey,
 							});
 
-							await upsertTelegramCustomerLink(
+							await autoLinkTelegramCustomer(
 								ctx.adapter,
 								{
 									customerId: result.customerId,
@@ -1411,7 +1442,7 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 														normalized,
 													);
 												if (coreCustomer) {
-													const linked = await upsertTelegramCustomerLink(
+													const linked = await autoLinkTelegramCustomer(
 														ctx.adapter,
 														{
 															customerId: coreCustomer.id,
@@ -1421,28 +1452,30 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 														},
 														at,
 													);
-													customerId = linked.customerId;
+													if (linked) {
+														customerId = linked.customerId;
 
-													await ctx.events.emit(
-														telegramEvents.accountLinked.name,
-														{
-															customerId: linked.customerId,
-															telegramUserId: linked.telegramUserId,
-															username: linked.username,
-														},
-														{
-															objectType: "telegram_customer_link",
-															objectId: linked.id,
-															idempotencyKey: `tg:contact_linked:${update.update_id}`,
-														},
-													);
+														await ctx.events.emit(
+															telegramEvents.accountLinked.name,
+															{
+																customerId: linked.customerId,
+																telegramUserId: linked.telegramUserId,
+																username: linked.username,
+															},
+															{
+																objectType: "telegram_customer_link",
+																objectId: linked.id,
+																idempotencyKey: `tg:contact_linked:${update.update_id}`,
+															},
+														);
 
-													await enqueuePendingGrantsForCustomer(
-														ctx,
-														linked.customerId,
-														linked.telegramUserId,
-														at,
-													);
+														await enqueuePendingGrantsForCustomer(
+															ctx,
+															linked.customerId,
+															linked.telegramUserId,
+															at,
+														);
+													}
 												}
 											}
 										}

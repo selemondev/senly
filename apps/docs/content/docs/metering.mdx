@@ -1,99 +1,160 @@
 ---
 title: Usage-Based Billing
-description: Track usage events with meters, aggregate consumption per cycle, bill tiered prices, and spend prepaid credits.
+description: "Meter events, per-unit prices, billing periods and prepaid usage credits."
 ---
 
-Usage-based billing (metering) charges a customer from measured activity instead of only a flat fee. For example, you can charge KES 0.05 (or 0.0004 USDC) per API call or per AI token in a billing period. Senly connects three records. A Meter (`mtr_...`) defines the `event_name`, optional property filter, and aggregation rule. A Metered Price (`type: "METERED"`) sets a per-unit, graduated tier, or volume tier rate. Meter Events (`uev_...`) record billable work as it occurs.
-
-One [subscription](/docs/subscriptions) can combine per-unit metered pricing, hybrid billing (flat base fee plus metered overage), prepaid `CREDITS` [benefits](/docs/benefits), and mid-cycle threshold invoices. Senly rolls events into hourly totals per billing cycle and deducts prepaid credits before charging money. It evaluates [Usage Alerts and Caps](/docs/usage-limits) on every write. It also defers metered renewals for a finalization grace window so late events bill in the right period.
-
-Every meter event requires an `idempotency_key` scoped to the customer and `event_name`. Retries return the stored event, and conflicting properties or timestamps fail with `422` `IDEMPOTENCY_KEY_REUSE`. Metered rates and `billing_thresholds.amount_gte` use integer minor units in one ISO 4217 currency (`KES`, or `USD` covering `USDC` and `USDT` at 1:1). Usage periods follow each subscription's IANA [billing time zone](/docs/subscriptions/billing-periods).
+With usage-based billing, a customer’s bill depends on how much of a service they use. For example, a plan that charges KES 0.05 per API call costs KES 50 for 1,000 calls. A separate USD price of USD 0.01 per call costs USD 10 for the same usage.
 
 ## Metering flow
 
-1. The server creates an active meter (`mtr_...`) with one of the 8 `UsageAggregation` modes and attaches it to a `METERED` price (`PER_UNIT`, `TIERED`, or `VOLUME`).
-2. When billable work happens, the application sends raw events to `POST /meter_events` or `POST /meter_events/batch` (1 to 100 events) with `external_customer_id` and `idempotency_key`.
-3. Senly inspects timestamps and property types and enforces any `stop_at_limit` [usage alert](/docs/usage-limits). It updates hourly UTC rollups (except `UNIQUE_COUNT`) and queues threshold evaluations for `ACTIVE` subscriptions.
-4. When unbilled usage reaches `billing_thresholds.amount_gte`, Senly spends available meter credits and finalizes an interim invoice with `billing_reason: "THRESHOLD"`.
-5. After the billing period ends, metered renewals wait for `finalizationGraceMinutes` (default `60`). Senly then deducts remaining `CREDITS` on that meter and bills `billable_usage` on the renewal invoice.
+A **meter event** records one activity, such as a completed API call. Your **meter** selects events by name and calculates a quantity for each customer. The **price** on the customer’s [subscription](/docs/subscriptions) determines what that quantity costs.
+
+For API calls, count each `api.call` event once. A single transfer can span multiple events, so a data transfer meter sums the `bytes` on each one.
 
 ## Recording and querying usage
 
-Create a meter and metered price once. Send events with a unique `idempotency_key` whenever billable work occurs, and query cycle totals with `billing.meters.usage()`:
+Start with a [billing server](/docs/manual-setup#create-billing), an existing [product](/docs/catalog) and a test customer whose `external_id` matches your application’s user ID. The following examples use the server SDK.
 
-<include meta='twoslash title="src/usage.ts"'>../../snippets/usage.ts</include>
+### Create the Meter and Price
 
-- `slug` identifies the meter in code and customer state (`"api-calls"`). `event_name` matches incoming `billing.meterEvents.create()` calls (`"api.call"`).
-- `external_customer_id` matches `external_id` on the customer. This avoids a `cus_...` lookup on every write.
-- `billing.meters.usage()` returns `measured_usage`, `credited_usage`, `billable_usage`, and `available_credits` for the queried window.
-- `billing.meterEvents.batch({ events })` (`POST /meter_events/batch`) records 1 to 100 events in order. If an event fails validation, earlier events stay recorded and `param` names the failing index (`events.3.timestamp`). Resending the batch replays recorded events by idempotency key and writes the rest.
-- For LLM calls, S3 uploads, OpenTelemetry spans, energy meters, Wi-Fi hotspots, and MQTT devices, see [Ingestion](/docs/ingestion).
+Create the meter and monthly price once, replacing the sample product ID. The meter’s `slug` identifies it in customer state, while `event_name` selects incoming events.
+
+```ts title="src/api-price.ts"
+import { shared } from "@senlys/core";
+import { billing } from "./billing";
+
+const meter = await billing.meters.create({
+	name: "API calls",
+	slug: "api-calls",
+	event_name: "api.call",
+	aggregation: shared.UsageAggregation.COUNT,
+});
+
+const price = await billing.prices.create({
+	product_id: "prod_01923f3a-7c2e-7000-8000-000000000001",
+	meter_id: meter.id,
+	type: "METERED",
+	pricing_model: "PER_UNIT",
+	usage_aggregation: "COUNT",
+	unit_amount: 5,
+	currency: "KES",
+	currency_options: { USD: { unit_amount: 1 } },
+	billing_interval: "MONTH",
+	billing_interval_count: 1,
+});
+
+console.log(meter.id, price.id);
+```
+
+Save the meter ID for usage queries and add the price ID to the customer’s [subscription items](/docs/subscriptions#creating-a-subscription). The example uses integer [minor units](/docs/concepts/money) for both prices.
+
+### Record a Call
+
+After a billable request completes, pass the user ID, the request’s unique ID and the time it completed. Use the same values if the write needs a retry.
+
+```ts title="src/record-call.ts"
+import { billing } from "./billing";
+
+export function recordCall(
+	userId: string,
+	requestId: string,
+	completedAt: Date,
+) {
+	return billing.meterEvents.create({
+		external_customer_id: userId,
+		event_name: "api.call",
+		idempotency_key: requestId,
+		timestamp: completedAt,
+	});
+}
+```
+
+The [idempotency key](/docs/concepts/idempotency) applies to one customer and event name. An identical retry returns the original event, while changing the timestamp or properties under the same key returns `IDEMPOTENCY_KEY_REUSE`.
+
+### Check the Billing Period
+
+Use the subscription’s [period boundaries](/docs/subscriptions/billing-periods) to measure the same window as the invoice. The subscription stores Unix seconds and the usage query takes `Date` values.
+
+```ts title="src/period-usage.ts"
+import { billing } from "./billing";
+
+export async function periodUsage(subscriptionId: string, meterId: string) {
+	const subscription = await billing.subscriptions.retrieve({
+		id: subscriptionId,
+	});
+	return billing.meters.usage({
+		id: meterId,
+		customer_id: subscription.customer_id,
+		period_start: new Date(subscription.current_period_start * 1000),
+		period_end: new Date(subscription.current_period_end * 1000),
+	});
+}
+```
+
+On an unused test meter, record one request twice with the same key and time. Expect `measured_usage` to be `1`. Compare `credited_usage` and `billable_usage` to see how credits affect the charge, and `available_credits` for the remaining balance.
+
+For 1 to 100 events, [`billing.meterEvents.batch({ events })`](/docs/api/meters#create-meter-events-in-a-batch) processes entries in order. If `events.3.timestamp` fails, the first three writes remain recorded. Correct the fourth entry and resubmit with the original keys for successful entries.
+
+For automatic collection from models, files, traces or devices, see [Ingestion](/docs/ingestion).
 
 ## Aggregation modes
 
-Every aggregation except `COUNT` reads the property named in `aggregation_property`. `COUNT` forbids `aggregation_property`. Every mode returns `0` when no matching events exist:
+The aggregation tells the meter how to combine matching events. Omit `aggregation_property` for `COUNT` and set it to the field to measure for every other mode.
 
-| Aggregation          | Period total calculation                                                               |
-| -------------------- | -------------------------------------------------------------------------------------- |
-| `COUNT`              | Number of matching events.                                                             |
-| `SUM`                | Sum of property values.                                                                |
-| `MAX` / `MIN`        | Highest or lowest property value in the period.                                        |
-| `AVG`                | Mean rounded half-up to a whole integer once per period (`3, 4, 10` becomes `6`).      |
-| `UNIQUE_COUNT`       | Distinct values in the period (`"42"` and `42` count as one for strings and integers). |
-| `LAST_DURING_PERIOD` | Value of the latest event in the period.                                               |
-| `LAST_EVER`          | Value of the latest event up to period end across all periods.                         |
+| Mode                 | What the meter measures                                     |
+| -------------------- | ----------------------------------------------------------- |
+| `COUNT`              | Number of matching events                                   |
+| `SUM`                | Total of the property, such as bytes uploaded               |
+| `MAX` or `MIN`       | Largest or smallest recorded value                          |
+| `AVG`                | Mean rounded half up once per period, so 3, 4 and 10 give 6 |
+| `UNIQUE_COUNT`       | Distinct values, with `"42"` and `42` counting as one       |
+| `LAST_DURING_PERIOD` | Final value within the period                               |
+| `LAST_EVER`          | Latest value by period end, including earlier periods       |
 
-- Numeric aggregations accept whole numbers from `0` to `2,147,483,647` (`400` `INVALID_METER_PROPERTY` otherwise). `UNIQUE_COUNT` requires a meter (`400` `USAGE_AGGREGATION_NEEDS_METER` on usage-record prices).
-- Graduated (`TIERED`) and `VOLUME` prices bill their first tier's flat fee for zero-usage periods or when credits cover all usage. If the first tier has no flat fee, they bill `0`.
+Numeric properties accept whole numbers from 0 to 2,147,483,647. `UNIQUE_COUNT` requires a meter. On graduated or volume prices, a first-tier flat fee can apply even when billable usage is zero.
 
 ## Late usage
 
-The `metering: { finalizationGraceMinutes }` option in `createSenly()` defers metered renewals for a grace window (`0` to `4320` minutes, default `60`). Applications can report usage after a billing cycle ends:
+A **grace period** gives late events time to reach the invoice for the period in which they occurred. For a midnight renewal with the default 60-minute grace period, usage from 23:55 can still reach that invoice at 00:10.
 
-- Subscriptions with metered, tiered, or volume prices renew when grace ends. Events dated in the ended period that arrive during grace bill on that period's invoice.
-- After renewal completes, Senly refuses events dated in the invoiced period with `400` `TIMESTAMP_IN_INVOICED_PERIOD` (or `RECORDED_AT_INVOICED_PERIOD` for usage records).
-- Canceling at period end moves the subscription to `CANCELED` at period end, revokes benefits, and emits `subscription.canceled`. The final usage invoice finalizes when grace ends, and `CREDITS` grants remain active until spent. Immediate cancels or pauses inside grace end or start at period end.
+Set `metering.finalizationGraceMinutes` in `createSenly` to a value from 0 to 4,320 for metered, tiered and volume prices. After invoicing, a backdated meter event returns `TIMESTAMP_IN_INVOICED_PERIOD` and a usage record returns `RECORDED_AT_INVOICED_PERIOD`.
+
+A scheduled cancellation ends access at the period boundary. The final usage invoice waits until grace ends, with meter credits available for that invoice.
 
 ## Canceling mistaken events
 
-`billing.meterEvents.cancel({ id })` (`POST /meter_events/:id/cancel`) removes a mistaken event recorded within the last 24 hours. Senly excludes it from meter usage, renewal invoices, `GET /meter_events`, Studio, and [Usage Alerts & Caps](/docs/usage-limits#canceled-meter-events):
+For a duplicate recorded under a different key, pass the unwanted event’s `uev_` ID to `billing.meterEvents.cancel({ id })`. Check `canceled_at` on the result, then query usage again. Repeating the cancellation returns the same event.
 
-- Past 24 hours returns `409` `METER_EVENT_CANCEL_WINDOW_CLOSED`. Events in an invoiced or threshold-invoiced period return `409` `METER_EVENT_PERIOD_INVOICED`. You can still cancel events in an ended period during finalization grace.
-- Canceling an already-canceled event returns it unchanged with `canceled_at` populated.
+- After 24 hours, cancellation returns `METER_EVENT_CANCEL_WINDOW_CLOSED`.
+- If a renewal or threshold invoice already covers the event, cancellation returns `METER_EVENT_PERIOD_INVOICED`. During grace, an uninvoiced event can still be canceled within the 24-hour window.
 
 ## Threshold invoices
 
-Set `billing_thresholds: { amount_gte }` (integer minor units, `1` to `2,147,483,647`) on a subscription or `METERED` price. Senly finalizes and charges an interim invoice whenever unbilled usage reaches `amount_gte`:
+A billing threshold sets the amount of unbilled usage that triggers an invoice before renewal. To restrict further usage, set a [usage cap](/docs/usage-limits).
 
-- Subscription-level `billing_thresholds` overrides price-level thresholds. Passing `billing_thresholds: null` clears it.
-- Threshold invoices carry `billing_reason: "THRESHOLD"`, bill metered usage only, and spend meter credits first. They also carry graduated tier progress and period discount caps across the rest of the period's invoices.
-- Senly evaluates thresholds automatically after each event for `ACTIVE` subscriptions, and immediately on [Test Clocks](/docs/test-clocks).
-- Threshold invoices are unsupported on `VOLUME` prices or `MIN`, `AVG`, `LAST_DURING_PERIOD`, and `LAST_EVER` meters (`400` `BILLING_THRESHOLDS_NOT_SUPPORTED`).
+For a KES subscription, `billing_thresholds: { amount_gte: 5000 }` sets a KES 50 threshold. On a USD subscription, `amount_gte: 1000` sets a USD 10 threshold. Use 1 to 2,147,483,647 minor units.
+
+A subscription threshold takes precedence over a metered price threshold. Set the subscription value to `null` to clear the override. For active subscriptions, each event prompts a threshold check, which happens immediately on [test clocks](/docs/test-clocks).
+
+An interim invoice has `billing_reason: "THRESHOLD"` and covers metered usage after credits. Graduated tiers and period discount caps retain their progress. Volume pricing and `MIN`, `AVG`, `LAST_DURING_PERIOD` and `LAST_EVER` return `BILLING_THRESHOLDS_NOT_SUPPORTED`.
 
 ## Meter credits
 
-Attach a `CREDITS` [benefit](/docs/benefits) to grant prepaid units on one meter. Renewal and threshold invoices spend credits before charging money:
+A [credits benefit](/docs/benefits/credits) grants prepaid units for one `meter_slug`. With 100 available credits and 240 calls, 140 calls remain billable.
 
-| Property       | Type              | Description                                     |
-| -------------- | ----------------- | ----------------------------------------------- |
-| `meter_slug`   | `string`          | Meter the units apply to.                       |
-| `units`        | `integer`         | Units added per grant.                          |
-| `expires_days` | `integer` _(opt)_ | Days until unused units expire (`1` to `3650`). |
+Set `units` to the grant size and optionally set `expires_days` to 1 through 3,650. A subscription grants these units once. Credits with the earliest expiry are spent first, followed by non-expiring grants in creation order.
 
-| Rule               | Behavior                                                                                                                                                                                                                                   |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Spending order     | Expiring credits spend first (earliest expiry first). Non-expiring credits spend next (oldest grant first).                                                                                                                                |
-| Expiry             | Credits apply only to periods ending before expiry. At expiry, unused units drop off and `customer.state_changed` fires. Units needed for pending renewals stay reserved. Voiding an invoice restores meter credits spent by that invoice. |
-| Credit grants      | `expires_days` fits one-time credit packs. Subscriptions grant credits once rather than every period.                                                                                                                                      |
-| Inspecting balance | `state.benefits` exposes `{ meter_slug, units, available, credits }` with `grant_id`, `remaining`, and `expires_at`. `GET /meters/:id/usage` returns measured, credited, and billable totals.                                              |
+When a grant expires, the customer keeps only the units reserved for an eligible pending renewal. Voiding an invoice restores the credits it spent. Check `state.benefits` for each grant’s remaining units and expiry.
 
 ## Validation and operations
 
-| Area             | Rules                                                                                                                                                                                                                                     |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Timestamp window | Events over 5 minutes ahead return `400` `TIMESTAMP_IN_FUTURE`. Events over 35 days old return `400` `TIMESTAMP_TOO_OLD`. Unknown or inactive event names return `400` `NO_ACTIVE_METER`.                                                 |
-| Trial invoices   | The invoice ending a trial bills no usage. The first renewal after the trial bills usage from trial end.                                                                                                                                  |
-| Hourly rollups   | Senly rolls up meter usage per customer and UTC hour (except `UNIQUE_COUNT`, which reads events directly). Trigger a manual rebuild with `billing.meters.rebuildUsage({ id, customer_id })`.                                              |
-| Rollup rebuilds  | Creating a meter or editing `event_name`, `filter`, `aggregation`, or `aggregation_property` starts a rebuild. It returns `503` `SERVICE_UNAVAILABLE` without queues and `409` `METER_IN_USE` when bound.                                 |
-| Constraints      | Subscriptions allow one live item per price (`409` `SUBSCRIPTION_ITEM_DUPLICATE_PRICE`). Tiered and volume prices require a final tier with `up_to: null` (`409` `PRICE_TIERS_INCOMPLETE`).                                               |
-| Shared meters    | A second live subscription on the same meter returns `409` `METER_ALREADY_SUBSCRIBED` unless `metering: { allowSharedMeterSubscriptions: true }`. `POST /usage_records` refuses `METERED` prices (`400` `USAGE_RECORD_ON_METERED_PRICE`). |
+| Result                                       | What to check                                                                                         |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `NO_ACTIVE_METER`                            | Match the event name to an active meter.                                                              |
+| `TIMESTAMP_TOO_OLD` or `TIMESTAMP_IN_FUTURE` | Events can be up to 35 days old or five minutes ahead.                                                |
+| `METER_IN_USE`                               | A bound meter’s event name, filter and aggregation settings can’t change.                             |
+| `METER_ALREADY_SUBSCRIBED`                   | A second live subscription on the same meter requires `metering.allowSharedMeterSubscriptions: true`. |
+| `USAGE_RECORD_ON_METERED_PRICE`              | Use a meter event for a metered price.                                                                |
+| `PRICE_TIERS_INCOMPLETE`                     | End a graduated or volume price with `up_to: null`.                                                   |
+
+The first paid period excludes [trial](/docs/subscriptions/trials) usage. For a customer whose hourly totals need rebuilding, use [`billing.meters.rebuildUsage({ id, customer_id })`](/docs/api/meters#rebuild-meter-usage-rollups). `UNIQUE_COUNT` reads the original events directly.

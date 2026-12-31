@@ -1,22 +1,22 @@
 ---
 title: "Feature Flags"
-description: "Turn a feature on for every customer who buys a product, and read the flag on the server or in the browser."
+description: "Feature access for paying customers and temporary access for beta testers."
 ---
 
-A `FEATURE_FLAG` benefit gives a customer one named flag while their grant is active. Your application reads the flag with `checkFlag()` and shows or hides the feature.
+A feature flag is a named permission, such as `exports` for CSV downloads. Several products can grant the same permission, letting the export route check one flag for both Pro and Team customers.
 
 ## What the customer gets
 
-- One named flag, such as `exports` or `priority-support`.
-- The flag stays active while the grant is live and turns off when Senly revokes the grant.
-- No email or external account connection is required. The flag controls only what your application allows.
+A customer with an active `exports` grant can download a CSV when your application checks that flag. The browser can show the export button, while the server decides whether to return the file.
 
 ## Create the benefit
+
+If you already created CSV exports in [Benefits](/docs/benefits#create-a-benefit-and-check-access), reuse its ID. Otherwise, replace the [product ID](/docs/catalog) and run this script once on the [billing server](/docs/manual-setup#create-billing).
 
 ```ts title="scripts/benefits.ts"
 import { billing } from "../src/billing";
 
-const exports = await billing.benefits.create({
+const csv = await billing.benefits.create({
 	type: "FEATURE_FLAG",
 	name: "CSV exports",
 	slug: "csv-exports",
@@ -25,45 +25,35 @@ const exports = await billing.benefits.create({
 
 await billing.products.benefits.attach({
 	id: "prod_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70",
-	benefit_id: exports.id,
+	benefit_id: csv.id,
 });
+
+console.log(csv.id);
 ```
 
-| Property | Type     | Required | Rules                |
-| -------- | -------- | -------- | -------------------- |
-| `flag`   | `string` | Yes      | 1 to 255 characters. |
-
-- `slug` names the benefit. `flag` names the switch your application reads. They can differ.
-- Multiple benefits can use the same `flag`. For example, a Pro product and a Team product can each grant their own `exports` benefit.
-- `properties` accepts only `flag`. Any other key returns `400` `VALIDATION_ERROR`.
+The `slug` identifies this benefit in the catalog. Its only property, `flag`, is a required string of 1 to 255 characters. Use `check(state, "csv-exports")` for this particular benefit or `checkFlag(state, "exports")` for any benefit carrying the permission.
 
 ## Grant and revoke
 
-Purchases grant and revoke the benefit as described in [Benefits](/docs/benefits). No external service is needed, so the grant turns `GRANTED` as soon as the purchase completes.
+A [qualifying purchase](/docs/benefits#grant-triggers) grants the flag. To test it without a purchase, pass the benefit ID and a test customer's billing ID to `startBeta`. This grant lasts seven days.
 
-| Event                         | Result                                                        |
-| ----------------------------- | ------------------------------------------------------------- |
-| Grant                         | The flag appears in the customer state.                       |
-| Revoke                        | The flag leaves the customer state.                           |
-| `flag` changes on the benefit | Every live grant reports the new flag on the next state read. |
+```ts title="src/beta.ts"
+import { billing } from "./billing";
 
-To turn on a flag without a purchase, such as for a beta tester, grant it manually. Pass `expires_at` in Unix seconds to end the grant on a specific date:
-
-```ts title="scripts/beta.ts"
-import { billing } from "../src/billing";
-
-const grant = await billing.benefitGrants.create({
-	benefit_id: "ben_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d71",
-	customer_id: "cus_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d72",
-	expires_at: 1798761600,
-});
-
-await billing.benefitGrants.revoke({ id: grant.id });
+export function startBeta(benefitId: string, customerId: string) {
+	return billing.benefitGrants.create({
+		benefit_id: benefitId,
+		customer_id: customerId,
+		expires_at: Math.floor(Date.now() / 1000) + 7 * 86400,
+	});
+}
 ```
+
+Save the returned grant ID. To end the test early, call `billing.benefitGrants.revoke({ id: grant.id })` after verifying access. If another product grants `exports`, that permission remains active.
 
 ## Check the flag on the server
 
-`checkFlag(state, flag)` returns `{ allowed, benefits }`. `allowed` is `true` when the customer has a live grant for any `FEATURE_FLAG` benefit with that flag.
+Before generating the file, read the signed-in user's ID from your session. Pass the value stored as the customer's `external_id` to `canExportCsv`.
 
 ```ts title="src/routes/exports.ts"
 import { checkFlag } from "@senlys/core";
@@ -78,13 +68,11 @@ export async function canExportCsv(userId: string) {
 }
 ```
 
-- `check(state, slug)` answers the same question by benefit slug instead of flag name.
-- Subscription grants count while the subscription is `ACTIVE`, `TRIALING`, or `PAST_DUE`.
-- A manual grant stops counting at its `expires_at` timestamp.
+For a customer with only the beta grant, expect `false` before the test, `true` during it and `false` after revocation or expiry. To see all matching benefits, inspect `checkFlag(state, "exports").benefits`.
 
 ## Check the flag in the browser
 
-`toBrowserState(state)` keeps each benefit's `slug`, `name`, `type`, and `flag`, and strips internal IDs and grant properties.
+Return a browser copy of the customer's state from your account route. It includes the flag name and omits internal IDs and grant properties.
 
 ```ts title="src/routes/me.ts"
 import { toBrowserState } from "@senlys/core";
@@ -99,6 +87,8 @@ export async function getAccountState(userId: string) {
 }
 ```
 
+Use `hasFlag(state, "exports")` to decide whether to show the button. Keep the server check on the export route even when the button is hidden.
+
 ```ts title="src/client/flags.ts"
 import type { BrowserCustomerState } from "@senlys/core";
 
@@ -108,11 +98,9 @@ export const hasFlag = (state: BrowserCustomerState, flag: string) =>
 	);
 ```
 
-Always enforce access on the server. Browser state shapes the UI only.
-
 ## Keep cached state fresh
 
-Every grant and revoke increments `state.version` and sends `customer.state_changed`. If your application caches state, refetch on that [webhook](/docs/webhooks) and keep the copy with the higher `version`.
+On [`customer.state_changed`](/docs/webhooks), fetch fresh state and keep the higher `version`. If you rename the flag on the benefit, refresh affected customers on `benefit.updated` too. Existing grants report the new name on the next read.
 
 ## Errors and limits
 
@@ -125,6 +113,4 @@ Every grant and revoke increments `state.version` and sends `customer.state_chan
 
 ## Next steps
 
-- [Entitlements & Seats](/docs/entitlements): numeric caps with `LIMIT` benefits.
-- [Credits](/docs/benefits/credits): prepaid usage units.
-- [Custom Benefits](/docs/benefits/custom): access your application delivers itself.
+For a limit of five projects per team, use [numeric limits](/docs/entitlements#numeric-limits). To offer a prepaid number of exports, use [meter credits](/docs/benefits/credits).

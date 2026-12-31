@@ -1,62 +1,99 @@
 ---
 title: OpenTelemetry
-description: Export OpenTelemetry spans as idempotent Senly meter events with SenlyTraceExporter.
+description: "Customer usage from completed spans, elapsed time and trace attributes."
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
 
 <DocsHero
 	eyebrow="Trace metering"
-	headline="Turn existing OpenTelemetry spans into billable usage events"
-	summary="`SenlyTraceExporter` plugs into any OpenTelemetry `TracerProvider` and exports every span carrying a customer attribute as a deduplicated Senly meter event."
+	headline="Measure operations with OpenTelemetry"
+	summary="A span records one operation and how long it took. If your application already traces agent tasks, a span can supply the customer ID, elapsed time and step count for billing."
 />
 
 ## Install
+
+Install the exporter and the OpenTelemetry packages in the Node.js service that creates the spans.
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senlys/ingestion @opentelemetry/api @opentelemetry/sdk-trace-base @opentelemetry/sdk-trace-node
 ```
 
-```bash tab="pnpm"
+```bash tab="pnpm" tab-group="senly-pm"
 pnpm add @senlys/ingestion @opentelemetry/api @opentelemetry/sdk-trace-base @opentelemetry/sdk-trace-node
 ```
 
-```bash tab="yarn"
+```bash tab="yarn" tab-group="senly-pm"
 yarn add @senlys/ingestion @opentelemetry/api @opentelemetry/sdk-trace-base @opentelemetry/sdk-trace-node
 ```
 
-```bash tab="bun"
+```bash tab="bun" tab-group="senly-pm"
 bun add @senlys/ingestion @opentelemetry/api @opentelemetry/sdk-trace-base @opentelemetry/sdk-trace-node
 ```
 
 ## Usage
 
-Register `SenlyTraceExporter` with a `BatchSpanProcessor` or `SimpleSpanProcessor`, then tag any billable span with `externalCustomerId` (or your custom `customerAttribute`):
+Create a [meter](/docs/ingestion#how-a-pipeline-works) with `event_name: "agent.run"` and `SUM` over `steps`. Each completed span with that name and a customer attribute contributes its reported step count.
 
-<include meta='twoslash title="src/tracing.ts"'>
-	../../../snippets/ingestion-opentelemetry.ts
-</include>
+Register `SenlyTraceExporter` on your tracer provider. If you already have a provider, add the span processor to that configuration. This example creates a provider and measures the work inside `runAgent`.
+
+```ts title="src/tracing.ts"
+import { trace } from "@opentelemetry/api";
+import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
+import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
+import { Ingestion } from "@senlys/ingestion";
+import { SenlyTraceExporter } from "@senlys/ingestion/opentelemetry";
+import { billing } from "./billing";
+
+const ingestion = Ingestion({ billing });
+const exporter = new SenlyTraceExporter({ ingestion });
+const provider = new NodeTracerProvider({
+	spanProcessors: [new BatchSpanProcessor(exporter)],
+});
+provider.register();
+const tracer = trace.getTracer("agents");
+
+export function runAgent(userId: string, work: () => Promise<number>) {
+	return tracer.startActiveSpan("agent.run", async (span) => {
+		try {
+			const steps = await work();
+			span.setAttribute("externalCustomerId", userId);
+			span.setAttribute("steps", steps);
+			return steps;
+		} finally {
+			span.end();
+		}
+	});
+}
+
+export async function flushUsage() {
+	await provider.forceFlush();
+	await ingestion.flush();
+}
+```
+
+For a test customer, call `await runAgent("user_123", async () => 4)` and then `await flushUsage()`. Check the [stored events](/docs/api/meters#list-meter-events) for `agent.run` with `steps: 4`. The example sets the customer attribute only after the work succeeds, so a thrown error ends the span without recording usage.
 
 ### Options
 
-| Option              | Type        | Default                | Description                                                                                                                             |
-| ------------------- | ----------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `ingestion`         | `Ingestion` | required               | The `Ingestion` instance whose outbox batches and delivers exported events.                                                             |
-| `customerAttribute` | `string`    | `"externalCustomerId"` | Span attribute identifying Senly's `external_customer_id`. The exporter skips spans without a non-empty scalar value on this attribute. |
+| Option              | What to pass                                                                                                                                                         |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ingestion`         | Required. Use the instance connected to your billing server.                                                                                                         |
+| `customerAttribute` | The attribute containing the customer’s external ID, defaulting to `externalCustomerId`. Missing, empty, null and object values cause the exporter to skip the span. |
 
 ### Behavior details
 
-| Behavior             | Details                                                                                                                                                      |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Span name            | Each exported span emits an event whose `event_name` equals `span.name`.                                                                                     |
-| Deduplication        | `idempotency_key` uses `${traceId}:${spanId}`, so re-exporting the same span bills once.                                                                     |
-| Preserved attributes | All span attributes except `customerAttribute` copy into `properties`. Dotted semantic convention keys such as `gen_ai.usage.input_tokens` stay intact.      |
-| Trace metadata       | Every event adds `trace_id`, `span_id`, `parent_span_id` (when present), `duration_ms` (rounded to a non-negative integer), and `strategy: "opentelemetry"`. |
-| Flush and shutdown   | Both `forceFlush()` and `shutdown()` call `ingestion.flush()` so buffered events drain when your tracer shuts down.                                          |
+The exporter uses the span name as `event_name` and combines the trace ID and span ID into the event’s idempotency key. Re-exporting an unchanged span reuses that key.
+
+All other attributes appear in `properties`, including keys with dots, so keep sensitive data out of exported spans. Each event also includes trace and span IDs, the parent span ID when present and duration rounded to whole nonnegative milliseconds.
+
+An export succeeds when the ingestion queue accepts the events and fails if the queue is full. Both `forceFlush()` and `shutdown()` on the exporter request a flush. At application shutdown, close the provider before closing the shared ingestion instance.
 
 ## Event payload
 
-```json title="Emitted OpenTelemetry event"
+A four-step task that took 1.25 seconds produces these fields.
+
+```json title="Span event (excerpt)"
 {
 	"external_customer_id": "user_123",
 	"event_name": "agent.run",
@@ -73,22 +110,23 @@ Register `SenlyTraceExporter` with a `BatchSpanProcessor` or `SimpleSpanProcesso
 
 ## Recommended meter setups
 
-| Setup                                | Meter configuration                                                                        |
-| ------------------------------------ | ------------------------------------------------------------------------------------------ |
-| Bill per traced operation            | Create a meter with `event_name: "agent.run"` and `aggregation: "COUNT"`.                  |
-| Bill by duration or custom attribute | Use `aggregation: "SUM"` over `duration_ms` or any integer span attribute such as `steps`. |
+| Billing unit        | Aggregation for `agent.run` |
+| ------------------- | --------------------------- |
+| Completed operation | `COUNT`                     |
+| Processing time     | `SUM` over `duration_ms`    |
+| Completed steps     | `SUM` over `steps`          |
 
 ## Next steps
 
 <Cards>
 	<Card
-		title="LLM Tokens"
-		description="Pair span-level billing with direct token metering for AI SDK, OpenAI, Anthropic, and TanStack AI."
+		title="LLM tokens"
+		description="Measure the tokens reported by model calls."
 		href="/docs/ingestion/llm"
 	/>
 	<Card
 		title="Telemetry"
-		description="Configure Senly's own OpenTelemetry tracing and metrics."
+		description="Configure tracing and metrics for the billing server."
 		href="/docs/telemetry"
 	/>
 </Cards>

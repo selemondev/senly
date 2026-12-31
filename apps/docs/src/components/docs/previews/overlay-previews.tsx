@@ -1,5 +1,4 @@
 "use client";
-
 import {
 	AlertDialog,
 	AlertDialogClose,
@@ -78,6 +77,7 @@ import {
 } from "@senly/ui/react/tooltip";
 
 import type { PreviewComponent } from "../component-preview";
+import { CurrencyCode, useExampleCurrency } from "../example-currency";
 
 function DialogDefault() {
 	return (
@@ -148,8 +148,8 @@ function DrawerDefault() {
 				<DrawerHeader>
 					<DrawerTitle>Payment receipt</DrawerTitle>
 					<DrawerDescription>
-						INV-1042 settled for $240.00 USD directly to your settlement
-						account.
+						INV-1042 settled for <CurrencyCode /> 240.00 directly to your
+						settlement account.
 					</DrawerDescription>
 				</DrawerHeader>
 				<DrawerFooter>
@@ -219,11 +219,15 @@ function PopoverDefault() {
 			<PopoverContent>
 				<div className="grid gap-3">
 					<Field>
-						<FieldLabel htmlFor="preview-pop-min">Minimum (USD)</FieldLabel>
+						<FieldLabel htmlFor="preview-pop-min">
+							Minimum (<CurrencyCode />)
+						</FieldLabel>
 						<Input id="preview-pop-min" type="number" defaultValue="100" />
 					</Field>
 					<Field>
-						<FieldLabel htmlFor="preview-pop-max">Maximum (USD)</FieldLabel>
+						<FieldLabel htmlFor="preview-pop-max">
+							Maximum (<CurrencyCode />)
+						</FieldLabel>
 						<Input id="preview-pop-max" type="number" defaultValue="1000" />
 					</Field>
 				</div>
@@ -306,6 +310,7 @@ function ContextMenuDefault() {
 }
 
 function ToastDefault() {
+	const currency = useExampleCurrency();
 	return (
 		<Toaster>
 			<div className="flex flex-wrap items-center gap-2.5">
@@ -325,7 +330,7 @@ function ToastDefault() {
 					onClick={() =>
 						toast.success({
 							title: "Payout settled",
-							description: "$1,420.00 USD arrived in your bank account.",
+							description: `${currency} 1,420.00 arrived in your bank account.`,
 						})
 					}
 				>
@@ -375,6 +380,7 @@ function AlertDialogCancelSub() {
 }
 
 function DialogScrollable() {
+	const currency = useExampleCurrency();
 	return (
 		<Dialog>
 			<DialogTrigger render={<Button variant="secondary" />}>
@@ -393,7 +399,7 @@ function DialogScrollable() {
 							id: "evt_1042",
 							type: "invoice.paid",
 							amount: 24000,
-							currency: "USD",
+							currency,
 						},
 						null,
 						2,
@@ -422,7 +428,9 @@ function DrawerForm() {
 				</DrawerHeader>
 				<div className="px-4 py-2">
 					<Field>
-						<FieldLabel htmlFor="drawer-credit-amt">Amount (USD)</FieldLabel>
+						<FieldLabel htmlFor="drawer-credit-amt">
+							Amount (<CurrencyCode />)
+						</FieldLabel>
 						<Input id="drawer-credit-amt" type="number" defaultValue="25.00" />
 					</Field>
 				</div>
@@ -461,7 +469,9 @@ function HoverCardInvoice() {
 			</HoverCardTrigger>
 			<HoverCardContent>
 				<div className="space-y-1 text-xs">
-					<p className="font-mono font-semibold">$240.00 USD</p>
+					<p className="font-mono font-semibold">
+						<CurrencyCode /> 240.00
+					</p>
 					<p className="text-fd-muted-foreground">
 						Settled May 1, 2026 directly to your settlement account.
 					</p>

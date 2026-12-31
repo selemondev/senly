@@ -3,11 +3,15 @@ export type DiscordFetch = (
 	url: string,
 	init?: {
 		method?: string;
+		signal?: AbortSignal;
+		redirect?: "error";
 		headers?: Record<string, string>;
 		body?: string;
 	},
 ) => Promise<{
 	status: number;
+	headers?: Pick<Headers, "get">;
+	body?: Pick<ReadableStream, "cancel"> | null;
 	ok: boolean;
 	text: () => Promise<string>;
 	json: () => Promise<unknown>;
@@ -35,6 +39,13 @@ export type AddGuildMemberResult = {
 };
 
 export type DiscordClient = {
+	sendDirectMessage?(input: {
+		userId: string;
+		botToken: string;
+		text: string;
+		idempotencyKey: string;
+		signal: AbortSignal;
+	}): Promise<void>;
 	exchangeCode(input: {
 		code: string;
 		redirectUri: string;

@@ -323,6 +323,19 @@ test("Configure email opens the email overview and its provider guides", async (
 	).toBeVisible();
 });
 
+test("SMS notifications links to the Twilio guide", async ({
+	app,
+	screen,
+	browser,
+}) => {
+	await app.open("/docs/sms");
+	await screen.getByRole("table").getByRole("link", "Twilio").tap();
+	await expect(browser).toHaveURL("/docs/sms/twilio");
+	await expect(
+		screen.getByRole("heading", "Twilio", { level: 1 }),
+	).toBeVisible();
+});
+
 test("Twoslash shows SDK methods and API request types", async ({
 	app,
 	browser,
@@ -608,20 +621,89 @@ test("the API version scopes the Markdown directory and the full document", asyn
 	);
 });
 
-test("the footer opens entitlement management from the homepage", async ({
+test("the homepage footer links to the project and opens Quickstart", async ({
 	app,
 	browser,
 	screen,
 }) => {
 	await app.open("/");
 	const footer = screen.getByRole("navigation", "Footer");
-	await expect(footer.getByRole("link", "Senly CLI")).toHaveAttribute(
+	for (const title of ["Developer tools", "Billing", "Resources", "Project"]) {
+		await expect(
+			footer.getByRole("heading", title, { exact: true }),
+		).toBeVisible();
+	}
+	for (const [name, path] of [
+		["Senly Schema", "/schema"],
+		["Subscriptions", "/docs/subscriptions"],
+		["RSS feed for Senly updates", "/changelog.xml"],
+	] as const) {
+		await expect(footer.getByRole("link", name)).toHaveAttribute("href", path);
+	}
+	await expect(footer.getByRole("link", "GitHub")).toHaveAttribute(
 		"href",
-		"/cli",
+		"https://github.com/selemondev/senly",
 	);
-	await footer.getByRole("link", "Entitlement management").tap();
-	await expect(browser).toHaveURL("/docs/entitlements");
+	await expect(footer.getByRole("link", "Changelog")).toHaveAttribute(
+		"href",
+		"/changelog",
+	);
 	await expect(
-		screen.getByRole("heading", "Entitlements & Seats", { level: 1 }),
+		footer.getByRole("link", "Report a vulnerability"),
+	).toHaveAttribute(
+		"href",
+		"https://github.com/selemondev/senly/security/advisories/new",
+	);
+	await footer.getByRole("link", "Docs", { exact: true }).tap();
+	await expect(browser).toHaveURL("/docs");
+	await expect(
+		screen.getByRole("heading", "Quickstart", { level: 1 }),
 	).toBeVisible();
+});
+
+test("regional examples match Markdown after navigating between guides", async ({
+	app,
+	browser,
+	screen,
+}) => {
+	const response = await fetch(new URL("/docs/catalog.md", app.baseUrl));
+	const catalog = await response.text();
+	const price = /The monthly plan costs ([A-Z]{3} [\d,.]+)/.exec(catalog)?.[1];
+	const amount = /unit_amount: (\d+)/.exec(catalog)?.[1];
+	if (!price || !amount)
+		throw new Error("Missing monthly price in catalog Markdown");
+
+	const article = browser.locator("#nd-page");
+	await app.open("/docs/concepts");
+	await expect(article).toContainText(`The Pro plan costs ${price}`);
+	await screen.getByRole("link", "create a replacement price").tap();
+	await expect(browser).toHaveURL("/docs/catalog");
+	await expect(article).toContainText(`The monthly plan costs ${price}`);
+	await expect(article).toContainText(`unit_amount: ${amount},`);
+	await screen.getByRole("link", "minor units", { exact: true }).tap();
+	await expect(browser).toHaveURL("/docs/concepts/money");
+	await expect(article).toContainText(
+		`An invoice for ${price} stores the amount as ${amount}`,
+	);
+	await expect(article).toContainText(
+		`money(${amount}, "${price.slice(0, 3)}")`,
+	);
+});
+
+test("regional examples keep the guide's currency through a policy refusal", async ({
+	app,
+	browser,
+	screen,
+}) => {
+	const guide = await fetch(new URL("/docs/agents.md", app.baseUrl));
+	const currency = /currency: "([A-Z]{3})", max_amount: 500000/.exec(
+		await guide.text(),
+	)?.[1];
+	if (!currency) throw new Error("Missing spend cap in the agent guide");
+	await app.open("/docs/agents");
+	await screen.getByText("Commercial Solar Pack", { exact: true }).tap();
+	await screen.getByRole("button", "Create quote").tap();
+	await expect(browser.locator("#nd-page")).toContainText(
+		`${currency} 8,500.00 is over the ${currency} 5,000.00 cap`,
+	);
 });

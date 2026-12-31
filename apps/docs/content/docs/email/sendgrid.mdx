@@ -1,69 +1,111 @@
 ---
 title: "SendGrid"
-description: "Send Senly billing, invoice, dunning, and benefit emails through SendGrid."
+description: "Send invoices through SendGrid and check the delivery history for a recipient."
 ---
 
-Use `@senlys/email/sendgrid-adapter` to send customer billing emails through [SendGrid](https://sendgrid.com).
+SendGrid is an email delivery service. Its Email Activity feed records what happened to each message, so if a customer asks about a missing invoice, you can look up their address and check for a bounce.
 
 ## Install
 
-```bash tab="npm" tab-group="senly-pm"
+The adapter uses SendGrid’s Mail Send API. Install both `@senlys/email` and SendGrid’s Node.js client.
+
+```bash tab="npm" tab-group="senly-pm" title="Terminal"
 npm install @senlys/email @sendgrid/mail
 ```
 
-```bash tab="pnpm"
+```bash tab="pnpm" title="Terminal"
 pnpm add @senlys/email @sendgrid/mail
 ```
 
-```bash tab="yarn"
+```bash tab="yarn" title="Terminal"
 yarn add @senlys/email @sendgrid/mail
 ```
 
-```bash tab="bun"
+```bash tab="bun" title="Terminal"
 bun add @senlys/email @sendgrid/mail
 ```
 
 ## Configure
 
-Set `SENDGRID_API_KEY` in your environment:
+In SendGrid, [verify the sender address or authenticate its domain](https://www.twilio.com/docs/sendgrid/for-developers/sending-email/quickstart-nodejs). A verified address works for a first test. For production, authenticate the domain you use for billing.
+
+Create a [restricted API key](https://www.twilio.com/docs/sendgrid/ui/account-and-settings/api-keys) with **Mail Send → Full Access**. Save the key and verified sender on the server. For `TEST_EMAIL_TO`, use an inbox you control.
 
 ```bash title=".env"
-SENDGRID_API_KEY=SG...
+SENDGRID_API_KEY=your_sendgrid_key
+EMAIL_FROM="Acme Billing <billing@acme.example>"
+TEST_EMAIL_TO=you@acme.example
 ```
 
-Pass `sendgridAdapter()` to `createSenly()`:
+`sendgridAdapter(options)` returns an email adapter. It configures the SendGrid client with `apiKey` and uses `from` as the sender.
 
-```ts title="src/billing.ts"
-import { createSenly } from "@senlys/core";
+```ts title="src/email.ts"
 import { sendgridAdapter } from "@senlys/email/sendgrid-adapter";
 
-export const billing = createSenly({
-	version: "2026-12-27",
-	database: pool,
-	redis: ioRedisAdapter({ client: redis }),
-	email: sendgridAdapter({
-		apiKey: process.env.SENDGRID_API_KEY!,
-		from: "Acme Billing <billing@acme.example>",
-		brand: {
-			name: "Acme",
-			logoUrl: "https://acme.example/logo.png",
-			supportEmail: "support@acme.example",
-		},
-	}),
+export const email = sendgridAdapter({
+	apiKey: process.env.SENDGRID_API_KEY!,
+	from: process.env.EMAIL_FROM!,
+	brand: { name: "Acme" },
 });
 ```
 
+## Check Delivery
+
+This script sends a real email, so replace the example addresses before running it.
+
+```ts title="src/test-email.ts"
+import { email } from "./email.ts";
+
+const result = await email.send({
+	to: process.env.TEST_EMAIL_TO!,
+	subject: "Receipt for invoice INV-1086",
+	text: "Payment received for invoice INV-1086.",
+	html: "<p>Payment received for invoice INV-1086.</p>",
+});
+
+console.log(result.provider, result.id, result.accepted);
+```
+
+With Node.js 24 or later and `"type": "module"` in `package.json`, run the script from the project root.
+
+```bash title="Terminal"
+node --env-file=.env src/test-email.ts
+```
+
+The result lists the recipients SendGrid accepted and the message ID when SendGrid returns one. Search [Email Activity](https://www.twilio.com/docs/sendgrid/ui/analytics-and-reporting/email-activity-feed) for your test address and compare the delivery event with the message in your inbox.
+
+## Connect to Billing
+
+Add `email` to your existing `createSenly` configuration. The example imports the [database and Redis connections](/docs/manual-setup#configure-the-database) from `src/db.ts`. Set `baseURL` to the public HTTPS address for payment links.
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+
+import { pool, redis } from "./db.ts";
+import { email } from "./email.ts";
+
+export const billing = createSenly({
+	version: "2026-12-27",
+	baseURL: "https://billing.acme.example",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	email,
+});
+```
+
+If the [email worker](/docs/email#connect-your-sender) runs separately, configure it with the same sender, credentials and `SENLY_SECRET` as the server.
+
 ## Options
 
-| Option    | Required       | Meaning                                                                         |
-| --------- | -------------- | ------------------------------------------------------------------------------- |
-| `apiKey`  | Without client | SendGrid API key. Optional when you pass an existing `client`.                  |
-| `client`  | No             | Existing `@sendgrid/mail` client instance to reuse.                             |
-| `from`    | Yes            | Registered sender address.                                                      |
-| `replyTo` | No             | Reply-to address. Defaults to `brand.supportEmail` when set.                    |
-| `brand`   | No             | `{ name, logoUrl?, supportEmail? }` header added to the top of customer emails. |
+| Option    | Required | Meaning                                                                                                           |
+| --------- | -------- | ----------------------------------------------------------------------------------------------------------------- |
+| `apiKey`  | Required | Mail Send key, including when you supply a client                                                                 |
+| `client`  | Optional | Existing `@sendgrid/mail` client. The adapter calls `setApiKey` on it, so use a separate client for each account. |
+| `from`    | Required | Sender address, optionally with a display name                                                                    |
+| `replyTo` | Optional | Reply address, defaults to `brand.supportEmail` when present                                                      |
+| `brand`   | Optional | Billing email header with `name`, an optional HTTPS `logoUrl` and optional `supportEmail`                         |
 
-## Next steps
+## Next Steps
 
-- [Email overview](/docs/email): Review automated email triggers, `emailWriters`, and custom adapters.
-- [Failed payments & dunning](/docs/subscriptions/dunning): Configure failed-payment notification emails.
+[Customize the receipt](/docs/email#customize-email-copy) or [choose when to send failed payment reminders](/docs/subscriptions/dunning).

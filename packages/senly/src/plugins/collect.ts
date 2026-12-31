@@ -15,6 +15,13 @@ export type SenlyPluginGraph = {
 	nodes: SenlyPluginNode[];
 };
 
+export const usesEventDelivery = (plugin: SenlyAnyPlugin, hook: string) => {
+	if (hook === "onCustomerResolved") return false;
+	if (hook === "onBenefitGranted" || hook === "onBenefitRevoked")
+		return plugin.benefitHookDelivery === "event";
+	return true;
+};
+
 const lastPathSegment = (value: string): string => {
 	const normalized = value.replace(/^@/, "");
 	const parts = normalized.split("/");

@@ -53,6 +53,10 @@ import {
 	validationErrorProperties,
 } from "../utils/openapi-responses";
 
+export type OpenApiRouter = {
+	getRouterEndpoints: typeof getRouterEndpoints;
+};
+
 export type OpenApiTag = {
 	name: string;
 	description?: string;

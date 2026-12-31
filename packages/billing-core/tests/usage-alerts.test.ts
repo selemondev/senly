@@ -8,6 +8,7 @@ import {
 	toggleUsageAlertChannel,
 	toggleUsageAlertThreshold,
 	usageAlertMeterView,
+	usageAlertsFormState,
 	type UsageAlertsValue,
 	usageAlertStopNote,
 	usageAlertsStatusText,
@@ -115,6 +116,103 @@ describe("serializeUsageAlerts", () => {
 		serializeUsageAlerts(value);
 		expect(value.rules.api?.thresholds).toEqual([100, 50]);
 		expect(value.channels).toEqual(["sms", "email"]);
+	});
+});
+
+describe("usageAlertsFormState", () => {
+	const baseline: UsageAlertsValue = {
+		rules: { api: { thresholds: [100, 50], custom: null, stopAtLimit: false } },
+		channels: ["sms", "email"],
+	};
+	function form(current: UsageAlertsValue, saved = baseline) {
+		return usageAlertsFormState({
+			current,
+			baseline: saved,
+			channels: ["email"],
+			hasMeters: true,
+			hasSave: true,
+			invalid: false,
+			status: "saved",
+		});
+	}
+
+	it("names plugin channels without changing their IDs or hiding a pending removal", () => {
+		const { visibleChannels } = usageAlertsFormState({
+			current: { rules: {}, channels: ["@acme/chat"] },
+			baseline: { rules: {}, channels: ["@ops/priority_alerts"] },
+			channels: ["whatsapp", "@acme/chat", "whatsapp"],
+			labels: {
+				...defaultUsageAlertsLabels,
+				channelName: (id) => (id === "@acme/chat" ? "  Team chat  " : " "),
+			},
+			hasMeters: true,
+			hasSave: true,
+			invalid: false,
+			status: "idle",
+		});
+		expect(visibleChannels).toEqual([
+			{ channel: "whatsapp", label: "WhatsApp", pressed: false },
+			{ channel: "@acme/chat", label: "Team chat", pressed: true },
+			{
+				channel: "@ops/priority_alerts",
+				label: "Ops Priority Alerts",
+				pressed: false,
+			},
+		]);
+	});
+
+	it("can mark a channel removal unsaved without reading every meter", () => {
+		let reads = 0;
+		const rules = {
+			get api() {
+				reads++;
+				return { thresholds: [100, 50], custom: null, stopAtLimit: false };
+			},
+		};
+		expect(form({ rules, channels: ["email"] }).canSave).toBe(true);
+		expect(reads).toBe(0);
+	});
+
+	it("skips unchanged rules and detects added and removed meters", () => {
+		let reads = 0;
+		const rule = {
+			get thresholds() {
+				reads++;
+				return [80];
+			},
+			custom: null,
+			stopAtLimit: false,
+		};
+		const other = { thresholds: [], custom: 25, stopAtLimit: false };
+		const previous = { ...baseline, rules: { api: rule } };
+		expect(form({ ...baseline, rules: {} }).dirty).toBe(true);
+		expect(
+			form({ ...baseline, rules: { ...baseline.rules, constructor: other } })
+				.dirty,
+		).toBe(true);
+		expect(
+			form({ ...previous, rules: { api: rule, seats: other } }, previous).dirty,
+		).toBe(true);
+		expect(reads).toBe(0);
+	});
+
+	it("ignores ordering and empty rules but detects a changed threshold", () => {
+		const current: UsageAlertsValue = {
+			channels: ["email", "sms"],
+			rules: {
+				api: { thresholds: [50, 100], custom: null, stopAtLimit: false },
+				unused: { thresholds: [], custom: null, stopAtLimit: false },
+			},
+		};
+		expect(form(current).dirty).toBe(false);
+		expect(
+			form({
+				...current,
+				rules: {
+					api: { thresholds: [60, 100], custom: null, stopAtLimit: false },
+				},
+			}).dirty,
+		).toBe(true);
 	});
 });
 

@@ -1,11 +1,11 @@
 ---
 title: "Splits"
-description: "Split collected payments across recipients, track balances in a dedicated ledger, offset refunds, and send mobile money payouts."
+description: "Seller shares, release delays, refunds and mobile money payouts."
 ---
 
-The `splits` plugin divides collected payments among sellers, creators, or partners and disburses each share to a mobile money phone number. The platform keeps every remainder after declared shares are allocated.
+A split is a rule for dividing a payment between your platform and its sellers. For a KES 1,000 sale, a marketplace might owe a courier KES 50 and a seller 80% of the remaining KES 950. The `splits` plugin records KES 50 for the courier and KES 760 for the seller, leaving KES 190 for the platform.
 
-Every split amount, fee, minimum payout, and limit is an integer in minor units paired with an ISO 4217 currency code. Today the plugin supports `KES` payments and mobile money disbursements through Daraja B2C.
+Each recipient has a balance you can check before sending money to their phone. The plugin supports KES payments and Daraja B2C payouts. Amounts use integer minor units, so KES 50 is `{ amount: 5_000, currency: "KES" }`.
 
 ## Core payouts and splits
 
@@ -17,22 +17,20 @@ Every split amount, fee, minimum payout, and limit is an integer in minor units 
 | Refund recovery      | Manual                                 | Automatic proportional offset on `refund.succeeded`                      |
 | Release delays       | None                                   | Per-rule `releaseDelayHours` with manual early release                   |
 
-Core payout tables and routes stay separate from the plugin. Applications that need ad-hoc payouts to customers use Core payouts, while marketplaces and multi-party platforms add `splits()`.
+## 1. Prepare the Sandbox [#requirements]
 
-## Requirements
+Start with the [database and Redis clients](/docs/manual-setup#configure-the-database) and a running worker. The database must support transactions so a balance change and its pending work are saved together.
 
-- A database adapter with transaction support. Splits saves balance changes and pending work in the same transaction.
-- Active mobile money payout provider credentials in the environment (read [Payment providers](/docs/payments) and [Payouts](/docs/payments/payouts)).
-- A Redis connection for plugin background job queues (read [Redis](/docs/redis)).
-- A public HTTPS `baseURL` (or `SENLY_URL`) in production, or [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) in development, so the provider reaches your callback routes.
+Configure [Daraja sandbox credentials](/docs/payments/daraja) for collections and [B2C credentials](/docs/payments/payouts#configuration) for payouts. Use [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) for local callbacks or a public HTTPS billing URL.
 
-## Register and migrate
+## 2. Register and Migrate [#register-and-migrate]
 
-Import `splits` from `@senlys/core/plugins` and pass it in the `plugins` array of `createSenly()`.
+Add `splits()` from `@senlys/core/plugins` to your billing configuration. The example holds each share for 24 hours and selects manual payouts, so you can check the balances before requesting a transfer.
 
-```ts title="src/billing.ts"
+```ts title="src/billing-splits.ts"
 import { createSenly } from "@senlys/core";
 import { splits } from "@senlys/core/plugins";
+import { daraja } from "@senlys/provider/daraja";
 import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 
 import { pool, redis } from "./db";
@@ -42,9 +40,11 @@ export const billing = createSenly({
 	appName: "Acme Marketplace",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
+	mode: "test",
+	providers: [daraja()],
 	plugins: [
 		splits({
-			defaultMode: "instant",
+			defaultMode: "manual",
 			defaultBase: "pre_tax",
 			defaultRefundPolicy: "carry_negative",
 			defaultReleaseDelayHours: 24,
@@ -57,21 +57,21 @@ export const billing = createSenly({
 });
 ```
 
-Run `senly migrate` after adding `splits()` and before starting upgraded workers. Existing installations need the new `split_refund_receipts` and `split_outbox` tables and the nullable `explicit_amount` flag on `split_payouts`. The migration leaves existing balances and payouts unchanged. It cannot reconstruct past zero offsets or missed jobs that left no record.
+Run the migration with the plugin registered, then start your workers. For existing installations, this adds `split_refund_receipts`, `split_outbox` and `split_payouts.explicit_amount`. Existing balances stay unchanged. The migration cannot recover missed jobs or zero offsets that left no record.
 
-```bash tab="npm" tab-group="senly-pm"
+```bash title="Terminal" tab="npm" tab-group="senly-pm"
 npx @senlys/cli migrate
 ```
 
-```bash tab="pnpm"
+```bash title="Terminal" tab="pnpm" tab-group="senly-pm"
 pnpm dlx @senlys/cli migrate
 ```
 
-```bash tab="yarn"
+```bash title="Terminal" tab="yarn" tab-group="senly-pm"
 yarn dlx @senlys/cli migrate
 ```
 
-```bash tab="bun"
+```bash title="Terminal" tab="bun" tab-group="senly-pm"
 bunx @senlys/cli migrate
 ```
 
@@ -90,9 +90,9 @@ Every money option takes an array of `{ amount, currency }` objects in the same 
 | `dailyLimit`               | `{ amount, currency }[]`            | `[]`                                  | Highest gross sum of active and succeeded payouts in a rolling 24 hours per recipient and currency.           |
 | `payoutFee`                | `{ amount, currency }[]`            | `[{ amount: 0, currency: "KES" }]`    | Default fee deducted from each payout gross amount so the recipient receives `grossAmount - feeAmount`.       |
 
-## Recipients
+## 3. Create Two Recipients [#recipients]
 
-A split recipient (`spr_...`) represents a seller, creator, or partner who receives shares of collected payments. Phone numbers normalize to E.164 (`+254...`). Malformed numbers fail with `400` `SPLIT_INVALID_DESTINATION`.
+A recipient (`spr_...`) is the seller or courier who earns a share. Run this once for Studio Rift, then again with the courier's name, a different `externalId` and a second sandbox phone number. Save both returned IDs for the rule. The plugin stores phone numbers in international format (`+254...`).
 
 ```ts title="src/sellers.ts"
 // @filename: billing-splits.ts
@@ -118,7 +118,7 @@ const seller = await billing.splits.recipients.create({
 		type: "mobile_money",
 		phoneNumber: "0712345678",
 	},
-	mode: "instant",
+	mode: "manual",
 	minimumPayout: [{ amount: 5_000, currency: "KES" }],
 	payoutFee: [{ amount: 1_500, currency: "KES" }],
 	metadata: { tier: "verified" },
@@ -140,9 +140,9 @@ Pausing a recipient stops both automatic and manual payouts while keeping alloca
 
 `externalId` is unique across all recipients when set. Per-recipient `minimumPayout` and `payoutFee` arrays override the plugin defaults for the matching currency.
 
-## Split rules
+## 4. Set the Product Rule [#split-rules]
 
-A split rule (`spru_...`) defines how a payment or line item divides among one or more recipients. Each share uses either `basisPoints` (an integer from `1` to `10000`, where `10000` equals 100%) or `fixedAmount` (a positive integer in minor units).
+Replace `productId` with the product you sell, then use the seller ID for the percentage share and the courier ID for the fixed share. One basis point is 0.01%, so `8_000` means 80%. The courier earns KES 50 before the seller's percentage applies.
 
 ```ts title="src/rules.ts"
 // @filename: billing-splits.ts
@@ -198,24 +198,23 @@ Rules are immutable once created. Archiving a rule sets `active: false` and `arc
 
 ### Scope precedence
 
-When a payment succeeds (`onPaymentSucceeded`), the plugin resolves active rules from narrowest to broadest scope:
+The first matching payment rule covers the whole payment. If neither matches, each positive invoice or checkout line can have its own rule.
 
-1. Payment-level scopes: `{ type: "payment_intent", paymentIntentId }`, then `{ type: "checkout_session", checkoutSessionId }`. If either matches, that rule splits the whole payment.
-2. Line-level scopes: for an invoice or a multi-item one-time checkout session, each positive line item matches `{ type: "price", priceId }`, then `{ type: "product", productId }`. Each line can match a different seller rule.
-3. Account fallback: `{ type: "account" }`. Applies to the whole payment when no narrower payment or line rule matched, or to any unmatched line in a mixed cart.
+| Priority | Scope                                     | What it covers                                                |
+| -------- | ----------------------------------------- | ------------------------------------------------------------- |
+| 1        | `payment_intent`, then `checkout_session` | The full payment                                              |
+| 2        | `price`, then `product`                   | The matching line                                             |
+| 3        | `account`                                 | Unmatched lines, or the full payment if no other rule applies |
 
 ### Calculation base and rounding
 
-- `pre_tax`: splits the amount before VAT and after discounts. On invoices and checkout sessions with tax, each line or payment is prorated from the pre-tax subtotal.
-- `gross`: splits the total collected amount with tax.
-
-Percentage shares (`basisPoints`) cannot sum past `10000` (`400` `SPLIT_SHARES_EXCEED_TOTAL`), and every recipient can appear only once per rule. Senly pays fixed shares first, then applies percentages to the remainder. For example, a KES 100.00 payment with a KES 20.00 fixed share and a 50% share pays KES 20.00 and KES 40.00 respectively. The platform retains KES 40.00.
+The `pre_tax` base excludes tax and reflects discounts, while `gross` includes tax. Each recipient can appear once, with a positive `fixedAmount` or `basisPoints` between 1 and 10,000. Percentage shares together cannot exceed 10,000 basis points.
 
 If fixed shares exceed the base, Senly scales them proportionally and pays no percentage shares. Senly distributes rounding remainders when scaling fixed amounts or allocating a full 10,000 basis points. For smaller percentage totals, each share rounds down and the platform retains the remainder.
 
-## Balances, ledger entries, and release delays
+## 5. Check the Balances [#balances-ledger-entries-and-release-delays]
 
-Every recipient balance comes from an append-only ledger (`split_ledger_entries`) and active payouts (`split_payouts`) for a given currency.
+Complete a sandbox payment with one line for this product, KES 1,000 before tax and no discounts. After the payment succeeds and the worker records both shares, retrieve each recipient's KES balance. For new recipients, expect `pending` of 76,000 minor units for the seller and 5,000 for the courier.
 
 ```ts title="src/balances.ts"
 // @filename: billing-splits.ts
@@ -269,13 +268,13 @@ const history = await billing.splits.balances.entries({
 
 ### Release delays and early release
 
-When `releaseDelayHours` is `0`, allocated credits enter `available` immediately. When `releaseDelayHours` is greater than `0`, allocated credits enter `pending` with `availableAt` set to the creation time plus the delay.
+A `releaseDelayHours` value of `0` makes the share available immediately. For a longer hold, the share stays in `pending` until `availableAt`, the allocation time plus the delay.
 
 The plugin schedules a delayed `releasePending` background job for each held allocation. It also schedules a recurring `sweepDueReleases` job every 5 minutes to catch overdue credits after a restart. Once released, recipients in `"instant"` mode automatically trigger a payout if `available` reaches `minimumPayout`.
 
 The ledger transaction also records pending allocation events, refund events, release jobs, and instant payout triggers in `split_outbox`. If a queue or event write fails, a replay or the next release sweep retries the unfinished work. A running worker and Redis are required.
 
-To release held funds before `availableAt` (for example, when a buyer marks an order delivered), call `releasePending()`:
+If the buyer confirms delivery early, use the recipient ID and the payment intent ID from that sale to release the share before `availableAt`.
 
 ```ts title="src/release.ts"
 // @filename: billing-splits.ts
@@ -300,7 +299,7 @@ const release = await billing.splits.balances.releasePending({
 });
 ```
 
-`releasePending()` returns `{ releasedAmount, currency }` and is idempotent. Calling it a second time for the same payment intent returns `releasedAmount: 0`.
+For the seller, expect `{ releasedAmount: 76000, currency: "KES" }` if the share is still pending. Repeating the same call returns `releasedAmount: 0`.
 
 ## Refunds and negative balances
 
@@ -313,7 +312,7 @@ Each refund offset debits `pending` credits for that payment intent first (`pend
 
 ## Payouts, fees, retries, and callbacks
 
-Recipients in `"instant"` mode trigger an automatic payout whenever an allocation or release brings `available` to at least `minimumPayout` (after subtracting `payoutFee`). Recipients in `"manual"` mode keep funds in `available` until the application calls `billing.splits.payouts.create()`.
+With the seller's KES 760 available, request a KES 760 sandbox payout. The KES 15 fee leaves KES 745 for the seller. For the courier, a KES 50 payout would leave only KES 35 after the fee, below the KES 50 recipient minimum.
 
 ```ts title="src/payouts.ts"
 // @filename: billing-splits.ts
@@ -335,8 +334,8 @@ import { billing } from "./billing-splits";
 const payout = await billing.splits.payouts.create({
 	recipientId: "spr_01923f3a-7c2e-7000-8000-000000000010",
 	currency: "KES",
-	amount: 250_000,
-	idempotencyKey: "seller-42-nov-2026",
+	amount: 76_000,
+	idempotencyKey: "seller-42-order-1086",
 });
 
 const latest = await billing.splits.payouts.retrieve({
@@ -355,23 +354,29 @@ const latest = await billing.splits.payouts.retrieve({
 
 ### Amount rounding, fees, and limits
 
-- Fee deduction: `feeAmount` uses the recipient `payoutFee` for the currency or falls back to the plugin `payoutFee` (`0` by default). `netAmount` equals `grossAmount - feeAmount`.
-- Whole-shilling step: on `KES`, `netAmount` must be a multiple of `100` minor units (`KES 1`) and at least the effective `minimumPayout`. When `amount` is omitted, the plugin computes the largest valid multiple of `100` that fits `available - feeAmount` and leaves any remainder in `available`. When `amount` is passed explicitly, an off-step `netAmount` fails with `400` `VALIDATION_ERROR`.
-- Idempotency: reusing an `idempotencyKey` for the same recipient, currency, and amount returns the existing payout. For new payouts, omitting `amount` and specifying it explicitly are different requests, even when the gross amounts match. Reusing the key with different parameters fails with `409` `SPLIT_IDEMPOTENCY_KEY_CONFLICT`.
-- Single and daily limits: manual calls that exceed `maxAmount` or `dailyLimit` fail with `422` `SPLIT_PAYOUT_ABOVE_LIMIT` or `422` `SPLIT_DAILY_LIMIT_EXCEEDED`. Automatic instant payouts clamp to `maxAmount` and the remaining rolling 24-hour allowance, or reschedule when the oldest payout exits the 24-hour window.
+| Check           | How to handle it                                                                                                                                                  |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fee             | Subtract the recipient fee, or the plugin default, from `grossAmount` to get `netAmount`.                                                                         |
+| Whole shillings | The net must meet `minimumPayout` and divide evenly by 100 minor units. Omit `amount` to pay the largest valid amount and leave the remainder available.          |
+| Retries         | Reuse the same `idempotencyKey`, recipient, currency and amount. Switching from an omitted to an explicit amount counts as a different request and returns `409`. |
+| Limits          | Manual payouts over `maxAmount` or `dailyLimit` return `422`. Instant payouts use the remaining allowance or wait for capacity in the rolling 24 hour window.     |
 
 ### Lifecycle, retries, and reconciliation
 
-1. Creating a payout locks `grossAmount` through a `payout_reserved` ledger entry, saves a `pending` row (`sppo_...`), and queues `dispatchPayout`.
-2. `dispatchPayout` inspects the latest provider float reading, moves the payout to `processing`, stores the provider conversation identifier, and submits the disbursement. After the provider accepts the request, the worker records the acknowledgment and emits `split.payout.created` if the payout is still processing. This event does not report settlement.
-3. If a send call ends with an ambiguous transport error such as a network timeout, the payout stays `processing`. The plugin queues `reconcilePayoutStatus` (2-minute delay, up to 3 attempts) to query the provider instead of sending a duplicate disbursement.
-4. When a provider callback reports success, the payout moves to `succeeded`, writes `payout_settled`, and emits `split.payout.succeeded`.
-5. When a payout fails, the payout moves to `failed`, writes `payout_released` to return `grossAmount` to `available`, and emits `split.payout.failed` with `retryable`.
-6. Automatic payouts that fail with `retryable: true` schedule `retryAutomaticPayout` after 15 minutes up to a chain depth of `5`. Failed retryable payouts can also be retried manually with `billing.splits.payouts.retry({ splitPayoutId })`.
+| Status       | What to check                                                                                                                                                                 |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pending`    | The ledger reserves the gross amount and the worker queues the transfer.                                                                                                      |
+| `processing` | The worker checks provider funds and submits the transfer. The `split.payout.created` event confirms provider acceptance. Wait for settlement before marking the seller paid. |
+| `succeeded`  | The callback confirms settlement. Look for `payout_settled` and `split.payout.succeeded`.                                                                                     |
+| `failed`     | The `payout_released` entry returns the gross amount to `available`. Check `retryable` on `split.payout.failed`.                                                              |
+
+If the provider times out, the payout stays in `processing` while the worker checks its status after two minutes, up to three attempts. Keep the original payout ID to avoid paying twice.
+
+For a retryable failure, call `billing.splits.payouts.retry({ splitPayoutId })`. Automatic payouts retry after 15 minutes, up to five times.
 
 ### Callbacks, intake mode, and local tunnel
 
-The plugin mounts two public HTTP-only callback endpoints under the instance base path:
+The plugin mounts two public HTTP-only callback endpoints under the billing base path.
 
 | Method | Path                                     | Purpose                                                              |
 | ------ | ---------------------------------------- | -------------------------------------------------------------------- |
@@ -434,7 +439,7 @@ export const onEvent = (event: BillingEvent) => {
 
 Senly creates these six tables only when `splits()` is registered during migration. They share the database of the application. The core payout tables stay unchanged.
 
-The ledger determines recipient balances. Refund receipts stay available for replay guards and partial refund calculations, even when a refund produces no ledger entry. The worker removes each outbox entry once the event is recorded, the job is queued, or the payout evaluation finds no eligible balance.
+Refund receipts prevent duplicate debits and track partial refunds, even when a refund produces no ledger entry. The worker removes each outbox entry once the event is recorded, the job is queued, or the payout evaluation finds no eligible balance.
 
 | Table                   | ID prefix        | Purpose                                                                                                           |
 | ----------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -447,7 +452,7 @@ The ledger determines recipient balances. Refund receipts stay available for rep
 
 ## Errors
 
-The plugin exports `SPLIT_ERROR_CODES` from `@senlys/core/plugins` and throws structured `SenlyPluginError` instances for domain failures:
+The plugin exports `SPLIT_ERROR_CODES` from `@senlys/core/plugins` and throws structured `SenlyPluginError` instances for the following failures.
 
 | Code                                   | HTTP status | Cause                                                                           |
 | -------------------------------------- | ----------- | ------------------------------------------------------------------------------- |
@@ -467,7 +472,4 @@ Retrieving a missing payout returns `404` `SPLIT_PAYOUT_NOT_FOUND`. Reusing a pa
 
 ## Next steps
 
-- [Payouts](/docs/payments/payouts): Configure disbursement provider credentials and inspect float balance.
-- [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel): Receive split payout callbacks locally during development.
-- [Webhooks](/docs/webhooks): Subscribe to `split.*` events in external services.
-- [Plugin reference](/docs/plugins/reference): Inspect `callbackIntake`, plugin tables, jobs, and lifecycle hooks.
+To update the seller's statement after settlement, subscribe to `split.payout.succeeded` and [verify the webhook signature](/docs/webhooks) before reading the event.

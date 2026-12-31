@@ -2,7 +2,12 @@ import { SenlyError } from "@senly/errors";
 import { EventsEnum } from "@senly/shared";
 
 import { inspectPluginCallbackIntake } from "./callback-intake";
-import type { SenlyPluginGraph } from "./collect";
+import { type SenlyPluginGraph, usesEventDelivery } from "./collect";
+import {
+	BUILTIN_USAGE_ALERT_CHANNELS,
+	isPluginId,
+	MAX_DELIVERY_PLUGIN_ID_LENGTH,
+} from "./id";
 import type { SenlyPluginTableDefinition } from "./types";
 
 const CORE_NAMESPACE_KEYS = new Set([
@@ -90,10 +95,41 @@ export const validatePluginGraph = (
 	for (const node of graph.nodes) {
 		const { plugin, namespace } = node;
 
-		if (!/^[a-z0-9@/._:-]+$/.test(plugin.id)) {
+		if (!isPluginId(plugin.id)) {
 			diagnostics.push(
 				`[${plugin.id}] Invalid plugin id. Expected lowercase package-style characters only.`,
 			);
+		}
+
+		if (
+			plugin.id.length > MAX_DELIVERY_PLUGIN_ID_LENGTH &&
+			(plugin.usageAlert ||
+				Object.keys(plugin.hooks ?? {}).some((name) =>
+					usesEventDelivery(plugin, name),
+				))
+		) {
+			diagnostics.push(
+				`[${plugin.id}] Plugin IDs stored with deliveries must fit in ${MAX_DELIVERY_PLUGIN_ID_LENGTH} characters.`,
+			);
+		}
+
+		if (plugin.usageAlert !== undefined) {
+			if (BUILTIN_USAGE_ALERT_CHANNELS.some((id) => plugin.id === id)) {
+				diagnostics.push(
+					`[${plugin.id}] This usage alert channel belongs to Senly.`,
+				);
+			}
+			if (!(plugin.usageAlert instanceof Function)) {
+				diagnostics.push(`[${plugin.id}] usageAlert must be a function.`);
+			}
+			if (
+				plugin.usageAlertCancelled !== undefined &&
+				!(plugin.usageAlertCancelled instanceof Function)
+			) {
+				diagnostics.push(
+					`[${plugin.id}] usageAlertCancelled must be a function.`,
+				);
+			}
 		}
 
 		if (seenIds.has(plugin.id)) {

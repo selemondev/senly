@@ -24,13 +24,16 @@ import type {
 	RefundResponse,
 	SenlyWebhookEvent,
 	SenlyWebhookEventEnvelope,
+	UsageAlertThreshold,
 } from "../schemas";
+import type { SmsJobData } from "../sms/sender";
 import type { InternalAdapter } from "../types/context";
 import type { DBAdapter } from "../types/db/adapter";
 import type { SenlyOptions } from "../types/init";
 import type { EmailJobData } from "../types/queues.interface";
 import type { RateLimitCategory } from "../types/redis";
 import type { StandardSchemaV1 } from "../types/standard-schema-spec";
+import type { BuiltinUsageAlertChannel } from "./id";
 
 export interface SenlyPluginEndpointTree {
 	[key: string]:
@@ -164,6 +167,25 @@ export type SenlyRefundHookEvent = {
 	customer: CustomerResponse | null;
 };
 
+export type SenlyUsageAlertNotification = {
+	customerId: string;
+	usageAlertId: string;
+	meter: { id: string | null; name: string | null };
+	usage: number;
+	limit: number | null;
+	threshold: UsageAlertThreshold;
+	blocked: boolean;
+	idempotencyKey: string;
+	finalAttempt: boolean;
+	signal: AbortSignal;
+	text: string;
+};
+
+type UsageAlertHandler = (
+	event: SenlyUsageAlertNotification,
+	ctx: SenlyPluginContext,
+) => void | Promise<void>;
+
 export type SenlyPluginHooks = Partial<{
 	onCustomerResolved(
 		event: { customerId: string; authSubjectId?: string },
@@ -280,6 +302,12 @@ export type SenlyPluginContext = {
 	email: {
 		enqueue(data: EmailJobData): Promise<Job | null>;
 	};
+	sms: {
+		enqueue(
+			data: SmsJobData,
+			options: { idempotencyKey: string },
+		): Promise<Job | null>;
+	};
 	invoices: {
 		/** Stores this plugin's reference on the invoice under its namespace and emits `invoice.updated`. */
 		setExternalReference(
@@ -332,6 +360,13 @@ export type SenlyPlugin<
 	endpoints?: ((ctx: SenlyPluginContext) => Endpoints) | undefined;
 	/** Applies to this plugin's HTTP-routed endpoints only; SDK and server-scoped calls bypass it. */
 	middlewares?: SenlyPluginMiddlewareMount[] | undefined;
+	usageAlert?: Id extends BuiltinUsageAlertChannel
+		? never
+		: UsageAlertHandler | undefined;
+	usageAlertCancelled?: (
+		idempotencyKey: string,
+		ctx: SenlyPluginContext,
+	) => void | Promise<void>;
 	jobs?: ((ctx: SenlyPluginContext) => SenlyPluginJobMap) | undefined;
 	/** Use the event delivery log instead of inline benefit announcements. */
 	benefitHookDelivery?: "event" | undefined;
@@ -365,7 +400,10 @@ export type SenlyAnyPlugin = SenlyPlugin<
 >;
 
 export const defineSenlyPlugin = <const T extends SenlyAnyPlugin>(
-	plugin: T,
+	plugin: T &
+		(T["id"] extends BuiltinUsageAlertChannel
+			? { usageAlert?: never }
+			: unknown),
 ): T => plugin;
 
 export const defineSenlyEvent = <const T extends SenlyPluginEventDefinition>(

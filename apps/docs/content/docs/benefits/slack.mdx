@@ -1,24 +1,26 @@
 ---
 title: "Slack Connect"
-description: "Invite paying customers to a shared Slack channel by email with Slack Connect."
+description: "Slack Connect invitations, delivery checks and manual removal from a shared channel."
 ---
 
-A `SLACK_CONNECT` benefit sends the customer a Slack Connect invitation to one channel. The invitation goes directly to the customer's email address, so the customer does not connect an account in the portal.
+A Slack Connect benefit invites a customer to a channel where your team can provide paid support. The invitation goes to the email on the billing customer record, and the customer joins from their own Slack workspace.
 
 ## What the customer gets
 
-- A Slack Connect invitation to one channel in the seller's workspace, sent to the customer's email.
-- Access until the seller removes them manually. Revoking the grant does not remove Slack access automatically.
+The buyer receives a Slack invitation without linking a Slack account in the benefits portal. Your team controls channel membership in Slack, including removal after the subscription ends.
 
 ## Set up the Slack app
 
-1. Open [Slack Apps](https://api.slack.com/apps) and create a Slack App for the workspace that owns the channel.
-2. Under OAuth & Permissions, add the `conversations.connect:write` bot scope required by Slack's `conversations.inviteShared` method.
-3. Install the Slack App to the workspace and copy the Bot User OAuth Token (`xoxb-...`).
-4. Add the bot to the target channel.
-5. Copy the channel ID from the channel details (starts with `C`).
+Use a test channel and an email address you control. A successful grant sends a real invitation.
+
+1. Create a [Slack app](https://api.slack.com/apps) for the workspace that owns the channel.
+2. Add the `conversations.connect:write` bot scope for [`conversations.inviteShared`](https://docs.slack.dev/reference/methods/conversations.inviteShared/).
+3. Install the app in that workspace and save its bot token as `SLACK_BOT_TOKEN` on the server.
+4. Invite the bot to the channel and copy the channel ID from its details.
 
 ## Configure the plugin
+
+Add `slack({ botToken })` to the [billing server's plugins](/docs/manual-setup#create-billing). The bot token is required, and an empty value stops startup. Run the delivery worker with the same configuration.
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senlys/core";
@@ -35,17 +37,9 @@ export const billing = createSenly({
 });
 ```
 
-```bash title=".env"
-SLACK_BOT_TOKEN=
-```
-
-| Option     | Required | Meaning                                                              |
-| ---------- | -------- | -------------------------------------------------------------------- |
-| `botToken` | Yes      | Bot token of the Slack App. The bot must be a member of the channel. |
-
-Senly throws an error at startup if `botToken` is empty.
-
 ## Create the benefit
+
+Use the channel ID from Slack and the [product ID](/docs/catalog) for your support plan. The required `channel_id` is a string of 1 to 64 characters.
 
 ```ts title="scripts/slack.ts"
 import { billing } from "../src/billing";
@@ -63,59 +57,61 @@ await billing.products.benefits.attach({
 });
 ```
 
-| Property     | Type     | Required | Rules                           |
-| ------------ | -------- | -------- | ------------------------------- |
-| `channel_id` | `string` | Yes      | 1 to 64 characters. Channel ID. |
-
 ## Grant and revoke
 
-1. A purchase grants the benefit, and its delivery status starts as `PENDING`.
-2. The plugin sends a Slack Connect invitation to the customer's email.
-3. The delivery turns `DELIVERED` and emits `benefit_fulfillment.delivered`.
-4. The customer accepts the invitation in Slack.
+Complete a purchase with your test email. The worker reads the customer's address at delivery time. When Slack returns an invitation ID, the worker stores it as `external_ref` and marks delivery `DELIVERED`. Accept the invitation and confirm the account appears in the channel.
 
-| Event                    | Result                                                                                         |
-| ------------------------ | ---------------------------------------------------------------------------------------------- |
-| Customer has no email    | Status turns `FAILED` with the message `customer has no email`.                                |
-| Slack refuses the invite | Status turns `FAILED`, Senly sends `benefit_fulfillment.failed`, and Senly retries delivery.   |
-| Revoke after delivery    | Status turns `REVOCATION_REQUIRED` and Senly sends `benefit_grant.manual_revocation_required`. |
-| Revoke before delivery   | Inspect the workspace for a pending Slack invitation if delivery was uncertain.                |
+If the grant ends, check Slack for an outstanding invitation or membership. The billing record can show `REVOKED` while the customer still has channel access.
 
 ## Remove access manually
 
-Senly cannot remove a Slack Connect member automatically. When `benefit_grant.manual_revocation_required` arrives, remove the customer from the channel in Slack. Use the `benefit_fulfillment` and revoked `benefit_grant` event payloads.
+Subscribe a [webhook endpoint](/docs/webhooks#endpoint-registration) to `benefit_grant.manual_revocation_required` with snapshot payloads. This event can refer to other services, so the receiver checks the provider before sending a removal request to support.
+
+Supply your endpoint's signing secret and a `queueReview` function that saves one support task per event ID. Include the grant ID and invitation ID so the operator can find the right invitation.
 
 ```ts title="src/webhooks/slack.ts"
-// @filename: support.ts
-export declare function notifySupport(customerId: string): Promise<void>;
-// @filename: webhooks/slack.ts
-// ---cut---
 import { webhooks } from "@senlys/core";
 import type { SenlyWebhookEvent } from "@senlys/core/schemas";
 
-import { notifySupport } from "../support";
+type Removal = SenlyWebhookEvent<"benefit_grant.manual_revocation_required">;
+type Review = {
+	eventId: string;
+	customerId: string;
+	grantId: string;
+	invitationId: string | null;
+};
 
-type ReceivedEvent =
-	SenlyWebhookEvent<"benefit_grant.manual_revocation_required">;
+export async function receiveWebhook(
+	request: Request,
+	secret: string,
+	queueReview: (task: Review) => Promise<void>,
+) {
+	const result = await webhooks.verifyWebhookFromRequest<Removal>(request, {
+		secret,
+	});
+	if (!result.ok) return new Response(null, { status: 400 });
 
-export async function receiveWebhook(request: Request, secret: string) {
-	const result = await webhooks.verifyWebhookFromRequest<ReceivedEvent>(
-		request,
-		{ secret },
-	);
-	if (!result.ok) {
-		return new Response(result.error.message, { status: 400 });
+	const event = result.event;
+	if (event.type === "benefit_grant.manual_revocation_required") {
+		const { benefit_grant: grant, benefit_fulfillment: delivery } = event.data;
+		if (delivery.provider === "SLACK_CONNECT") {
+			await queueReview({
+				eventId: event.id,
+				customerId: grant.customer_id,
+				grantId: grant.id,
+				invitationId: delivery.external_ref,
+			});
+		}
 	}
-	await notifySupport(result.event.data.benefit_grant.customer_id);
 	return new Response(null, { status: 204 });
 }
 ```
 
-If the same grant turns `GRANTED` again, the plugin sends a new invitation and the status returns to `DELIVERED`.
+Before acting, check whether another grant still covers the channel. Cancel an outstanding invitation or remove the member in Slack, then verify the channel membership and close the support task.
 
 ## Check delivery status
 
-The customer state lists one entry per grant in `fulfillments`, each with `grant_id`, `status`, and `linked`. For Slack, `linked` is always `true` because no account connection is needed.
+Use the customer's external ID to list fulfillment records for active grants. Each entry includes `grant_id` and `status`. Slack always reports `linked: true`, even before the buyer accepts.
 
 ```ts title="src/routes/community.ts"
 import { check } from "@senlys/core";
@@ -131,6 +127,14 @@ export async function slackStatus(userId: string) {
 }
 ```
 
+| Status      | What to check                                                                         |
+| ----------- | ------------------------------------------------------------------------------------- |
+| `PENDING`   | Confirm the worker is running with the Slack plugin.                                  |
+| `DELIVERED` | Look for the invitation at the customer's email address.                              |
+| `FAILED`    | Check the customer email, bot permissions and `last_error` on the fulfillment record. |
+
+After revocation, the active grant leaves customer state. Follow `REVOCATION_REQUIRED` through the webhook and your support queue.
+
 ## Errors and limits
 
 | Code                  | Meaning                                                           |
@@ -138,11 +142,8 @@ export async function slackStatus(userId: string) {
 | `SLACK_INVITE_FAILED` | Slack refused the invitation, for example due to a missing scope. |
 | `SLACK_API_ERROR`     | The Slack API answered with an HTTP error.                        |
 
-- Senly sends the invitation to the email stored on the customer record at delivery time.
-- Without the `slack` plugin, Senly records the grant but sends no invitation.
+When `metadata.invite_unconfirmed` is true, automatic retries stop to avoid a duplicate. Check the channel's pending invitations and membership before sending another invitation.
 
 ## Next steps
 
-- [Webhooks](/docs/webhooks): inspect and process events.
-- [Discord](/docs/benefits/discord): add customers to a Discord server.
-- [Plugins](/docs/plugins): every built-in plugin.
+[Review delivery failures](/docs/benefits#recover-external-access) or [test the webhook receiver](/docs/webhooks#verify-the-delivery).

@@ -1,5 +1,10 @@
 import * as z from "zod";
 
+import {
+	BUILTIN_USAGE_ALERT_CHANNELS,
+	isPluginId,
+	MAX_DELIVERY_PLUGIN_ID_LENGTH,
+} from "@/core/plugins/id";
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 
@@ -20,7 +25,17 @@ export const usageAlertThresholdSchema = z.discriminatedUnion("type", [
 	}),
 ]);
 
-export const usageAlertChannelSchema = z.enum(["email"]);
+type PluginChannelId = string & Record<never, never>;
+const pluginChannelSchema: z.ZodType<PluginChannelId, PluginChannelId> = z
+	.string()
+	.min(1)
+	.max(MAX_DELIVERY_PLUGIN_ID_LENGTH)
+	.refine(isPluginId);
+
+export const usageAlertChannelSchema = z.union([
+	z.enum(BUILTIN_USAGE_ALERT_CHANNELS),
+	pluginChannelSchema,
+]);
 
 type UsageAlertLimitRuleInput = {
 	limit?: number | null;

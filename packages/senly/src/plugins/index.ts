@@ -4,6 +4,7 @@ export {
 	collectPluginCallbackIntakePaths,
 	normalizePluginCallbackIntakePath,
 } from "./callback-intake";
+export { retryUsageAlert } from "./usage-alert-retry";
 export { pluginIdToNamespace } from "./collect";
 export type {
 	SenlyPluginErrorFactories,
@@ -47,6 +48,7 @@ export type {
 	SenlyPluginRateLimitOptions,
 	SenlyPluginSchema,
 	SenlyRefundHookEvent,
+	SenlyUsageAlertNotification,
 	SenlyWrappedEndpoint,
 	SenlyWrappedEndpointTree,
 } from "./types";

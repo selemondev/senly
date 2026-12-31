@@ -123,12 +123,25 @@ describe("UsageAlerts value sync", () => {
 
 	it("keeps showing the host's value when the host ignores a change", () => {
 		const onChange = vi.fn();
-		renderAlerts({ value: saved, onChange });
+		const { host } = renderAlerts({
+			value: saved,
+			channels: ["email", "telegram"],
+			onChange,
+		});
 		click(chip("API calls", "100%"));
 		expect(onChange).toHaveBeenCalledTimes(1);
 		expect(chip("API calls", "100%").getAttribute("aria-pressed")).toBe(
 			"false",
 		);
+		const telegram = host.querySelector<HTMLButtonElement>(
+			'button[title="Telegram"]',
+		)!;
+		click(telegram);
+		expect(onChange).toHaveBeenLastCalledWith({
+			...saved,
+			channels: ["email", "telegram"],
+		});
+		expect(telegram.getAttribute("aria-pressed")).toBe("false");
 		expect(statusText()).toBe("");
 	});
 
@@ -175,5 +188,132 @@ describe("UsageAlerts value sync", () => {
 		rerender({ value: saved });
 		expect(errorShown()).toBe(false);
 		expect(customInput("Seats").value).toBe("95");
+	});
+});
+
+describe("UsageAlerts channel choices", () => {
+	const button = (name: string) =>
+		Array.from(document.querySelectorAll("button")).find(
+			(item) => item.textContent?.trim() === name,
+		);
+
+	it("offers only Email by default and follows explicit channel changes", () => {
+		const { host, rerender } = renderAlerts({});
+		const choices = () =>
+			Array.from(
+				host.querySelectorAll(".senly-usage-alerts__channels button"),
+				(item) => item.textContent?.trim(),
+			);
+		expect(choices()).toEqual(["Email"]);
+		rerender({ channels: ["sms", "email", "sms"] });
+		expect(choices()).toEqual(["SMS", "Email"]);
+		rerender({ channels: [] });
+		expect(choices()).toEqual([]);
+	});
+
+	it("keeps a saved SMS choice through cancellation and a failed removal until retry succeeds", async () => {
+		const onSave = vi
+			.fn()
+			.mockRejectedValueOnce(new Error("offline"))
+			.mockResolvedValue(undefined);
+		renderAlerts({
+			defaultValue: { rules: {}, channels: ["sms", "email"] },
+			onSave,
+		});
+		click(button("SMS")!);
+		click(button("Cancel")!);
+		expect(button("SMS")?.getAttribute("aria-pressed")).toBe("true");
+		click(button("SMS")!);
+		await act(async () => button("Save")!.click());
+		expect(statusText()).toBe("Could not save. Try again.");
+		expect(button("SMS")?.getAttribute("aria-pressed")).toBe("false");
+		await act(async () => button("Save")!.click());
+		expect(onSave).toHaveBeenLastCalledWith({ rules: {}, channels: ["email"] });
+		expect(button("SMS")).toBeUndefined();
+	});
+
+	it("keeps plugin changes made during a save until they are saved or cancelled", async () => {
+		const pending = Promise.withResolvers<void>();
+		renderAlerts({
+			defaultValue: saved,
+			channels: ["email", "telegram"],
+			onSave: () => pending.promise,
+		});
+		click(chip("API calls", "100%"));
+		click(button("Save")!);
+		expect(statusText()).toBe("Saving…");
+		click(button("Telegram")!);
+		await act(async () => pending.resolve());
+		expect(statusText()).toBe("Unsaved changes");
+		expect(button("Telegram")?.getAttribute("aria-pressed")).toBe("true");
+		click(button("Cancel")!);
+		expect(button("Telegram")?.getAttribute("aria-pressed")).toBe("false");
+		expect(chip("API calls", "100%").getAttribute("aria-pressed")).toBe("true");
+	});
+});
+
+describe("UsageAlerts settings changes", () => {
+	it("treats a meter named constructor as having no rule until edited", () => {
+		const onChange = vi.fn();
+		renderAlerts({
+			meters: [
+				{ id: "constructor", name: "Seats", used: 1, limit: 5, unit: "seats" },
+			],
+			onChange,
+		});
+		click(chip("Seats", "80%"));
+		expect(onChange).toHaveBeenCalledWith({
+			rules: {
+				constructor: { thresholds: [80], custom: null, stopAtLimit: false },
+			},
+			channels: [],
+		});
+	});
+
+	it("drops validation for custom thresholds that no longer have an input", () => {
+		const props = {
+			defaultValue: saved,
+			channels: ["email", "sms"],
+		} satisfies Partial<UsageAlertsProps>;
+		const { host, rerender } = renderAlerts(props);
+		const canSave = () =>
+			host
+				.querySelector(".senly-usage-alerts__actions button:last-child")
+				?.getAttribute("aria-disabled") !== "true";
+		click(
+			host.querySelector<HTMLButtonElement>(
+				".senly-usage-alerts__channels button:last-child",
+			)!,
+		);
+		type(customInput("Seats"), "0");
+		expect(canSave()).toBe(false);
+		rerender({ ...props, meters: meters.slice(0, 1) });
+		expect(canSave()).toBe(true);
+		rerender(props);
+		type(customInput("Seats"), "0");
+		rerender({ ...props, allowCustom: false });
+		expect(errorShown()).toBe(false);
+		expect(canSave()).toBe(true);
+		rerender(props);
+		expect(customInput("Seats").value).toBe("95");
+	});
+
+	it("does not show a previous customer's save result on replacement", async () => {
+		const pending = Promise.withResolvers<void>();
+		const { host, rerender } = renderAlerts({
+			defaultValue: saved,
+			onSave: () => pending.promise,
+		});
+		click(chip("API calls", "100%"));
+		click(
+			host.querySelector<HTMLButtonElement>(
+				".senly-usage-alerts__actions button:last-child",
+			)!,
+		);
+		expect(statusText()).toBe("Saving…");
+		rerender({ value: { rules: {}, channels: ["sms"] } });
+		expect(statusText()).toBe("");
+		await act(async () => pending.reject(new Error("offline")));
+		expect(statusText()).toBe("");
 	});
 });

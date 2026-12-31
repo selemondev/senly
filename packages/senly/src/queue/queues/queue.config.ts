@@ -98,6 +98,7 @@ export const createQueues = (
 		...(connectionConfig.email
 			? [{ key: "email", id: "QUEUE_EMAIL" } as const]
 			: []),
+		...(connectionConfig.sms ? [{ key: "sms", id: "QUEUE_SMS" } as const] : []),
 		...(connectionConfig.testClocks
 			? [{ key: "testClock", id: "QUEUE_TEST_CLOCK" } as const]
 			: []),

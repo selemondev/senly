@@ -28,16 +28,16 @@ import {
 
 export function CurrencySelect() {
 	return (
-		<Select defaultValue="KES">
+		<Select defaultValue="USD">
 			<SelectTrigger>
 				<SelectValue placeholder="Choose currency" />
 			</SelectTrigger>
 			<SelectContent>
-				<SelectItem value="KES">KES</SelectItem>
 				<SelectItem value="USD">USD</SelectItem>
+				<SelectItem value="CAD">CAD</SelectItem>
 				<SelectItem value="USDC">USDC</SelectItem>
 				<SelectItem value="USDT">USDT</SelectItem>
-				<SelectItem value="EUR">EUR</SelectItem>
+				<SelectItem value="JPY">JPY</SelectItem>
 			</SelectContent>
 		</Select>
 	);
@@ -58,7 +58,7 @@ import {
 	SelectValue,
 } from "@senlys/ui/vue/select";
 
-const currency = ref("KES");
+const currency = ref("USD");
 </script>
 
 <template>
@@ -67,11 +67,11 @@ const currency = ref("KES");
 			<SelectValue placeholder="Choose currency" />
 		</SelectTrigger>
 		<SelectContent>
-			<SelectItem value="KES">KES</SelectItem>
 			<SelectItem value="USD">USD</SelectItem>
+			<SelectItem value="CAD">CAD</SelectItem>
 			<SelectItem value="USDC">USDC</SelectItem>
 			<SelectItem value="USDT">USDT</SelectItem>
-			<SelectItem value="EUR">EUR</SelectItem>
+			<SelectItem value="JPY">JPY</SelectItem>
 		</SelectContent>
 	</Select>
 </template>
@@ -90,7 +90,7 @@ const currency = ref("KES");
 		SelectValue,
 	} from "@senlys/ui/svelte/select";
 
-	let currency = $state("KES");
+	let currency = $state("USD");
 </script>
 
 <Select type="single" bind:value={currency}>
@@ -98,11 +98,11 @@ const currency = ref("KES");
 		<SelectValue value={currency} placeholder="Choose currency" />
 	</SelectTrigger>
 	<SelectContent>
-		<SelectItem value="KES" label="KES" />
 		<SelectItem value="USD" label="USD" />
+		<SelectItem value="CAD" label="CAD" />
 		<SelectItem value="USDC" label="USDC" />
 		<SelectItem value="USDT" label="USDT" />
-		<SelectItem value="EUR" label="EUR" />
+		<SelectItem value="JPY" label="JPY" />
 	</SelectContent>
 </Select>
 ```

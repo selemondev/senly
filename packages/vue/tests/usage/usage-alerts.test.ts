@@ -29,7 +29,12 @@ const value = {
 	channels: ["email" as const],
 };
 
-function withoutSwitch(host: HTMLElement) {
+function normalizeControls(host: HTMLElement) {
+	for (const toggle of host.querySelectorAll<HTMLElement>(
+		'[data-slot="toggle"]',
+	)) {
+		toggle.className = Array.from(toggle.classList).sort().join(" ");
+	}
 	for (const node of host.querySelectorAll(
 		"[data-slot='switch'], input[type='checkbox']",
 	)) {
@@ -45,8 +50,8 @@ async function compare(props: ReactUsageAlertsProps & UsageAlertsProps) {
 	const vue = await renderVue(() => h(UsageAlerts, { ...rest, modelValue }));
 	await expectNoAxeViolations(vue);
 	const ignore = { "senly-usage-alerts__cap-label": ["id"] };
-	expect(outline(withoutSwitch(vue), { ignore })).toBe(
-		outline(withoutSwitch(react), { ignore }),
+	expect(outline(normalizeControls(vue), { ignore })).toBe(
+		outline(normalizeControls(react), { ignore }),
 	);
 }
 
@@ -155,17 +160,41 @@ describe("UsageAlerts behaviour", () => {
 		expect(changes?.at(-1)?.[0].rules.api?.custom).toBe(90);
 	});
 
+	it("keeps an old SMS choice available until its removal is saved", async () => {
+		const onSave = vi.fn();
+		const wrapper = mount(UsageAlerts, {
+			props: {
+				meters,
+				defaultValue: { rules: {}, channels: ["email", "sms"] },
+				onSave,
+			},
+		});
+		const choices = () =>
+			wrapper.findAll(".senly-usage-alerts__channels button");
+		const sms = choices().find((button) => button.text() === labels.sms)!;
+		await sms.trigger("click");
+		expect(sms.attributes("aria-pressed")).toBe("false");
+		await wrapper
+			.get(".senly-usage-alerts__actions button:last-child")
+			.trigger("click");
+		await flushPromises();
+		expect(onSave).toHaveBeenCalledWith({ rules: {}, channels: ["email"] });
+		expect(choices().map((button) => button.text())).toEqual([labels.email]);
+	});
+
 	it("warns and blocks saving when no channel is chosen", async () => {
 		const wrapper = mount(UsageAlerts, {
 			props: { meters, defaultValue: emailOnly, onSave: vi.fn() },
 		});
 		expect(wrapper.find(".senly-usage-alerts__warning").exists()).toBe(false);
-		await wrapper
-			.findAll(".senly-usage-alerts__channels button")[1]!
-			.trigger("click");
+		await wrapper.get(".senly-usage-alerts__channels button").trigger("click");
 
 		const warning = wrapper.get(".senly-usage-alerts__warning");
 		expect(warning.text()).toBe(labels.noChannel);
+		const channels = wrapper.get(".senly-usage-alerts__channels [role=group]");
+		expect(channels.attributes("aria-describedby")).toBe(
+			warning.attributes("id"),
+		);
 		const save = wrapper.findAll(".senly-usage-alerts__actions button")[1]!;
 		expect(save.attributes("aria-disabled")).toBe("true");
 		expect(save.attributes("aria-describedby")).toBe(warning.attributes("id"));
@@ -282,11 +311,23 @@ describe("UsageAlerts value sync", () => {
 
 	it("keeps showing the host's value when the host ignores a change", async () => {
 		const wrapper = mount(UsageAlerts, {
-			props: { meters, modelValue: value, onSave: vi.fn() },
+			props: {
+				meters,
+				modelValue: value,
+				channels: ["email", "telegram"],
+				onSave: vi.fn(),
+			},
 		});
 		await chip(wrapper, "100%").trigger("click");
 		expect(wrapper.emitted("update:modelValue")).toHaveLength(1);
 		expect(chip(wrapper, "100%").attributes("aria-pressed")).toBe("false");
+		const telegram = wrapper.get('button[title="Telegram"]');
+		await telegram.trigger("click");
+		expect(lastEmitted(wrapper)).toEqual({
+			...value,
+			channels: ["email", "telegram"],
+		});
+		expect(telegram.attributes("aria-pressed")).toBe("false");
 		expect(dirty(wrapper)).toBeUndefined();
 	});
 

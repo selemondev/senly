@@ -3,11 +3,11 @@ title: Payment Links
 description: Create reusable payment URLs that open a fresh checkout session for every buyer.
 ---
 
-A payment link (`plink_...`) is a reusable URL bound to a fixed set of prices and quantities. It opens a fresh [Checkout Session](/docs/checkout) for every buyer. For example, share one link for a KES 1,500.00 (12.00 USDC) monthly plan or a KES 3,000.00 (24.00 USDT) workshop ticket on a landing page.
+A payment link (`plink_...`) is a reusable URL bound to a fixed set of prices and quantities. It opens a fresh [Checkout Session](/docs/checkout) for every buyer. For example, share one link for a USD 15.00 monthly plan or a USD 30.00 workshop ticket on a landing page.
 
 Public buyers can pay through mobile money or stablecoins without creating an account first. Each visit receives an isolated checkout session and customer record. For signed-in users who already have a `customer_id`, create a [Checkout Session](/docs/checkout) on the server instead. That binds the purchase to that customer, applies their [customer balance](/docs/customer-balance), and enforces customer-restricted promotion codes.
 
-Creating a payment link requires an `Idempotency-Key` (`idempotencyKey` option). Retried requests return the original link, and differing bodies fail with `422` `IDEMPOTENCY_KEY_REUSE`. Every line item resolves in one ISO 4217 currency (`KES`, or `USD` covering `USDC` and `USDT` at 1:1) using integer minor units. Senly refuses mixed currencies (`400` `CURRENCY_MISMATCH`).
+Creating a payment link requires an `Idempotency-Key` (`idempotencyKey` option). Retried requests return the original link, and differing bodies fail with `422` `IDEMPOTENCY_KEY_REUSE`. Every line item resolves in one ISO 4217 currency using integer minor units. Senly refuses mixed currencies (`400` `CURRENCY_MISMATCH`).
 
 ## Checkout flow
 
@@ -83,18 +83,18 @@ const session: CheckoutSessionResponse = await response.json();
 
 ## Fields and events
 
-| Field                   | Value                                                                                                                    |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `line_items`            | Array of `{ price_id, quantity }`. Required.                                                                             |
-| `currency`              | ISO currency code (`KES` or `USD`, where `USD` covers `USDC` and `USDT` at 1:1). Defaults to the first price's currency. |
-| `success_url`           | Application-relative path starting with `/` after payment. Required.                                                     |
-| `cancel_url`            | Application-relative path starting with `/` after cancellation. Required.                                                |
-| `checkout`              | `{ base_url, path?, link_path? }`. `path` defaults to `"/checkout"`, `link_path` to `"/buy"`.                            |
-| `allow_promotion_codes` | `true` allows [promotion codes](/docs/catalog/promotion-codes) at checkout. Default `false`.                             |
-| `trial_period_days`     | Trial days (`1` to `730`) for `SUBSCRIPTION` links.                                                                      |
-| `purchase_limit`        | Maximum held and completed sessions (`1` to `1,000,000`).                                                                |
-| `ends_at`               | Future Unix timestamp in seconds after which the link stops opening sessions.                                            |
-| `metadata`              | Arbitrary key-value pairs.                                                                                               |
+| Field                   | Value                                                                                                   |
+| ----------------------- | ------------------------------------------------------------------------------------------------------- |
+| `line_items`            | Array of `{ price_id, quantity }`. Required.                                                            |
+| `currency`              | ISO currency code (`USD` also covers `USDC` and `USDT` at 1:1). Defaults to the first price's currency. |
+| `success_url`           | Application-relative path starting with `/` after payment. Required.                                    |
+| `cancel_url`            | Application-relative path starting with `/` after cancellation. Required.                               |
+| `checkout`              | `{ base_url, path?, link_path? }`. `path` defaults to `"/checkout"`, `link_path` to `"/buy"`.           |
+| `allow_promotion_codes` | `true` allows [promotion codes](/docs/catalog/promotion-codes) at checkout. Default `false`.            |
+| `trial_period_days`     | Trial days (`1` to `730`) for `SUBSCRIPTION` links.                                                     |
+| `purchase_limit`        | Maximum held and completed sessions (`1` to `1,000,000`).                                               |
+| `ends_at`               | Future Unix timestamp in seconds after which the link stops opening sessions.                           |
+| `metadata`              | Arbitrary key-value pairs.                                                                              |
 
 | Event                  | Sent when                                                 | `data`         |
 | ---------------------- | --------------------------------------------------------- | -------------- |

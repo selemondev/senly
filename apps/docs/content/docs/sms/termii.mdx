@@ -1,0 +1,81 @@
+---
+title: "Termii"
+description: "Send receipts under your business name and check delivery in Termii."
+---
+
+Termii is an SMS provider that lets customers recognize your business by its sender ID. This is the name that appears above a text, such as `Acme` on a payment receipt.
+
+## Install the Package
+
+Use Node.js 24 or later. The Termii adapter ships with `@senlys/sms`, so install the version that matches `@senlys/core` in your billing project.
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/sms
+```
+
+```bash tab="pnpm"
+pnpm add @senlys/sms
+```
+
+```bash tab="yarn"
+yarn add @senlys/sms
+```
+
+```bash tab="bun"
+bun add @senlys/sms
+```
+
+## Connect Your Account [#1-connect-your-account]
+
+In your Termii dashboard, open [Settings → API token](https://developers.termii.com/authentication) and copy the base URL and API key. The URL tells the adapter where to send requests, and the key identifies your account.
+
+Set both values on the billing server and the SMS worker, the background process that sends queued texts. Use the base URL from your account in place of the example below, without adding a path.
+
+```bash title=".env"
+TERMII_BASE_URL=https://api.ng.termii.com
+TERMII_API_KEY=your_termii_api_key
+```
+
+## Set the Sender ID [#2-set-the-sender-id]
+
+If you need a sender ID, [request one from Termii](https://developers.termii.com/sender-id). Before sending receipts, confirm that Termii has enabled `dnd`, its [delivery route for transactional messages](https://developers.termii.com/messaging-api), on your account.
+
+`termii(options)` returns an `SmsAdapter` that uses the sender ID in `from`. Replace `Acme` with your approved ID. In this example, `countries: ["NG"]` selects Nigerian numbers, and `type: "plain"` selects plain text.
+
+<include meta='twoslash title="src/sms/termii.ts"'>
+	../../../snippets/sms/termii.ts
+</include>
+
+## Enable Payment Receipts
+
+Pass the adapter to `createSenly` as `sms`. The `invoicePaid` writer below returns `defaults.text`, a receipt with the invoice number and amount paid.
+
+If you already have a billing instance, add `sms` and `smsWriters` to it. The example uses the [database and Redis connections](/docs/manual-setup#configure-the-database) in `src/db.ts`. Set `baseURL` to your server’s public HTTPS address.
+
+<include meta='twoslash title="src/sms/billing.ts"'>
+	../../../snippets/sms/termii-billing.ts
+</include>
+
+## Check a Receipt [#3-check-a-receipt]
+
+Paying a test invoice sends a live SMS that Termii can charge for. With the `NG` filter above, use a Nigerian number you control. Enter it in the test customer’s `phone_number` field with `+234` at the start and no spaces.
+
+After payment, check that the receipt shows your approved sender ID. To find the delivery report in Termii, use the message ID Termii assigned when it accepted the text.
+
+## Adapter Options
+
+Only `from` is required. With `termii({ from: "Acme" })`, the adapter uses the default account, the transactional route and plain text.
+
+| Option      | Accepted values                             | Meaning                                                                                 |
+| ----------- | ------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `from`      | 3 to 11 letters or digits                   | Sender ID approved by Termii                                                            |
+| `channel`   | `"dnd"` (default) or `"generic"`            | Use `"dnd"` for receipts. Termii reserves `"generic"` for promotions.                   |
+| `type`      | `"plain"` (default) or `"unicode"`          | Choose `"unicode"` for text such as Arabic script.                                      |
+| `countries` | Nonempty list of uppercase two-letter codes | Omit to match all destinations.                                                         |
+| `key`       | Account name                                | With `key: "west"`, the adapter reads `TERMII_WEST_BASE_URL` and `TERMII_WEST_API_KEY`. |
+
+## Send From Your Application
+
+For the [standalone SMS client](/docs/sms/standalone), import `sms as provider` from `"./termii"` in `src/sms/standalone.ts`. Pass the adapter in `providers: [provider]` and skip the Twilio callback step.
+
+The client assigns its own message ID, `result.id`. To [check delivery](/docs/sms/standalone#3-check-delivery), call `await sms.messages.retrieve(result.id, { refresh: true })`. For a pending receipt, the client uses the saved Termii ID to request an update.

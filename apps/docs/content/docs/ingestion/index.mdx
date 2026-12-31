@@ -1,284 +1,287 @@
 ---
 title: Ingestion
-description: Turn LLM tokens, S3 uploads, OpenTelemetry spans, streams, timers, and hardware readings into Senly meter events.
+description: "Usage collection from application code, SDK clients and devices, with batching and recovery after a restart."
 ---
 
-import { Callout } from "fumadocs-ui/components/callout";
 import { Card, Cards } from "fumadocs-ui/components/card";
 
 <DocsHero
 	eyebrow="Ingestion"
-	headline="Turn software activity and hardware telemetry into billable meter events"
-	summary="`@senlys/ingestion` wraps your AI, storage, and tracing clients, or subscribes to physical meters and MQTT brokers, to batch idempotent events into Senly."
+	headline="From a reading to a meter event"
+	summary="Ingestion collects measurements such as uploaded bytes or liters of water and sends them to a customer’s meter. The meter adds up the units and the subscription sets their price."
 />
 
-## Why use `@senlys/ingestion`
+## When to use ingestion [#why-use-senlysingestion]
 
-Direct `billing.meterEvents.create()` calls work for simple endpoints. High-volume and hardware sources need batching, retries, error isolation, and checkpointed counter state across restarts.
+For a single API request, [recording the event directly](/docs/metering#recording-and-querying-usage) gives your application an immediate result. Ingestion is useful when measurements arrive in groups or need a calculation first. A water meter that moves from 100 to 115 liters, for example, adds 15 liters to the customer’s usage.
 
-`@senlys/ingestion` routes every strategy through one outbox, retry loop, and error handler:
-
-<FeatureGrid>
-	<FeatureTile
-		title="Software and hardware in one pipeline"
-		description="Meter AI tokens, S3 uploads, OpenTelemetry spans, Node.js streams, timers, and physical solar, water, or Wi-Fi devices with the same `Ingestion` instance."
-	/>
-	<FeatureTile
-		title="Batching and failure isolation"
-		description="Events flush in batches of up to 100 through `billing.meterEvents.batch`. Transient errors retry with backoff. One rejected event never blocks the rest of its batch."
-	/>
-	<FeatureTile
-		title="Restart-safe hardware checkpoints"
-		description="Counter and gauge strategies persist each device's last reading, fractional remainder, and unsent events to a shared store (such as Redis) before sending."
-	/>
-	<FeatureTile
-		title="Non-blocking by default"
-		description="Sending never throws into your request path or MQTT handler, and `record()` returns every `ReadingResult` with delivery, store, and reported input errors sent to `onError`."
-	/>
-</FeatureGrid>
+A **strategy** is the code that extracts the billable quantity from each source. Strategies share a queue of events waiting for delivery, called the **outbox**.
 
 ## Built-in strategies
 
-| Strategy                                                               | Subpath                           | Measures                                                             | Emits                                                                                      |
-| ---------------------------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| [`LLMStrategy`](/docs/ingestion/llm)                                   | `@senlys/ingestion/llm`           | AI SDK models, OpenAI or Anthropic SDK clients, TanStack AI adapters | `input_tokens`, `output_tokens`, `total_tokens`, `cached_input_tokens`, `reasoning_tokens` |
-| [`S3Strategy`](/docs/ingestion/s3)                                     | `@senlys/ingestion/s3`            | AWS SDK v3 `S3Client` uploads (`PutObject`, `UploadPart`)            | `bytes` plus `bucket`, `key`, `content_type`                                               |
-| [`SenlyTraceExporter`](/docs/ingestion/opentelemetry)                  | `@senlys/ingestion/opentelemetry` | OpenTelemetry `ReadableSpan` exports                                 | One event per span with attributes and `duration_ms`                                       |
-| [`CounterStrategy`](/docs/ingestion/hardware#counter)                  | `@senlys/ingestion`               | Cumulative registers (kWh, liters, bytes)                            | Growth since the last event                                                                |
-| [`GaugeStrategy`](/docs/ingestion/hardware#gauge)                      | `@senlys/ingestion`               | Live rates (watts, bits per second)                                  | Rate integrated over time                                                                  |
-| [`DeltaStrategy`](/docs/ingestion/hardware#delta)                      | `@senlys/ingestion`               | Finished readings (closed Wi-Fi sessions, dispensed volumes)         | One event per reading                                                                      |
-| [`subscribe`](/docs/ingestion/mqtt)                                    | `@senlys/ingestion/mqtt`          | MQTT broker topics with named wildcards                              | Readings fed into `CounterStrategy`, `GaugeStrategy`, or `DeltaStrategy`                   |
-| [`DeltaTimeStrategy`](/docs/ingestion/streams-and-timers#elapsed-time) | `@senlys/ingestion`               | Any clock function (`Date.now`, `performance.now`)                   | `delta_time`                                                                               |
-| [`StreamStrategy`](/docs/ingestion/streams-and-timers#streams)         | `@senlys/ingestion`               | Node.js `Readable` streams                                           | `bytes` read when the stream ends                                                          |
+| What the source reports                                       | Strategy             | What to measure                                        |
+| ------------------------------------------------------------- | -------------------- | ------------------------------------------------------ |
+| [Model responses](/docs/ingestion/llm)                        | `LLMStrategy`        | Reported input, output or total tokens                 |
+| [S3 uploads](/docs/ingestion/s3)                              | `S3Strategy`         | Uploaded bytes                                         |
+| [Trace spans](/docs/ingestion/opentelemetry)                  | `SenlyTraceExporter` | Completed spans, duration or named attributes          |
+| [Cumulative readings](/docs/ingestion/hardware#counter)       | `CounterStrategy`    | Increase since the previous reading                    |
+| [Sampled rates](/docs/ingestion/hardware#gauge)               | `GaugeStrategy`      | Quantity estimated over the time between samples       |
+| [Completed sessions](/docs/ingestion/hardware#delta)          | `DeltaStrategy`      | Quantity reported for each session                     |
+| [MQTT messages](/docs/ingestion/mqtt)                         | `subscribe`          | A reading passed to a counter, gauge or delta strategy |
+| [Timers](/docs/ingestion/streams-and-timers#elapsed-time)     | `DeltaTimeStrategy`  | Elapsed time in the clock’s units                      |
+| [Node.js streams](/docs/ingestion/streams-and-timers#streams) | `StreamStrategy`     | Bytes read through a completed stream                  |
 
 ## Install
+
+Use Node.js 24 or later in the application that collects usage. The device and timer strategies come with the package. Each SDK guide lists its additional dependencies.
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senlys/ingestion
 ```
 
-```bash tab="pnpm"
+```bash tab="pnpm" tab-group="senly-pm"
 pnpm add @senlys/ingestion
 ```
 
-```bash tab="yarn"
+```bash tab="yarn" tab-group="senly-pm"
 yarn add @senlys/ingestion
 ```
 
-```bash tab="bun"
+```bash tab="bun" tab-group="senly-pm"
 bun add @senlys/ingestion
 ```
 
-`@senlys/ingestion` requires Node.js 24 or later. Install strategy packages (`ai`, `openai`, `@anthropic-ai/sdk`, `@tanstack/ai`, `@aws-sdk/client-s3`, `mqtt`, `@opentelemetry/api`) only when you use those subpaths.
-
 ## How a pipeline works
 
-Every strategy follows the same four steps:
+A **pipeline** connects a strategy to a meter’s `event_name`. The client you create from that pipeline assigns the measurement to a customer using the customer’s `external_id`.
 
-1. `Ingestion({ billing })` creates the shared outbox, flush timer, and optional checkpoint store.
-2. `.strategy(strategy)` selects how the pipeline measures usage.
-3. `.ingest("event_name")` binds the pipeline to a Senly [meter](/docs/metering) `event_name`.
-4. `.client({ externalCustomerId, device })` returns a tracked client scoped to one customer, and to one hardware `device` for physical equipment.
+For a first test, use a [billing server](/docs/manual-setup#create-billing) and an existing test customer with `external_id: "user_123"`. Create this meter once to add the bytes from completed downloads.
 
-<include meta='twoslash title="src/ai.ts"'>
-	../../../snippets/ingestion-llm.ts
-</include>
+```ts title="src/download-meter.ts"
+import { shared } from "@senlys/core";
+import { billing } from "./billing";
 
-- Every generated event includes the strategy properties plus `device` (default `"default"`) and `strategy` (such as `"llm"` or `"counter"`). You can match those fields in a meter `filter`.
-- For events that no strategy generates, call `ingestion.send(event)` to push a raw meter event through the same batching and retry outbox.
+const meter = await billing.meters.create({
+	name: "Download bytes",
+	slug: "download-bytes",
+	event_name: "download.completed",
+	aggregation: shared.UsageAggregation.SUM,
+	aggregation_property: "bytes",
+});
+
+console.log(meter.id);
+```
+
+The application already knows the size of each download, so `DeltaStrategy` takes the finished byte count. In this one-off test, `record` accepts a 2,048-byte reading and `flush` attempts delivery immediately.
+
+```ts title="src/check-download.ts"
+import { DeltaStrategy, Ingestion } from "@senlys/ingestion";
+import { billing } from "./billing";
+
+const ingestion = Ingestion({ billing });
+const downloads = ingestion
+	.strategy(new DeltaStrategy({ property: "bytes" }))
+	.ingest("download.completed");
+
+try {
+	const client = downloads.client({ externalCustomerId: "user_123" });
+	const result = await client.record(2048, {
+		id: crypto.randomUUID(),
+		at: new Date(),
+	});
+	console.log(result.status);
+	await ingestion.flush();
+
+	const events = await billing.meterEvents.list({
+		external_customer_id: "user_123",
+		event_name: "download.completed",
+	});
+	console.log(events.data[0]?.properties);
+} finally {
+	await ingestion.close();
+}
+```
+
+Expect `buffered` from `record` and `bytes: 2048` on the stored event, along with `strategy: "delta"` and `device: "default"`. Each execution represents a new download. For retries, reuse the original download ID, timestamp and byte count.
+
+To charge for these bytes, attach the meter to a [metered price](/docs/metering#recording-and-querying-usage). If your application already builds complete events, `ingestion.send(event)` queues one with its original key and timestamp. A return value of `true` means the queue accepted it.
 
 ## Configuration options
 
-| Option          | Type                                     | Default         | Description                                                                                                                                                                                                                                                                                                                              |
-| --------------- | ---------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `billing`       | `MeterEventSink`                         | required        | Your `createSenly()` instance or any object that implements `meterEvents.batch({ events })`.                                                                                                                                                                                                                                             |
-| `store`         | `IngestionStore \| LeasedIngestionStore` | `memoryStore()` | The default `memoryStore()` saves checkpoints for counters, gauges and OpenAI background responses in memory and drops them on restart. To persist those checkpoints across restarts, pass `redisStore(redis, { storeId })` for leased Redis storage or supply a custom `IngestionStore` implementing `get` and atomic `compareAndSwap`. |
-| `maxPending`    | `number`                                 | `10000`         | Positive safe integer that caps pending events and, separately, concurrent counter and gauge readings.                                                                                                                                                                                                                                   |
-| `flushInterval` | `number`                                 | `1000`          | Interval in milliseconds between outbox batch sends and due-reading scans.                                                                                                                                                                                                                                                               |
-| `onError`       | `(error: IngestionError) => void`        | `console.error` | Callback invoked on every delivery, input, or store error.                                                                                                                                                                                                                                                                               |
+Share one `Ingestion` instance across the sources in a worker. Each instance has its own queue and timer.
+
+| Option          | Default         | Purpose                                                                     |
+| --------------- | --------------- | --------------------------------------------------------------------------- |
+| `billing`       | Required        | A billing instance or an object with `meterEvents.batch({ events })`        |
+| `store`         | `memoryStore()` | Saves device readings and pending OpenAI response details for recovery      |
+| `maxPending`    | 10,000          | Limits queued events and, separately, concurrent counter and gauge readings |
+| `flushInterval` | 1,000 ms        | Time between batch sends and checks for readings due to be sent             |
+| `onError`       | `console.error` | Receives delivery, storage and input errors                                 |
 
 ## Delivery, retries, and restarts
 
-| Mechanism             | Behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Batching              | The outbox sends up to 100 events per `billing.meterEvents.batch()` call. Reaching 100 queued events triggers an immediate flush without waiting for `flushInterval`.                                                                                                                                                                                                                                                                                                            |
-| Retries and isolation | Network failures and HTTP `408`, `425`, `429`, and `5xx` responses retry with exponential backoff from 1 second to 60 seconds. Non-retryable `4xx` responses isolate failing events and report `EVENT_REJECTED` so other events in the batch still record. An isolated HTTP `422` on a counter or gauge stops that writer for the series and keeps the pending event for reconciliation. Other permanent rejections drop only the failing event.                                 |
-| Graceful shutdown     | Before shutting down, stop producers, finish or cancel streams, await outstanding readings and call `await ingestion.close()`, which waits for active model calls, stops the timer and attempts a final delivery. To send immediately without stopping the timer, call `await ingestion.flush()`, although neither method guarantees that billing accepted every event. A temporary failure reports unsent events through `SEND_FAILED`, and an abrupt exit skips that callback. |
+The outbox sends up to 100 events per batch. A full batch goes out immediately. Network failures and HTTP `408`, `425`, `429` and `5xx` responses trigger retries with delays that double from one second to a maximum of 60 seconds.
+
+For a permanent rejection, the outbox isolates the affected event and reports `EVENT_REJECTED` so the rest can proceed. An isolated `422` on a counter or gauge stops that writer and preserves the pending event for investigation.
+
+On shutdown, stop new work, finish or cancel streams and await outstanding readings. Call `await ingestion.close()` to wait for active model calls and attempt a final delivery. Check `onError` for unsent work, since neither `flush()` nor `close()` guarantees acceptance.
 
 ### Handling a full queue
 
-Configure `Ingestion({ billing, maxPending: 5000, onError })` to allow up to 5,000 pending events and, separately, up to 5,000 waiting counter or gauge readings. Events in flight, retries, and reserved slots for accumulated or unsaved hardware events count against the event limit. A split reading requires space for all its parts. These limits count items only, so enforce payload sizes and active device cardinality separately.
+Inspect `ingestion.stats()` to see `pendingEvents`, `pendingReadings`, `limit`, `saturated` and `retryAttempt`. The cumulative `rejected` count tracks refused slots, while `dropped` tracks entries removed after permanent rejection or failed shutdown.
 
-At capacity, Senly refuses new work and reports `QUEUE_FULL` through `onError`. Raw `send()` returns `false`, and the OpenTelemetry exporter reports failure. Strategy wrappers can still complete their upstream operation when the queue refuses metering. Preserve inputs outside the process, pause producers, and replay refused inputs in order after capacity returns.
+At capacity, `send` returns `false` and the exporter reports a failure. An upload or model call can still succeed. Pause the source, retain refused inputs, call `await ingestion.flush()` and retry those inputs in order once capacity returns.
 
-A refused counter or gauge reading keeps its previous baseline. If a restored checkpoint holds more pending events than `maxPending`, Senly replays them in bounded batches. Run `await ingestion.flush()` to drain recoverable work, then retry refused inputs in order. New split readings still require queue capacity for all parts.
-
-`ingestion.stats()` returns counts without exposing event data. Monitor `pendingEvents`, `pendingReadings`, `limit`, `saturated`, and the current `retryAttempt`. It also tracks cumulative `rejected` counts for refused slots and `dropped` counts for entries removed after permanent rejection or failed shutdown. Checkpointed unsent entries can still replay after a restart.
+In-flight events, retries and reserved slots count toward `maxPending`. A new reading split across several events needs space for every part. Saved events from an earlier configuration can recover in smaller batches.
 
 ### What survives a crash?
 
-When you configure `Ingestion({ billing })` or `Ingestion({ billing, store: memoryStore() })`, Senly keeps checkpoints in process memory. Passing a persistent `store` protects counter checkpoints, gauge checkpoints and OpenAI background responses, while the shared delivery queue lives in memory.
+A **checkpoint** saves the last device reading, fractional units and pending events for a counter or gauge. The default store loses checkpoints on restart. With a persistent store, saved checkpoints survive a restart, while the shared outbox stays in process memory.
 
-| Source                                                                         | When usage is queued                                                       | Recovery after restart                                                                                                                                                                                                       |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Counter and gauge                                                              | At the emission interval or on a forced flush, after saving the checkpoint | Resumes from the last saved checkpoint with a persistent store. A crash loses earlier unsaved samples.                                                                                                                       |
-| Delta                                                                          | On `record()`                                                              | Replay from the source with the original ID, timestamp, and value. A crash loses anonymous IDs and fractional carry.                                                                                                         |
-| MQTT                                                                           | When the subscriber passes the reading to its configured strategy          | Inherits that strategy's guarantees. Broker acknowledgment does not prove a checkpoint or billing write.                                                                                                                     |
-| Timer and stream                                                               | On the first stop or on normal stream completion                           | Elapsed time and byte counts are volatile.                                                                                                                                                                                   |
-| [OpenAI background responses](/docs/ingestion/llm#openai-background-responses) | When the final response reports token usage                                | When multiple workers share a persistent checkpoint store, retrieve the final OpenAI response through the wrapped client using its original account, event name, customer and device. Senly records the reported usage once. |
-| S3 and other LLM calls                                                         | After a successful upload or once usage becomes available                  | Because a successful upload or ordinary model call can complete before billing accepts its meter event, keep independent records for reconciliation.                                                                         |
-| OpenTelemetry                                                                  | On export, before reporting success to the exporter callback               | Replay the original spans with stable trace and span IDs.                                                                                                                                                                    |
-| Raw `ingestion.send(event)`                                                    | Immediately on the call                                                    | Retain the original event, along with its timestamp and idempotency key, for replay.                                                                                                                                         |
+| Source                                                                        | What to retain for recovery                                                                         |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Counter or gauge                                                              | The checkpoint and any readings received since the last successful save                             |
+| Delta or raw event                                                            | The original ID, time, value and customer. Anonymous keys and fractional carry are lost on restart. |
+| MQTT                                                                          | The source messages, since a broker acknowledgment can precede the billing write                    |
+| Timer, stream, S3 or ordinary model call                                      | An independent record of the work and its measured units                                            |
+| [OpenAI background response](/docs/ingestion/llm#openai-background-responses) | The response ID and original customer mapping in shared storage                                     |
+| OpenTelemetry                                                                 | Original spans with stable trace and span IDs                                                       |
 
-For usage that cannot be lost, write the original event to your own durable outbox before acknowledging the producer. Have a worker submit it to `billing.meterEvents.batch`. After a successful response, mark the event delivered. After an uncertain submission, retry with the exact same payload and key. After a permanent rejection, reconcile the rejected event.
+If you must account for every event, save it in your own database before acknowledging the source. Retry uncertain writes with the original payload and key, then mark the event delivered after billing accepts it.
 
 ### Recovering counters and gauges
 
-`CounterStrategy` and `GaugeStrategy` save opaque, checksummed version 2 checkpoints in `store`. Strategy, event name, customer, and device define one series. Keep one active writer and one time-ordered reading source for each series. `Ingestion` does not route readings across processes.
-
-Use one authoritative, dedicated standalone Redis primary for checkpoints. Turn persistence on, turn eviction and key expiry off, and prevent any failover or snapshot from rolling back acknowledged writes. Keep external backups of the checkpoint store and retain original source readings until billing accepts each event. Senly cannot detect a consistent rollback of the whole store to an earlier point in time.
+A **series** is the reading history for one strategy, event name, customer and device. Keep one active writer per series and feed it readings in time order.
 
 #### Redis setup
 
-Install `ioredis` if your project does not already include it.
+Use a dedicated standalone Redis primary with persistence enabled, no eviction and no expiry on checkpoint data. Keep backups and protect acknowledged writes during failover. Ingestion can’t detect a rollback of the entire store to an older consistent state.
+
+Install the Redis client alongside the ingestion package.
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install ioredis
 ```
 
-```bash tab="pnpm"
+```bash tab="pnpm" tab-group="senly-pm"
 pnpm add ioredis
 ```
 
-```bash tab="yarn"
+```bash tab="yarn" tab-group="senly-pm"
 yarn add ioredis
 ```
 
-```bash tab="bun"
+```bash tab="bun" tab-group="senly-pm"
 bun add ioredis
 ```
 
-1. Create `provision-ingestion.ts` to connect with `INGESTION_REDIS_URL`, call `initializeRedisStore(redis)`, and print the returned store ID. Run `provision-ingestion.ts` once against a fresh Redis database while all ingestion writers are stopped.
+**Provision the store once.** Set `INGESTION_REDIS_URL` to a fresh Redis database and stop all writers before executing this file.
 
 <include meta='twoslash title="provision-ingestion.ts"'>
 	../../../snippets/provision-ingestion.ts
 </include>
 
-2. Save the printed ID outside Redis as `INGESTION_STORE_ID`. Never call `initializeRedisStore(redis)` on application startup, after data loss, or after a lost reply. If the catalog already exists, `initializeRedisStore(redis)` throws an error.
+Save the printed `INGESTION_STORE_ID` outside Redis. Keep it for every restart. If the reply is lost or the catalog is damaged, investigate before proceeding. Reinitializing the store can’t restore previous readings.
 
-3. Create `src/ingestion.ts` to export the shared `ingestion` singleton through `redisStore(redis, { storeId })`. For dedicated workers, `src/ingestion.ts` also exports `closeIngestion()` to close `ingestion`, disconnect its Redis client, and then close `billing`.
+**Connect the worker.** The shared module below opens the existing store with its saved ID. The hardware and MQTT examples import `ingestion` from this file.
 
 <include meta='twoslash title="src/ingestion.ts"'>
 	../../../snippets/ingestion.ts
 </include>
 
-4. Import the singleton with `import { ingestion } from "./ingestion"` in every module that registers pipelines or clients. In a dedicated worker, import `closeIngestion` with `import { closeIngestion, ingestion } from "./ingestion"` and call `await closeIngestion()` on shutdown.
+Call `closeIngestion()` when the dedicated worker stops. It closes the queue before disconnecting Redis and closing billing.
 
-In `RedisStoreOptions`, `storeId` is required and throws `TypeError` when missing or malformed. `leaseMs` defaults to `30000` milliseconds and accepts an integer from `100` to `2147483647`. `durable` defaults to `false`. Set `durable: true` only when acknowledged writes survive restarts and failover. Set `interval: 0` on a counter or gauge strategy to attempt a checkpoint save on every reading.
-
-`redisStore` acquires one lease per series, renews the lease while the writer is active, and requires the active owner token on every write and retry. If another writer owns the lease, a standby returns `retry` with reason `SERIES_BUSY`. A busy standby retries only lease acquisition on `flush()` or on a later reading after the lease clears. Callers must retry every refused `record()` call in time order. A writer releases its lease on `close()`, or after inactivity when the checkpoint is saved with no unsent work remaining. Lease loss stops the stale writer for that series with `conflict`.
+| Redis option | Behavior                                                                                                          |
+| ------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `storeId`    | Required. A missing or malformed ID throws `TypeError`.                                                           |
+| `leaseMs`    | The writer’s exclusive access lasts 30,000 ms by default and renews while active. Choose 100 to 2,147,483,647 ms. |
+| `durable`    | Defaults to `false`. Set it to `true` only if acknowledged writes survive restarts and failover.                  |
 
 #### Restart and recovery
 
-1. On startup, recreate each known counter and gauge client with matching configuration. Call `await ingestion.flush()` to load checkpoints and replay pending events for active and quiet devices. Pending events retry with their original event keys and timestamps, and billing deduplicates them.
+Recreate each counter and gauge client with its original settings, including devices that are currently quiet. Call `await ingestion.flush()` to load checkpoints and retry pending events with their saved keys and timestamps.
 
-2. If a write loses its reply, Senly retries the same revision before later writes. If a save fails, readings stay in memory until a retry succeeds. A process crash before a save finishes loses unsaved readings.
-
-3. If the primary checkpoint key is missing in Redis, `redisStore` resumes only from the exact latest catalog copy. It never falls back to a stale copy.
-
-4. Senly rejects readings with `INVALID_CHECKPOINT` and reports `STORE_FAILED` when `storeId` is wrong or changed, a catalog entry is missing, or the whole catalog is missing. A conflicting copy, wrong key type, or invalid checkpoint causes the same rejection. A wrong `storeId` or missing catalog is never treated as a fresh database.
-
-5. If one series is damaged, stop all writers for that series. If the catalog or the whole store is damaged, stop all writers for that store. Keep all source readings, reconcile them against billed meter events, restore only the latest trusted backup, and then restart writers. Never reinitialize over lost state.
-
-6. If a counter or gauge receives an isolated HTTP `422` key mismatch, Senly stops that writer for the series and keeps its pending event for reconciliation. Stop the affected writer, reconcile the pending event against billed meter events, and restore the trusted latest state before restarting.
+- **Busy series.** Another worker owns the lease. Wait for it to release ownership or retry on the active worker. Resubmit refused readings in order, even if a later flush gets the lease.
+- **Lost acknowledgment.** The writer retries the same revision first. If the save fails, new readings stay in memory until the next successful save.
+- **Missing or inconsistent data.** Redis can restore a missing key from the catalog if the copy matches the latest checkpoint. Recovery stops if the catalog is missing, the store ID is wrong or the copy is invalid. Stop affected writers, reconcile source readings against billed events and restore the latest trusted state.
 
 #### Version 1 migration
 
-Prerelease version 1 checkpoints do not convert automatically to version 2. Senly never rewrites live checkpoint data.
+Version 2 uses a different checkpoint format. Stop incoming readings, close all writers and preserve the old store. Reconcile recorded and pending events by key, time and quantity, including any fractional remainder.
 
-1. Stop producer intake first. Call `await ingestion.close()` to drain in-flight sends, stop all writers, and keep the original state.
-
-2. Reconcile source readings against billed and pending meter events by idempotency key, timestamp, and quantity. Settle any remaining fractional carry separately.
-
-3. Provision a clean version 2 store with `initializeRedisStore(redis)` and save `INGESTION_STORE_ID`. Never convert, copy, or rewrite version 1 checkpoints.
-
-4. Start writers on the clean store and seed each counter or gauge with its last reconciled sample. Send only newer readings in time order. If billing already recorded `10` for a move from `100` to `110`, seed `110` at that timestamp. Sending `115` next adds `5`.
+Provision a clean version 2 store and seed each series with its last reconciled sample. If the change from 100 to 110 was already billed, start at 110 with its original timestamp. The next reading of 115 adds five units.
 
 #### Custom stores
 
-Custom `IngestionStore` implementations without leases support one writer per series. Conditional writes reject stale snapshots and do not act as a distributed lock. Migrate old `get`/`set` stores to `get` and atomic `compareAndSwap`, and never emulate it with separate `get`/`set` calls.
+A custom `IngestionStore` without leases requires one writer per series. Implement `get(key)` to return `{ revision, value }` or `null`, and `compareAndSwap(key, expectedRevision, next, expectedValue)` as one atomic operation.
 
-- `get(key)` must return `{ revision, value }` for an existing key or `null` when the key is absent. Each write uses a new UUID for `revision` and an opaque checksummed version 2 `value`.
-- `compareAndSwap(key, expectedRevision, next, expectedValue)` takes `next` as the third argument. When the key is absent, `expectedRevision` is `null` and `expectedValue` is `undefined`.
-- In one atomic operation, `compareAndSwap` must match the exact stored `revision` and `value`, write `next`, and return `true` after commit.
-- If the stored entry already matches the exact `revision` and `value` of `next`, `compareAndSwap` must return `true` as an identical retry.
-- On a mismatch, `compareAndSwap` must leave stored data unchanged and return `false`. On storage failure, it must throw an error.
-- On a durable custom store (`durable: true`), `confirmNew(key)` must independently prove first use of the key before Senly creates a new series.
+| Stored state                                     | Result                                                                         |
+| ------------------------------------------------ | ------------------------------------------------------------------------------ |
+| Both revision and value match the expected state | Commit `next` and return `true`. For a new key, expect `null` and `undefined`. |
+| Both already match `next`                        | Return `true` for the identical retry.                                         |
+| Any other mismatch                               | Leave the record unchanged and return `false`.                                 |
+| Storage failure                                  | Throw the error.                                                               |
+
+Preserve each generated revision and checkpoint value exactly. A durable custom store also needs `confirmNew(key)` to prove first use against an independent registry.
 
 ### Reading results
 
-Awaiting `client.record(value, { at })` returns a `ReadingResult` with a `status` field and an optional `reason` field. Neither `flush()` nor `close()` guarantees that billing accepted every event.
+Check `status` after `await client.record(value, options)`. A checkpoint and a billing write can complete at different times.
 
-- `persisted` means a store with `durable: true` committed the checkpoint. Billing delivery can still be pending. Keep source records until billing accepts the event.
-- `buffered` means Senly accepted the reading without a durability guarantee. `reason` is `MEMORY` for `memoryStore()`, `DeltaStrategy`, or any store without `durable: true`, even after Redis saves the checkpoint. `reason` is `INTERVAL` during interval batching or `STORE_FAILED` when a checkpoint write fails. Neither `INTERVAL` nor `STORE_FAILED` is durable. Keep source readings until billing accepts them, and do not re-add accepted inputs.
-- `retry` means Senly refused the reading before changing the checkpoint. `reason` is `QUEUE_FULL`, `STORE_FAILED` on a checkpoint read failure, or `SERIES_BUSY` when another writer owns the lease. Retry the reading in time order before later readings.
-- `rejected` means Senly refused the reading with reason `INVALID_READING`, `OUT_OF_ORDER`, `COUNTER_DECREASED`, `INVALID_CHECKPOINT`, or `CLOSED`. Bad or out-of-order inputs stay refused. After `INVALID_CHECKPOINT` or `CLOSED`, repair the store, configuration, or client lifecycle before sending readings again.
-- `conflict` means another writer updated the series or this writer lost its Redis lease. Senly stops the stale writer for that series. Replay unsaved readings in original time order on the active writer.
+| Status      | What to do                                                                                                                                                                                      |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `persisted` | A durable store saved the checkpoint. Retain the source until billing accepts the event.                                                                                                        |
+| `buffered`  | The reading was accepted. Keep the original without submitting it again. `INTERVAL` means it’s accumulating, `MEMORY` means durability is unconfirmed and `STORE_FAILED` means the save failed. |
+| `retry`     | The reading was refused before the checkpoint changed. Retry in order after `QUEUE_FULL`, `SERIES_BUSY` or a failed store read.                                                                 |
+| `rejected`  | Check the value, timestamp and counter settings. For `INVALID_CHECKPOINT` or `CLOSED`, repair the store or reopen the client first.                                                             |
+| `conflict`  | The writer lost ownership or found a conflicting checkpoint. Stop it and replay unsaved readings on the active writer.                                                                          |
 
 ## Error handling
 
-Every error passed to `onError` is an `IngestionError` with a `code`, a message, an optional `cause`, and `events` (the meter events affected, if any):
+`onError` receives an `IngestionError` with a `code`, message and, when available, `cause` and affected `events`.
 
-| Code                  | When it fires                                                                                                                                                                                                                                                                                                                                                                                                              |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `QUEUE_FULL`          | The queue reached capacity and refused work. Pause producers and retry from the original source.                                                                                                                                                                                                                                                                                                                           |
-| `SEND_FAILED`         | When billing is temporarily unreachable or another retryable delivery failure occurs, Senly retries queued events and reports any unsent events during shutdown. A persistent store keeps saved counter, gauge and OpenAI background checkpoints intact, so you can look up and retrieve the original background response again to retry.                                                                                  |
-| `EVENT_REJECTED`      | Senly rejected an event (for example, `TIMESTAMP_TOO_OLD` or `USAGE_LIMIT_REACHED`). An isolated 422 on a counter or gauge (idempotency key reuse) stops the affected writer and keeps its pending event for reconciliation. The outbox drops other permanent rejections after notification.                                                                                                                               |
-| `SERIES_BUSY`         | Another writer holds the lease for this series. Retry on the active writer, or retry after the lease clears.                                                                                                                                                                                                                                                                                                               |
-| `COUNTER_DECREASED`   | A reading decreased at the same timestamp, or Senly skipped a later drop under `onDecrease` `skip` that did not count as rollover.                                                                                                                                                                                                                                                                                         |
-| `INVALID_READING`     | Fires when a hardware reading is negative, non-finite or dated more than 5 minutes in the future. This error also reports missing or invalid token counts and pending OpenAI responses lost when default memory storage closes.                                                                                                                                                                                            |
-| `INVALID_MESSAGE`     | An MQTT message had no resolvable customer or numeric value, or a field reader threw.                                                                                                                                                                                                                                                                                                                                      |
-| `CHECKPOINT_CONFLICT` | When Senly detects a checkpoint change on a hardware series, it permanently stops that writer for the affected series and does not reload automatically while the current owner remains active. To recover, stop the stale writer and replay unsaved source readings in time order on the sole active writer. A corrupt OpenAI background checkpoint blocks billing for that specific response until you repair the store. |
-| `STORE_FAILED`        | Fires when loading or saving a checkpoint in `store` fails. If the initial OpenAI registration fails, restore the store and retrieve the original response on the same worker before shutdown.                                                                                                                                                                                                                             |
-
-<Callout type="info" title="Enforcing hard usage caps">
-	When a customer hits a [hard usage cap](/docs/usage-limits), Senly rejects new
-	events with `USAGE_LIMIT_REACHED`. Inspect `error.code === "EVENT_REJECTED"`
-	and `error.events` inside `onError` to pause model calls, reject uploads, or
-	send a cutoff command to the customer's device.
-</Callout>
+| Code                                   | What to check                                                                                                                                   |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `QUEUE_FULL`                           | Pause the source and [check capacity](#handling-a-full-queue).                                                                                  |
+| `SEND_FAILED`                          | Check billing connectivity and retain any unsent events reported at shutdown.                                                                   |
+| `EVENT_REJECTED`                       | Inspect the billing error for an expired timestamp, [usage cap](/docs/usage-limits) or conflicting key.                                         |
+| `SERIES_BUSY` or `CHECKPOINT_CONFLICT` | Find the active writer before replaying readings. For background model responses, check the saved response record.                              |
+| `STORE_FAILED`                         | Check store identity and availability. For a failed background response registration, retrieve the response on the same worker before shutdown. |
+| `COUNTER_DECREASED`                    | Check the counter’s reset and rollover settings.                                                                                                |
+| `INVALID_READING`                      | Check the reading, capture time or reported token counts.                                                                                       |
+| `INVALID_MESSAGE`                      | Check the MQTT topic, customer mapping and payload readers.                                                                                     |
 
 ## Strategies
 
 <Cards>
 	<Card
-		title="LLM Tokens"
-		description="Meter AI SDK, OpenAI, Anthropic, and TanStack AI token usage."
+		title="LLM tokens"
+		description="Choose which token counts belong on each meter."
 		href="/docs/ingestion/llm"
 	/>
 	<Card
-		title="S3 Uploads"
-		description="Track bytes uploaded through an AWS SDK v3 S3Client."
+		title="S3 uploads"
+		description="Measure uploaded bytes across multipart requests."
 		href="/docs/ingestion/s3"
 	/>
 	<Card
 		title="OpenTelemetry"
-		description="Export traced spans as idempotent meter events."
+		description="Attribute completed spans to a customer."
 		href="/docs/ingestion/opentelemetry"
 	/>
 	<Card
-		title="Hardware Meters"
-		description="Bill solar inverters, water meters, and Wi-Fi routers with counters, gauges, and deltas."
+		title="Hardware meters"
+		description="Choose a counter, gauge or completed reading."
 		href="/docs/ingestion/hardware"
 	/>
 	<Card
-		title="MQTT Devices"
-		description="Subscribe to MQTT broker topics and feed telemetry into hardware strategies."
+		title="MQTT devices"
+		description="Map a broker topic to a customer and device."
 		href="/docs/ingestion/mqtt"
 	/>
 	<Card
-		title="Streams and Timers"
-		description="Bill elapsed time with clocks and bytes read through Node.js streams."
+		title="Streams and timers"
+		description="Measure elapsed time and bytes read."
 		href="/docs/ingestion/streams-and-timers"
 	/>
 </Cards>

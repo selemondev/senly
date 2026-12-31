@@ -24,6 +24,11 @@ import {
 	HELD_CHARGE_HOOK,
 	REMINDER_HOOK,
 } from "@/core/invoices/collection-recovery";
+import {
+	REJECTED_USAGE_ALERT,
+	UNCONFIRMED_USAGE_ALERT,
+	USAGE_ALERT_HOOK,
+} from "@/core/notifications/usage-alert";
 import type { WebhookDeliveryResponse } from "@/core/schemas";
 import type {
 	InternalAdapter,
@@ -35,10 +40,21 @@ import { type ListOrder, matchAny } from "./pagination";
 
 const unconfirmedRenewal =
 	"Renewal reminder handoff unconfirmed. Check the email provider before resending.";
+const usageAlertDue = (at: Date): Where[] => [
+	{ field: "claimed_at", value: null, connector: "OR" },
+	{ field: "claimed_at", value: at, operator: "lte", connector: "OR" },
+];
 const pluginHookDeliveryRecord = (
 	row: Parameters<typeof deliveryRecord>[0],
 ): PluginHookDeliveryRecord => {
 	const record = deliveryRecord(row);
+	if (
+		row.hook === USAGE_ALERT_HOOK &&
+		row.status === PluginHookDeliveryStatus.PENDING &&
+		row.claimed_at
+	) {
+		return { ...record, scheduled_for: row.claimed_at, claimed_at: null };
+	}
 	if (
 		row.hook === REMINDER_HOOK &&
 		row.status === PluginHookDeliveryStatus.PENDING &&
@@ -75,6 +91,8 @@ type WebhookDeliveriesMethodKeys =
 	| "findStaleProcessingWebhookDeliveries"
 	| "createPluginHookDeliveries"
 	| "findPendingHookDelivery"
+	| "reserveUsageAlertDelivery"
+	| "settleUsageAlertDelivery"
 	| "claimPluginHookDelivery"
 	| "completePluginHookDelivery"
 	| "failPluginHookDelivery"
@@ -260,6 +278,54 @@ export const createWebhookDeliveriesMethods = (
 			]);
 			return row ? pluginHookDeliveryRecord(row) : null;
 		},
+		reserveUsageAlertDelivery: async (id, pluginId) => {
+			const stamp = realClock.now();
+			const row = await update(
+				"plugin_hook_deliveries",
+				[
+					{ field: "id", value: id },
+					{ field: "plugin_id", value: pluginId },
+					{ field: "hook", value: USAGE_ALERT_HOOK },
+					{ field: "status", value: PluginHookDeliveryStatus.PENDING },
+					...usageAlertDue(stamp),
+				],
+				{
+					status: PluginHookDeliveryStatus.FAILED,
+					error: UNCONFIRMED_USAGE_ALERT,
+					completed_at: stamp,
+					updated_at: stamp,
+				},
+			);
+			return row?.event_id ?? null;
+		},
+		settleUsageAlertDelivery: async (id, outcome) => {
+			const reserved: Where[] = [
+				{ field: "id", value: id },
+				{ field: "hook", value: USAGE_ALERT_HOOK },
+				{ field: "status", value: PluginHookDeliveryStatus.FAILED },
+				{ field: "error", value: UNCONFIRMED_USAGE_ALERT },
+			];
+			if (outcome === "complete") {
+				await removeMany("plugin_hook_deliveries", reserved);
+				return;
+			}
+			await updateMany(
+				"plugin_hook_deliveries",
+				reserved,
+				outcome === "rejected"
+					? {
+							error: REJECTED_USAGE_ALERT,
+							updated_at: realClock.now(),
+						}
+					: {
+							status: PluginHookDeliveryStatus.PENDING,
+							claimed_at: outcome.retryAt,
+							error: null,
+							completed_at: null,
+							updated_at: realClock.now(),
+						},
+			);
+		},
 		claimPluginHookDelivery: async (delivery) => {
 			const stamp = realClock.now();
 			const preserveSchedule = delivery.handoff_at || delivery.scheduled_for;
@@ -371,26 +437,37 @@ export const createWebhookDeliveriesMethods = (
 			limit,
 			benefitsBefore,
 			collectionBefore,
+			usageAlertsBefore,
 		}) => {
 			const hooks = [COLLECTION_HOOK, HELD_CHARGE_HOOK, REMINDER_HOOK];
 			const benefits = ["subscription.benefits", "checkout.benefits"];
-			const scope: Where[] = benefitsBefore
+			const scope: Where[] = usageAlertsBefore
 				? [
-						{ field: "hook", value: benefits, operator: "in" },
-						{ field: "created_at", operator: "lte", value: benefitsBefore },
+						{ field: "hook", value: USAGE_ALERT_HOOK },
+						{ field: "created_at", operator: "lte", value: usageAlertsBefore },
+						...usageAlertDue(realClock.now()),
 					]
-				: collectionBefore
+				: benefitsBefore
 					? [
-							{ field: "hook", value: hooks, operator: "in" },
-							{ field: "created_at", operator: "lte", value: collectionBefore },
+							{ field: "hook", value: benefits, operator: "in" },
+							{ field: "created_at", operator: "lte", value: benefitsBefore },
 						]
-					: [
-							{
-								field: "hook",
-								value: [...hooks, ...benefits],
-								operator: "not_in",
-							},
-						];
+					: collectionBefore
+						? [
+								{ field: "hook", value: hooks, operator: "in" },
+								{
+									field: "created_at",
+									operator: "lte",
+									value: collectionBefore,
+								},
+							]
+						: [
+								{
+									field: "hook",
+									value: [...hooks, ...benefits],
+									operator: "not_in",
+								},
+							];
 			const rows = await findMany(
 				"plugin_hook_deliveries",
 				[

@@ -1,53 +1,61 @@
 ---
 title: S3 Uploads
-description: Meter bytes uploaded through an AWS SDK v3 S3Client with S3Strategy.
+description: "Uploaded bytes, multipart requests and storage meter settings."
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
 
 <DocsHero
 	eyebrow="Storage metering"
-	headline="Track S3 uploads at the SDK middleware layer"
-	summary="`S3Strategy` clones your AWS SDK v3 `S3Client` with deserialize middleware and emits uploaded `bytes` for every successful `PutObject` and `UploadPart` request."
+	headline="Measure uploads to S3"
+	summary="An upload meter counts bytes written through an S3 client. A file uploaded twice adds its size twice, even when the second upload replaces the first object."
 />
 
 ## Install
+
+In the Node.js service that uploads files, install the ingestion package and the AWS SDK v3 client.
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senlys/ingestion @aws-sdk/client-s3
 ```
 
-```bash tab="pnpm"
+```bash tab="pnpm" tab-group="senly-pm"
 pnpm add @senlys/ingestion @aws-sdk/client-s3
 ```
 
-```bash tab="yarn"
+```bash tab="yarn" tab-group="senly-pm"
 yarn add @senlys/ingestion @aws-sdk/client-s3
 ```
 
-```bash tab="bun"
+```bash tab="bun" tab-group="senly-pm"
 bun add @senlys/ingestion @aws-sdk/client-s3
 ```
 
+Set `AWS_BUCKET_NAME` to a test bucket and `AWS_REGION` to its region. Configure the worker’s [AWS credentials](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/setting-credentials-node.html). Grant [`s3:PutObject`](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html) for the test prefix.
+
 ## Usage
+
+Create a [meter](/docs/ingestion#how-a-pipeline-works) with `event_name: "s3.upload"`, `aggregation: "SUM"` and `aggregation_property: "bytes"`. The following server module uses your [billing instance](/docs/manual-setup#create-billing) and the customer’s external ID.
+
+`S3Strategy` wraps an existing `S3Client`. Calling `uploads.client` gives you a copy that measures uploads for that customer. Calls through the original client stay unmetered.
 
 <include meta='twoslash title="src/reports.ts"'>
 	../../../snippets/ingestion-s3.ts
 </include>
 
+For a test customer with external ID `user_123`, call `await uploadReport("user_123", "{}")`. This writes a real object at `reports/user_123.json` and can replace an existing file at that key. After the batch arrives, [list the meter events](/docs/api/meters#list-meter-events) for `s3.upload` and look for two bytes.
+
 ### How it works
 
-| Feature              | Behavior                                                                                                                                                         |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Isolated clone       | `.client({ externalCustomerId })` clones the `S3Client` and its middleware stack. Your original `s3Client` stays untracked.                                      |
-| Upload commands only | Only successful `PutObjectCommand` and `UploadPartCommand` requests emit events. Reads (`GetObject`), deletes, and failed uploads send nothing.                  |
-| Multipart uploads    | Multipart uploads, such as `@aws-sdk/lib-storage` `Upload`, record the exact byte count of every completed part because the strategy meters `UploadPartCommand`. |
-| Large objects        | Uploads above Senly's `2,147,483,647` integer property cap split across multiple idempotent events.                                                              |
-| Request metadata     | The strategy attaches `bucket`, `key`, and `content_type` to `properties` whenever they appear on the command input.                                             |
+- Successful `PutObjectCommand` and `UploadPartCommand` requests contribute the positive `content-length` on the request. A zero or missing length produces no event.
+- For multipart uploads, each successful part counts even if the file never finishes uploading.
+- Reads, deletes and failed requests add no usage. Requests above 2,147,483,647 bytes split into several events whose `bytes` values add up to the request size.
 
 ## Event payload
 
-```json title="Emitted S3 event"
+For the two-byte test, the event includes the following fields. Bucket, key and content type appear when supplied on the command.
+
+```json title="Upload event (excerpt)"
 {
 	"external_customer_id": "user_123",
 	"event_name": "s3.upload",
@@ -55,7 +63,7 @@ bun add @senlys/ingestion @aws-sdk/client-s3
 		"bucket": "reports",
 		"key": "reports/user_123.json",
 		"content_type": "application/json",
-		"bytes": 2048,
+		"bytes": 2,
 		"device": "default",
 		"strategy": "s3"
 	}
@@ -64,23 +72,23 @@ bun add @senlys/ingestion @aws-sdk/client-s3
 
 ## Recommended meter setups
 
-| Setup                            | Meter configuration                                                                                       |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Bill by volume (bytes)           | Create a meter with `event_name: "s3.upload"`, `aggregation: "SUM"`, and `aggregation_property: "bytes"`. |
-| Bill per upload request          | Create a meter with `event_name: "s3.upload"` and `aggregation: "COUNT"`.                                 |
-| Bucket or media-specific pricing | Add a meter `filter` such as `{ "bucket": "exports" }` or `{ "content_type": "video/mp4" }`.              |
+| Billing unit                      | Meter setup                                                                                                                                                    |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Uploaded bytes                    | Sum `bytes` across all parts.                                                                                                                                  |
+| Bytes for one bucket or file type | Add a filter such as `{ "bucket": "exports" }` or `{ "content_type": "video/mp4" }`.                                                                           |
+| Completed files                   | Emit a separate event once the application confirms completion and count those events. `COUNT` on `s3.upload` counts individual events, including split parts. |
 
 ## Next steps
 
 <Cards>
 	<Card
-		title="Streams and Timers"
-		description="Meter raw Node.js Readable streams or elapsed execution time."
+		title="Streams and timers"
+		description="Measure the bytes read from a Node.js stream."
 		href="/docs/ingestion/streams-and-timers"
 	/>
 	<Card
-		title="Usage-Based Billing"
-		description="Configure tiered pricing or prepaid credits for storage usage."
+		title="Usage-based billing"
+		description="Attach the upload meter to a price."
 		href="/docs/metering"
 	/>
 </Cards>

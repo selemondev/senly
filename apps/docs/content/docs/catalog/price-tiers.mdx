@@ -24,7 +24,7 @@ import { billing } from "../src/billing";
 const price = await billing.prices.create({
 	product_id: "prod_…",
 	meter_id: "mtr_…",
-	currency: "KES", // or "USD" for USDC/USDT at 1:1
+	currency: "KES",
 	type: "METERED",
 	pricing_model: "TIERED",
 	usage_aggregation: "SUM",

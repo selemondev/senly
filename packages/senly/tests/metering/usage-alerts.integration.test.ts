@@ -34,7 +34,7 @@ type UsageAlertInput = {
 	subscription_item_id?: string;
 	limit?: number;
 	thresholds?: { type: "PERCENT" | "UNITS"; value: number }[];
-	channels?: "email"[];
+	channels?: UsageAlertResponse["channels"];
 	stop_at_limit?: boolean;
 	metadata?: Record<string, string>;
 };
@@ -709,23 +709,23 @@ describe.skipIf(unavailable !== null)(
 				expect(delivered).toHaveLength(4);
 			}, 180_000);
 
-			test("a threshold that fired under the key without the alert id does not fire again for that alert, and another alert on it still fires", async () => {
+			test("duplicate thresholds fire once per alert, even when one alert already fired under the legacy key", async () => {
 				const clock = await app.clock(
 					"legacy alert keys",
 					new Date("2030-03-10T08:00:00Z"),
 				);
 				const customer = await buyer(clock.id);
 				const meter = await seeds.seedMeter();
+				const threshold = { type: "PERCENT", value: 50 } as const;
 				const body: UsageAlertInput = {
 					customer_id: customer.id,
 					meter_id: meter.id,
 					limit: 10,
-					thresholds: [{ type: "PERCENT", value: 50 }],
+					thresholds: [threshold, threshold],
 					channels: ["email"],
 				};
 				const fired = await createAlert(body);
 				const other = await createAlert(body);
-				const threshold = { type: "PERCENT", value: 50 } as const;
 				await app.database.internalAdapter.createEvent({
 					type: EventsEnum.METER_THRESHOLD_REACHED,
 					data: {
@@ -956,6 +956,42 @@ describe.skipIf(unavailable !== null)(
 		});
 
 		describe("usage alert routes", () => {
+			test.each(["sms", "unregistered"])(
+				"selecting %s requires a sender on create and update",
+				async (channel) => {
+					const customer = await buyer();
+					const meter = await seeds.seedMeter();
+					const input: UsageAlertInput = {
+						customer_id: customer.id,
+						meter_id: meter.id,
+						thresholds: [{ type: "UNITS", value: 3 }],
+					};
+					const create = await app.request<ErrorBody>("POST", "/usage_alerts", {
+						...input,
+						channels: [channel],
+					});
+					const saved = await createAlert({ ...input, channels: ["email"] });
+					const update = await app.request<ErrorBody>(
+						"PUT",
+						`/usage_alerts/${saved.id}`,
+						{ channels: ["email", channel] },
+					);
+					for (const response of [create, update]) {
+						expect(response.status).toBe(400);
+						expect(response.json.error).toMatchObject({
+							code: "VALIDATION_ERROR",
+							param: "channels",
+						});
+					}
+					const unchanged = await app.request<UsageAlert>(
+						"GET",
+						`/usage_alerts/${saved.id}`,
+					);
+					expect(unchanged.json.channels).toEqual(["email"]);
+				},
+				120_000,
+			);
+
 			test("POST /usage_alerts creates a customer meter alert, GET /usage_alerts/:id returns it, and the create is audited", async () => {
 				const customer = await buyer();
 				const meter = await seeds.seedMeter();

@@ -5,8 +5,11 @@ import type { Currency, Money } from "@senly/shared";
 import type { ConnectionOptions } from "bullmq";
 
 import type { EmailWriters } from "../emails/writers";
+import type { WriterName } from "../notifications/writers";
 import type { SenlyAnyPlugin } from "../plugins/types";
 import type { RetentionOptions } from "../retention";
+import type { SmsRegistration } from "../sms/sender";
+import type { SmsType, SmsWriters } from "../sms/writers";
 import type { SenlyTracingOptions } from "../tracing";
 import type { ApiVersion } from "../utils/version";
 import type { WebhookAutoDisableOptions } from "../webhooks/endpoint-health";
@@ -102,7 +105,9 @@ export type SenlyOptions = {
 	email?: EmailAdapter;
 
 	/** Writers that replace the default subject, HTML and text of customer emails, by email type. */
-	emailWriters?: EmailWriters | undefined;
+	emailWriters?: EmailWriters<WriterName> | undefined;
+	sms?: SmsRegistration | undefined;
+	smsWriters?: SmsWriters<SmsType> | undefined;
 
 	/** Bucket that stores FILE_DOWNLOADS benefit files. */
 	storage?: StorageAdapter | undefined;

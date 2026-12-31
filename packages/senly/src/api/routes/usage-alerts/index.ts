@@ -9,7 +9,9 @@ import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { runWithTransaction } from "@/core/context/transaction";
 import { stripPrefix } from "@/core/db/utils";
+import { usageAlertChannels } from "@/core/plugins/usage-alerts";
 import type {
+	UsageAlertChannel,
 	UsageAlertCreateRequest,
 	UsageAlertListRequest,
 	UsageAlertUpdateRequest,
@@ -20,6 +22,7 @@ import {
 	usageAlertRetrieveSchema,
 	usageAlertUpdateSchema,
 } from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
@@ -36,6 +39,27 @@ const responses = (description: string, status = "200") => ({
 
 const alertNotFound = (id: string) =>
 	new ApiError(`Usage alert ${id} not found`, "USAGE_ALERT_NOT_FOUND", 404);
+
+const checkChannels = (
+	channels: readonly UsageAlertChannel[] | undefined,
+	ctx: PaymentContext,
+) => {
+	if (!channels?.length) return;
+	const available = new Set(usageAlertChannels(ctx.plugins).keys());
+	available.add("email");
+	if (ctx.options.sms) available.add("sms");
+	const unknown = channels.find((id) => !available.has(id));
+	if (unknown === undefined) return;
+	const message =
+		unknown === "sms"
+			? "Configure an SMS sender before selecting the sms channel."
+			: `Configure a usage alert plugin and queue before selecting the ${unknown} channel.`;
+	throw new ApiError(message, "VALIDATION_ERROR", 400, {
+		param: "channels",
+		location: "body",
+		errors: [{ param: "channels", location: "body", message }],
+	});
+};
 
 export const createUsageAlert = (r: RateLimiters) =>
 	createPaymentEndpoint(
@@ -62,6 +86,7 @@ export const createUsageAlert = (r: RateLimiters) =>
 						...responses("Usage alert created", "201"),
 						"400": errorResponseOpenApi(400, "Invalid request body", [
 							"USAGE_ALERT_ITEM_NOT_METERED",
+							"VALIDATION_ERROR",
 						]),
 						"404": errorResponseOpenApi(
 							404,
@@ -77,6 +102,7 @@ export const createUsageAlert = (r: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
+			checkChannels(ctx.body.channels, ctx.context);
 			const alert = await runWithTransaction(ctx.context.adapter, async () => {
 				const created = await ctx.context.internalAdapter.createUsageAlert(
 					ctx.body,
@@ -148,6 +174,9 @@ export const updateUsageAlert = (r: RateLimiters) =>
 						"A threshold that fired in the period does not fire again after a change that keeps its units.",
 					responses: {
 						...responses("Usage alert updated"),
+						"400": errorResponseOpenApi(400, "Invalid request body", [
+							"VALIDATION_ERROR",
+						]),
 						"404": errorResponseOpenApi(404, "Usage alert not found", [
 							"USAGE_ALERT_NOT_FOUND",
 						]),
@@ -157,6 +186,7 @@ export const updateUsageAlert = (r: RateLimiters) =>
 		},
 		async (ctx) => {
 			const { internalAdapter } = ctx.context;
+			checkChannels(ctx.body.channels, ctx.context);
 			const updated = await runWithTransaction(
 				ctx.context.adapter,
 				async () => {

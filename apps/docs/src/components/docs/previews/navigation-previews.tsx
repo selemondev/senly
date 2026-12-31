@@ -1,5 +1,4 @@
 "use client";
-
 import {
 	Accordion,
 	AccordionContent,
@@ -65,6 +64,7 @@ import {
 import { useState } from "react";
 
 import type { PreviewComponent } from "../component-preview";
+import { CurrencyCode } from "../example-currency";
 
 function AlertDefault() {
 	return (
@@ -151,15 +151,19 @@ function AccordionMultiple() {
 					</AccordionContent>
 				</AccordionItem>
 				<AccordionItem value="item-2">
-					<AccordionTrigger>KES settlement account</AccordionTrigger>
+					<AccordionTrigger>
+						<CurrencyCode secondary /> settlement account
+					</AccordionTrigger>
 					<AccordionContent>
-						Local payment rails settle directly in KES.
+						Local payment rails settle directly in <CurrencyCode secondary />.
 					</AccordionContent>
 				</AccordionItem>
 				<AccordionItem value="item-3">
-					<AccordionTrigger>USD settlement account</AccordionTrigger>
+					<AccordionTrigger>
+						<CurrencyCode /> settlement account
+					</AccordionTrigger>
 					<AccordionContent>
-						ACH and wire payouts settle within 2 business days.
+						The payout uses the currency of the settlement account.
 					</AccordionContent>
 				</AccordionItem>
 			</Accordion>
@@ -186,15 +190,23 @@ function CollapsibleDefault() {
 					<div className="mt-3 space-y-2 rounded-lg border border-fd-border bg-fd-muted/25 p-3 text-xs text-fd-muted-foreground">
 						<div className="flex justify-between">
 							<span>Growth plan (monthly)</span>
-							<span className="font-mono">$49.00</span>
+							<span className="font-mono">
+								<CurrencyCode /> 49.00
+							</span>
 						</div>
 						<div className="flex justify-between">
-							<span>Extra seats (4 × $10)</span>
-							<span className="font-mono">$40.00</span>
+							<span>
+								Extra seats (4 × <CurrencyCode /> 10)
+							</span>
+							<span className="font-mono">
+								<CurrencyCode /> 40.00
+							</span>
 						</div>
 						<div className="flex justify-between">
 							<span>Metered events (12,000)</span>
-							<span className="font-mono">$12.00</span>
+							<span className="font-mono">
+								<CurrencyCode /> 12.00
+							</span>
 						</div>
 					</div>
 				</CollapsibleContent>
@@ -219,7 +231,7 @@ function TabsDefault() {
 				</TabsContent>
 				<TabsContent value="invoices">
 					<p className="pt-2 text-sm text-fd-muted-foreground">
-						14 paid invoices totaling $3,360.00 USD.
+						14 paid invoices totaling <CurrencyCode /> 3,360.00.
 					</p>
 				</TabsContent>
 				<TabsContent value="events">
@@ -406,7 +418,7 @@ function CollapsibleDefaultOpen() {
 				</div>
 				<CollapsibleContent>
 					<div className="mt-2 rounded-lg border border-fd-border bg-fd-muted/25 p-3 text-xs text-fd-muted-foreground">
-						VAT (0% reverse charge): $0.00 USD
+						VAT (0% reverse charge): <CurrencyCode /> 0.00
 					</div>
 				</CollapsibleContent>
 			</Collapsible>
@@ -497,26 +509,32 @@ function PaginationCompact() {
 function TabsCompact() {
 	return (
 		<div className="w-full max-w-sm rounded-xl bg-[var(--senly-color-card)] p-4 shadow-[0_1px_3px_rgb(0_0_0/6%),inset_0_0_0_1px_var(--senly-color-border)]">
-			<Tabs defaultValue="usd">
+			<Tabs defaultValue="primary">
 				<TabsList>
-					<TabsTrigger value="usd">USD</TabsTrigger>
+					<TabsTrigger value="primary">
+						<CurrencyCode />
+					</TabsTrigger>
 					<TabsTrigger value="usdc">USDC</TabsTrigger>
-					<TabsTrigger value="eur">EUR</TabsTrigger>
-					<TabsTrigger value="kes">KES</TabsTrigger>
+					<TabsTrigger value="secondary">
+						<CurrencyCode secondary />
+					</TabsTrigger>
+					<TabsTrigger value="jpy">JPY</TabsTrigger>
 				</TabsList>
-				<TabsContent value="usd">
-					<p className="pt-2 font-mono text-sm">$24,890.00 settled</p>
+				<TabsContent value="primary">
+					<p className="pt-2 font-mono text-sm">
+						<CurrencyCode /> 24,890.00 settled
+					</p>
 				</TabsContent>
 				<TabsContent value="usdc">
 					<p className="pt-2 font-mono text-sm">18,450.00 USDC settled</p>
 				</TabsContent>
-				<TabsContent value="eur">
-					<p className="pt-2 font-mono text-sm">€11,240.00 settled</p>
-				</TabsContent>
-				<TabsContent value="kes">
+				<TabsContent value="secondary">
 					<p className="pt-2 font-mono text-sm">
-						KES 412,000 (3,200 USDC) settled
+						<CurrencyCode secondary /> 11,240.00 settled
 					</p>
+				</TabsContent>
+				<TabsContent value="jpy">
+					<p className="pt-2 font-mono text-sm">JPY 412,000 settled</p>
 				</TabsContent>
 			</Tabs>
 		</div>

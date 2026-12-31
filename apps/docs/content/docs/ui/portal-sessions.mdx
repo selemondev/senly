@@ -1,67 +1,42 @@
 ---
 title: "Portal sessions"
-description: "Create scoped customer portal sessions and wire CustomerPortal to /customer_portal/:token routes."
+description: "Temporary access to invoices, subscriptions and payment methods for signed-in customers."
 ---
 
-import { Card, Cards } from "fumadocs-ui/components/card";
+A billing portal session gives one customer a temporary link to their billing records. When a customer selects **Manage billing** in your app, your server creates a session for their account and redirects them to the portal.
 
-<DocsHero
-	eyebrow="Portal API"
-	headline="Grant scoped customer portal access without exposing admin keys"
-	summary="A customer portal session (`cps_...`) gives one customer temporary access to view invoices, pay open bills, manage payment methods, inspect usage, and cancel or resume subscriptions."
-/>
+For purchased files, license keys and memberships, use a separate [benefits link](/docs/customer-portal).
 
 ## Create a session on your server
 
-Call `billing.customerPortal.sessions.create()` (or `POST /customer_portal/sessions`) for an authenticated customer, then redirect the customer to `session.url`:
+After you authenticate the user, look up their [customer ID](/docs/concepts/customers) on the server using their account record. Ignore any customer ID supplied by the browser.
+
+This helper uses the `billing` instance from [setup](/docs/cli/init). Call it from your server’s **Manage billing** handler and return the redirect to the browser.
 
 ```ts title="src/portal.ts"
-const session = await billing.customerPortal.sessions.create({
-	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
-	portal: { base_url: "https://shop.example.com" },
-	expires_in: 3600, // 1 hour (300 to 86400 seconds)
-});
-```
+import { billing } from "./billing";
 
-```json title="Response"
-{
-	"id": "cps_01923f3a-7c2e-7000-8000-0000000000c1",
-	"object": "customer_portal_session",
-	"customer_id": "cus_01923f3a-7c2e-7000-8000-000000000001",
-	"expires_at": 1762617600,
-	"revoked_at": null,
-	"created_at": 1762614000,
-	"token": "cps_01923f3a-7c2e-7000-8000-0000000000c1.cus_01923f3a-7c2e-7000-8000-000000000001.1762617600.Qm9n...",
-	"url": "https://shop.example.com/portal/cps_01923f3a-7c2e-7000-8000-0000000000c1.cus_..."
+export async function openBillingPortal(customerId: string) {
+	const session = await billing.customerPortal.sessions.create({
+		customer_id: customerId,
+		expires_in: 900,
+	});
+
+	return Response.redirect(session.url, 303);
 }
 ```
 
-Sessions last one hour by default and accept `expires_in` values from 5 minutes (`300`) to 24 hours (`86400`).
+With `expires_in: 900`, the link lasts 15 minutes. The [create call](/docs/api/customer-portal#create-a-customer-portal-session) accepts 300 to 86,400 seconds and defaults to one hour.
 
-## Public portal routes
-
-Your portal page calls the endpoints under `/customer_portal/:token`:
-
-| Route                               | Result                                                                                 |
-| ----------------------------------- | -------------------------------------------------------------------------------------- |
-| `GET /`                             | Customer profile, default payment method, open invoice count, amount due, and balances |
-| `GET /invoices`                     | Finalized invoices with `balance_applied`, `amount_due`, and `pay_url` when due        |
-| `POST /invoices/:id/pay`            | Returns a pay token (`token`) and pay link (`pay_url`) for the amount due              |
-| `GET /subscriptions`                | Subscriptions with product, price, and cancellation state                              |
-| `POST /subscriptions/:id/cancel`    | Schedules cancellation at the end of the current period                                |
-| `POST /subscriptions/:id/resume`    | Reactivates renewal after a scheduled cancellation                                     |
-| `GET /payment_methods`              | Masked saved payment methods with the default marked                                   |
-| `POST /payment_methods`             | Saves a new payment method as the default                                              |
-| `POST /payment_methods/:id/default` | Sets a saved payment method as the default                                             |
-| `GET /usage`                        | Measured, credited, and billable usage per meter for the current period                |
-
-Setting a new default payment method updates every due-on-receipt subscription (`days_until_due: null`) for that customer.
+To revoke this link later, save `session.id` on the server before redirecting. Keep `token` and `url` out of logs, as anyone with the link can use the session.
 
 ## Render the portal page
 
-`session.url` opens `/portal/<token>` on your application origin, or on `portal.base_url` when you set it. `senly init` adds that page to Next.js, Nuxt, SvelteKit, React Router, Remix, TanStack Start, and Waku applications.
+By default, `session.url` opens `/portal/:token` on the origin of your configured `baseURL`. If you host the page elsewhere, pass `portal.base_url` and an optional `portal.path` when you create the session.
 
-A custom page creates a `CustomerPortalClient` for the token and passes it to `CustomerPortal`:
+[Senly init](/docs/cli/init) includes a portal page for Next.js, Nuxt, SvelteKit, React Router, Remix, TanStack Start and Waku. For a custom page, [install the UI package](/docs/ui/installation) for your framework and pass the token from the URL to the component below.
+
+The client uses `apiURL` to find your billing handler. These examples use the default path, `/api/billing`.
 
 <include meta='tab="react" tab-group="senly-fw" title="src/portal-page.tsx"'>
 	../../../snippets/ui/react/portal-page.tsx
@@ -71,41 +46,57 @@ A custom page creates a `CustomerPortalClient` for the token and passes it to `C
 	../../../snippets/ui/vue/PortalPage.vue
 </include>
 
-<include meta='tab="svelte" title="src/routes/portal/[token]/+page.svelte"'>
+<include meta='tab="svelte" title="src/lib/PortalPage.svelte"'>
 	../../../snippets/ui/svelte/PortalPage.svelte
 </include>
 
-With `client`, `CustomerPortal` loads the routes above and needs no data props:
+With a `client`, `CustomerPortal` loads the customer’s records and handles the actions below. You can replace a default action with a callback such as `onPayInvoice`.
 
-| Topic                | Behavior                                                                                                                                                                                                                                                                                              |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| States               | A loading message appears until data arrives. An expired or revoked token shows `portalExpiredMessage`. Other failures show `portalLoadErrorMessage` with a Try again button.                                                                                                                         |
-| Title                | The portal shows the merchant name from the session summary. A `title` prop replaces it.                                                                                                                                                                                                              |
-| Next invoice         | The plan card states the next invoice. A mobile money plan with a saved number reads "On 4 Feb 2027, we will email your KES 4,500.00 invoice with a payment link for +254 7\*\* \*\*\* 678". A plan without a saved mobile money number reads "On 4 Feb 2027, an invoice for KES 4,500.00 is issued". |
-| Add an M-PESA number | Add M-Pesa number opens a phone field. A new number triggers an M-Pesa prompt (KES 1.00 by default) and becomes the default after approval. The portal shows the pending approval and lists the number when it arrives. An `onAddPaymentMethod` prop replaces this form.                              |
-| Actions              | Cancel plan, Resume plan, and Set default call the portal routes and reload data. Pay now opens `Checkout` in a drawer for the invoice pay token. View opens the invoice PDF. A callback prop such as `onPayInvoice` replaces the matching default.                                                   |
-| Money and dates      | `createCustomerPortalClient` formats amounts and dates with its `locales` and `timeZone` options. It keeps each currency separate.                                                                                                                                                                    |
+| Customer action         | Result                                                                                                       |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------ |
+| View an invoice         | **View** opens the finalized invoice PDF.                                                                    |
+| Pay an invoice          | **Pay now** opens checkout in a drawer for the selected invoice.                                             |
+| Cancel or resume a plan | Cancellation takes effect at the end of the billing period. **Resume plan** undoes a scheduled cancellation. |
+| Add a payment number    | The customer approves a payment on the new number before it becomes the default.                             |
+
+The portal uses the merchant name from the session summary unless you pass `title`. To format dates and amounts, set `locales` and `timeZone` on `createCustomerPortalClient`.
+
+## Public portal routes
+
+If you build your own interface, send requests to `/api/billing/customer_portal/:token` with the token from the page URL. For example, `GET /api/billing/customer_portal/:token/invoices` lists that customer’s finalized invoices.
+
+| Method and path relative to the portal URL | Result                                                                                              |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `GET /`                                    | Customer profile, default payment method, open invoice count, amounts due and balances by currency. |
+| `GET /invoices`                            | Finalized invoices with the balance applied and amount due.                                         |
+| `GET /invoices/:id/pdf`                    | PDF for one of the customer’s finalized invoices.                                                   |
+| `POST /invoices/:id/pay`                   | Payment token and `pay_url` for the selected invoice.                                               |
+| `GET /subscriptions`                       | Plans, prices and scheduled cancellations.                                                          |
+| `POST /subscriptions/:id/cancel`           | Schedules cancellation at the end of the current period.                                            |
+| `POST /subscriptions/:id/resume`           | Removes a scheduled cancellation.                                                                   |
+| `GET /payment_methods`                     | Masked payment numbers and the current default.                                                     |
+| `POST /payment_methods`                    | Selects an existing number or starts approval for a new one.                                        |
+| `POST /payment_methods/:id/default`        | Makes a saved number the default for automatic charges.                                             |
+| `GET /usage`                               | Measured, credited and billable usage per meter for the current period.                             |
 
 ## Session management and security
 
-| Action                      | Endpoint and behavior                                                                                                                                                            |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Inspect a session           | `GET /customer_portal/sessions/:id` returns session metadata without the `token` secret.                                                                                         |
-| Revoke one session          | `POST /customer_portal/sessions/:id/revoke` invalidates a session early. Expired or revoked tokens respond with `401` and `CUSTOMER_PORTAL_SESSION_EXPIRED`.                     |
-| Revoke all billing sessions | `POST /customer_portal/sessions/revoke_all` ends every `cps_` customer portal session for a customer without affecting `bps_` [benefits portal](/docs/customer-portal) sessions. |
-| Audit trail                 | Every mutation with a portal token writes an audit log entry that records the session ID as the actor.                                                                           |
+Use `billing.customerPortal.sessions` on your server to inspect or end sessions. The session ID starts with `cps_` and appears in both the creation response and the session list.
+
+| SDK call                                 | Result                                                                                                             |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `list({ customer_id: customerId })`      | Lists sessions for the customer, newest first. Only the creation response includes the token and URL.              |
+| `retrieve({ id: sessionId })`            | Returns the session’s `expires_at` and `revoked_at` times.                                                         |
+| `revoke({ id: sessionId })`              | Ends one billing session. Repeating the call returns the original revocation time.                                 |
+| `revokeAll({ customer_id: customerId })` | Ends all active billing sessions for this customer and returns the count in `revoked`. Benefits links stay active. |
+
+To verify the setup, open the portal for a test customer with a finalized invoice and check the invoice number. Revoke that session, then reload the same URL. The portal displays `portalExpiredMessage`, and the summary request returns `401 CUSTOMER_PORTAL_SESSION_EXPIRED`.
+
+An invalid token returns `404 CUSTOMER_PORTAL_SESSION_NOT_FOUND`. In either case, the customer can open a new session from **Manage billing**. For other loading errors, the component displays `portalLoadErrorMessage` with a **Try again** button.
+
+For actions recorded in the [audit log](/docs/audit-logs), the customer is the actor and `metadata.customer_portal_session_id` identifies the session.
 
 ## Next steps
 
-<Cards>
-	<Card
-		title="Customer portal"
-		description="Configure CustomerPortal sections, balances, and inline invoice checkout."
-		href="/docs/ui/customer-portal"
-	/>
-	<Card
-		title="Customer Portal (Benefits)"
-		description="Manage separate bps_ sessions for downloads, license keys, and OAuth links."
-		href="/docs/customer-portal"
-	/>
-</Cards>
+- [Customer portal component](/docs/ui/customer-portal) covers sections, callbacks and inline checkout.
+- [Customer portal API](/docs/api/customer-portal) lists request fields, responses and error codes.

@@ -17,12 +17,19 @@ export const nextInboundAt = (
 	previous: string | null,
 	timestamp: string | number | undefined,
 	receivedAt: Date,
+	consentBoundary?: Date,
 ): Date | null => {
 	if (timestamp !== undefined && !/^[0-9]+$/.test(String(timestamp)))
 		return null;
 	const ms =
 		timestamp === undefined ? receivedAt.getTime() : Number(timestamp) * 1000;
 	if (!Number.isSafeInteger(ms) || ms <= 0 || ms > receivedAt.getTime())
+		return null;
+	if (
+		consentBoundary &&
+		(timestamp === undefined ||
+			ms < Math.floor(consentBoundary.getTime() / 1000) * 1000)
+	)
 		return null;
 	if (previous && Date.parse(previous) >= ms) return null;
 	return new Date(ms);

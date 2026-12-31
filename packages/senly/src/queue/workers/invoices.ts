@@ -91,9 +91,11 @@ import type {
 	InvoiceResponse,
 	PaymentIntentResponse,
 } from "@/core/schemas";
+import { billingSmsEnabled, enqueueBillingSms } from "@/core/sms/billing";
 import type { SubscriptionStatusChange } from "@/core/subscriptions/dunning";
 import {
 	dunningPolicyOf,
+	notifySubscriptionUnpaid,
 	findSentPromptTimes,
 	markSubscriptionPastDue,
 	recordInvoiceAutoChargeRefusal,
@@ -1620,6 +1622,16 @@ export const runInvoiceDunningAction = async (
 				objectId: after.id,
 				before,
 			});
+			if (billingSmsEnabled(context, "subscriptionUnpaid"))
+				await notifySubscriptionUnpaid(
+					context,
+					internalAdapter,
+					queues,
+					marking.invoice,
+					after.id,
+					config.invoiceReminders.offsetsDays.length,
+					false,
+				);
 		}
 		return "uncollectible";
 	}
@@ -1631,12 +1643,11 @@ export const runInvoiceDunningAction = async (
 		next_payment_attempt: action.nextAttemptAt,
 	};
 
-	if (!invoice.customer_email) {
-		await internalAdapter.updateInvoicePaymentAttempt(invoice.id, nextReminder);
-		return "skipped";
-	}
-
-	const token = await internalAdapter.findInvoicePaymentToken(invoice.id);
+	const sms = billingSmsEnabled(context, "invoiceReminder");
+	const token =
+		invoice.customer_email || sms
+			? await internalAdapter.findInvoicePaymentToken(invoice.id)
+			: null;
 	const paymentLink =
 		token && context.baseURL
 			? buildInvoiceEmailPaymentUrl(
@@ -1646,6 +1657,13 @@ export const runInvoiceDunningAction = async (
 				)
 			: undefined;
 	if (!paymentLink) {
+		if (!invoice.customer_email) {
+			await internalAdapter.updateInvoicePaymentAttempt(
+				invoice.id,
+				nextReminder,
+			);
+			return "skipped";
+		}
 		context.logger.warn(
 			"Skipping dunning reminder: no payment link (missing baseURL or payment token). The invoice cannot be collected over email until this is fixed.",
 			{
@@ -1659,23 +1677,36 @@ export const runInvoiceDunningAction = async (
 		return "skipped";
 	}
 
-	await enqueueEmail(queues, {
-		type: "invoice.reminder",
-		to: invoice.customer_email,
+	const notice = {
+		type: "invoice.reminder" as const,
 		customer_id: invoice.customer_id,
 		data: {
 			invoice_id: invoice.id,
 			invoice_number: finalizedInvoiceNumber(invoice),
 			amount_due: invoice.amount_due,
 			amount_paid: invoice.amount_paid,
+			currency: invoice.currency,
 			payment_link: paymentLink,
 			due_date: dueDate,
 			stage: action.stage,
 		},
-	});
+	};
+	const [smsQueued] = await Promise.all([
+		sms &&
+			enqueueBillingSms(
+				context,
+				notice,
+				`invoice-reminder-${stripPrefix(invoice.id)}-${action.attemptCount}`,
+				undefined,
+				action.nextAttemptAt,
+			),
+		invoice.customer_email &&
+			enqueueEmail(queues, { ...notice, to: invoice.customer_email }),
+	]);
 
 	// Advanced only after enqueue, so a crash re-sends rather than skipping the stage.
 	await internalAdapter.updateInvoicePaymentAttempt(invoice.id, nextReminder);
+	if (!invoice.customer_email && !smsQueued) return "skipped";
 	const reminderEvent = await internalAdapter.createEvent({
 		type: EventsEnum.INVOICE_PAYMENT_REMINDER,
 		data: {

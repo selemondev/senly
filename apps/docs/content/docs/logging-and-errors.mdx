@@ -1,13 +1,15 @@
 ---
 title: Logging and errors
-description: Configure structured logging, redaction, sampling, and OpenTelemetry tracing, and inspect ApiError and HTTP error envelopes.
+description: "Application logs, API error responses, retry decisions and OpenTelemetry traces."
 ---
 
-The billing instance writes structured log records to your configured drains. Server-side SDK calls reject with an `ApiError` carrying a stable error code.
+When a billing request fails, the error code tells your app how to respond and the request ID helps you find the failure in the server logs. For a missing customer, for example, check for `CUSTOMER_NOT_FOUND` in the [server SDK](#api-errors) or read `error.code` in the [HTTP response](#http-error-body).
 
 ## App logger
 
-`billing.logger` writes application log records through the same drains, redaction, sampling, and enrichers as billing records.
+Use `billing.logger` to record what your app was doing when it called the SDK. A **drain** is a function that receives log records and writes them to a destination such as the console or a log service.
+
+In this example, both records carry the subscription ID. If cancellation fails, search for `subscription.cancel` and that ID to find the error. The function rethrows the error so the caller can handle it.
 
 ```ts twoslash title="src/cancel.ts"
 import { billing } from "./billing";
@@ -43,9 +45,9 @@ export async function cancelAtPeriodEnd(
 | `logWarning(message, fields?)` | A `warn` record, and prints the message to the terminal.                              |
 | `error(error, fields?)`        | An `error` record from an `Error` or string, with its name, message, code, and stack. |
 | `set(fields)`                  | No record. Attaches `fields` to every subsequent record from `billing.logger`.        |
-| `flush()`                      | No record. Resolves once all buffered records reach the drains.                       |
+| `flush()`                      | No record. Waits for pending writes, including retries.                               |
 
-Every record from `billing.logger` sets `domain: "app"` and `runtime.service` to `appName`. `fields` accepts any keys, and these keys use fixed shapes:
+By default, `billing.logger` sets `domain: "app"` and `runtime.service` to `appName`. Use these fields to group related records.
 
 | Key       | Fields                                                                                                                         |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -59,7 +61,9 @@ Every record from `billing.logger` sets `domain: "app"` and `runtime.service` to
 
 ## Logger options
 
-The `logger` option in `createSenly` configures where records go and how Senly processes them.
+The `logger` option in `createSenly()` controls how records reach a drain. An enricher adds fields, redaction masks sensitive values and sampling selects the records to send.
+
+This configuration adds a region to each record, masks national IDs and email fields, and keeps all payment records. For other informational records, the sampling rate is 20%.
 
 <include meta='twoslash title="src/billing.ts"'>
 	../../snippets/logging.ts
@@ -75,17 +79,17 @@ The `logger` option in `createSenly` configures where records go and how Senly p
 | `sampling`     | Share of records kept per level, plus rules for records always kept.                                     |
 | `enrichers`    | Functions that add fields to every record.                                                               |
 
-Records pass through enrichers first, then redaction, then sampling, then drains. Senly redacts fields added by an enricher like any other field.
-
 ### Drains and delivery
 
-A drain receives an array of records and sends them to a log service, file, or console. `createConsoleDrain()` prints each record as one JSON line.
+Use `createConsoleDrain()` for one JSON line per record. To send batches to a log service, give `createDrain()` a function that throws when delivery fails. Replace the example URL with your service’s ingestion URL.
+
+The example below sends up to 50 records per batch and allows five delivery attempts. A separate function writes errors to the console.
 
 <include meta='twoslash title="src/billing.ts"'>
 	../../snippets/log-delivery.ts
 </include>
 
-Senly retries any drain that throws or rejects. By default, records flush in batches of `20` or every `2000` ms, whichever comes first. Each batch retries up to `3` times with exponential backoff, and the buffer holds up to `1000` waiting records.
+With the default settings, the logger sends a batch when it has 20 records or after two seconds, whichever comes first. If the drain throws or rejects, the default limit of three attempts includes the first call.
 
 | `pipeline` field       | Value                                                       |
 | ---------------------- | ----------------------------------------------------------- |
@@ -97,11 +101,11 @@ Senly retries any drain that throws or rejects. By default, records flush in bat
 | `retry.maxDelayMs`     | Maximum delay between retries.                              |
 | `maxBufferSize`        | Maximum buffered records waiting to send. Default `1000`.   |
 
-Each function in `drains` receives one record per call with the same retry policy. `billing.logger.flush()` resolves once every buffered record reaches the drains.
+Before a worker exits, call `await billing.logger.flush()` to let pending writes finish. A full buffer or a drain that exhausts its attempts can still lose records. Use `onDrainError` to track the number dropped. Setting `pipeline: false` sends each record immediately without automatic retries.
 
 ### Redaction
 
-Redaction is active by default and masks these values in every record:
+Redaction masks recognized keys and text patterns before a record reaches the drain. Keep credentials out of log messages even when these defaults are active.
 
 | Masked                                                                                                              | Replaced with |
 | ------------------------------------------------------------------------------------------------------------------- | ------------- |
@@ -133,22 +137,20 @@ Runtime events on `/events` and in Studio's event stream mask payer and customer
 
 ### Sampling
 
-Sampling controls which records reach your drains:
+Use sampling to reduce routine traffic while keeping records that explain a failure. Sampling keeps errors, records with `outcome: "failed"` and requests with `request.statusCode` of 400 or higher regardless of the configured rates.
 
 | Option  | Behavior                                                                                                                            |
 | ------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `rates` | Keeps a percentage of records per level (`0` to `100`). Any level omitted from `rates` keeps all records.                           |
 | `keep`  | Rules that always keep matching records by `level`, `outcome`, `domain`, `provider`, minimum `statusCode`, or minimum `durationMs`. |
 
-Senly always keeps error records, records with `outcome: "failed"`, and HTTP responses with status `400` or above.
-
 ### Enrichers
 
-An enricher receives each record and returns a modified record, `undefined`, or a promise of either. Use `createEnricher` to type custom enrichers, or call `createRuntimeEnricher({ service, environment, version })` to merge runtime metadata into `record.runtime`. Senly skips enrichers that throw.
+An enricher can attach the deployment region or application version to each record. Use `createEnricher` for custom fields or `createRuntimeEnricher({ service, environment, version })` for `record.runtime`. Return a record, `undefined` or a promise of either. If it throws, processing continues.
 
 ## API errors
 
-Server-side calls such as `billing.customers.retrieve` reject with an `ApiError` that matches the HTTP error response.
+The server SDK reports a billing failure as an `ApiError`. Check its `errorCode` before deciding how to respond. This lookup returns `null` only for a missing customer, so a database failure still reaches the caller.
 
 <include meta='twoslash title="src/customers.ts"'>
 	../../snippets/errors.ts
@@ -165,7 +167,7 @@ Server-side calls such as `billing.customers.retrieve` reject with an `ApiError`
 
 ### Validation errors
 
-Requests that fail schema validation reject with `errorCode` set to `VALIDATION_ERROR` and status `400`. `context.param` names the field, and `context.location` names where it appeared (`body`, `query`, or `path`).
+Invalid input returns `400 VALIDATION_ERROR`. In this example, a rejected customer record produces a warning. Look in `context.param` for the first invalid field and `context.location` for its source, such as `body`, `query` or `path`.
 
 <include meta='twoslash title="src/customers.ts"'>
 	../../snippets/validation.ts
@@ -182,9 +184,9 @@ SENLY_BASE_ERROR_CODES.CUSTOMER_NOT_FOUND;
 // { code: "CUSTOMER_NOT_FOUND", message: "Customer not found" }
 ```
 
-Payment and refund errors use lowercase codes such as `insufficient_funds`, with a `url` field pointing to the [error code reference](/docs/errors). Each reference page documents the HTTP status, message, action, customer message, agent guidance, and provider result codes.
+For a payment or refund error such as `insufficient_funds`, follow the `url` in the response to the [error code reference](/docs/errors) for the provider result and the next action.
 
-Webhook endpoints and deliveries add these codes:
+For a failed webhook replay, check the endpoint and the age of the payload before retrying.
 
 | Code                                 | Status | Meaning                                                                  | Fix                                                                                                      |
 | ------------------------------------ | ------ | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
@@ -193,13 +195,13 @@ Webhook endpoints and deliveries add these codes:
 | `WEBHOOK_ENDPOINT_DISABLED`          | `409`  | A replay targets a disabled endpoint.                                    | Reactivate the endpoint with `PUT /webhook-endpoints/:id` (`is_active: true`), then replay the delivery. |
 | `WEBHOOK_DELIVERY_PAYLOAD_REDACTED`  | `409`  | Senly removed the delivery payload after `retention.webhookPayloadDays`. | Fetch the current resource with `GET` using the delivery's `object_type` and `object_id`.                |
 
-Missing tables or columns (typically before `senly migrate` applies a schema change) return `SCHEMA_NOT_MIGRATED` instead of `INTERNAL_SERVER_ERROR`. The server log records the underlying driver error.
+If the database schema is behind the app, use the server log to identify the missing table or column.
 
-| Code                  | Status | Meaning                                                                                             | Fix                                                                          |
-| --------------------- | ------ | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `SCHEMA_NOT_MIGRATED` | `503`  | A query referenced a missing table or column (Postgres `42P01` or `42703`, MySQL `1146` or `1054`). | Run `npx @senlys/cli migrate` against this database, then retry the request. |
+| Code                  | Status | Meaning                                                                                             | Fix                                                                                                                                     |
+| --------------------- | ------ | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `SCHEMA_NOT_MIGRATED` | `503`  | A query referenced a missing table or column (Postgres `42P01` or `42703`, MySQL `1146` or `1054`). | [Review the migration](/docs/cli/migrate#preview-changes) for the target database and apply the missing schema changes before retrying. |
 
-Paid x402 routes add these codes (see [x402 paid routes](/docs/x402)):
+For [x402 paid routes](/docs/x402), check the settlement result before asking the payer for another signature.
 
 | Code                            | Status | Meaning                                                                     | Fix                                                                      |
 | ------------------------------- | ------ | --------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -218,28 +220,24 @@ Paid x402 routes add these codes (see [x402 paid routes](/docs/x402)):
 
 ### Idempotency keys
 
-A request sent with an `Idempotency-Key` header executes once. Repeats with the same key return the stored result.
+An [idempotency key](/docs/concepts/idempotency) identifies one operation across retries. If a refund request times out, retry with the same input and the same key, such as `refund-ticket-0042`. A new key can create a second refund.
 
-- Money-moving endpoints require the key. These include payment intents (`create`, `confirm`), refunds, credit notes, customer balance transactions, invoice payments, checkout sessions, payment links, subscriptions, subscription items, and subscription seats. Missing keys return `400` `IDEMPOTENCY_KEY_REQUIRED` without modifying state.
-- The SDK forwards the exact key you pass (`billing.refunds.create(body, { idempotencyKey: "refund-inv-0042" })`) and never invents one. Reuse the same key across retries of the same operation.
-- Keys persist for 24 hours from the first request. Repeats with the same key and body return the original response and status.
-- In-flight requests lock their key for 5 minutes. Repeats during that window return `409` `IDEMPOTENCY_IN_PROGRESS`. Repeats after 5 minutes take over and execute again. `POST /invoices/:id/pay` and `POST /payment_intents/:id/confirm` extend the lock for another 5 minutes when they submit the payment request to the provider.
-- If a repeat takes over an expired 5-minute lock, the original request stops with `409` `IDEMPOTENCY_OWNERSHIP_LOST`. `POST /invoices/:id/pay` and `POST /payment_intents/:id/confirm` abort before submitting to the provider.
-- First requests that fail with `409` or with `agent.retry` set to `same_request` or `after_wait` release their key. All other failures cache and replay the error.
-- Each key is scoped to one operation and accepts up to 255 characters.
+Pass `{ idempotencyKey }` as the second argument to `billing.refunds.create` or use the `Idempotency-Key` header over HTTP. A replay returns the saved response, so retrieve the refund by ID to see its current status.
 
-| Code                         | Status | Meaning                                                                               |
-| ---------------------------- | ------ | ------------------------------------------------------------------------------------- |
-| `IDEMPOTENCY_KEY_REQUIRED`   | `400`  | The operation requires an `Idempotency-Key` header, or the header is empty.           |
-| `IDEMPOTENCY_KEY_TOO_LONG`   | `400`  | The key exceeds 255 characters.                                                       |
-| `IDEMPOTENCY_KEY_REUSE`      | `422`  | Another request already used this key with a different request body.                  |
-| `IDEMPOTENCY_IN_PROGRESS`    | `409`  | A request with the same key started less than 5 minutes ago and is still in progress. |
-| `IDEMPOTENCY_OWNERSHIP_LOST` | `409`  | A repeat took over the key after 5 minutes, so this request aborted.                  |
-| `IDEMPOTENCY_RECORD_EXPIRED` | `409`  | The key is older than 24 hours. Send a new key to execute the operation.              |
+| Code                         | Status | Next step                                                                               |
+| ---------------------------- | ------ | --------------------------------------------------------------------------------------- |
+| `IDEMPOTENCY_KEY_REQUIRED`   | `400`  | Supply a nonblank key for this operation.                                               |
+| `IDEMPOTENCY_KEY_TOO_LONG`   | `400`  | Use at most 255 characters.                                                             |
+| `IDEMPOTENCY_KEY_REUSE`      | `422`  | Restore the original input before retrying with this key.                               |
+| `IDEMPOTENCY_IN_PROGRESS`    | `409`  | Wait five seconds and retry with the same key and input.                                |
+| `IDEMPOTENCY_OWNERSHIP_LOST` | `409`  | Another request took over the expired lock. Retry with the same key to read the result. |
+| `IDEMPOTENCY_RECORD_EXPIRED` | `409`  | Look up the original operation before deciding whether another request is necessary.    |
+
+The default lock lasts five minutes and can be renewed. Standard request records expire after 24 hours, and once cleanup removes a record the server can treat a repeat as a new request.
 
 ## HTTP error body
 
-Every error response from `billing.handler` uses the `ApiErrorEnvelope` JSON structure. Every response includes an `X-Request-Id` header, and error bodies repeat it as `request_id`:
+For an HTTP failure, read `error.code` in the `ApiErrorEnvelope` response. Copy `error.request_id` or the matching `X-Request-Id` header to search the server logs. Here the lookup reached the server, but the customer ID matched no record.
 
 ```json title="Error response"
 {
@@ -280,7 +278,7 @@ Every error response from `billing.handler` uses the `ApiErrorEnvelope` JSON str
 | `api_error`             | Any other `5xx` status.                         |
 | `plugin_error`          | Errors raised by a plugin.                      |
 
-Validation errors place the first failure at the top level and list every failure in `errors`:
+For validation errors, `error.param` identifies the first invalid field and `error.errors` lists every failure.
 
 ```json title="Validation error response"
 {
@@ -317,9 +315,9 @@ Validation errors place the first failure at the top level and list every failur
 
 ### Action and agent block
 
-Actionable errors include an `action` string for engineers and an `agent` object for automated clients. Payment intent `last_error`, refund `last_error`, `payment_intent.failed`, and `refund.failed` webhook payloads include the same two fields.
+When an error includes `action`, use it to decide what to do next. For an automated client, read `agent.retry` before resubmitting a payment. A value of `none` tells the client to stop.
 
-The [error code reference](/docs/errors) documents `action` and `agent` fields for every payment and refund code.
+The same guidance can appear in `last_error` on a payment intent or refund and in `payment_intent.failed` or `refund.failed` webhooks.
 
 | `agent` field    | Value                                                                      |
 | ---------------- | -------------------------------------------------------------------------- |
@@ -328,7 +326,7 @@ The [error code reference](/docs/errors) documents `action` and `agent` fields f
 | `needs_customer` | `true` when the buyer must act on their device before a retry can succeed. |
 | `instruction`    | One sentence naming the next API step.                                     |
 
-Rate-limited requests return `429` with the wait duration in `wait_seconds`. That value matches the `Retry-After` header:
+For a `429` response, wait the number of seconds in `error.agent.wait_seconds` or the `Retry-After` header. In this example, the client can retry after 42 seconds.
 
 ```json title="Rate limit error response"
 {
@@ -357,7 +355,7 @@ Rate-limited requests return `429` with the wait duration in `wait_seconds`. Tha
 }
 ```
 
-Submitting a second payment attempt while another attempt is already active returns `409` `PAYMENT_IN_PROGRESS`. When the active attempt targets a phone number, `context.phone` shows the masked number. Refused checkout sessions and payment links include the cause in `context.reason`:
+Submitting a second payment attempt while another attempt is already active returns `409` `PAYMENT_IN_PROGRESS`. When the active attempt targets a phone number, `context.phone` shows the masked number. Wait for the active attempt to finish before starting another one.
 
 ```json title="Payment in progress error response"
 {
@@ -379,6 +377,8 @@ Submitting a second payment attempt while another attempt is already active retu
 }
 ```
 
+For a refused checkout session or payment link, check `context.reason` to decide whether the customer can still pay.
+
 | `context.reason`    | Sent when                                                            |
 | ------------------- | -------------------------------------------------------------------- |
 | `expired`           | The checkout session expired. `context.expired_at` records the time. |
@@ -392,7 +392,7 @@ Submitting a second payment attempt while another attempt is already active retu
 | `draft`             | The invoice behind a payment link is not finalized.                  |
 | `nothing_due`       | The checkout session or invoice has nothing due.                     |
 
-A client loads the body with the `ApiErrorEnvelope` type:
+This client reads the error code and identifies the field to correct when validation fails.
 
 <include meta='twoslash title="src/read-payment-page.ts"'>
 	../../snippets/error-envelope.ts
@@ -400,7 +400,7 @@ A client loads the body with the `ApiErrorEnvelope` type:
 
 ## Log records
 
-The billing instance emits these internal log records through the same drains as `billing.logger`:
+Search the same drains for these events when investigating a missing webhook or a removed payload.
 
 | Action                      | Level   | Written when                                                                                                              |
 | --------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -411,15 +411,21 @@ The billing instance emits these internal log records through the same drains as
 
 ## Tracing
 
-Senly creates OpenTelemetry spans when `@opentelemetry/api` is installed and your application registers a tracer provider. Pass `tracing.tracer` directly, or set `tracing.enabled: false` to disable spans.
+An OpenTelemetry span records the time spent on one step of a request, such as a call to a payment provider. To follow a slow payment, match `senly.request_id` on the server span to the request ID in the HTTP response.
+
+Install `@opentelemetry/api` and register a tracer provider in the application before initializing billing. You can supply a tracer explicitly as shown here or set `tracing.enabled: false` to disable spans.
 
 ```ts title="src/billing.ts"
 import { trace } from "@opentelemetry/api";
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+import { pool, redis } from "./db";
 
 export const billing = createSenly({
 	version: "2026-12-27",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
 	tracing: { tracer: trace.getTracer("billing") },
-	// database, redis, ...
 });
 ```
 
@@ -429,7 +435,7 @@ export const billing = createSenly({
 | `payment callback` (consumer)       | `messaging.destination.name`, `senly.job.type`, `senly.job.attempt`, `senly.payment_intent.id`, `senly.invoice.id`, `senly.provider.result_code` |
 | `provider HTTP request` (client)    | `url.path`, `senly.provider.response_code`, `senly.provider.result_code`, `senly.provider.error_code`                                            |
 
-Spans record route templates rather than raw path values and never include payer identifiers, request bodies, or secrets. Any response with status `500` or higher, failed callback, or provider error marks the span as an error.
+The server span groups requests by route template, so different payment IDs share the same route. Any response with status `500` or higher, failed callback, or provider error marks the span as an error.
 
 ## Exports
 

@@ -1,0 +1,61 @@
+---
+title: "Messages and usage alerts"
+description: "Choose which billing events trigger a text and when to warn customers about usage."
+---
+
+A billing message tells a customer about an event such as a failed payment. Usage alerts warn customers when they reach a threshold, such as 80% of their API call allowance.
+
+## Choose Billing Messages
+
+A message writer is a function that receives billing details and returns the text to send. Each entry in `smsWriters` enables texts for one billing event. These choices leave your [email settings](/docs/email) unchanged.
+
+Acme uses the standard text (`defaults.text`) for receipts and trial reminders. When a payment fails, its writer includes the invoice number and asks the customer to check their payment method.
+
+<include meta='twoslash title="src/sms/writers.ts"'>
+	../../../snippets/sms/writers.ts
+</include>
+
+Pass your [SMS adapter](/docs/sms#3-connect-a-sender) as `sms` and the exported `smsWriters` object to `createSenly`.
+
+Each writer receives the event details first, including `invoice.number` for a failed payment. Its second argument contains the customer ID (`customerId`), phone number (`to`), time zone (`timeZone`) and standard text (`defaults.text`).
+
+Return a nonempty string to send the message or `null` to skip it for that event.
+
+| Billing event                      | Writer                        |
+| ---------------------------------- | ----------------------------- |
+| An invoice is ready                | `invoiceFinalized`            |
+| An invoice is due soon or overdue  | `invoiceReminder`             |
+| A customer pays an invoice         | `invoicePaid`                 |
+| A payment fails                    | `invoicePaymentFailed`        |
+| A payment retry or reminder is due | `invoicePaymentRetryUpcoming` |
+| A subscription is about to renew   | `invoiceUpcoming`             |
+| You issue a credit note            | `creditNoteIssued`            |
+| A trial is about to end            | `subscriptionTrialEnding`     |
+| A cancellation is scheduled        | `subscriptionCancelScheduled` |
+| A cancellation takes effect        | `subscriptionCanceled`        |
+| A subscription becomes unpaid      | `subscriptionUnpaid`          |
+| A customer’s benefits are ready    | `benefitsReady`               |
+
+## Send an 80% Warning [#warn-a-customer-at-80]
+
+A meter tracks how much of a service the customer uses. For a plan with 10,000 API calls per billing period, an 80% threshold gives the customer a warning with 2,000 calls left.
+
+To create a [usage alert](/docs/usage-limits), call `watchUsage` with the customer ID and the ID of the “API calls” meter. The `channels` setting selects how the customer receives the alert.
+
+<include meta='twoslash title="src/sms/usage.ts"'>
+	../../../snippets/sms/usage.ts
+</include>
+
+At 8,000 calls, Senly queues the following text once for that threshold in the billing period. The customer can keep making requests.
+
+> API calls: 8000 of 10000 units used.
+
+Usage alerts include standard text even if you omit the writer. To change the wording, define `smsWriters.usageAlertThresholdReached`. For both email and SMS, configure both senders and set `channels` to `["email", "sms"]`.
+
+## Stop Usage at the Limit
+
+To block further calls at 10,000 and text the customer only when the block starts, set `stop_at_limit: true` and omit `thresholds`. Senly adds the 100% threshold and queues this message.
+
+> API calls: 10000 of 10000 units used. Further usage is blocked until the limit resets.
+
+To keep the earlier warning, leave the 80% threshold in place. Each text then includes the percentage that triggered it.

@@ -31,9 +31,10 @@ import { createSenlyEndpoint } from "@/core/init";
 import type { SenlyPluginContext } from "@/core/plugins";
 import { defineSenlyJob, defineSenlyPlugin } from "@/core/plugins";
 import { benefitDeliveryJobId } from "@/core/plugins/job-ids";
+import { resolveUsageAlertRecipient } from "@/core/plugins/usage-alert-retry";
 import { openSecret, sealSecret } from "@/core/security/secret-box";
 
-import { createDiscordClient } from "./client";
+import { createDiscordClient, discordSnowflake } from "./client";
 import type {
 	DiscordJobPayload,
 	DiscordPluginOptions,
@@ -77,6 +78,7 @@ const buildRedirectUri = (baseURL: string): string =>
 
 export const discord = (options: DiscordPluginOptions) => {
 	const client = options.client ?? createDiscordClient();
+	const sendDirectMessage = client.sendDirectMessage?.bind(client);
 
 	const enqueuePendingDeliveries = async (
 		ctx: SenlyPluginContext,
@@ -113,6 +115,25 @@ export const discord = (options: DiscordPluginOptions) => {
 	return defineSenlyPlugin({
 		id: "discord",
 		version: "1.0.0",
+
+		usageAlert: sendDirectMessage
+			? async ({ customerId, text, idempotencyKey, signal }, ctx) => {
+					const link = await resolveUsageAlertRecipient(signal, () =>
+						ctx.internalAdapter.findBenefitOauthLink(customerId, PROVIDER),
+					);
+					if (link?.customer_id !== customerId || link.provider !== PROVIDER)
+						return;
+					if (!discordSnowflake.safeParse(link.external_id).success) return;
+					signal.throwIfAborted();
+					await sendDirectMessage({
+						userId: link.external_id,
+						botToken: options.botToken,
+						text,
+						idempotencyKey,
+						signal,
+					});
+				}
+			: undefined,
 
 		endpoints: (ctx) => ({
 			/** Portal entry: verifies the portal token and redirects to Discord's consent screen. */

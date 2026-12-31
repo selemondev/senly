@@ -1,134 +1,160 @@
 ---
 title: "Forward events to a local application"
-description: "Forward signed webhook events from a local dev server to a local endpoint without a public URL or tunnel."
+description: "Local webhook testing, signature verification and delivery logs."
 ---
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-Use `listen --forward-to` with `trigger` to test a local webhook route end-to-end. Forwarding polls the `/events` API on your active application and signs each request locally. You do not need a public URL or a dev tunnel.
+Local forwarding lets you test a [webhook receiver](/docs/webhooks) on your computer before it has a public URL. The CLI reads new events from your development billing server, signs each one and sends it to your local route.
+
+The first test creates a customer in your development database, so you can check the signature and response without a payment provider or a tunnel.
 
 <Steps>
 <Step>
 
-### Start the dev server
+### Start the Development Server [#start-the-dev-server]
 
-If you plan to simulate M-PESA `invoice.paid`, check [Configure Local Email](/docs#configure-local-email) first. Start your app with `NODE_ENV=development` and `SENLY_SECRET` set in `.env`.
+Start your [billing server](/docs#start-your-dev-server) with `NODE_ENV=development`, a test database and `SENLY_SECRET` set. Open two terminals in the billing project, where the CLI can read the same configuration.
+
+If the two services use different ports, set `--url` to the billing server’s address and `--forward-to` to the receiver’s full URL. Use the same billing address for `trigger`.
 
 </Step>
 <Step>
 
-### Start webhook forwarding
+### Start Webhook Forwarding [#start-webhook-forwarding]
 
-In Terminal 1, point `listen --forward-to` at your local webhook route:
+In the first terminal, start the listener and leave it open. It forwards events created after it connects.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli listen --forward-to http://localhost:3000/senly
+npx @senlys/cli listen --url http://localhost:3000 --forward-to http://localhost:3000/senly
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli listen --forward-to http://localhost:3000/senly
+pnpm dlx @senlys/cli listen --url http://localhost:3000 --forward-to http://localhost:3000/senly
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli listen --forward-to http://localhost:3000/senly
+yarn dlx @senlys/cli listen --url http://localhost:3000 --forward-to http://localhost:3000/senly
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli listen --forward-to http://localhost:3000/senly
+bunx @senlys/cli listen --url http://localhost:3000 --forward-to http://localhost:3000/senly
 ```
 
-When you omit `--secret`, `listen` derives a `whsec_` signing secret from `SENLY_SECRET` and prints it. It never uses `SENLY_SECRET` directly:
-
-```txt title="Forwarding startup output"
-Forwarding events to http://localhost:3000/senly. Press Ctrl+C to stop.
-Signing secret: whsec_…
-```
-
-To test against a stored endpoint secret from the database, pass `--secret whsec_...` instead.
+Look for **Signing secret** in the output. The CLI derives this `whsec_` value from `SENLY_SECRET` and uses it to sign local requests.
 
 </Step>
 <Step>
 
-### Verify the signature in the route
+### Verify the Signature [#verify-the-signature-in-the-route]
 
-Pass the original `Request` and the CLI signing secret to [`verifyWebhookFromRequest`](/docs/webhooks#verify-the-delivery) from `@senlys/webhooks`. The example route reads this value from `SENLY_WEBHOOK_SECRET`.
+Add the [verification route](/docs/webhooks#verify-the-delivery) to the receiving application. Set `SENLY_WEBHOOK_SECRET` in the receiver’s local environment to the `whsec_` value from the first terminal, then start or restart the receiver.
+
+Keep `SENLY_SECRET` in the billing project. If restarting the receiver also restarts billing, wait for the listener to reconnect before creating the test customer.
 
 </Step>
 <Step>
 
-### Trigger a test event
+### Trigger a Test Event [#trigger-a-test-event]
 
-In Terminal 2, trigger M-PESA `invoice.paid` with sandbox number `254708000001` to mark the first invoice `PAID`. Terminal 1 forwards emitted webhook events and prints a log.
+In the second terminal, create a test customer. The command prints the ID of the resulting `customer.created` event.
 
 ```bash tab="npm" tab-group="senly-pm"
-NODE_ENV=development npx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
+NODE_ENV=development npx @senlys/cli trigger customer.created --url http://localhost:3000
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-NODE_ENV=development pnpm dlx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
+NODE_ENV=development pnpm dlx @senlys/cli trigger customer.created --url http://localhost:3000
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-NODE_ENV=development yarn dlx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
+NODE_ENV=development yarn dlx @senlys/cli trigger customer.created --url http://localhost:3000
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-NODE_ENV=development bunx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
+NODE_ENV=development bunx @senlys/cli trigger customer.created --url http://localhost:3000
 ```
 
-Terminal 1 prints each delivered event, its HTTP status code, and latency:
-
-```txt title="Delivered event log"
-09:15:02  customer.created          evt_…4c21  200  12ms
-09:15:09  invoice.paid              evt_…9a07  200  18ms
-```
+Compare the event ID with the one logged by the receiver. The example route returns `204` after verification, so the first terminal should show `customer.created` with that status. A `400` means the example route rejected the request.
 
 </Step>
 </Steps>
 
+## Test a paid invoice
+
+To receive an `invoice.paid` event, enable [test clocks and the M-PESA simulator](/docs/test-clocks#turn-on-test-clocks) and configure [local email](/docs#configure-local-email) for renewal invoices.
+
+With the listener connected, use the second terminal to simulate a paid invoice.
+
+```bash tab="npm" tab-group="senly-pm"
+NODE_ENV=development npx @senlys/cli trigger invoice.paid --url http://localhost:3000 --network mpesa --phone 254708000001
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+NODE_ENV=development pnpm dlx @senlys/cli trigger invoice.paid --url http://localhost:3000 --network mpesa --phone 254708000001
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+NODE_ENV=development yarn dlx @senlys/cli trigger invoice.paid --url http://localhost:3000 --network mpesa --phone 254708000001
+```
+
+```bash tab="bun" tab-group="senly-pm"
+NODE_ENV=development bunx @senlys/cli trigger invoice.paid --url http://localhost:3000 --network mpesa --phone 254708000001
+```
+
+The [trigger command](/docs/cli/trigger) creates a subscription on a test clock and pays its first invoice. Look for `invoice.paid` and check the first invoice’s ID in `object_id`, since the renewal invoice remains open.
+
 ## Flags
 
-| Flag                   | Value    | Description                                                                          |
-| ---------------------- | -------- | ------------------------------------------------------------------------------------ |
-| `--forward-to <URL>`   | URL      | Target HTTP or HTTPS URL that receives signed event deliveries.                      |
-| `--secret <VALUE>`     | `whsec_` | Signing secret used instead of the CLI secret derived from `SENLY_SECRET`.           |
-| `--url <URL>`          | URL      | Active application URL. Defaults to `baseURL` in the billing file, then `SENLY_URL`. |
-| `--timeout <DURATION>` | duration | Stop forwarding after this window (`30s`, `2m`) and exit `0`. Required in `CI`.      |
-| `--json`               | boolean  | Stream newline-delimited JSON objects to stdout instead of formatted terminal lines. |
+| Option for `listen`    | When to use it                                                                                                |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `--forward-to <URL>`   | Send signed requests to an HTTP or HTTPS route.                                                               |
+| `--url <URL>`          | Select the billing server. Without this flag, the CLI checks `baseURL` in the billing file, then `SENLY_URL`. |
+| `--secret <VALUE>`     | Sign with an existing test endpoint’s `whsec_` secret. Set the same value on the receiver.                    |
+| `--timeout <DURATION>` | Stop after a fixed period such as `30s` or `2m`. CI requires a timeout.                                       |
+| `--json`               | Write one JSON object per line to standard output.                                                            |
 
 ## JSON streaming output
 
-With `--json`, `listen --forward-to` emits one JSON object per line on stdout. It omits `secret` when you pass `--secret`:
+With `--json`, the first line contains the local signing secret unless you supplied `--secret`. Keep this output out of shared logs. The following example masks the secret.
 
-```json title="JSON streaming output"
-{"event":"listening","forwardTo":"http://localhost:3000/senly","secret":"whsec_..."}
-{"event":"forwarded","id":"evt_0192a7c45e1b7c3a9f203b8d1e6a4c21","type":"invoice.paid","status":200,"latencyMs":18}
-{"event":"forward_failed","id":"evt_0192a7c49a0711223344556677889900","type":"customer.created","error":"ECONNREFUSED"}
+```txt title="Listener output"
+{"event":"listening","forwardTo":"http://localhost:3000/senly","secret":"whsec_…"}
+{"event":"forwarded","id":"evt_01923f3a-7c2e-7000-8000-000000000001","type":"customer.created","status":204,"latencyMs":18}
+{"event":"forwarded","id":"evt_01923f3a-7c2e-7000-8000-000000000002","type":"invoice.paid","status":400,"latencyMs":12}
 ```
 
-When `--timeout` expires, `listen` prints `{"event":"stopped","reason":"timeout","timeoutMs":...}` and exits `0`. Pressing `Ctrl+C` exits with `130`.
+**Check `status` on every `forwarded` line.** Both requests received an HTTP response, but only the first succeeded. A connection failure produces `forward_failed` with an `error` field.
+
+When `--timeout` expires, the CLI reports `stopped` with `reason: "timeout"` and exits with code `0`. Pressing Ctrl+C exits with code `130`.
 
 ## Differences from production deliveries
 
-Forwarded requests pass `verifyWebhookFromRequest`. They include `webhook-id`, `webhook-timestamp`, `webhook-signature`, `senly-event-type`, `senly-version`, `senly-trigger`, and `senly-attempt` headers. Two fields differ from production deliveries:
+Local requests use the same [signature verification](/docs/webhooks#signature-verification) as a registered endpoint with a shared secret. The CLI constructs a new request from the events list, which changes what the receiver sees.
 
-- `webhook-id` contains the event ID (`evt_…`) instead of a delivery attempt ID (`whd_…`).
-- `senly-endpoint-id` is `listen`.
+| Field or behavior   | Local forwarding                                                   | Registered endpoint                                                                                  |
+| ------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| Events              | New events from the billing server                                 | Selected event types                                                                                 |
+| `webhook-id`        | Event ID (`evt_…`)                                                 | Delivery ID (`whd_…`)                                                                                |
+| `senly-endpoint-id` | `listen`                                                           | Endpoint ID for shared-secret signing, omitted with Ed25519                                          |
+| Body                | Includes `data` and `created_at`, omits `sequence` and `timestamp` | [Snapshot or thin payload](/docs/webhooks#snapshot-vs-thin-payloads) with `sequence` and `timestamp` |
+| Attempts            | One request per event, with `senly-attempt: 1`                     | [Automatic retries and manual replays](/docs/webhooks#retries-and-disabling)                         |
 
 ## Failures and reconnection
 
-| Failure              | Behavior                                                                                                                                              |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Target route errors  | If the local webhook route refuses the connection or times out after 10 seconds, `listen` logs `forward_failed` and continues forwarding events.      |
-| Application restarts | If the dev server restarts, `listen` retries with exponential backoff up to 30 seconds. After 5 minutes disconnected, it exits `1` (`stream_closed`). |
-| Missing secret       | Missing secrets exit `2` with `missing_secret`.                                                                                                       |
-| Invalid secret       | Invalid `whsec_` values or secrets that match `SENLY_SECRET` exit `2` with `invalid_secret`.                                                          |
-| Invalid URL          | Non-HTTP(S) URLs exit `2` with `invalid_url`.                                                                                                         |
-| Event API errors     | Failures on `/events` exit `1` with `events_failed`.                                                                                                  |
+| Symptom                              | What to check                                                                                                            |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `400` from the example route         | Match `SENLY_WEBHOOK_SECRET` to the listener’s secret and pass the unread request to the verifier.                       |
+| `forward_failed`                     | Check the path, port and server logs. The CLI waits up to 10 seconds for the receiver, then continues to the next event. |
+| `missing_secret` or `invalid_secret` | Check the billing environment and any `--secret` override. The instance secret cannot serve as the signing secret.       |
+| `invalid_url`                        | Supply a complete HTTP or HTTPS URL.                                                                                     |
+| `events_failed`                      | Check the billing server’s response to the events request, including the application URL and credentials.                |
+
+If the billing server disconnects, the CLI waits progressively longer between attempts, up to 30 seconds. After five minutes offline it exits with `stream_closed`. Events can be missed during an outage, so trigger a fresh event after reconnecting.
 
 ## Related pages
 
-- [Webhooks](/docs/webhooks)
-- [listen](/docs/cli/listen)
-- [trigger](/docs/cli/trigger)
-- [JSON output](/docs/cli/json-output)
+- [Register an HTTPS endpoint](/docs/webhooks#endpoint-registration)
+- [Listener options](/docs/cli/listen)
+- [Available test events](/docs/cli/trigger)
+- [CLI JSON output](/docs/cli/json-output)

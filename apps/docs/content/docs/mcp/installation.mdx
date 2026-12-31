@@ -168,7 +168,7 @@ bun add -d @senlys/mcp
 
 ## Controlled mutations with per-request caps
 
-In `operate` mode, pass explicit integer minor-unit caps per 3-letter ISO-4217 currency code, such as `KES` or `USD`. `@senlys/mcp` matches those currency codes directly against request payloads and never converts between currencies. Senly bills `USDC` and `USDT` in `USD` at 1:1. A monetary request for a currency without a cap, or above its cap, returns `approval_required`. Over `stdio` or `--stateful` HTTP, the server prompts a human operator through MCP elicitation when the client supports it. Otherwise, the server blocks the request:
+In `operate` mode, pass explicit integer minor-unit caps per 3-letter ISO-4217 currency code, such as `KES` or `USD`. `@senlys/mcp` matches those currency codes directly against request payloads and never converts between currencies. A monetary request for a currency without a cap, or above its cap, returns `approval_required`. Over `stdio` or `--stateful` HTTP, the server prompts a human operator through MCP elicitation when the client supports it. Otherwise, the server blocks the request:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/mcp \

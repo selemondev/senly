@@ -1,152 +1,150 @@
 ---
 title: Entitlements & Seats
-description: Enforce numeric limits, per-subscription overrides, and seat assignments across server and browser code.
+description: "Project limits, subscription overrides and seat assignments for team members."
 ---
 
-An entitlement is a numeric resource cap or assigned team seat that defines what a customer can use right now. For example, attaching a `LIMIT` [benefit](/docs/benefits) `{ key: "seats", limit: 5 }` caps a team at 5 seats. A per-subscription override raises one customer to 50 seats without creating a custom product or price.
-
-Instead of querying subscriptions, invoice statuses, and billing dates on every request, your application reads one merged `customer_state` object. That object follows payment and subscription state automatically. `toBrowserState()` strips internal IDs so you can send the same entitlement data safely to a React, Vue, or Svelte client.
-
-Assigning a subscription seat requires an `Idempotency-Key` header (`400` `IDEMPOTENCY_KEY_REQUIRED`) so retried requests return the original seat instead of consuming capacity twice.
+An entitlement is a right a customer has under a plan or purchase. A team can have five projects and three paid seats. The project limit controls how many projects the team can create, while each seat identifies a member who can use the plan.
 
 ## Entitlement and seat flow
 
-1. A `LIMIT` benefit attached to a product grants its numeric cap when a customer holds an `ACTIVE`, `TRIALING`, or `PAST_DUE` subscription. It also grants that cap after a completed one-time purchase.
-2. An optional override on an `ACTIVE`, `TRIALING`, or `PAST_DUE` subscription replaces every `LIMIT` grant for that `key` on that subscription, even when lower. Across multiple live subscriptions or grants, Senly takes the highest remaining value per key.
-3. On seat-based subscriptions, `billing.subscriptionItems.seats.assign()` creates a seat in `ASSIGNED` while the subscription is `ACTIVE` or `TRIALING`, up to the item's `quantity`. If you pass `customer_id`, that customer receives grants for each active non-`CREDITS` benefit on the item's product.
-4. `billing.subscriptionItems.seats.revoke()` moves the seat to `REVOKED` (a final state). Revoking frees capacity before you lower `quantity` and revokes any seat-holder grants. Any grant or override change increments `state.version` and emits `customer.state_changed`.
+| Question                                       | Where to look                                                      |
+| ---------------------------------------------- | ------------------------------------------------------------------ |
+| Can the team create another project?           | Read the `projects` limit and remaining count from customer state. |
+| Does this subscription include extra projects? | Check the source of the limit for a subscription override.         |
+| Can another member join?                       | Check the subscription item's quantity and assigned seats.         |
+
+A [benefit](/docs/benefits) of type `LIMIT` sets a resource allowance. Changing that allowance leaves the paid seat quantity unchanged. For API calls that reset each billing period, use [usage alerts and caps](/docs/usage-limits).
 
 ## Numeric limits
 
-Create a `LIMIT` benefit and attach it to a product:
+On your [billing server](/docs/manual-setup#create-billing), replace the sample [product](/docs/catalog) ID and attach a five-project allowance. The key `projects` connects the plan limit to the count your application maintains.
 
 ```ts title="scripts/entitlements.ts"
 import { billing } from "../src/billing";
 
-const seatsBenefit = await billing.benefits.create({
+const projects = await billing.benefits.create({
 	type: "LIMIT",
-	name: "Team seats",
-	slug: "team-seats",
-	properties: { key: "seats", limit: 5 },
+	name: "Team projects",
+	slug: "team-projects",
+	properties: { key: "projects", limit: 5 },
 });
 
 await billing.products.benefits.attach({
 	id: "prod_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70",
-	benefit_id: seatsBenefit.id,
+	benefit_id: projects.id,
 });
 ```
 
-- `key` accepts lowercase letters and digits joined by single hyphens or underscores (up to 255 characters).
-- `limit` accepts a whole number from `0` to `2,147,483,647`. Invalid values return `400` `VALIDATION_ERROR`.
+The key accepts up to 255 lowercase letters and digits separated by single hyphens or underscores. Set a whole number from 0 to 2,147,483,647 for the limit.
 
-Read the enforced limit on the server by passing customer state to `limit()` from `@senlys/core`:
+### Check and change the count
 
-```ts title="src/routes/invite.ts"
+After a test purchase, call `projectAllowance` with the billing customer ID. For a team with no projects, expect `limit: 5`, `used: 0` and `remaining: 5`. A missing entitlement returns three zeros and `source: null`.
+
+```ts title="src/projects.ts"
 import { limit } from "@senlys/core";
+import { billing } from "./billing";
 
-import { billing } from "../billing";
-
-export async function inviteMember(customerId: string, currentSeats: number) {
+export async function projectAllowance(customerId: string) {
 	const state = await billing.customers.state({ id: customerId });
-	const seats = limit(state, "seats");
+	return limit(state, "projects");
+}
 
-	if (currentSeats >= seats.limit) {
-		throw new Error("Plan seat limit reached.");
-	}
+export async function addProject(customerId: string, operationId: string) {
+	const allowance = await projectAllowance(customerId);
+	if (!allowance.source) throw new Error("This plan excludes projects");
+	return billing.customers.limitUsage.change({
+		id: customerId,
+		key: "projects",
+		add: 1,
+		idempotency_key: operationId,
+	});
 }
 ```
 
-- `limit(state, key)` returns `{ limit, used, remaining, source }`, or `{ limit: 0, used: 0, remaining: 0, source: null }` when no grant exists for that key.
-- `source` identifies where the winning value came from: `{ kind: "benefit", benefit_id }` or `{ kind: "override", subscription_id, override_id }`.
-- For metered hard caps past a monthly quota, see [Usage Alerts & Caps](/docs/usage-limits).
+Use a unique operation ID for each project. Retry the same addition with its original ID and check that `used` stays at 1. With five projects, another addition returns `409 LIMIT_REACHED`, even if two requests saw the last opening.
 
-Pass `state` through `toBrowserState(state)` from `@senlys/core` before you send entitlements to a React, Vue, or Svelte client. It strips internal IDs and keeps each limit as `{ key, limit, used, remaining, overridden }`:
+When a project is deleted or creation fails after the increment, [subtract one](/docs/api/customers#change-a-customers-limit-usage) with `add: -1` and a new operation ID. To reconcile the count with your database, pass `set` instead of `add`.
 
-```ts title="src/routes/me.ts"
-import { toBrowserState } from "@senlys/core";
-
-import { billing } from "../billing";
-
-export async function getAccountEntitlements(customerId: string) {
-	const state = await billing.customers.state({ id: customerId });
-	return toBrowserState(state);
-}
-```
+For browser display, `toBrowserState(state)` keeps each limit's `key`, `limit`, `used`, `remaining` and `overridden`, leaving the source IDs on the server.
 
 ## Team seats
 
-For seat-based subscriptions that track which users occupy paid seats, call `billing.subscriptionItems.seats`:
+Start with a subscription item on an `ACTIVE` or `TRIALING` [subscription](/docs/subscriptions#creating-a-subscription). Its `quantity` sets the number of seats. Use the item ID from `subscription.items` and your member's user ID for `external_seat_id`.
 
-<include meta='twoslash title="src/seats.ts"'>../../snippets/seats.ts</include>
-
-- `billing.subscriptionItems.seats.assign()` binds an `external_seat_id` (the application's user ID) to a subscription item with an `idempotencyKey`. The subscription must be `ACTIVE` or `TRIALING` (`400` `SEAT_SUBSCRIPTION_NOT_ACTIVE`). Assigned seats never exceed the item's `quantity` (`409` `SEAT_LIMIT_REACHED`).
-- `billing.subscriptionItems.seats.revoke()` moves a seat from `ASSIGNED` to `REVOKED` so you free capacity before lowering the item's `quantity`.
-
-### Seat holder benefits
-
-A seat assigned with `customer_id` grants that customer each active benefit of the item's product:
-
-```ts title="src/seat-holder.ts"
+```ts title="src/seats.ts"
 import { billing } from "./billing";
 
-export async function addMemberWithAccess(
+export function assignSeat(
 	itemId: string,
 	userId: string,
-	memberCustomerId: string,
+	assignmentId: string,
+	memberCustomerId?: string,
 ) {
-	await billing.subscriptionItems.seats.assign(
+	return billing.subscriptionItems.seats.assign(
 		{ id: itemId, external_seat_id: userId, customer_id: memberCustomerId },
-		{ idempotencyKey: `seat-${itemId}-${userId}` },
+		{ idempotencyKey: assignmentId },
 	);
-	return billing.customers.state({ id: memberCustomerId });
+}
+
+export function revokeSeat(itemId: string, seatId: string) {
+	return billing.subscriptionItems.seats.revoke({ id: itemId, seatId });
 }
 ```
 
-- Each seat grant records its seat in `subscription_seat_id`. `CREDITS` benefits stay with the subscription's customer.
-- Revoking the seat revokes the seat holder's grants. Seat grants also end when the subscription is not `ACTIVE`, `TRIALING`, or `PAST_DUE`, and return when it becomes entitled again.
-- A customer holds at most one seat per subscription item. A second assign returns `409` `SEAT_CUSTOMER_ALREADY_ASSIGNED`.
+Save the returned seat ID and check for `ASSIGNED` in [the seat list](/docs/api/subscription-seats#list-subscription-seats). Reuse `assignmentId` only for retries of that assignment. A returning member needs a new assignment ID after revocation.
+
+To add capacity, raise `quantity` with `billing.subscriptionItems.update({ id: itemId, quantity })` before assigning the extra seat. Before reducing the quantity, revoke enough seats to fit the new count. Each revoked seat remains `REVOKED`.
+
+### Seat holder benefits
+
+Pass `memberCustomerId` when the member has a billing customer record and needs their own product benefits. Without it, the seat counts toward capacity but creates no member grants. Prepaid credits stay with the paying customer.
+
+Read `billing.customers.state({ id: memberCustomerId })` after assignment and again after revocation. Revoking the seat removes grants tied to its `subscription_seat_id`. Existing seat grants continue through `PAST_DUE` and follow the subscription if access ends and later returns.
 
 ## Per-subscription overrides
 
-An override sets the limit for one `key` on one subscription. It replaces all `LIMIT` benefits that subscription grants for that key, even when the override is lower. Deleting the override restores the product's default limits.
+An override replaces the allowance for one key on one subscription. To give one team eight projects, pass its subscription ID to `setProjectLimit`.
 
-| Route                                                  | Body             | Returns                                          |
-| ------------------------------------------------------ | ---------------- | ------------------------------------------------ |
-| `POST /subscriptions/:id/entitlement_overrides`        | `{ key, limit }` | The override (`201` on create, `200` on replace) |
-| `GET /subscriptions/:id/entitlement_overrides`         |                  | The subscription's overrides, ordered by key     |
-| `DELETE /subscriptions/:id/entitlement_overrides/:key` |                  | `{ id, object, deleted: true }`                  |
+```ts title="src/project-limit.ts"
+import { billing } from "./billing";
 
-- Overrides apply to `ACTIVE`, `TRIALING`, and `PAST_DUE` subscriptions.
-- When a customer has multiple live subscriptions or grants for the same key, each subscription's override replaces its own grants. Senly then picks the highest remaining value across all live grants and overrides.
-- Creating, editing, or deleting an override increments the customer's state `version` and emits `customer.state_changed`.
-- Studio displays `LIMIT` benefits on the Benefits screen. It shows enforced limits and override badges on the customer's Current benefits card.
+export function setProjectLimit(subscriptionId: string) {
+	return billing.subscriptions.entitlementOverrides.set({
+		id: subscriptionId,
+		key: "projects",
+		limit: 8,
+	});
+}
+```
+
+On this subscription, the override replaces five with eight. If another subscription grants ten, the customer's effective limit stays at ten. Lowering a limit below current usage produces a negative `remaining` count.
+
+Check `limit(state, "projects").source` for `kind: "override"` or `kind: "benefit"`. To restore the product allowance, [delete the override](/docs/api/subscriptions#delete-a-limit-override) with `billing.subscriptions.entitlementOverrides.delete({ id: subscriptionId, key: "projects" })`.
 
 ## Reference
 
 ### Override object fields
 
-| Field             | Value                                |
-| ----------------- | ------------------------------------ |
-| `id`              | Prefixed with `eov_`.                |
-| `subscription_id` | The subscription ID.                 |
-| `customer_id`     | The subscription's customer ID.      |
-| `key`             | The `LIMIT` key.                     |
-| `limit`           | Integer from `0` to `2,147,483,647`. |
-| `created_at`      | Unix seconds.                        |
-| `updated_at`      | Unix seconds.                        |
+| Field                               | Meaning                                  |
+| ----------------------------------- | ---------------------------------------- |
+| `id`                                | Override ID with the `eov_` prefix       |
+| `subscription_id` and `customer_id` | Subscription and its owner               |
+| `key` and `limit`                   | Resource name and replacement allowance  |
+| `created_at` and `updated_at`       | Creation and last change in Unix seconds |
 
 ### Override webhook events
 
-| Event                          | Sent when                                                                           |
-| ------------------------------ | ----------------------------------------------------------------------------------- |
-| `entitlement_override.created` | A key gets its first override.                                                      |
-| `entitlement_override.updated` | An override's limit is replaced. `previous_attributes.limit` holds the prior value. |
-| `entitlement_override.deleted` | An override is deleted.                                                             |
+[Setting an override](/docs/api/subscriptions#set-a-limit-override) emits `entitlement_override.created` for a new key or `entitlement_override.updated` with `previous_attributes.limit` for a replacement. Removal emits `entitlement_override.deleted`. Refresh cached state on `customer.state_changed`.
 
 ### Error codes
 
-| Code                                         | Status | Returned when                                                |
-| -------------------------------------------- | ------ | ------------------------------------------------------------ |
-| `ENTITLEMENT_OVERRIDE_SUBSCRIPTION_NOT_LIVE` | `409`  | The subscription is not `ACTIVE`, `TRIALING`, or `PAST_DUE`. |
-| `ENTITLEMENT_OVERRIDE_NOT_FOUND`             | `404`  | The subscription has no override for the key.                |
-| `SUBSCRIPTION_NOT_FOUND`                     | `404`  | No subscription has that ID.                                 |
+| Error                                                       | What to check                                                           |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `SEAT_SUBSCRIPTION_NOT_ACTIVE`                              | New assignments require `ACTIVE` or `TRIALING`.                         |
+| `SEAT_ALREADY_ASSIGNED` or `SEAT_CUSTOMER_ALREADY_ASSIGNED` | The member ID or billing customer already occupies a seat on this item. |
+| `SEAT_LIMIT_REACHED`                                        | All seats on this item are assigned.                                    |
+| `SEAT_QUANTITY_BELOW_ASSIGNED`                              | The proposed quantity falls below the assigned count.                   |
+| `ENTITLEMENT_OVERRIDE_SUBSCRIPTION_NOT_LIVE`                | Overrides require `ACTIVE`, `TRIALING` or `PAST_DUE`.                   |
+| `ENTITLEMENT_OVERRIDE_NOT_FOUND`                            | The subscription has no override for that key.                          |
+| `SUBSCRIPTION_NOT_FOUND`                                    | Check the subscription ID.                                              |

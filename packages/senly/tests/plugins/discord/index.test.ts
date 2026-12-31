@@ -5,9 +5,13 @@ import * as z from "zod";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { signBenefitPortalToken } from "@/core/benefits/benefit-portal-token";
-import type { SenlyPluginContext } from "@/core/plugins";
+import type {
+	SenlyPluginContext,
+	SenlyUsageAlertNotification,
+} from "@/core/plugins";
 import { discord } from "@/core/plugins/discord";
 import type { DiscordClient } from "@/core/plugins/discord/types";
+import { RetryUsageAlert } from "@/core/plugins/usage-alert-retry";
 import type { BenefitOauthLinkResponse } from "@/core/schemas";
 import { isSealed, openSecret, sealSecret } from "@/core/security/secret-box";
 import type { InternalAdapter } from "@/core/types/context";
@@ -236,6 +240,70 @@ const discordBenefit = (props: { guild_id?: string; role_id?: string }) => ({
 	slug: "discord",
 	name: "Community",
 	properties: props,
+});
+
+describe("Discord usage alerts", () => {
+	const options = { clientId: "app", clientSecret: "secret", botToken: "bot" };
+	const event = partialFake<SenlyUsageAlertNotification>({
+		customerId: CUSTOMER_ID,
+		idempotencyKey: "alert-1",
+		signal: new AbortController().signal,
+		text: "8 of 10 units used.",
+	});
+
+	it("keeps clients with only guild operations out of the notification channels", () => {
+		expect(
+			discord({ ...options, client: makeFakeClient().client }).usageAlert,
+		).toBeUndefined();
+	});
+
+	it("sends only to the current customer's linked Discord account", async () => {
+		const recipients: string[] = [];
+		const { client } = makeFakeClient({
+			async sendDirectMessage({ userId }) {
+				recipients.push(userId);
+			},
+		});
+		const deliver = discord({ ...options, client }).usageAlert;
+		if (!deliver) throw new Error("Missing Discord delivery");
+		let link: Fake<BenefitOauthLinkResponse> | null = null;
+		const { ctx } = buildCtx({
+			findBenefitOauthLink: async (customerId, provider) =>
+				customerId === CUSTOMER_ID && provider === "DISCORD" ? link : null,
+		});
+		await deliver(event, ctx);
+		link = {
+			provider: "DISCORD",
+			customer_id: "cus_elsewhere",
+			external_id: "923456789012345678",
+		};
+		await deliver(event, ctx);
+		link = { ...link, customer_id: CUSTOMER_ID, external_id: "invalid" };
+		await deliver(event, ctx);
+		link = { ...link, external_id: "123456789012345678" };
+		await deliver(event, ctx);
+		expect(recipients).toEqual(["123456789012345678"]);
+	});
+
+	it("retries a failed recipient lookup unless the alert was canceled", async () => {
+		const { client } = makeFakeClient({
+			async sendDirectMessage() {
+				throw new Error("Missing Discord recipient");
+			},
+		});
+		const deliver = discord({ ...options, client }).usageAlert;
+		if (!deliver) throw new Error("Missing Discord delivery");
+		const controller = new AbortController();
+		const { ctx } = buildCtx({
+			async findBenefitOauthLink() {
+				throw new Error("Link store unavailable");
+			},
+		});
+		await expect(deliver(event, ctx)).rejects.toBeInstanceOf(RetryUsageAlert);
+		const pending = deliver({ ...event, signal: controller.signal }, ctx);
+		controller.abort();
+		await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+	});
 });
 
 describe("discord oauthCallback", () => {

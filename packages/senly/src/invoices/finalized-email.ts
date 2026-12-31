@@ -4,6 +4,7 @@ import { stripPrefix } from "@/core/db/utils";
 import { finalizedInvoiceNumber } from "@/core/invoices/invoice-number";
 import { enqueueEmail } from "@/core/queue/queues/jobs";
 import type { InvoiceResponse } from "@/core/schemas";
+import { billingSmsEnabled, enqueueBillingSms } from "@/core/sms/billing";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { buildInvoiceEmailPaymentUrl } from "@/core/utils/checkout-links";
@@ -13,12 +14,18 @@ export const enqueueInvoiceFinalizedEmail = async (
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	invoice: InvoiceResponse,
+	channels: "configured" | "sms" = "configured",
 ) => {
-	if (!queues.email) return;
+	const sms = billingSmsEnabled(context, "invoiceFinalized");
+	const sendEmail = channels === "configured" && queues.email;
+	if (!sendEmail && !sms) return;
 	const customer = await internalAdapter.findCustomerById(invoice.customer_id);
 	if (!customer) {
+		if (!sendEmail) return;
 		throw new Error(`Customer ${invoice.customer_id} not found`);
 	}
+	const email = sendEmail && customer.email;
+	if (!email && !(sms && customer.phone_number)) return;
 
 	const sendInvoice = invoice.collection_method === "SEND_INVOICE";
 	const payable =
@@ -38,7 +45,7 @@ export const enqueueInvoiceFinalizedEmail = async (
 				)
 			: undefined;
 
-	if (payable && !paymentLink) {
+	if (email && payable && !paymentLink) {
 		context.logger.warn(
 			"Finalized an open invoice without a payment link; customers cannot pay it over email. Ensure baseURL (SENLY_URL) is configured.",
 			{
@@ -51,7 +58,7 @@ export const enqueueInvoiceFinalizedEmail = async (
 		);
 	}
 
-	const emailData: Extract<
+	const data: Extract<
 		Parameters<typeof enqueueEmail>[1],
 		{ type: "invoice.finalized" }
 	>["data"] = {
@@ -61,20 +68,21 @@ export const enqueueInvoiceFinalizedEmail = async (
 		currency: invoice.currency,
 	};
 	if (paymentLink) {
-		emailData.payment_link = paymentLink;
+		data.payment_link = paymentLink;
 	}
 	if (invoice.due_date) {
-		emailData.due_date = invoice.due_date;
+		data.due_date = invoice.due_date;
 	}
 
-	await enqueueEmail(
-		queues,
-		{
-			type: "invoice.finalized",
-			to: customer.email,
-			customer_id: invoice.customer_id,
-			data: emailData,
-		},
-		{ jobId: `email-invoice-finalized-${stripPrefix(invoice.id)}` },
-	);
+	const notice = {
+		type: "invoice.finalized" as const,
+		customer_id: invoice.customer_id,
+		data,
+	};
+	const key = `invoice-finalized-${stripPrefix(invoice.id)}`;
+	await Promise.all([
+		email &&
+			enqueueEmail(queues, { ...notice, to: email }, { jobId: `email-${key}` }),
+		sms && enqueueBillingSms(context, notice, key, customer),
+	]);
 };

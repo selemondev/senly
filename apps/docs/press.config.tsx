@@ -55,6 +55,7 @@ import {
 } from "./src/components/docs";
 import { COLORED_CODE_ICONS } from "./src/components/docs/code-icons";
 import { SENLY_CODE_THEME } from "./src/components/docs/code-theme";
+import { ExampleCurrencyProvider } from "./src/components/docs/example-currency";
 import { NotebookLayoutMarker } from "./src/components/docs/notebook-layout-marker";
 import { SectionNav } from "./src/components/docs/section-nav";
 import {
@@ -466,7 +467,14 @@ export default defineConfig({
 								links={links}
 								topic={topicPath(url)}
 							/>
-							{withDescriptionCode(props.children, page.data.description)}
+							{topicPath(url).startsWith("/docs/senly-ui/components/") ||
+							topicPath(url) === "/docs/agents" ? (
+								<ExampleCurrencyProvider exampleCurrency="USD">
+									{withDescriptionCode(props.children, page.data.description)}
+								</ExampleCurrencyProvider>
+							) : (
+								withDescriptionCode(props.children, page.data.description)
+							)}
 						</>
 					),
 				}),

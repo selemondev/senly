@@ -1,5 +1,4 @@
 "use client";
-
 import { AspectRatio } from "@senly/ui/react/aspect-ratio";
 import { Avatar, AvatarFallback, AvatarImage } from "@senly/ui/react/avatar";
 import { Badge } from "@senly/ui/react/badge";
@@ -85,6 +84,7 @@ import {
 } from "recharts";
 
 import type { PreviewComponent } from "../component-preview";
+import { CurrencyCode, useExampleCurrency } from "../example-currency";
 
 function AspectRatioDefault() {
 	return (
@@ -149,11 +149,10 @@ const STATUS_SUCCESS_STYLE = {
 		"color-mix(in srgb, var(--senly-color-success) 24%, transparent)",
 } as const;
 
-const STATUS_WARNING_STYLE = {
-	backgroundColor: "var(--senly-color-warning-subtle)",
-	color: "var(--senly-color-warning-subtle-foreground)",
-	borderColor:
-		"color-mix(in srgb, var(--senly-color-warning) 28%, transparent)",
+const STATUS_INFO_STYLE = {
+	backgroundColor: "var(--senly-color-info-subtle)",
+	color: "var(--senly-color-info-subtle-foreground)",
+	borderColor: "color-mix(in srgb, var(--senly-color-info) 28%, transparent)",
 } as const;
 
 function CardDefault() {
@@ -190,19 +189,19 @@ function CardDefault() {
 const PLANS = [
 	{
 		name: "Starter",
-		price: "$19",
+		price: "19",
 		period: "/ month",
 		note: "Up to 5,000 metered events and 2 team seats.",
 	},
 	{
 		name: "Growth",
-		price: "$49",
+		price: "49",
 		period: "/ month",
 		note: "Up to 25,000 metered events, webhooks, and priority support.",
 	},
 	{
 		name: "Scale",
-		price: "$199",
+		price: "199",
 		period: "/ month",
 		note: "Unlimited workspaces, custom SLA, and dedicated onboarding.",
 	},
@@ -220,7 +219,7 @@ function CarouselDefault() {
 									<CardTitle>{plan.name}</CardTitle>
 									<CardDescription>
 										<span className="text-base font-semibold text-fd-foreground tabular-nums">
-											{plan.price}
+											<CurrencyCode /> {plan.price}
 										</span>{" "}
 										{plan.period}
 									</CardDescription>
@@ -242,34 +241,26 @@ function CarouselDefault() {
 }
 
 const CHART_DATA = [
-	{ month: "Jan", usd: 14200, eur: 8900 },
-	{ month: "Feb", usd: 16800, eur: 9400 },
-	{ month: "Mar", usd: 19100, eur: 11200 },
-	{ month: "Apr", usd: 21400, eur: 12600 },
+	{ month: "Jan", primary: 14200, secondary: 8900 },
+	{ month: "Feb", primary: 16800, secondary: 9400 },
+	{ month: "Mar", primary: 19100, secondary: 11200 },
+	{ month: "Apr", primary: 21400, secondary: 12600 },
 ];
-
-const CHART_CONFIG: ChartConfig = {
-	usd: { label: "USD volume", color: "var(--senly-color-primary, #ff5800)" },
-	eur: {
-		label: "EUR volume",
-		color: "var(--senly-color-muted-foreground, #71717a)",
-	},
-};
 
 const CASHFLOW_DATA = [
-	{ month: "Jan", usd: 14200 },
-	{ month: "Feb", usd: 16800 },
-	{ month: "Mar", usd: 15100 },
-	{ month: "Apr", usd: 21400 },
-	{ month: "May", usd: 18900 },
-	{ month: "Jun", usd: 24600 },
+	{ month: "Jan", primary: 14200 },
+	{ month: "Feb", primary: 16800 },
+	{ month: "Mar", primary: 15100 },
+	{ month: "Apr", primary: 21400 },
+	{ month: "May", primary: 18900 },
+	{ month: "Jun", primary: 24600 },
 ];
 
-const CASHFLOW_CONFIG: ChartConfig = {
-	usd: { label: "Settled (USD)", color: "#10b981" },
-};
-
 function ChartDefault() {
+	const currency = useExampleCurrency();
+	const CASHFLOW_CONFIG: ChartConfig = {
+		primary: { label: `Settled (${currency})`, color: "#10b981" },
+	};
 	const [activeIdx, setActiveIdx] = useState<number>(5);
 
 	return (
@@ -278,10 +269,12 @@ function ChartDefault() {
 				<CardHeader>
 					<div className="flex items-start justify-between gap-3">
 						<div>
-							<CardDescription>Cash flow · USD</CardDescription>
+							<CardDescription>
+								Cash flow · <CurrencyCode />
+							</CardDescription>
 							<div className="mt-1 flex items-baseline gap-2.5">
 								<CardTitle className="font-mono text-2xl tracking-tight">
-									$111,000.00
+									<CurrencyCode /> 111,000.00
 								</CardTitle>
 								<Badge variant="outline" style={STATUS_SUCCESS_STYLE}>
 									+14.8%
@@ -293,7 +286,7 @@ function ChartDefault() {
 								Monthly avg
 							</p>
 							<p className="mt-0.5 font-mono text-xs font-medium text-fd-foreground">
-								$18,500.00
+								<CurrencyCode /> 18,500.00
 							</p>
 						</div>
 					</div>
@@ -324,7 +317,7 @@ function ChartDefault() {
 							/>
 							<ChartTooltip cursor={false} content={<ChartTooltipContent />} />
 							<Bar
-								dataKey="usd"
+								dataKey="primary"
 								radius={[6, 6, 6, 6]}
 								background={{ fill: "var(--senly-color-muted)", radius: 6 }}
 							>
@@ -357,12 +350,12 @@ const AREA_COMPARE_DATA = [
 	{ day: "Sun", current: 10800, prior: 7800 },
 ];
 
-const AREA_COMPARE_CONFIG: ChartConfig = {
-	current: { label: "This week (USD)", color: "#2563eb" },
-	prior: { label: "Last week (USD)", color: "#94a3b8" },
-};
-
 function ChartArea() {
+	const currency = useExampleCurrency();
+	const AREA_COMPARE_CONFIG: ChartConfig = {
+		current: { label: `This week (${currency})`, color: "#2563eb" },
+		prior: { label: `Last week (${currency})`, color: "#94a3b8" },
+	};
 	return (
 		<div className="w-full max-w-lg">
 			<Card>
@@ -372,7 +365,7 @@ function ChartArea() {
 							<CardDescription>Weekly settled volume</CardDescription>
 							<div className="mt-1 flex items-baseline gap-2.5">
 								<CardTitle className="font-mono text-2xl tracking-tight">
-									$55,000.00
+									<CurrencyCode /> 55,000.00
 								</CardTitle>
 								<Badge variant="outline" style={STATUS_SUCCESS_STYLE}>
 									+27.9%
@@ -449,13 +442,25 @@ function ChartArea() {
 }
 
 function ChartLine() {
+	const currency = useExampleCurrency();
+	const CHART_CONFIG: ChartConfig = {
+		primary: {
+			label: `${currency} volume`,
+			color: "var(--senly-color-primary, #ff5800)",
+		},
+		secondary: {
+			label: `${currency === "USD" ? "EUR" : "USD"} volume`,
+			color: "var(--senly-color-muted-foreground, #71717a)",
+		},
+	};
 	return (
 		<div className="w-full max-w-lg">
 			<Card>
 				<CardHeader>
 					<CardTitle>Currency comparison</CardTitle>
 					<CardDescription>
-						USD and EUR volume tracked separately
+						<CurrencyCode /> and <CurrencyCode secondary /> volume tracked
+						separately
 					</CardDescription>
 				</CardHeader>
 				<CardContent>
@@ -471,15 +476,15 @@ function ChartLine() {
 							<ChartLegend content={<ChartLegendContent />} />
 							<Line
 								type="monotone"
-								dataKey="usd"
-								stroke="var(--color-usd)"
+								dataKey="primary"
+								stroke="var(--color-primary)"
 								strokeWidth={2}
 								dot={{ r: 3 }}
 							/>
 							<Line
 								type="monotone"
-								dataKey="eur"
-								stroke="var(--color-eur)"
+								dataKey="secondary"
+								stroke="var(--color-secondary)"
 								strokeWidth={2}
 								dot={{ r: 3 }}
 							/>
@@ -498,23 +503,25 @@ const STACKED_DATA = [
 	{ month: "Apr", base: 13200, usage: 8200 },
 ];
 
-const STACKED_CONFIG: ChartConfig = {
-	base: {
-		label: "Base plans (USD)",
-		color: "var(--senly-color-primary, #ff5800)",
-	},
-	usage: {
-		label: "Metered usage (USD)",
-		color: "var(--senly-color-info, #2563eb)",
-	},
-};
-
 function ChartStacked() {
+	const currency = useExampleCurrency();
+	const STACKED_CONFIG: ChartConfig = {
+		base: {
+			label: `Base plans (${currency})`,
+			color: "var(--senly-color-primary, #ff5800)",
+		},
+		usage: {
+			label: `Metered usage (${currency})`,
+			color: "var(--senly-color-info, #2563eb)",
+		},
+	};
 	return (
 		<div className="w-full max-w-lg">
 			<Card>
 				<CardHeader>
-					<CardTitle>USD revenue breakdown</CardTitle>
+					<CardTitle>
+						<CurrencyCode /> revenue breakdown
+					</CardTitle>
 					<CardDescription>
 						Base subscriptions plus metered overages
 					</CardDescription>
@@ -532,13 +539,13 @@ function ChartStacked() {
 							<ChartLegend content={<ChartLegendContent />} />
 							<Bar
 								dataKey="base"
-								stackId="usd"
+								stackId="primary"
 								fill="var(--color-base)"
 								radius={[0, 0, 4, 4]}
 							/>
 							<Bar
 								dataKey="usage"
-								stackId="usd"
+								stackId="primary"
 								fill="var(--color-usage)"
 								radius={[4, 4, 0, 0]}
 							/>
@@ -694,12 +701,16 @@ function SeparatorDefault() {
 		<div className="w-full max-w-sm space-y-3 text-sm">
 			<div className="flex justify-between">
 				<span className="text-fd-muted-foreground">Subtotal</span>
-				<span className="font-mono">$48.00</span>
+				<span className="font-mono">
+					<CurrencyCode /> 48.00
+				</span>
 			</div>
 			<Separator />
 			<div className="flex justify-between font-medium">
 				<span>Total due</span>
-				<span className="font-mono">$48.00</span>
+				<span className="font-mono">
+					<CurrencyCode /> 48.00
+				</span>
 			</div>
 		</div>
 	);
@@ -819,19 +830,19 @@ const INVOICES = [
 		id: "INV-1042",
 		customer: "Elena Brooks",
 		status: "Paid",
-		amount: "$240.00",
+		amount: "240.00",
 	},
 	{
 		id: "INV-1043",
 		customer: "Kenji Sato",
 		status: "Open",
-		amount: "$120.00",
+		amount: "120.00",
 	},
 	{
 		id: "INV-1044",
 		customer: "Marta Silva",
 		status: "Paid",
-		amount: "$480.00",
+		amount: "480.00",
 	},
 ];
 
@@ -839,7 +850,9 @@ function TableDefault() {
 	return (
 		<div className="w-full">
 			<Table>
-				<TableCaption>Recent USD invoices</TableCaption>
+				<TableCaption>
+					Recent <CurrencyCode /> invoices
+				</TableCaption>
 				<TableHeader>
 					<TableRow>
 						<TableHead>Invoice</TableHead>
@@ -859,7 +872,7 @@ function TableDefault() {
 									style={
 										inv.status === "Paid"
 											? STATUS_SUCCESS_STYLE
-											: STATUS_WARNING_STYLE
+											: STATUS_INFO_STYLE
 									}
 								>
 									<span
@@ -868,21 +881,27 @@ function TableDefault() {
 											backgroundColor:
 												inv.status === "Paid"
 													? "var(--senly-color-success)"
-													: "var(--senly-color-warning)",
+													: "var(--senly-color-info)",
 										}}
 										aria-hidden="true"
 									/>
 									{inv.status}
 								</Badge>
 							</TableCell>
-							<TableCell className="font-mono">{inv.amount}</TableCell>
+							<TableCell className="font-mono">
+								<CurrencyCode /> {inv.amount}
+							</TableCell>
 						</TableRow>
 					))}
 				</TableBody>
 				<TableFooter>
 					<TableRow>
-						<TableCell colSpan={3}>Total (USD)</TableCell>
-						<TableCell className="font-mono">$840.00</TableCell>
+						<TableCell colSpan={3}>
+							Total (<CurrencyCode />)
+						</TableCell>
+						<TableCell className="font-mono">
+							<CurrencyCode /> 840.00
+						</TableCell>
 					</TableRow>
 				</TableFooter>
 			</Table>
@@ -908,7 +927,9 @@ function TableCompact() {
 							<TableCell className="font-mono">{inv.id}</TableCell>
 							<TableCell>{inv.customer}</TableCell>
 							<TableCell>{inv.status}</TableCell>
-							<TableCell className="font-mono">{inv.amount}</TableCell>
+							<TableCell className="font-mono">
+								<CurrencyCode /> {inv.amount}
+							</TableCell>
 						</TableRow>
 					))}
 				</TableBody>
@@ -958,8 +979,12 @@ function CardMetric() {
 		<div className="w-full max-w-xs">
 			<Card>
 				<CardHeader>
-					<CardDescription>Settled this month (USD)</CardDescription>
-					<CardTitle className="font-mono text-2xl">$24,890.00</CardTitle>
+					<CardDescription>
+						Settled this month (<CurrencyCode />)
+					</CardDescription>
+					<CardTitle className="font-mono text-2xl">
+						<CurrencyCode /> 24,890.00
+					</CardTitle>
 					<CardAction>
 						<Badge variant="outline" style={STATUS_SUCCESS_STYLE}>
 							+14.2%
@@ -982,7 +1007,7 @@ function CarouselMulti() {
 								<CardHeader>
 									<CardTitle className="text-sm">{plan.name}</CardTitle>
 									<CardDescription className="tabular-nums">
-										{plan.price}
+										<CurrencyCode /> {plan.price}
 									</CardDescription>
 								</CardHeader>
 							</Card>

@@ -81,16 +81,18 @@ For callbacks that need manual setup, [provider status](/docs/cli/providers) lis
 
 ## Database and services
 
-Connect SQL, Redis, BullMQ queue retention, email, and object storage.
+Connect SQL, Redis, email, SMS and object storage, and set how long BullMQ keeps jobs.
 
 | Option            | Default             | Meaning                                                                                                                                                                                   |
 | ----------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `database`        | Required            | `pg` pool, `mysql2` pool, Kysely dialect or instance, or `{ dialect \| db, type, casing?, transaction? }`. See [PostgreSQL](/docs/database/postgresql) and [MySQL](/docs/database/mysql). |
 | `redis`           | Required            | `ioRedisAdapter` or `upstashAdapter` from `@senlys/redis`. See [Redis](/docs/redis).                                                                                                      |
 | `queueConnection` | None                | TCP Redis connection for BullMQ workers. Required with `upstashAdapter`.                                                                                                                  |
-| `queues`          | 24h / 7d, 10k / 50k | Per-queue Redis retention for `webhook`, `payment`, `invoice`, `subscription`, `email`, `testClock`, and `callbackIntake`.                                                                |
+| `queues`          | 24h / 7d, 10k / 50k | Per-queue Redis retention for `webhook`, `payment`, `invoice`, `subscription`, `email`, `sms`, `testClock`, and `callbackIntake`.                                                         |
 | `email`           | None                | Sends customer emails. Required to finalize mobile money renewals with a balance due. See [Email](/docs/email).                                                                           |
 | `emailWriters`    | None                | Replaces `subject`, `html`, and `text` for individual email types.                                                                                                                        |
+| `sms`             | None                | Sends customer texts through one provider, a list of providers or your own sender. See [SMS notifications](/docs/sms).                                                                    |
+| `smsWriters`      | None                | Enables individual billing texts and sets the wording for [messages and usage alerts](/docs/sms/messages).                                                                                |
 | `storage`         | None                | Object bucket for `FILE_DOWNLOADS` benefits. See [Storage](/docs/file-storage).                                                                                                           |
 
 ### Upstash REST Redis with TCP queues

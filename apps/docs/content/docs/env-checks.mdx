@@ -1,28 +1,59 @@
 ---
 title: Env file checks
-description: Reference of all 13 envFiles findings reported by senly doctor, with status and remediation steps.
+description: "Environment file warnings, exposed credentials and decryption failures."
 ---
 
-The `envFiles` inspector in [`senly doctor`](/docs/cli) scans every `.env*` file in the project root. Findings report file paths and variable names only, never secret values.
+The environment file check in [doctor](/docs/cli/doctor) identifies credentials that Git tracks, private keys that a build could copy and values the CLI cannot read. It inspects `.env*` files in the project root, so run it from each app directory in a monorepo.
+
+```bash title="Terminal" tab="npm" tab-group="senly-pm"
+npx @senlys/cli doctor --json
+```
+
+```bash title="Terminal" tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli doctor --json
+```
+
+```bash title="Terminal" tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli doctor --json
+```
+
+```bash title="Terminal" tab="bun" tab-group="senly-pm"
+bunx @senlys/cli doctor --json
+```
 
 ## Finding codes
 
-| Code                        | Status | Next step                                                                                      |
-| --------------------------- | ------ | ---------------------------------------------------------------------------------------------- |
-| `plaintext_secret_tracked`  | fail   | `git rm --cached <file>`, then rotate every secret in the file.                                |
-| `env_keys_exposed`          | fail   | `git rm --cached <file>` when tracked, then rotate the key.                                    |
-| `private_key_in_env_file`   | fail   | Move the key to `.env.keys` or the platform. See [Encrypted env files](/docs/encrypted-env).   |
-| `no_key_source`             | fail   | `dotenvx run -f <file> -- senly doctor`. See [Encrypted env files](/docs/encrypted-env).       |
-| `decryption_failed`         | fail   | Inspect the private key. See [Encrypted env files](/docs/encrypted-env).                       |
-| `ciphertext_in_process_env` | fail   | `dotenvx run -f <file> -- senly doctor`. See [Encrypted env files](/docs/encrypted-env).       |
-| `plaintext_tracked`         | warn   | Untrack the file or move the values. See [Secrets](/docs/secrets).                             |
-| `env_keys_in_workspace`     | warn   | `dotenvx native up`. See [Encrypted env files](/docs/encrypted-env).                           |
-| `public_key_missing`        | warn   | Add the `DOTENV_PUBLIC_KEY` line. See [Encrypted env files](/docs/encrypted-env).              |
-| `unexpanded_reference`      | warn   | Write the literal value. See [Environments](/docs/concepts/environments).                      |
-| `dockerignore_missing_keys` | warn   | Add `.env.keys*` to `.dockerignore`. See [Deploy secrets](/docs/deploy-secrets).               |
-| `encrypted_env_tracked`     | warn   | Treat history as readable by any key holder. If the key leaked, rotate it.                     |
-| `agent_deny_rules_missing`  | warn   | `senly init --agent claude` or `--agent cursor`. See [Coding agents](/docs/cli/coding-agents). |
+The CLI returns exit code `1` for a failed check. Review warnings even when the command succeeds, since a credential with a custom variable name can appear under `plaintext_tracked`.
+
+| Code                        | Status | What to check                                                                                                                                                                 |
+| --------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plaintext_secret_tracked`  | fail   | Git tracks `SENLY_SECRET` or a recognized provider secret in plaintext. [Replace the exposed credentials](/docs/secrets) and stop tracking the file.                          |
+| `env_keys_exposed`          | fail   | Git tracks a key file or lacks a rule to ignore it. Check its history, replace exposed keys and exclude the file.                                                             |
+| `private_key_in_env_file`   | fail   | Move the `DOTENV_PRIVATE_KEY*` entry out of the environment file into the secret manager.                                                                                     |
+| `no_key_source`             | fail   | The CLI has unresolved encrypted values and cannot load the project’s dotenvx package. [Run through dotenvx](/docs/encrypted-env#decrypt-with-dotenvx) with the matching key. |
+| `decryption_failed`         | fail   | The project’s dotenvx package could not resolve every value. Check that the private key matches the file.                                                                     |
+| `ciphertext_in_process_env` | fail   | Resolve `encrypted:` values and recognized `op://` or `bw://` references before starting the CLI.                                                                             |
+| `plaintext_tracked`         | warn   | Review other nonpublic values in tracked files outside `.env.example` and replace any exposed credentials.                                                                    |
+| `env_keys_in_workspace`     | warn   | A key file exists in the project even if Git ignores it. Move the key outside the workspace to limit local access.                                                            |
+| `public_key_missing`        | warn   | Restore the matching `DOTENV_PUBLIC_KEY` entry for the encrypted file.                                                                                                        |
+| `unexpanded_reference`      | warn   | The CLI reads `${NAME}` and `$(command)` literally. Supply the resolved value through the environment.                                                                        |
+| `dockerignore_missing_keys` | warn   | A Dockerfile exists and the build can include `.env.keys`. [Exclude key files](/docs/deploy-secrets#harden-docker-builds).                                                    |
+| `encrypted_env_tracked`     | warn   | Anyone with the private key can read previous versions encrypted with it. If it leaked, replace the key and affected credentials.                                             |
+| `agent_deny_rules_missing`  | warn   | Review the [file access rules](/docs/cli/coding-agents) for Claude Code or Cursor.                                                                                            |
 
 ## JSON output
 
-`senly doctor --json` prints each finding with `code`, `status`, `file`, `line`, `variables`, `message`, `next`, `docs`, and `userActionRequired`.
+In `checks`, find the entry with `id` equal to `envFiles`. For example, a project with no environment files can pass this check even if a separate check reports a missing instance secret.
+
+```json title="envFiles check"
+{
+	"id": "envFiles",
+	"status": "pass",
+	"message": "No env files",
+	"findings": []
+}
+```
+
+When `findings` has entries, use `code` and `status` to classify each issue. The `file` and `line` fields can be `null` for a process variable, while `variables` lists the affected names. Read `message`, `next`, `docs` and `userActionRequired` for recovery steps.
+
+The report also lists the files the CLI loaded in `context.envFiles` and the source of decrypted values in `context.decryption`.

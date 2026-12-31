@@ -9,12 +9,13 @@ import {
 	thresholdEventKey,
 } from "@/core/db/adapters/internal/usage-alerts";
 import { stripPrefix } from "@/core/db/utils";
-import { enqueueEmail } from "@/core/queue/queues/jobs";
+import { enqueueEmail, enqueueSms } from "@/core/queue/queues/jobs";
 import type {
 	PaymentContext,
 	UsageAlertEvaluation,
 	UsageAlertTarget,
 } from "@/core/types/context";
+import { effectiveThresholds } from "@/core/usage-alerts/thresholds";
 
 type UsageAlertContext = {
 	context: PaymentContext & { requestId?: string };
@@ -50,27 +51,32 @@ const fire = async (
 			target,
 			measured,
 		)) {
+			if (evaluation.reached.length === 0) continue;
 			const alert = evaluation.usage_alert;
-			for (const threshold of evaluation.reached) {
-				const idempotencyKey = thresholdEventKey(
+			const candidates = evaluation.reached.map((threshold) => ({
+				threshold,
+				idempotencyKey: thresholdEventKey(
 					alert,
 					evaluation.period_start,
 					threshold,
+				),
+				legacyKey: legacyThresholdEventKey(
+					alert,
+					evaluation.legacy_period_start,
+					threshold,
+				),
+			}));
+			const recorded =
+				await internalAdapter.findEventObjectIdsByIdempotencyKeys(
+					candidates.flatMap(({ idempotencyKey, legacyKey }) => [
+						idempotencyKey,
+						legacyKey,
+					]),
 				);
-				if (await internalAdapter.findEventByIdempotencyKey(idempotencyKey)) {
-					continue;
-				}
-				const legacy = await internalAdapter.findEventByIdempotencyKey(
-					legacyThresholdEventKey(
-						alert,
-						evaluation.legacy_period_start,
-						threshold,
-					),
-				);
-				if (
-					legacy?.object_id &&
-					stripPrefix(legacy.object_id) === stripPrefix(alert.id)
-				) {
+			for (const { threshold, idempotencyKey, legacyKey } of candidates) {
+				if (recorded.has(idempotencyKey)) continue;
+				const legacyId = recorded.get(legacyKey);
+				if (legacyId && stripPrefix(legacyId) === stripPrefix(alert.id)) {
 					continue;
 				}
 				const event = await internalAdapter.createEvent({
@@ -89,6 +95,7 @@ const fire = async (
 					request_id: ctx.context.requestId,
 					idempotency_key: idempotencyKey,
 				});
+				recorded.set(idempotencyKey, alert.id);
 				fired.push({ event, evaluation, threshold, idempotencyKey });
 				if (evaluation.blocked) {
 					blockedCustomers.add(stripPrefix(alert.customer_id));
@@ -113,36 +120,58 @@ const fire = async (
 		await runPostCommitEffects(ctx, {
 			event,
 			scope: "meter.threshold_reached",
-			task:
-				queues && alert.channels.includes("email")
-					? async () => {
-							const customer = await internalAdapter.findCustomerById(
-								stripPrefix(alert.customer_id),
-							);
-							if (!customer?.email) return;
-							const meter = alert.meter_id
-								? await internalAdapter.findMeterById(
-										stripPrefix(alert.meter_id),
-									)
-								: null;
-							await enqueueEmail(
-								queues,
-								{
-									type: "usage_alert.threshold_reached",
-									to: customer.email,
-									customer_id: alert.customer_id,
-									data: {
-										meter_name: meter?.name ?? null,
-										usage: evaluation.usage,
-										limit: alert.limit,
-										threshold,
-										blocked: evaluation.blocked,
-									},
-								},
-								{ jobId: `email-${idempotencyKey.replaceAll(":", "-")}` },
-							);
-						}
-					: undefined,
+			task: async () => {
+				if (!queues) return;
+				const email = queues.email && alert.channels.includes("email");
+				const sms = queues.sms && alert.channels.includes("sms");
+				if (!email && !sms) return;
+				const customer = await internalAdapter.findCustomerContactById(
+					stripPrefix(alert.customer_id),
+				);
+				const address = email && customer?.email;
+				const phone = sms && customer?.phone_number;
+				if (!address && !phone) return;
+				const meter = alert.meter_id
+					? await internalAdapter.findMeterById(stripPrefix(alert.meter_id))
+					: null;
+				const job = {
+					type: "usage_alert.threshold_reached" as const,
+					customer_id: alert.customer_id,
+					data: {
+						meter_name: meter?.name ?? null,
+						usage: evaluation.usage,
+						limit: alert.limit,
+						threshold,
+						...(effectiveThresholds(alert).length > 1 && {
+							multiple_thresholds: true,
+						}),
+						blocked: evaluation.blocked,
+					},
+				};
+				const key = idempotencyKey.replaceAll(":", "-");
+				const deliveries = await Promise.allSettled([
+					address &&
+						enqueueEmail(
+							queues,
+							{ ...job, to: address },
+							{ jobId: `email-${key}` },
+						),
+					phone &&
+						enqueueSms(
+							queues,
+							{
+								...job,
+								to: phone,
+								source: "usage_alert",
+								usageAlertId: alert.id,
+							},
+							`sms-${key}`,
+						),
+				]);
+				for (const delivery of deliveries) {
+					if (delivery.status === "rejected") throw delivery.reason;
+				}
+			},
 		});
 	}
 };

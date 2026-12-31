@@ -1,33 +1,39 @@
 ---
 title: Environments
-description: Understand the order in which the Senly CLI loads env files, parses literal values, and reports syntax issues.
+description: "How the CLI selects configuration values for local projects and production Studio."
 ---
 
-Senly loads configuration from your process environment and local `.env` files in a fixed order. It performs no hidden variable expansion or shell execution. Development, staging, and production match what you wrote.
+An environment is the set of values a command can read when it starts. If you edit `DATABASE_URL` in `.env` and the CLI still connects to the previous database, check the value supplied by the shell or deployment job first. A value already present in the process can override the file you just edited.
 
 ## Env file order
 
-The CLI loads these files in order. Later files override earlier ones, and the process environment overrides every file.
+When the CLI loads the billing configuration, it reads files from the project directory in the order below. Later files replace earlier values with the same name. A plaintext value already in the process environment takes precedence over all four files.
 
-| Order | File                     |
-| ----- | ------------------------ |
-| 1     | `.env`                   |
-| 2     | `.env.local`             |
-| 3     | `.env.development`       |
-| 4     | `.env.development.local` |
+| Order | Default CLI lookup       | [Studio in production](/docs/cli/studio) with `--production` |
+| ----- | ------------------------ | ------------------------------------------------------------ |
+| 1     | `.env`                   | `.env`                                                       |
+| 2     | `.env.local`             | `.env.local`                                                 |
+| 3     | `.env.development`       | `.env.production`                                            |
+| 4     | `.env.development.local` | `.env.production.local`                                      |
 
-`.env.example` lists variable names without values. `senly init` creates it so Git can track required keys safely.
+For example, suppose `.env` sets `SENLY_URL` to `https://billing.example.com` and `.env.local` sets it to `http://localhost:3000`. If neither the process nor a later file supplies a value, the CLI uses `http://localhost:3000`.
+
+The two columns describe which files the CLI reads. [Live payments](/docs/go-live#1-secrets-and-runtime-environment) depend on the payment mode in the billing configuration. Keep `.env.example` for variable names and leave its values empty.
 
 ## Values as written
 
-The CLI loads each value literally without expanding `${NAME}` or executing `$(command)`. `senly doctor` flags unexpanded syntax with the `unexpanded_reference` finding code.
+The built-in reader accepts `NAME=value` and `export NAME=value`. It removes surrounding quotes and treats a space followed by `#` as the start of a comment in an unquoted value.
+
+The reader leaves `${HOST}` and `$(command)` as text. For example, `SENLY_URL=https://${HOST}` leaves the placeholder in the URL. Supply the complete origin in the file or set it in the process before starting the command.
 
 ## Encrypted values
 
-Values starting with `encrypted:` contain dotenvx ciphertext. See [Encrypted env files](/docs/encrypted-env) to learn how the CLI decrypts them.
+A value beginning with `encrypted:` needs a matching private key or a decrypted value supplied by the process. See [encrypted environment files](/docs/encrypted-env) for the lookup order and how to check which source supplied the value.
+
+[Doctor](/docs/cli/doctor) inspects more files than the CLI loads. Compare `context.envFiles` in the JSON report with the `envFiles` findings to distinguish a configuration problem from a warning about a file outside the lookup order.
 
 ## Related pages
 
-- [Secrets](/docs/secrets)
-- [Deploy secrets](/docs/deploy-secrets)
-- [Env file findings](/docs/env-checks)
+- [Keep credentials out of Git](/docs/secrets#git-ignore-rules).
+- [Supply credentials to a deployed service](/docs/deploy-secrets).
+- [Look up an environment finding](/docs/env-checks#finding-codes).

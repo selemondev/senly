@@ -111,6 +111,7 @@ describeRedis("queue setup from createSenly options", () => {
 		const queues = await boot({});
 
 		expect(queues.email).toBeUndefined();
+		expect(queues.sms).toBeUndefined();
 	});
 
 	it("creates the email queue when an email adapter is configured", async () => {

@@ -1,15 +1,17 @@
 ---
 title: "Custom Benefits"
-description: "Track access your application delivers itself, such as onboarding calls or manual setup, and react when grants change."
+description: "Onboarding calls, manual grants and delivery through your application."
 ---
 
-A `CUSTOM` benefit records that a customer is owed something Senly does not deliver directly. Senly tracks the grant lifecycle, and your application fulfills or revokes access when the grant changes.
+A custom benefit records a service you owe a customer, such as a 45-minute onboarding call. The grant tells your application who can book, while your scheduling system records the appointment and whether the customer attended.
 
 ## What the customer gets
 
-Whatever your application delivers: an onboarding call, a physical kit, a cohort seat, or access in an external system. Senly sends no automated delivery for a custom benefit itself.
+In this example, each qualifying purchase includes one call. Use the grant ID to keep one booking record per purchase, even if the customer buys the same product twice.
 
 ## Create the benefit
+
+Replace the [product ID](/docs/catalog) and run the script once on your [billing server](/docs/manual-setup#create-billing). Save the returned benefit ID for the webhook receiver.
 
 ```ts title="scripts/onboarding.ts"
 import { billing } from "../src/billing";
@@ -25,76 +27,70 @@ await billing.products.benefits.attach({
 	id: "prod_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70",
 	benefit_id: onboarding.id,
 });
+
+console.log(onboarding.id);
 ```
 
-| Property | Type     | Required | Rules                   |
-| -------- | -------- | -------- | ----------------------- |
-| `note`   | `string` | No       | Up to 1,000 characters. |
-
-- `properties` is optional and defaults to `{}`.
-- Each grant copies the benefit's properties, so `properties.note` on the grant preserves the note as it existed at grant time.
-- Use `description` (up to 2,000 characters) and `metadata` to store extra details on the benefit.
+The optional `note` accepts up to 1,000 characters. Each grant keeps the note from the time of issue. Enforce the seven-day booking deadline in your scheduler, since the note only describes it.
 
 ## Grant and revoke
 
-Purchases grant and revoke the benefit as described in [Benefits](/docs/benefits). The grant turns `GRANTED` as soon as the purchase completes because Senly does not deliver anything itself.
-
-| Event  | Webhook                 | Customer state                |
-| ------ | ----------------------- | ----------------------------- |
-| Grant  | `benefit_grant.granted` | The benefit appears.          |
-| Revoke | `benefit_grant.revoked` | The benefit leaves the state. |
-
-Both events include `benefit_grant` with `id`, `benefit_id`, `customer_id`, `subscription_id`, `payment_intent_id`, `status`, and `properties`. Each state change also emits `customer.state_changed`.
+Configure your [webhook endpoint](/docs/webhooks#endpoint-registration) to receive snapshot payloads for `benefit_grant.granted` and `benefit_grant.revoked`. Both events include `data.benefit_grant` with the grant, customer and benefit IDs. A grant gives the customer permission to book. Revocation ends that permission.
 
 ## Deliver on the webhook
 
+Verify the incoming request with the endpoint's signing secret. A delivery can arrive late or more than once, so read the current grant before changing a booking.
+
+Pass `syncBooking` from your application. It needs to save the desired booking status by grant ID, keeping completed calls intact. A repeat delivery for the same grant must leave a single booking record.
+
 ```ts title="src/webhooks/benefits.ts"
-// @filename: onboarding.ts
-export declare function scheduleOnboarding(
-	customerId: string,
-	grantId: string,
-): Promise<void>;
-export declare function cancelOnboarding(grantId: string): Promise<void>;
-// @filename: webhooks/benefits.ts
-// ---cut---
 import { webhooks } from "@senlys/core";
 import type { SenlyWebhookEvent } from "@senlys/core/schemas";
+import { billing } from "../billing";
 
-import { cancelOnboarding, scheduleOnboarding } from "../onboarding";
-
-const ONBOARDING_BENEFIT = "ben_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d71";
-
-type ReceivedEvent = SenlyWebhookEvent<
+type GrantEvent = SenlyWebhookEvent<
 	"benefit_grant.granted" | "benefit_grant.revoked"
 >;
 
-export async function receiveWebhook(request: Request, secret: string) {
-	const result = await webhooks.verifyWebhookFromRequest<ReceivedEvent>(
-		request,
-		{ secret },
-	);
-	if (!result.ok) {
-		return new Response(result.error.message, { status: 400 });
-	}
+type Booking = { customerId: string; grantId: string; active: boolean };
+
+export async function receiveWebhook(
+	request: Request,
+	secret: string,
+	benefitId: string,
+	syncBooking: (booking: Booking) => Promise<void>,
+) {
+	const result = await webhooks.verifyWebhookFromRequest<GrantEvent>(request, {
+		secret,
+	});
+	if (!result.ok) return new Response(null, { status: 400 });
 
 	const event = result.event;
-	const grant = event.data.benefit_grant;
-	if (grant.benefit_id === ONBOARDING_BENEFIT) {
-		if (event.type === "benefit_grant.granted") {
-			await scheduleOnboarding(grant.customer_id, grant.id);
-		} else {
-			await cancelOnboarding(grant.id);
+	if (
+		event.type === "benefit_grant.granted" ||
+		event.type === "benefit_grant.revoked"
+	) {
+		const incoming = event.data.benefit_grant;
+		if (incoming.benefit_id === benefitId) {
+			const grant = await billing.benefitGrants.retrieve({ id: incoming.id });
+			await syncBooking({
+				customerId: grant.customer_id,
+				grantId: grant.id,
+				active:
+					grant.status === "GRANTED" &&
+					(grant.expires_at === null || grant.expires_at > Date.now() / 1000),
+			});
 		}
 	}
 	return new Response(null, { status: 204 });
 }
 ```
 
-Webhooks can arrive more than once and out of order. Key your application work on `grant.id`. When ordering matters, fetch the current grant with `billing.benefitGrants.retrieve({ id })`. See [Webhooks](/docs/webhooks) for retries and duplicate deliveries.
+Return success only after the scheduler saves the change. Test with one grant, replay its delivery and check for one booking. Revoke the grant and replay the original delivery again. The booking must stay closed.
 
 ## Check access on demand
 
-`check(state, slug)` returns `{ allowed, benefit }`, where `allowed` is `true` while the customer has a live grant.
+Before accepting a booking, look up the signed-in user's external ID. The result tells you whether the customer holds at least one live onboarding grant.
 
 ```ts title="src/routes/onboarding.ts"
 import { check } from "@senlys/core";
@@ -109,11 +105,13 @@ export async function canBookOnboarding(userId: string) {
 }
 ```
 
-Each entry in `benefit.grants` includes the grant's `properties` and `source` (a subscription, a payment, or a manual grant).
+For a one-call benefit, check the selected grant in `benefit.grants` against the scheduler as well. A completed appointment can still have an active grant.
 
 ## Grant manually
 
-Call `billing.benefitGrants.create({ benefit_id, customer_id, expires_at })` to grant the benefit without a purchase (`expires_at` is optional, in Unix seconds). Call `billing.benefitGrants.revoke({ id })` to end a grant early. Manual grants do not send the "Your benefits are ready" email.
+To offer a complimentary call, use `billing.benefitGrants.create({ benefit_id, customer_id })` and save the returned ID. Pass an optional future `expires_at` in Unix seconds to set an end date.
+
+Manual grants skip the purchase email. Send the booking instructions through your application and use `billing.benefitGrants.revoke({ id })` to end access early.
 
 ## Errors and limits
 
@@ -127,6 +125,4 @@ Call `billing.benefitGrants.create({ benefit_id, customer_id, expires_at })` to 
 
 ## Next steps
 
-- [Webhooks](/docs/webhooks): register an endpoint and inspect deliveries.
-- [Plugins](/docs/plugins): execute custom logic inside Senly on every grant.
-- [Feature Flags](/docs/benefits/feature-flags): boolean feature gates in code.
+Use [webhook delivery logs](/docs/webhooks) to investigate missed bookings or [feature flags](/docs/benefits/feature-flags) for access that only requires a permission check.

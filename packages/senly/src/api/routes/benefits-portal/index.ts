@@ -337,8 +337,8 @@ export const createBenefitPortalSession = (rateLimiter: RateLimiters) =>
 					summary: "Create a benefit portal session",
 					tags: ["Benefits"],
 					description:
-						"Create a benefit portal link for one customer. The response carries the signed token and the portal page URL; the token is shown only here. " +
-						"The session expires after expires_in seconds (default 2592000, from 300 to 31536000) and POST /benefits/portal/sessions/:id/revoke ends it earlier.",
+						"A benefits link gives one customer access to their granted benefits. Save the session `id` to revoke the link later. Only the creation response includes the signed `token` and `url`. " +
+						"The default lifetime is 30 days. Set `expires_in` to a value from 300 to 31,536,000 seconds to change it.",
 					responses: {
 						"201": {
 							description: "Benefit portal session created",
@@ -371,7 +371,7 @@ export const revokeBenefitPortalSession = (rateLimiter: RateLimiters) =>
 					summary: "Revoke a benefit portal session",
 					tags: ["Benefits"],
 					description:
-						"End a benefit portal session before it expires; its link answers 401 from then on. The session id is the first part of the link's token. Revoking a revoked session returns it unchanged.",
+						"Pass the session `id` from the creation response to close one benefits link. Requests with the revoked link return 404 BENEFIT_PORTAL_NOT_FOUND, while an expired link returns 401 BENEFIT_PORTAL_SESSION_EXPIRED. Repeating the call returns the same session with its original `revoked_at` time.",
 					responses: {
 						"200": {
 							description: "Benefit portal session revoked",

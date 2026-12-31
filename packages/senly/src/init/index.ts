@@ -6,7 +6,7 @@ import { initSenly } from "./base";
 export { createPaymentEndpoint as createSenlyEndpoint } from "../api";
 export * from "../plugins";
 export const createSenly = <Options extends SenlyOptions>(
-	options: Options & {},
+	options: Pick<SenlyOptions, "emailWriters" | "smsWriters"> & Options,
 ): Payment<Options> => {
 	return initSenly(options, init);
 };

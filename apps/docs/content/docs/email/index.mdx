@@ -1,486 +1,389 @@
 ---
 title: "Overview"
-description: "Send customer emails over SMTP or a provider API, customize email copy, or build a custom adapter."
+description: "Send invoices and receipts, choose which billing emails customers receive and customize their content."
 ---
 
-With an `email` adapter, Senly can send a customer an invoice with a payment link and follow up with a receipt once they pay. Pass the adapter to `createSenly()` to use the same provider for [subscription reminders, failed payments and usage alerts](#email-types).
+import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
 
-## Built-in adapters
+An email adapter connects your billing application to the service that sends mail. When you send an invoice, the customer gets a payment link. After payment, the same adapter sends the receipt.
 
-To preview an invoice without emailing a customer, connect [Nodemailer](/docs/email/nodemailer) to [Mailtrap Email Sandbox](/docs/email/nodemailer#1-set-up-mailtrap-sandbox). For live delivery, switch to a [production SMTP server](/docs/email/nodemailer#production-smtp-providers) or choose a provider API from the table. With [Sendy’s HTTP adapter](/docs/email/sendy), you can check delivery on the invoice in Studio.
+For a first test, [Nodemailer with Mailtrap](/docs/email/nodemailer#1-set-up-mailtrap-sandbox) lets you read the message in a private inbox. If you already have an email provider, choose its adapter below.
 
-| Provider                             | Type         | Import                             | Package                 | Options beyond `from`                            |
-| ------------------------------------ | ------------ | ---------------------------------- | ----------------------- | ------------------------------------------------ |
-| [Nodemailer](/docs/email/nodemailer) | SMTP         | `@senlys/email/nodemailer-adapter` | `nodemailer`            | `host`, `port`, `secure`, `auth: { user, pass }` |
-| [Resend](/docs/email/resend)         | Optional SDK | `@senlys/email/resend-adapter`     | `resend`                | `apiKey`, `client`                               |
-| [Sendy](/docs/email/sendy)           | HTTP API     | `@senlys/email/sendy-adapter`      | No extra package        | `apiKey`, `webhookSecret`                        |
-| [SendGrid](/docs/email/sendgrid)     | Optional SDK | `@senlys/email/sendgrid-adapter`   | `@sendgrid/mail`        | `apiKey`, `client`                               |
-| [Postmark](/docs/email/postmark)     | Optional SDK | `@senlys/email/postmark-adapter`   | `postmark`              | `serverToken`, `messageStream`                   |
-| [MailerSend](/docs/email/mailersend) | Optional SDK | `@senlys/email/mailersend-adapter` | `mailersend`            | `apiKey`                                         |
-| [AWS SES](/docs/email/aws-ses)       | Optional SDK | `@senlys/email/aws-ses-adapter`    | `@aws-sdk/client-sesv2` | `region`, `credentials`, `configurationSetName`  |
+## Built-in Adapters
 
-Each adapter requires a sender address in `from`. To add a header to customer emails, set `brand.name` and point `brand.logoUrl` to an image at an absolute HTTPS URL.
+Each guide shows how to install `@senlys/email`, configure the sender and check a message. Install the package listed for the adapter you choose. The Sendy HTTP adapter uses the built-in `fetch` function.
 
-Replies go to `brand.supportEmail` unless you set `replyTo` to a different address. If you use Sendy and need either option, [connect to Sendy over SMTP](/docs/email/sendy#sendy-over-smtp).
+| Adapter                              | Package to install alongside `@senlys/email` | What to check                                                       |
+| ------------------------------------ | -------------------------------------------- | ------------------------------------------------------------------- |
+| [Nodemailer](/docs/email/nodemailer) | `nodemailer`                                 | Inspect a message in Mailtrap before switching to your SMTP server. |
+| [Sendy](/docs/email/sendy)           | None                                         | Check delivery on the invoice in Studio.                            |
+| [Resend](/docs/email/resend)         | `resend`                                     | Simulate delivery and bounces with test addresses.                  |
+| [SendGrid](/docs/email/sendgrid)     | `@sendgrid/mail`                             | Find a recipient in Email Activity.                                 |
+| [Postmark](/docs/email/postmark)     | `postmark`                                   | Validate the request with a test token.                             |
+| [MailerSend](/docs/email/mailersend) | `mailersend`                                 | Test a token restricted to your billing domain.                     |
+| [AWS SES](/docs/email/aws-ses)       | `@aws-sdk/client-sesv2`                      | Send to the SES mailbox simulator.                                  |
 
-If a required setting is missing, the startup error names the adapter and field. When you omit `credentials` for AWS SES, the AWS SDK uses its default credential chain.
+### Connect Your Sender
 
-### What happens if a send times out?
+Customers see the `from` address in their inbox. Use `brand.name` and an optional HTTPS `brand.logoUrl` to show your business name and logo inside the email. Replies go to `brand.supportEmail` unless you set `replyTo`. For these reply settings with Sendy, use [Sendy over SMTP](/docs/email/sendy#sendy-over-smtp).
 
-If the connection drops after [Sendy](/docs/email/sendy#retry-a-message) or [Resend](/docs/email/resend) accepts an email, the worker retries with the original message and idempotency key. The provider recognizes the key and returns the earlier result without sending another copy.
-
-Senly’s Nodemailer adapter does not forward the worker’s key over SMTP, so the worker stops if it cannot tell whether the server accepted the message. Check your provider’s delivery log before sending another copy.
-
-## Email types
-
-| Email type                       | Trigger                                                                                      |
-| -------------------------------- | -------------------------------------------------------------------------------------------- |
-| `invoice.finalized`              | Senly emails the customer a payment link when you finalize or send an invoice.               |
-| `invoice.reminder`               | An invoice approaches its due date, becomes due, or turns overdue.                           |
-| `invoice.paid`                   | Once the customer pays the invoice, Senly emails them a receipt link.                        |
-| `credit_note.issued`             | Senly issues a credit note. Disable with `invoices.creditNoteEmail: false`.                  |
-| `invoice.payment_failed`         | A subscription payment fails.                                                                |
-| `invoice.payment_retry_upcoming` | Senly reminds the customer of the next payment attempt up to 24 hours in advance by default. |
-| `subscription.unpaid`            | Dunning ends with an unpaid invoice and moves the subscription to `UNPAID`.                  |
-| `invoice.upcoming`               | A renewal approaches. Disable with `subscriptions.upcomingRenewalDays: false`.               |
-| `subscription.trial_ending`      | A trial period ends soon.                                                                    |
-| `subscription.cancel_scheduled`  | Senly schedules a subscription cancellation.                                                 |
-| `subscription.canceled`          | Senly cancels a subscription.                                                                |
-| `benefits.ready`                 | When benefits become active, Senly emails the customer a link to the benefits portal.        |
-| `usage_alert.threshold_reached`  | A usage meter reaches a configured alert threshold.                                          |
-
-To turn off emails about an upcoming payment retry while keeping the `invoice.payment_reminder` webhook, set `dunning.emails.retryUpcoming` to `false`. You can configure the other [failed payment emails](/docs/subscriptions/dunning) separately under `dunning.emails`.
-
-If you omit the `email` adapter, Senly sends no customer emails and `billing.invoices.send()` returns `503 SERVICE_UNAVAILABLE`. For mobile money renewals that still have a balance due, Senly keeps the invoice in draft until it can email the customer a payment link.
-
-## Customize email copy
-
-To change the receipt without changing the invoice email, add a writer for `invoice.paid` to `emailWriters`. This example adds a thank-you message with the amount paid and keeps the receipt link from `defaults.html` and `defaults.text`.
-
-The `email` import comes from your provider setup, such as [Sendy](/docs/email/sendy#2-configure-the-sender) or [Nodemailer](/docs/email/nodemailer).
+Each guide exports an adapter named `email` from `src/email.ts`. Pass it to `createSenly` alongside your [database and Redis connections](/docs/manual-setup#configure-the-database). Set `baseURL` to your public billing address so customers can open payment and receipt links.
 
 ```ts title="src/billing.ts"
-import { createSenly, shared } from "@senlys/core";
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+
+import { pool, redis } from "./db.ts";
 import { email } from "./email.ts";
 
 export const billing = createSenly({
 	version: "2026-12-27",
+	baseURL: "https://billing.acme.example",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	email,
-	emailWriters: {
-		"invoice.paid": (data, { defaults }) => {
-			const paid = data.currency
-				? shared.formatMoney(shared.money(data.amount_paid, data.currency))
-				: String(data.amount_paid);
-			return {
-				subject: `Payment received: ${data.invoice_number}`,
-				html: `<p>Thank you. We received ${paid}.</p>${defaults.html}`,
-				text: `Thank you. We received ${paid}.\n\n${defaults.text}`,
-			};
-		},
-	},
 });
 ```
 
-Each writer receives the event data and a context with `customerId`, `to`, `timeZone`, `defaults` and the configured `brand`. If the writer returns an empty `subject`, `html` or `text`, Senly stops the send without retrying.
+The email worker sends queued messages in the background. If it runs separately, give it the same adapter, provider credentials, sender and `SENLY_SECRET` as the billing server. A missing setting produces a startup error that names the adapter and field.
 
-Senly adds your brand header above HTML fragments. If your template starts with `<!DOCTYPE html>` or `<html>`, Senly sends the document unchanged, so use `context.brand` to place the name and logo in your layout. Escape customer input before inserting it into the HTML.
+### Handle a Send Timeout [#what-happens-if-a-send-times-out]
 
-| Framework | Template engine                         | How it renders                                                               |
-| --------- | --------------------------------------- | ---------------------------------------------------------------------------- |
-| React     | [React Email](https://react.email/)     | `@react-email/render` turns React components into HTML and plain text        |
-| Vue       | [Maizzle](https://maizzle.com/)         | `@maizzle/framework` renders Vue SFCs and Tailwind classes into inlined HTML |
-| Svelte    | [Mailemon](https://mailemon.senly.dev/) | `render()` turns Svelte 5 components into inlined HTML and plain text        |
+A timeout can occur after the provider accepts an email. To recognize a retry, the provider needs an identifier for the original request, called an idempotency key.
+
+[Resend](/docs/email/resend) and [Sendy over HTTP](/docs/email/sendy#retry-a-message) accept this key. The worker can retry with the original message and key. With other built-in adapters, the worker stops if it cannot confirm acceptance. Check the provider’s delivery log before sending another copy.
+
+## Email Types
+
+An event records what happened, such as a customer paying an invoice. A writer is a function that supplies the subject and body for that event. Use the standard messages or [replace individual writers](#customize-email-copy).
+
+| When the customer receives an email             | Event                            | Writer                        |
+| ----------------------------------------------- | -------------------------------- | ----------------------------- |
+| You finalize or send an invoice                 | `invoice.finalized`              | `invoiceFinalized`            |
+| An invoice is due soon, due today or overdue    | `invoice.reminder`               | `invoiceReminder`             |
+| A customer pays an invoice                      | `invoice.paid`                   | `invoicePaid`                 |
+| You issue a credit note                         | `credit_note.issued`             | `creditNoteIssued`            |
+| A subscription payment fails                    | `invoice.payment_failed`         | `invoicePaymentFailed`        |
+| A payment retry is due soon                     | `invoice.payment_retry_upcoming` | `invoicePaymentRetryUpcoming` |
+| Payment retries end with an unpaid subscription | `subscription.unpaid`            | `subscriptionUnpaid`          |
+| A subscription approaches renewal               | `invoice.upcoming`               | `invoiceUpcoming`             |
+| A trial is about to end                         | `subscription.trial_ending`      | `subscriptionTrialEnding`     |
+| You schedule a cancellation                     | `subscription.cancel_scheduled`  | `subscriptionCancelScheduled` |
+| A cancellation takes effect                     | `subscription.canceled`          | `subscriptionCanceled`        |
+| A customer’s benefits become available          | `benefits.ready`                 | `benefitsReady`               |
+| Usage reaches a threshold with email enabled    | `usage_alert.threshold_reached`  | `usageAlertThresholdReached`  |
+
+To turn off credit note emails, set `invoices.creditNoteEmail` to `false`. For renewal notices, set `subscriptions.upcomingRenewalDays` to `false`.
+
+By default, customers get a reminder up to 24 hours before a payment retry. Set `dunning.emails.retryUpcoming` to `false` to stop that email and keep the `invoice.payment_reminder` webhook. The [failed payments guide](/docs/subscriptions/dunning) covers the other reminders.
+
+Without an `email` adapter, `billing.invoices.send()` returns `503 SERVICE_UNAVAILABLE`. A mobile money renewal with an outstanding balance stays in draft until the customer can receive a payment link.
+
+## Customize Email Copy
+
+To change only the receipt, add `invoicePaid` to `emailWriters`. This writer adds the amount paid to the HTML and plain text versions of the standard message (`defaults`), keeping the original receipt links.
+
+```ts title="src/receipt.ts"
+import { shared, type EmailWriter } from "@senlys/core";
+
+export const invoicePaid: EmailWriter<"invoicePaid"> = (
+	{ invoice },
+	{ defaults },
+) => {
+	const paid = shared.formatMoney(invoice.amountPaid);
+	return {
+		subject: `Payment received: ${invoice.number}`,
+		html: `<p>Thank you for your payment of ${paid}.</p>${defaults.html}`,
+		text: `Thank you for your payment of ${paid}.\n\n${defaults.text}`,
+	};
+};
+```
+
+Register the writer on the billing instance that uses your adapter.
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+
+import { pool, redis } from "./db.ts";
+import { email } from "./email.ts";
+import { invoicePaid } from "./receipt";
+
+export const billing = createSenly({
+	version: "2026-12-27",
+	baseURL: "https://billing.acme.example",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	email,
+	emailWriters: { invoicePaid },
+});
+```
+
+The second argument also provides the customer ID (`customerId`), recipient address (`to`), time zone (`timeZone`) and configured `brand`. Return nonempty `subject`, `html` and `text` strings. An empty field stops the send without a retry.
+
+If you already use `"invoice.paid"` as the writer key, its first argument contains the event fields, such as `invoice_number`. The named `invoicePaid` writer receives `invoice.number` and takes precedence when both keys exist.
+
+To check the new wording, pay a test invoice using a customer whose email goes to your test inbox. Look for the invoice number in the subject and the amount paid in both versions of the email.
+
+### Receipt Templates
+
+For a custom layout, choose one of the templates below and replace the `invoicePaid` writer above. Keep the same registration in `src/billing.ts`. Each example formats the amount in the invoice currency and includes a receipt link when one is available.
+
+Senly adds the brand header to HTML fragments. For a complete document beginning with `<!DOCTYPE html>` or `<html>`, include the brand in the template yourself. Escape customer input before inserting it into raw HTML.
 
 ### React Email (React)
 
-Use `@react-email/components` to build the receipt and `@react-email/render` to produce both HTML and plain text inside an async writer.
+[React Email](https://react.email/docs/utilities/render) renders a React component as HTML. Use `toPlainText` to produce the text version from that same HTML.
 
-```tsx title="src/emails/invoice-paid.tsx"
+<Accordions>
+<Accordion title="Build the React receipt">
+
+```bash tab="npm" tab-group="senly-pm" title="Terminal"
+npm install react-email react react-dom
+```
+
+```bash tab="pnpm" title="Terminal"
+pnpm add react-email react react-dom
+```
+
+```bash tab="yarn" title="Terminal"
+yarn add react-email react react-dom
+```
+
+```bash tab="bun" title="Terminal"
+bun add react-email react react-dom
+```
+
+In a React project with JSX enabled, replace `src/receipt.ts` with `src/receipt.tsx`.
+
+```tsx title="src/receipt.tsx"
+import { shared, type EmailWriter } from "@senlys/core";
 import {
 	Body,
-	Button,
-	Container,
-	Head,
 	Heading,
-	Hr,
 	Html,
 	Img,
-	Preview,
-	Section,
+	Link,
 	Text,
-} from "@react-email/components";
-import type { EmailBrand } from "@senlys/email";
+	render,
+	toPlainText,
+} from "react-email";
 
-interface InvoicePaidEmailProps {
-	invoiceNumber: string;
-	amountPaid: string;
-	receiptLink: string | null;
-	paymentLines?: readonly string[];
-	brand?: EmailBrand;
-}
-
-export function InvoicePaidEmail({
-	invoiceNumber,
-	amountPaid,
-	receiptLink,
-	paymentLines,
-	brand,
-}: InvoicePaidEmailProps) {
-	const brandName = brand?.name ?? "Billing";
-	return (
+export const invoicePaid: EmailWriter<"invoicePaid"> = async (
+	{ invoice },
+	{ brand },
+) => {
+	const name = brand?.name ?? "Billing";
+	const subject = `Receipt for invoice ${invoice.number}`;
+	const html = await render(
 		<Html>
-			<Head />
-			<Preview>
-				Payment received for invoice {invoiceNumber} ({amountPaid})
-			</Preview>
-			<Body style={{ backgroundColor: "#f6f7f9", fontFamily: "sans-serif" }}>
-				<Container
-					style={{
-						backgroundColor: "#ffffff",
-						margin: "32px auto",
-						padding: "32px",
-						maxWidth: "560px",
-						borderRadius: "8px",
-					}}
-				>
-					{brand?.logoUrl && (
-						<Img src={brand.logoUrl} alt={brandName} height={36} />
-					)}
-					<Heading as="h2">Receipt from {brandName}</Heading>
-					<Text>
-						Invoice <strong>{invoiceNumber}</strong> has been paid in full.
-					</Text>
-					<Text style={{ fontSize: "24px", fontWeight: 700 }}>
-						{amountPaid}
-					</Text>
-					{paymentLines && paymentLines.length > 0 && (
-						<Section>
-							{paymentLines.map((line) => (
-								<Text key={line} style={{ color: "#4b5563", margin: "4px 0" }}>
-									{line}
-								</Text>
-							))}
-						</Section>
-					)}
-					{receiptLink && (
-						<Button
-							href={receiptLink}
-							style={{
-								backgroundColor: "#111827",
-								color: "#ffffff",
-								padding: "12px 20px",
-								borderRadius: "6px",
-							}}
-						>
-							View receipt
-						</Button>
-					)}
-					<Hr style={{ margin: "24px 0" }} />
-					<Text style={{ color: "#6b7280", fontSize: "12px" }}>
-						Questions? Reply to {brand?.supportEmail ?? "our billing team"}.
-					</Text>
-				</Container>
+			<Body>
+				{brand?.logoUrl && <Img src={brand.logoUrl} alt={name} height={36} />}
+				<Heading>{name}</Heading>
+				<Text>{subject}</Text>
+				<Text>Amount paid: {shared.formatMoney(invoice.amountPaid)}</Text>
+				{invoice.paymentLines?.map((line, i) => (
+					<Text key={i}>{line}</Text>
+				))}
+				{invoice.receiptLink && (
+					<Link href={invoice.receiptLink}>View receipt</Link>
+				)}
 			</Body>
-		</Html>
+		</Html>,
 	);
-}
+	return { subject, html, text: toPlainText(html) };
+};
 ```
 
-```tsx title="src/billing.tsx"
-import { render } from "@react-email/render";
-import { createSenly, shared } from "@senlys/core";
-import { email } from "./email.ts";
-import { InvoicePaidEmail } from "./emails/invoice-paid";
-
-export const billing = createSenly({
-	version: "2026-12-27",
-	database: pool,
-	redis: ioRedisAdapter({ client: redis }),
-	email,
-	emailWriters: {
-		"invoice.paid": async (data, { brand }) => {
-			const amountPaid = data.currency
-				? shared.formatMoney(shared.money(data.amount_paid, data.currency))
-				: String(data.amount_paid);
-
-			const element = (
-				<InvoicePaidEmail
-					invoiceNumber={data.invoice_number}
-					amountPaid={amountPaid}
-					receiptLink={data.receipt_link}
-					paymentLines={data.payment_lines}
-					brand={brand}
-				/>
-			);
-
-			const [html, text] = await Promise.all([
-				render(element),
-				render(element, { plainText: true }),
-			]);
-
-			return {
-				subject: `Payment received: ${data.invoice_number}`,
-				html,
-				text,
-			};
-		},
-	},
-});
-```
+</Accordion>
+</Accordions>
 
 ### Maizzle (Vue)
 
-Write the invoice as a Vue Single-File Component with Tailwind utility classes, then call `render()` from `@maizzle/framework` inside your writer.
+[Maizzle](https://maizzle.com/docs/api/utilities) renders a Vue template from a file. Make the template available to the email worker at the path you pass to `render`.
+
+<Accordions>
+<Accordion title="Build the Vue receipt">
+
+```bash tab="npm" tab-group="senly-pm" title="Terminal"
+npm install @maizzle/framework vue shiki tailwind-merge
+```
+
+```bash tab="pnpm" title="Terminal"
+pnpm add @maizzle/framework vue shiki tailwind-merge
+```
+
+```bash tab="yarn" title="Terminal"
+yarn add @maizzle/framework vue shiki tailwind-merge
+```
+
+```bash tab="bun" title="Terminal"
+bun add @maizzle/framework vue shiki tailwind-merge
+```
 
 ```vue title="src/emails/invoice-paid.vue"
 <script setup lang="ts">
-import type { EmailBrand } from "@senlys/email";
-
 defineProps<{
-	invoiceNumber: string;
-	amountPaid: string;
-	receiptLink: string | null;
-	paymentLines?: readonly string[];
-	brand?: EmailBrand;
+	name: string;
+	logoUrl?: string;
+	number: string;
+	paid: string;
+	lines?: readonly string[];
+	link: string | null;
 }>();
 </script>
 
 <template>
 	<Html lang="en">
-		<Head>
-			<title>Receipt {{ invoiceNumber }}</title>
-		</Head>
-		<Preview>
-			Payment received for invoice {{ invoiceNumber }} ({{ amountPaid }})
-		</Preview>
-		<Body class="bg-slate-100 font-sans text-slate-900">
-			<Tailwind>
-				<Container class="mx-auto my-8 max-w-xl rounded-lg bg-white p-8">
-					<Img
-						v-if="brand?.logoUrl"
-						:src="brand.logoUrl"
-						:alt="brand?.name ?? 'Billing'"
-						height="36"
-						class="mb-4"
-					/>
-					<Heading class="m-0 text-2xl font-bold text-slate-900">
-						Receipt from {{ brand?.name ?? "Billing" }}
-					</Heading>
-					<Text class="mt-3 text-base text-slate-600">
-						Invoice <strong>{{ invoiceNumber }}</strong> has been paid in full.
-					</Text>
-					<Text class="mt-4 text-3xl font-bold text-slate-900">
-						{{ amountPaid }}
-					</Text>
-					<Text
-						v-for="line in paymentLines"
-						:key="line"
-						class="my-1 text-sm text-slate-600"
-					>
-						{{ line }}
-					</Text>
-					<Button
-						v-if="receiptLink"
-						:href="receiptLink"
-						class="mt-6 rounded-md bg-slate-900 px-5 py-3 text-sm font-semibold text-white"
-					>
-						View receipt
-					</Button>
-					<Hr class="my-6 border-slate-200" />
-					<Text class="text-xs text-slate-500">
-						Questions? Reply to {{ brand?.supportEmail ?? "our billing team" }}.
-					</Text>
-				</Container>
-			</Tailwind>
+		<Body>
+			<img v-if="logoUrl" :src="logoUrl" :alt="name" height="36" />
+			<h1>{{ name }}</h1>
+			<p>Receipt for invoice {{ number }}</p>
+			<p>Amount paid: {{ paid }}</p>
+			<p v-for="(line, i) in lines" :key="i">{{ line }}</p>
+			<a v-if="link" :href="link">View receipt</a>
 		</Body>
 	</Html>
 </template>
 ```
 
-```ts title="src/billing.ts"
+The writer keeps the standard plain text receipt and replaces the HTML.
+
+```ts title="src/receipt.ts"
 import { render } from "@maizzle/framework";
-import { createSenly, shared } from "@senlys/core";
-import { email } from "./email.ts";
+import { shared, type EmailWriter } from "@senlys/core";
 
-export const billing = createSenly({
-	version: "2026-12-27",
-	database: pool,
-	redis: ioRedisAdapter({ client: redis }),
-	email,
-	emailWriters: {
-		"invoice.paid": async (data, { brand, defaults }) => {
-			const amountPaid = data.currency
-				? shared.formatMoney(shared.money(data.amount_paid, data.currency))
-				: String(data.amount_paid);
-
-			const { html } = await render("src/emails/invoice-paid.vue", {
-				props: {
-					invoiceNumber: data.invoice_number,
-					amountPaid,
-					receiptLink: data.receipt_link,
-					paymentLines: data.payment_lines,
-					brand,
-				},
-			});
-
-			return {
-				subject: `Payment received: ${data.invoice_number}`,
-				html,
-				text: defaults.text,
-			};
+export const invoicePaid: EmailWriter<"invoicePaid"> = async (
+	{ invoice },
+	{ brand, defaults },
+) => {
+	const { html } = await render("src/emails/invoice-paid.vue", {
+		props: {
+			name: brand?.name ?? "Billing",
+			logoUrl: brand?.logoUrl,
+			number: invoice.number,
+			paid: shared.formatMoney(invoice.amountPaid),
+			lines: invoice.paymentLines,
+			link: invoice.receiptLink,
 		},
-	},
-});
+	});
+	return { subject: defaults.subject, html, text: defaults.text };
+};
 ```
+
+</Accordion>
+</Accordions>
 
 ### Mailemon (Svelte)
 
-With [Mailemon](https://mailemon.senly.dev/), one call to `render()` turns a Svelte 5 template into HTML and plain text. Mailemon uses Juice and LightningCSS to inline the styles and adds MSO/VML fallbacks for Outlook.
+[Mailemon](https://mailemon.senly.dev/) produces HTML and plain text from one Svelte 5 component. Use a server build that compiles `.svelte` imports.
+
+<Accordions>
+<Accordion title="Build the Svelte receipt">
+
+```bash tab="npm" tab-group="senly-pm" title="Terminal"
+npm install mailemon svelte
+```
+
+```bash tab="pnpm" title="Terminal"
+pnpm add mailemon svelte
+```
+
+```bash tab="yarn" title="Terminal"
+yarn add mailemon svelte
+```
+
+```bash tab="bun" title="Terminal"
+bun add mailemon svelte
+```
 
 ```svelte title="src/emails/invoice-paid.svelte"
-<script module lang="ts">
-	export const previewProps = {
-		brandName: "Acme Ltd",
-		logoUrl: "https://acme.example/logo.png",
-		supportEmail: "support@acme.example",
-		invoiceNumber: "INV-2026-0142",
-		amountPaid: "KES 1,500.00", // or "$12.00" for a 12.00 USDC/USDT invoice
-		receiptLink: "https://acme.example/receipts/INV-2026-0142",
-		paymentLines: ["M-Pesa receipt QK71ABC234"],
-	};
-</script>
-
 <script lang="ts">
-	import {
-		Body,
-		Button,
-		Container,
-		Heading,
-		Hr,
-		Img,
-		Preview,
-		Section,
-		Spacer,
-		Text,
-	} from "mailemon";
+	import { Body, Button, Heading, Img, Text } from "mailemon";
 
 	interface Props {
-		brandName: string;
+		name: string;
 		logoUrl?: string;
-		supportEmail?: string;
-		invoiceNumber: string;
-		amountPaid: string;
-		receiptLink: string | null;
-		paymentLines?: readonly string[];
+		number: string;
+		paid: string;
+		lines?: readonly string[];
+		link: string | null;
 	}
 
-	let {
-		brandName,
-		logoUrl,
-		supportEmail,
-		invoiceNumber,
-		amountPaid,
-		receiptLink,
-		paymentLines = [],
-	}: Props = $props();
+	let { name, logoUrl, number, paid, lines = [], link }: Props = $props();
 </script>
 
-<svelte:head>
-	<title>Receipt {invoiceNumber} from {brandName}</title>
-</svelte:head>
-
-<Preview text={`${brandName} received ${amountPaid} for invoice ${invoiceNumber}.`} />
-
-<Body label={`Receipt ${invoiceNumber} from ${brandName}`}>
-	<Section padding="32px 12px">
-		<Container padding="40px 36px">
-			{#if logoUrl}
-				<Img src={logoUrl} alt={brandName} height={36} />
-				<Spacer height={16} />
-			{/if}
-			<Heading>Receipt from {brandName}</Heading>
-			<Text>Invoice {invoiceNumber} has been paid in full.</Text>
-			<Text style="font-size:28px;font-weight:700">{amountPaid}</Text>
-			{#each paymentLines as line (line)}
-				<Text style="color:#4b5563">{line}</Text>
-			{/each}
-			{#if receiptLink}
-				<Spacer height={12} />
-				<Button href={receiptLink} paddingX={24} radius={8}>
-					View receipt
-				</Button>
-			{/if}
-			<Hr />
-			<Text style="font-size:12px;color:#6b7280">
-				Replies to this email reach {supportEmail ?? `the ${brandName} billing team`}.
-			</Text>
-		</Container>
-	</Section>
+<Body label={`Receipt from ${name}`}>
+	{#if logoUrl}<Img src={logoUrl} alt={name} height={36} />{/if}
+	<Heading>{name}</Heading>
+	<Text>Receipt for invoice {number}</Text>
+	<Text>Amount paid: {paid}</Text>
+	{#each lines as line}<Text>{line}</Text>{/each}
+	{#if link}<Button href={link}>View receipt</Button>{/if}
 </Body>
 ```
 
-```ts title="src/billing.ts"
-import { createSenly, shared } from "@senlys/core";
-import { email } from "./email.ts";
+```ts title="src/receipt.ts"
+import { shared, type EmailWriter } from "@senlys/core";
 import { render } from "mailemon";
 import InvoicePaid from "./emails/invoice-paid.svelte";
 
-export const billing = createSenly({
-	version: "2026-12-27",
-	database: pool,
-	redis: ioRedisAdapter({ client: redis }),
-	email,
-	emailWriters: {
-		"invoice.paid": async (data, { brand, defaults }) => {
-			const amountPaid = data.currency
-				? shared.formatMoney(shared.money(data.amount_paid, data.currency))
-				: String(data.amount_paid);
-
-			const { html, text } = await render(InvoicePaid, {
-				props: {
-					brandName: brand?.name ?? "Billing",
-					logoUrl: brand?.logoUrl,
-					supportEmail: brand?.supportEmail,
-					invoiceNumber: data.invoice_number,
-					amountPaid,
-					receiptLink: data.receipt_link,
-					paymentLines: data.payment_lines,
-				},
-				plainText: true,
-			});
-
-			return {
-				subject: `Payment received: ${data.invoice_number}`,
-				html,
-				text: text ?? defaults.text,
-			};
+export const invoicePaid: EmailWriter<"invoicePaid"> = async (
+	{ invoice },
+	{ brand, defaults },
+) => {
+	const { html, text } = await render(InvoicePaid, {
+		props: {
+			name: brand?.name ?? "Billing",
+			logoUrl: brand?.logoUrl,
+			number: invoice.number,
+			paid: shared.formatMoney(invoice.amountPaid),
+			lines: invoice.paymentLines,
+			link: invoice.receiptLink,
 		},
-	},
-});
+		plainText: true,
+	});
+	return { subject: defaults.subject, html, text: text ?? defaults.text };
+};
 ```
 
-## Custom adapter
+</Accordion>
+</Accordions>
 
-If your provider is missing from the [adapter table](#built-in-adapters), use `defineEmailAdapter` to connect its API. Senly calls `send` with the recipient (`to`), the finished message (`subject`, `html` and `text`) and an `idempotencyKey` that stays the same across retries.
+## Custom Adapter
+
+If your provider is missing from the [adapter list](#built-in-adapters), `defineEmailAdapter` lets you supply the `send` function. It receives the recipient, subject, HTML and plain text after the writer has formatted the message.
+
+This example assumes a JSON API that accepts all recipients on a successful response. Set `MAIL_API_KEY` on your server and replace the example URL and request fields with your provider’s equivalents.
 
 ```ts title="src/email.ts"
 import { defineEmailAdapter, EmailDeliveryError } from "@senlys/email";
 
-export const mailApiAdapter = defineEmailAdapter({
+export const email = defineEmailAdapter({
 	provider: "mail-api",
 	brand: { name: "Acme" },
 	async send({ to, subject, html, text }) {
-		const response = await fetch("https://mail.example/send", {
-			method: "POST",
-			headers: { authorization: `Bearer ${process.env.MAIL_API_KEY}` },
-			body: JSON.stringify({ to, subject, html, text }),
-		});
-		if (!response.ok) {
-			throw new EmailDeliveryError(`Mail API answered ${response.status}`, {
+		let response: Response;
+		try {
+			response = await fetch("https://mail.example/send", {
+				method: "POST",
+				headers: {
+					authorization: `Bearer ${process.env.MAIL_API_KEY}`,
+					"content-type": "application/json",
+				},
+				body: JSON.stringify({ to, subject, html, text }),
+			});
+		} catch (cause) {
+			throw new EmailDeliveryError("Could not confirm email acceptance", {
 				provider: "mail-api",
-				retryable: response.status >= 500,
+				deliveryUnknown: true,
+				cause,
+			});
+		}
+		if (!response.ok) {
+			throw new EmailDeliveryError(`Mail API returned ${response.status}`, {
+				provider: "mail-api",
+				retryable: response.status === 429 || response.status >= 500,
 			});
 		}
 		return { provider: "mail-api", accepted: [to].flat() };
@@ -488,12 +391,10 @@ export const mailApiAdapter = defineEmailAdapter({
 });
 ```
 
-If your provider rejects a recipient address, throw `EmailDeliveryError` with `retryable: false` to stop further attempts. If the connection drops after you submit the message and you cannot tell whether the provider accepted it, set `deliveryUnknown: true`.
+Pass `email` to [your billing instance](#connect-your-sender). Test with a recipient you control and check the provider’s delivery log for the invoice number.
 
-To let the worker retry an uncertain send, forward `idempotencyKey` to the provider and set `supportsIdempotency: true` only if the provider uses that key to prevent duplicate emails. Otherwise the worker stops after an uncertain send.
+For a permanent rejection, throw `EmailDeliveryError` with `retryable: false`. If the connection drops before you can confirm acceptance, set `deliveryUnknown: true`. Only set `supportsIdempotency: true` if your adapter forwards `idempotencyKey` and the provider uses it to prevent duplicate sends.
 
-## Next steps
+## Next Steps
 
-- [Failed payments & dunning](/docs/subscriptions/dunning): Control payment link reminders, failed-payment notifications, and retry schedules.
-- [Invoices](/docs/invoices): Send and manage customer invoices.
-- [Free trials & reminders](/docs/subscriptions/trials): Configure trial-ending and upcoming renewal lead times.
+See [Invoices](/docs/invoices) for payment links, [Failed payments](/docs/subscriptions/dunning) for retries and [Free trials and reminders](/docs/subscriptions/trials) for reminder schedules.

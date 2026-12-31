@@ -1,70 +1,111 @@
 ---
 title: "Postmark"
-description: "Send Senly billing, invoice, dunning, and benefit emails through Postmark."
+description: "Send invoices and receipts through a Postmark transactional message stream."
 ---
 
-Use `@senlys/email/postmark-adapter` to send transactional customer billing emails through [Postmark](https://postmarkapp.com).
+Postmark is an email service that groups messages into streams. A transactional stream carries emails that follow a customer action, such as a receipt after payment. The adapter uses Postmark’s `outbound` stream by default.
 
 ## Install
 
-```bash tab="npm" tab-group="senly-pm"
+Install the Senly adapter package and Postmark’s Node.js library.
+
+```bash tab="npm" tab-group="senly-pm" title="Terminal"
 npm install @senlys/email postmark
 ```
 
-```bash tab="pnpm"
+```bash tab="pnpm" title="Terminal"
 pnpm add @senlys/email postmark
 ```
 
-```bash tab="yarn"
+```bash tab="yarn" title="Terminal"
 yarn add @senlys/email postmark
 ```
 
-```bash tab="bun"
+```bash tab="bun" title="Terminal"
 bun add @senlys/email postmark
 ```
 
 ## Configure
 
-Set `POSTMARK_SERVER_TOKEN` in your environment:
+Postmark calls a verified sender address a [Sender Signature](https://postmarkapp.com/developer/user-guide/send-email-with-api). Confirm your billing address and use it for `EMAIL_FROM`. Start with Postmark’s test token to validate the request without delivering email.
 
 ```bash title=".env"
-POSTMARK_SERVER_TOKEN=...
+POSTMARK_SERVER_TOKEN=POSTMARK_API_TEST
+EMAIL_FROM="Acme Billing <billing@acme.example>"
 ```
 
-Pass `postmarkAdapter()` to `createSenly()`:
+`postmarkAdapter(options)` returns an email adapter. If you created a separate transactional stream for billing, replace `outbound` with its stream ID.
 
-```ts title="src/billing.ts"
-import { createSenly } from "@senlys/core";
+```ts title="src/email.ts"
 import { postmarkAdapter } from "@senlys/email/postmark-adapter";
 
-export const billing = createSenly({
-	version: "2026-12-27",
-	database: pool,
-	redis: ioRedisAdapter({ client: redis }),
-	email: postmarkAdapter({
-		serverToken: process.env.POSTMARK_SERVER_TOKEN!,
-		from: "Acme Billing <billing@acme.example>",
-		messageStream: "outbound",
-		brand: {
-			name: "Acme",
-			logoUrl: "https://acme.example/logo.png",
-			supportEmail: "support@acme.example",
-		},
-	}),
+export const email = postmarkAdapter({
+	serverToken: process.env.POSTMARK_SERVER_TOKEN!,
+	messageStream: "outbound",
+	from: process.env.EMAIL_FROM!,
+	brand: { name: "Acme" },
 });
 ```
 
+## Test a Receipt
+
+Keep `POSTMARK_SERVER_TOKEN` set to `POSTMARK_API_TEST` for this check. Postmark [validates the request](https://postmarkapp.com/developer/user-guide/send-email-with-api) without sending a message to the recipient.
+
+```ts title="src/test-email.ts"
+import { email } from "./email.ts";
+
+const result = await email.send({
+	to: "customer@example.test",
+	subject: "Receipt for invoice INV-1086",
+	text: "Payment received for invoice INV-1086.",
+	html: "<p>Payment received for invoice INV-1086.</p>",
+});
+
+console.log(result.provider, result.id, result.accepted);
+```
+
+With Node.js 24 or later and `"type": "module"` in `package.json`, run the script from the project root.
+
+```bash title="Terminal"
+node --env-file=.env src/test-email.ts
+```
+
+A successful response lists `postmark` and the test recipient.
+
+For live delivery, use the [Server API token](https://postmarkapp.com/support/article/1008-what-are-the-account-and-server-api-tokens) from your Postmark server. Replace the test address with an inbox you control, then run the script again and look for the message ID in Postmark’s Activity view.
+
+## Connect to Billing
+
+Add `email` to your existing `createSenly` configuration. The example imports the [database and Redis connections](/docs/manual-setup#configure-the-database) from `src/db.ts`. Set `baseURL` to the public HTTPS address for payment links.
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+
+import { pool, redis } from "./db.ts";
+import { email } from "./email.ts";
+
+export const billing = createSenly({
+	version: "2026-12-27",
+	baseURL: "https://billing.acme.example",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	email,
+});
+```
+
+If the [email worker](/docs/email#connect-your-sender) runs separately, configure it with the same sender, credentials and `SENLY_SECRET` as the server.
+
 ## Options
 
-| Option          | Required | Meaning                                                                         |
-| --------------- | -------- | ------------------------------------------------------------------------------- |
-| `serverToken`   | Yes      | Postmark server API token.                                                      |
-| `from`          | Yes      | Registered sender signature.                                                    |
-| `messageStream` | No       | Postmark message stream ID (for example, `"outbound"`).                         |
-| `replyTo`       | No       | Reply-to address. Defaults to `brand.supportEmail` when set.                    |
-| `brand`         | No       | `{ name, logoUrl?, supportEmail? }` header added to the top of customer emails. |
+| Option          | Required | Meaning                                                                                   |
+| --------------- | -------- | ----------------------------------------------------------------------------------------- |
+| `serverToken`   | Required | Server API token for live sends or `POSTMARK_API_TEST` for validation                     |
+| `messageStream` | Optional | Transactional stream ID, defaults to `"outbound"`                                         |
+| `from`          | Required | Sender address, optionally with a display name                                            |
+| `replyTo`       | Optional | Reply address, defaults to `brand.supportEmail` when present                              |
+| `brand`         | Optional | Billing email header with `name`, an optional HTTPS `logoUrl` and optional `supportEmail` |
 
-## Next steps
+## Next Steps
 
-- [Email overview](/docs/email): Review automated email triggers, `emailWriters`, and custom adapters.
-- [Failed payments & dunning](/docs/subscriptions/dunning): Configure failed-payment notification emails.
+[Customize the receipt](/docs/email#customize-email-copy) or [choose when to send failed payment reminders](/docs/subscriptions/dunning).

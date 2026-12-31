@@ -29,6 +29,7 @@ const DELIVERIES_MODEL = "whatsapp_deliveries" as AdapterModel;
 // SAFETY: `whatsapp_inbound_events` is registered by this plugin's schema and is not in core `ModelMap`.
 const INBOUND_MODEL = "whatsapp_inbound_events" as AdapterModel;
 
+const USAGE_RETRY_PENDING = "WHATSAPP_USAGE_RETRY_PENDING";
 const DEFAULT_LIST_LIMIT = 25;
 const MAX_LIST_LIMIT = 100;
 
@@ -92,11 +93,10 @@ const toIso = (value: Date | string): string => toDate(value).toISOString();
 
 const toBool = (value: boolean | number): boolean => Boolean(value);
 
-const mapLinkRow = (
-	raw: unknown,
-	at: Date = realClock.now(),
+const toCustomerLink = (
+	row: z.infer<typeof linkRowSchema>,
+	at: Date,
 ): WhatsAppCustomerLink => {
-	const row = linkRowSchema.parse(raw);
 	const lastInboundAt = row.last_inbound_at ? toIso(row.last_inbound_at) : null;
 	return {
 		id: row.id,
@@ -109,6 +109,9 @@ const mapLinkRow = (
 		createdAt: toIso(row.created_at),
 	};
 };
+
+const mapLinkRow = (raw: unknown, at: Date) =>
+	toCustomerLink(linkRowSchema.parse(raw), at);
 
 export interface StoredWhatsAppDelivery extends WhatsAppDelivery {
 	payload: WhatsAppSendPayload;
@@ -146,7 +149,7 @@ export const toPublicDelivery = (
 	templateName: stored.templateName,
 	providerMessageId: stored.providerMessageId,
 	status: stored.status,
-	failureCode: stored.failureCode,
+	failureCode: stored.status === "queued" ? null : stored.failureCode,
 	createdAt: stored.createdAt,
 });
 
@@ -197,67 +200,97 @@ export const findLinkByPhone = async (
 	return row ? mapLinkRow(row, at) : null;
 };
 
-export const upsertCustomerLink = async (
+interface CustomerLinkInput {
+	customerId: string;
+	normalizedPhone: string;
+	optedIn?: boolean | undefined;
+	lastInboundAt?: Date | undefined;
+}
+
+const currentLink = (link: WhatsAppCustomerLink): Where[] => [
+	{ field: "id", value: link.id },
+	{ field: "customer_id", value: link.customerId },
+	{ field: "wa_id", value: link.waId },
+	{ field: "phone_number", value: link.phoneNumber },
+];
+
+const writeCustomerLink = async (
 	adapter: DBAdapter,
-	input: {
-		customerId: string;
-		normalizedPhone: string;
-		optedIn?: boolean | undefined;
-		lastInboundAt?: Date | undefined;
-	},
-	at: Date = realClock.now(),
-): Promise<WhatsAppCustomerLink> => {
+	input: CustomerLinkInput,
+	at: Date,
+	source: "automatic" | "explicit",
+): Promise<WhatsAppCustomerLink | null> => {
 	const db = await getCurrentAdapter(adapter);
 	const waId = phoneToWaId(input.normalizedPhone);
-	const findExisting = async () =>
+	const matches = (link: WhatsAppCustomerLink) =>
+		link.customerId === input.customerId &&
+		link.phoneNumber === input.normalizedPhone &&
+		link.waId === waId;
+	const existing =
 		(await findLinkByCustomerId(adapter, input.customerId, at)) ??
-		findLinkByWaId(adapter, waId, at);
-	const relink = async (existing: WhatsAppCustomerLink) => {
+		(await findLinkByWaId(adapter, waId, at));
+	if (existing) {
+		if (source === "automatic") return matches(existing) ? existing : null;
 		const update: WhatsAppLinkUpdate = {
 			customer_id: input.customerId,
 			wa_id: waId,
 			phone_number: input.normalizedPhone,
 			updated_at: at,
 		};
-		if (existing.phoneNumber !== input.normalizedPhone) {
+		if (!matches(existing)) {
 			update.opted_in = false;
 			update.last_inbound_at = null;
+		} else {
+			if (input.optedIn !== undefined) update.opted_in = input.optedIn;
+			if (input.lastInboundAt !== undefined)
+				update.last_inbound_at = input.lastInboundAt;
 		}
-		if (input.optedIn !== undefined) update.opted_in = input.optedIn;
-		if (input.lastInboundAt !== undefined)
-			update.last_inbound_at = input.lastInboundAt;
 		const updated = await db.update({
 			model: LINKS_MODEL,
-			where: [{ field: "id", value: existing.id }],
+			where: currentLink(existing),
 			update,
 		});
-		return mapLinkRow(updated, at);
-	};
-	const existing = await findExisting();
-	if (existing) return relink(existing);
+		return updated ? mapLinkRow(updated, at) : null;
+	}
 	try {
-		const created = await db.create({
-			model: LINKS_MODEL,
-			forceAllowId: true,
-			data: {
-				id: `wal_${uuidv7()}`,
-				customer_id: input.customerId,
-				wa_id: waId,
-				phone_number: input.normalizedPhone,
-				opted_in: input.optedIn ?? true,
-				last_inbound_at: input.lastInboundAt ?? null,
-				created_at: at,
-				updated_at: at,
-			},
-		});
+		const created = await runInSavepoint(() =>
+			db.create({
+				model: LINKS_MODEL,
+				forceAllowId: true,
+				data: {
+					id: `wal_${uuidv7()}`,
+					customer_id: input.customerId,
+					wa_id: waId,
+					phone_number: input.normalizedPhone,
+					opted_in: input.optedIn ?? true,
+					last_inbound_at: input.lastInboundAt ?? null,
+					created_at: at,
+					updated_at: at,
+				},
+			}),
+		);
 		return mapLinkRow(created, at);
 	} catch (error) {
-		if (isUniqueConstraintViolation(error)) {
-			const raced = await findExisting();
-			if (raced) return relink(raced);
-		}
-		throw error;
+		if (!isUniqueConstraintViolation(error)) throw error;
+		const raced = await findLinkByCustomerId(adapter, input.customerId, at);
+		return raced && matches(raced) ? raced : null;
 	}
+};
+
+export const autoLinkCustomer = (
+	adapter: DBAdapter,
+	input: Pick<CustomerLinkInput, "customerId" | "normalizedPhone">,
+	at: Date,
+) => writeCustomerLink(adapter, input, at, "automatic");
+
+export const upsertCustomerLink = async (
+	adapter: DBAdapter,
+	input: CustomerLinkInput,
+	at: Date = realClock.now(),
+): Promise<WhatsAppCustomerLink> => {
+	const link = await writeCustomerLink(adapter, input, at, "explicit");
+	if (!link) throw whatsappErrors.linkNotFound();
+	return link;
 };
 
 export const touchLinkInbound = async (
@@ -265,6 +298,7 @@ export const touchLinkInbound = async (
 	waId: string,
 	at: Date = realClock.now(),
 	timestamp?: string | number,
+	consent?: "opt-in" | "opt-out",
 ): Promise<WhatsAppCustomerLink | null> => {
 	const db = await getCurrentAdapter(adapter);
 	const [row] = await db.findMany({
@@ -274,17 +308,26 @@ export const touchLinkInbound = async (
 		limit: 1,
 	});
 	if (!row) return null;
-	const existing = mapLinkRow(row, at);
-	const inbound = nextInboundAt(existing.lastInboundAt, timestamp, at);
-	if (!inbound) return existing;
+	const stored = linkRowSchema.parse(row);
+	const existing = toCustomerLink(stored, at);
+	const inbound = nextInboundAt(
+		existing.lastInboundAt,
+		timestamp,
+		at,
+		existing.optedIn
+			? undefined
+			: toDate(stored.updated_at ?? stored.created_at),
+	);
+	if (!inbound && consent !== "opt-out") return existing;
+	const update: WhatsAppLinkUpdate = { updated_at: at };
+	if (inbound) update.last_inbound_at = inbound;
+	if (consent) update.opted_in = consent === "opt-in";
 	const updated = await db.update({
 		model: LINKS_MODEL,
-		where: [{ field: "id", value: existing.id }],
-		update: {
-			last_inbound_at: inbound,
-			updated_at: at,
-		},
+		where: currentLink(existing),
+		update,
 	});
+	if (!updated) throw whatsappErrors.linkNotFound();
 	return mapLinkRow(updated, at);
 };
 
@@ -303,12 +346,13 @@ export const setLinkOptInStatus = async (
 	}
 	const updated = await db.update({
 		model: LINKS_MODEL,
-		where: [{ field: "id", value: existing.id }],
+		where: currentLink(existing),
 		update: {
 			opted_in: optedIn,
 			updated_at: at,
 		},
 	});
+	if (!updated) throw whatsappErrors.linkNotFound();
 	return mapLinkRow(updated, at);
 };
 
@@ -319,11 +363,11 @@ export const deleteLinkByCustomerId = async (
 	const db = await getCurrentAdapter(adapter);
 	const existing = await findLinkByCustomerId(adapter, customerId);
 	if (!existing) return { unlinked: false };
-	await db.delete({
+	const removed = await db.deleteMany({
 		model: LINKS_MODEL,
-		where: [{ field: "id", value: existing.id }],
+		where: currentLink(existing),
 	});
-	return { unlinked: true };
+	return { unlinked: removed > 0 };
 };
 
 export const createOrGetDelivery = async (
@@ -394,30 +438,36 @@ export const findDeliveryById = async (
 	return row ? mapDeliveryRow(row) : null;
 };
 
+export const transitionUsageRetry = async (
+	adapter: DBAdapter,
+	deliveryId: string,
+	action: "defer" | "claim",
+	at: Date,
+): Promise<boolean> => {
+	const db = await getCurrentAdapter(adapter);
+	const updated = await db.update({
+		model: DELIVERIES_MODEL,
+		where: [
+			{ field: "id", value: deliveryId },
+			{ field: "status", value: "queued" },
+			{
+				field: "failure_code",
+				value: action === "claim" ? USAGE_RETRY_PENDING : null,
+			},
+			{ field: "provider_message_id", value: null },
+		],
+		update: {
+			failure_code: action === "claim" ? null : USAGE_RETRY_PENDING,
+			updated_at: at,
+		},
+	});
+	return !!updated;
+};
+
 export const markDeliverySent = async (
 	adapter: DBAdapter,
 	deliveryId: string,
 	providerMessageId: string,
-	at: Date = realClock.now(),
-): Promise<StoredWhatsAppDelivery> => {
-	const db = await getCurrentAdapter(adapter);
-	const updated = await db.update({
-		model: DELIVERIES_MODEL,
-		where: [{ field: "id", value: deliveryId }],
-		update: {
-			provider_message_id: providerMessageId,
-			status: "sent",
-			updated_at: at,
-		},
-	});
-	return mapDeliveryRow(updated);
-};
-
-export const markDeliveryFailed = async (
-	adapter: DBAdapter,
-	deliveryId: string,
-	failureCode: string,
-	failureMessage: string | null,
 	at: Date = realClock.now(),
 ): Promise<StoredWhatsAppDelivery | null> => {
 	const db = await getCurrentAdapter(adapter);
@@ -426,7 +476,38 @@ export const markDeliveryFailed = async (
 		where: [
 			{ field: "id", value: deliveryId },
 			{ field: "status", value: "queued" },
+			{ field: "provider_message_id", value: null },
 		],
+		update: {
+			provider_message_id: providerMessageId,
+			status: "sent",
+			updated_at: at,
+		},
+	});
+	return updated ? mapDeliveryRow(updated) : null;
+};
+
+export const markDeliveryFailed = async (
+	adapter: DBAdapter,
+	target: Pick<WhatsAppDelivery, "id"> | { pendingUsageKey: string },
+	failureCode: string,
+	failureMessage: string | null,
+	at: Date = realClock.now(),
+): Promise<StoredWhatsAppDelivery | null> => {
+	const db = await getCurrentAdapter(adapter);
+	const where: Where[] = [{ field: "status", value: "queued" }];
+	if ("id" in target) {
+		where.push({ field: "id", value: target.id });
+	} else {
+		where.push(
+			{ field: "idempotency_key", value: target.pendingUsageKey },
+			{ field: "failure_code", value: USAGE_RETRY_PENDING },
+			{ field: "provider_message_id", value: null },
+		);
+	}
+	const updated = await db.update({
+		model: DELIVERIES_MODEL,
+		where,
 		update: {
 			status: "failed",
 			failure_code: failureCode.slice(0, 64),

@@ -94,3 +94,78 @@ describe("createSlackClient.inviteToChannel", () => {
 		).rejects.toMatchObject({ code: "SLACK_API_ERROR" });
 	});
 });
+
+describe("createSlackClient.sendDirectMessage", () => {
+	const message = {
+		userId: "U01234567",
+		botToken: "xoxb-token",
+		text: "Traffic & <!channel>: 8 of 10 units used.",
+		idempotencyKey: "threshold-80",
+		signal: new AbortController().signal,
+	};
+
+	it("posts as a bot to a user and disables mentions, formatting and previews", async () => {
+		const { fetchImpl, calls } = makeFetch(() => ({
+			status: 200,
+			body: { ok: true },
+		}));
+		const client = createSlackClient({ fetchImpl });
+		await client.sendDirectMessage(message);
+		expect(calls).toMatchObject([
+			{
+				url: "https://slack.com/api/chat.postMessage",
+				method: "POST",
+				headers: { Authorization: "Bearer xoxb-token" },
+				redirect: "error",
+			},
+		]);
+		expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({
+			channel: "U01234567",
+			text: "Traffic &amp; &lt;!channel&gt;: 8 of 10 units used.",
+			mrkdwn: false,
+			parse: "none",
+			unfurl_links: false,
+			unfurl_media: false,
+		});
+	});
+
+	it.each([
+		[429, "too_many_requests"],
+		[200, "rate_limited"],
+		[200, "ratelimited"],
+	] as const)(
+		"honors Retry-After for HTTP %i and %s",
+		async (status, error) => {
+			const client = createSlackClient({
+				fetchImpl: async () =>
+					Response.json(
+						{ ok: false, error },
+						{
+							status,
+							headers: { "Retry-After": "7" },
+						},
+					),
+			});
+			await expect(client.sendDirectMessage(message)).rejects.toMatchObject({
+				retryAfterMs: 7000,
+			});
+		},
+	);
+
+	it("keeps Slack error details private and does not retry uncertain submissions", async () => {
+		for (const fetchImpl of [
+			async () => Response.json({ ok: false, error: "sensitive reason" }),
+			async () => new Response("sensitive reason"),
+			async () => {
+				throw new Error("sensitive reason");
+			},
+		]) {
+			await expect(
+				createSlackClient({ fetchImpl }).sendDirectMessage(message),
+			).rejects.toMatchObject({
+				code: "SLACK_API_ERROR",
+				message: expect.not.stringContaining("sensitive reason"),
+			});
+		}
+	});
+});

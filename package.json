@@ -29,7 +29,7 @@
     "lint:metadata": "node tools/unread-metadata/check-unread-metadata.ts",
     "lint:dependencies": "knip && knip --production",
     "lint:fix": "oxlint --fix",
-    "test": "bun test --parallel && bun run test:cli-capture && bun --cwd=packages/vue run test && bun --cwd=packages/svelte run test",
+    "test": "bun test --parallel && bun run test:cli-capture && bun --cwd=packages/vue run test && bun --cwd=packages/svelte run test && bun --cwd=packages/sms run test",
     "test:cli-capture": "bun test --config=tools/test/bunfig.cli-capture.toml ./apps/docs/tests-unit/cli-capture.test.ts",
     "release": "bun tools/release/release-version.ts",
     "release:dry": "bun tools/release/release-version.ts --dry-run",

@@ -1,24 +1,15 @@
 ---
 title: Products & Prices
-description: Create products and immutable prices to sell one-time, recurring, and metered items.
+description: Products, billing intervals and prices in multiple currencies.
 ---
 
-The catalog separates what a merchant sells from how the merchant bills it. A Product (`prod_...`) describes an item or service, such as `"Pro plan"`. A Price (`price_...`) sets the amount, currency, pricing model, and billing cadence, such as `KES 1,500.00` or `12.00 USDC` every `MONTH`.
-
-Prices keep their amount and currency immutable after creation so active subscriptions, invoices, and ledger entries never change unexpectedly. Products hold tax rates, optional dunning overrides, and attached [benefits](/docs/benefits) or [entitlements](/docs/entitlements) that activate when payment settles.
-
-Price amounts are integer minor units paired with an ISO 4217 currency code. Use `unit_amount` and optional per-currency `currency_options` with no automatic conversion (see [Money & currencies](/docs/concepts/money)). Product and price IDs use prefixed UUIDv7 strings (`prod_...`, `price_...`).
-
-## Catalog lifecycle
-
-1. The merchant creates a product (`active: true` by default) with a unique name, type (`service` or `good`), and optional tax rate.
-2. One or more prices attach to an active product with a `type` (`ONE_TIME`, `RECURRING`, or `METERED`) and `pricing_model` (`FLAT`, `PER_UNIT`, `TIERED`, `VOLUME`, or `PACKAGE`). Creating a price on an inactive product fails with `400` `PRODUCT_NOT_ACTIVE`.
-3. [Checkout sessions](/docs/checkout), payment links, subscriptions, and invoices reference `price_...` IDs alongside a [customer](/docs/concepts/customers) (`cus_...`).
-4. When pricing changes, the merchant creates a new price and archives the old one with `DELETE /prices/:id`, which sets `archived_at`. Archived prices refuse updates with `409` `PRICE_ALREADY_ARCHIVED` and cannot start new purchases. Existing subscriptions continue billing. Before you delete a product, deactivate the product or all of its active prices (`409` `PRODUCT_HAS_ACTIVE_PRICES`).
+If you sell a Pro plan with monthly and annual billing, the plan is one **product** with two **prices**. The product describes what the customer gets, while each price sets the amount, currency and billing interval. At checkout, the price ID tells you which option the customer chose.
 
 ## Creating catalog records
 
-Import `billing` from the file that [`init`](/docs/cli/init) created. Each call returns an object whose `id` feeds the next step:
+The monthly plan costs USD 15.00 or EUR 14.00. Enter each price in [minor units](/docs/concepts/money), using `1500` for the base price and `1400` for the option in `currency_options`.
+
+Run this script once on your server with the `billing` instance from [setup](/docs/cli/init). The product ID connects the monthly price to the Pro plan.
 
 ```ts title="scripts/catalog.ts"
 import { billing } from "../src/billing";
@@ -30,67 +21,59 @@ const product = await billing.products.create({
 
 const monthly = await billing.prices.create({
 	product_id: product.id,
-	unit_amount: 150000, // KES 1,500.00
-	currency: "KES",
-	currency_options: {
-		USD: { unit_amount: 1200 }, // 12.00 USD (USDC or USDT at 1:1)
-	},
+	unit_amount: 1500,
+	currency: "USD",
+	currency_options: { EUR: { unit_amount: 1400 } },
 	type: "RECURRING",
 	billing_interval: "MONTH",
 	billing_interval_count: 1,
 });
 
-const customer = await billing.customers.create({
-	first_name: "Hannah",
-	email: "hannah@example.com",
-	phone_number: "+254711000001",
-	external_id: "user_42",
-});
-
-console.log(product.id, monthly.id, customer.id);
+console.log(product.id, monthly.id);
 ```
 
-- Store `price_...` IDs in application configuration or inspect them in [Studio](/docs/studio).
-- Map each customer's `cus_...` ID to your application's user record, or use `external_id` for direct lookup.
-- `PUT /prices/:id` updates only `active`, `currency_options`, and `metadata`. `currency_options` can add a currency or change its `billing_thresholds`. Sending a different `unit_amount` for an existing currency returns `409` `PRICE_AMOUNT_IMMUTABLE`. To change `unit_amount` or `currency`, create a new price and archive the old one.
+For a [subscription checkout](/docs/checkout), set `mode` to `SUBSCRIPTION` and pass `monthly.id` as the line item’s `price_id`. To offer annual billing, create another price with the same `product.id`, the annual amount and `billing_interval: "YEAR"`.
 
-## Over HTTP or in Studio
+### Check the saved price [#over-http-or-in-studio]
 
-With Senly mounted at `/api/billing`, `POST /products`, `POST /prices`, and `POST /customers` create the same records:
+In [Studio](/docs/studio), the Pro plan now shows a monthly price of USD 15.00. You can also check the saved record with `billing.prices.retrieve({ id: monthly.id })` and confirm that its `product_id` matches `product.id`.
 
-```bash title="Terminal"
-curl -X POST http://localhost:3000/api/billing/products \
- -H "content-type: application/json" \
- -d '{ "name": "Pro plan" }'
-```
+If the script stops after creating the product, reuse its `prod_` ID to create the price. Running the entire script again returns `PRODUCT_NAME_TAKEN`.
 
-[Studio](/docs/studio) (`NODE_ENV=development npx @senlys/studio ./src/billing.ts`) creates and inspects products, prices, and customers in a browser dashboard.
+## Catalog lifecycle
+
+A product starts active, so you can add prices as soon as you create it. If you offer downloads or limit access by plan, attach [benefits](/docs/benefits) or [entitlements](/docs/entitlements) to the product. Both billing options then share those terms.
+
+| Change                               | What to do                                                                                                                                                                                   |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add a currency                       | Call `billing.prices.update` with a new entry in `currency_options`. You can also update `billing_thresholds` for an existing currency.                                                      |
+| Change an amount or billing interval | Create a replacement price and switch new checkouts to its ID. Changing an existing currency’s amount returns `PRICE_AMOUNT_IMMUTABLE`.                                                      |
+| Retire the old price                 | Call [`billing.prices.archive`](/docs/api/prices#archive-a-price) with its ID. Existing subscriptions keep their price, while new purchases require an active price. Archiving is permanent. |
+| Delete a product                     | Deactivate the product or all its active prices first. Otherwise, `billing.products.delete` returns `PRODUCT_HAS_ACTIVE_PRICES`.                                                             |
 
 ## Product fields
 
-| Field         | Value                                                                               |
-| ------------- | ----------------------------------------------------------------------------------- |
-| `name`        | Required, 1 to 255 characters. Unique across products (`409` `PRODUCT_NAME_TAKEN`). |
-| `description` | Description shown to buyers at checkout.                                            |
-| `type`        | `service` (default) or `good`.                                                      |
-| `active`      | `false` creates the product inactive. Default `true`.                               |
-| `tax`         | Tax rate in percent from `0` to `100` (at most two decimals, such as `7.5`).        |
-| `metadata`    | Arbitrary key-value pairs stored on the product.                                    |
+| Field         | How to choose a value                                                                   |
+| ------------- | --------------------------------------------------------------------------------------- |
+| `name`        | Give each product a unique name of 1 to 255 characters.                                 |
+| `description` | Describe what the buyer gets at checkout.                                               |
+| `type`        | Use `service` (the default) for a plan or `good` for an item.                           |
+| `active`      | Defaults to `true`. Adding a price to an inactive product returns `PRODUCT_NOT_ACTIVE`. |
+| `tax`         | Set a percentage from 0 to 100 with up to two decimal places, such as `7.5`.            |
+| `metadata`    | Store your own key-value pairs, such as an internal plan code.                          |
 
 ## Price fields
 
-| Field                    | Value                                                                                                                       |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `product_id`             | The product (`prod_...`) this price belongs to. Required.                                                                   |
-| `unit_amount`            | Amount in minor units (non-negative integer). Omitted for `TIERED` and `VOLUME` ([price tiers](/docs/catalog/price-tiers)). |
-| `currency`               | Three-letter ISO 4217 currency code such as `KES` or `USD` (`USD` covers `USDC` and `USDT` at 1:1). Required.               |
-| `currency_options`       | Explicit per-currency `unit_amount` and optional `billing_thresholds`. Cannot repeat `currency`.                            |
-| `type`                   | `ONE_TIME` (default), `RECURRING`, or `METERED`.                                                                            |
-| `pricing_model`          | `FLAT` (default), `PER_UNIT`, `TIERED`, `VOLUME`, or `PACKAGE`.                                                             |
-| `billing_interval`       | `DAY`, `WEEK`, `MONTH`, or `YEAR`. Required for `RECURRING` and `METERED` prices.                                           |
-| `billing_interval_count` | Number of intervals per period (such as `3` with `MONTH` for quarterly). Required with `billing_interval`.                  |
-| `trial_period_days`      | Free trial days (`0` to `730`).                                                                                             |
-| `meter_id`               | Meter (`mtr_...`) billed by a `METERED` price. Required only for `METERED`. See [Metering](/docs/metering).                 |
-| `tax_behavior`           | `exclusive` (default, adds product tax on top) or `inclusive` (extracts tax from `unit_amount`).                            |
+| Field                                        | How to choose a value                                                                                                                                                   |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `product_id`                                 | Use the ID from [`billing.products.create`](/docs/api/products#create-a-product).                                                                                       |
+| `currency`, `unit_amount`                    | Pair a three-letter currency code with a nonnegative integer in minor units. For `TIERED` and `VOLUME` prices, set amounts in [price tiers](/docs/catalog/price-tiers). |
+| `currency_options`                           | Set each additional currency’s `unit_amount` and optional `billing_thresholds`. Omit the primary currency from this list.                                               |
+| `type`                                       | Choose `ONE_TIME` (the default) for a single purchase, `RECURRING` for a subscription or `METERED` for usage.                                                           |
+| `pricing_model`                              | Choose how quantity affects the total. Options are `FLAT` (the default), `PER_UNIT`, `TIERED`, `VOLUME` and `PACKAGE`.                                                  |
+| `billing_interval`, `billing_interval_count` | For recurring and metered prices, pair `DAY`, `WEEK`, `MONTH` or `YEAR` with a count. For quarterly billing, use `MONTH` and `3`.                                       |
+| `trial_period_days`                          | For recurring or metered prices, set the trial length from 0 to 730 days.                                                                                               |
+| `meter_id`                                   | For a metered price, supply the [meter](/docs/metering) that records billable usage.                                                                                    |
+| `tax_behavior`                               | With `exclusive` (the default), tax increases the total. With `inclusive`, the listed amount already includes tax.                                                      |
 
-See [Customers](/docs/concepts/customers) for customer fields and lookup rules.
+See [Create a price](/docs/api/prices#create-a-price) for the complete request and response.

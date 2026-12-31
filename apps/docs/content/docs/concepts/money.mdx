@@ -1,72 +1,76 @@
 ---
 title: "Money & Currencies"
-description: "Represent amounts in minor units, enforce per-currency totals, follow payment step limits, and use money helpers."
+description: "Currency precision, payment increments, separate balances and rounding rules."
 ---
 
-Money in Senly is an integer amount in a currency's minor units paired with its three-letter currency code. For example, `150000` with `KES` represents `KES 1,500.00`, and `1200` with `USD` represents `USD 12.00` (`12.00 USDC` or `12.00 USDT` at 1:1).
-
-Senly never converts currencies, fetches exchange rates, or sums amounts across currencies. Totals, invoice amounts, customer balances, payout limits, and reports stay separate per currency. Payments settled in `USDC` or `USDT` record as `USD` at 1:1 with no exchange rate.
-
-Amounts follow the integer minor-unit model paired with ISO 4217 currency codes. Every amount must be a JavaScript safe integer (`Number.isSafeInteger`). Senly rejects decimals and floating-point values.
+An invoice for USD 15.00 stores the amount as `1500` and the currency as `USD`. The integer counts **minor units**, the smallest units Senly records for that currency.
 
 ## Amount flow
 
-1. Prices and configuration options declare explicit minor-unit amounts per currency (`unit_amount`, `currency_options`, and `{ amount, currency }` limits).
-2. Senly inspects one-time prices against the currency payment step at creation time.
-3. Checkout sessions, invoices, and payment intents total lines strictly within one currency. They enforce payment step increments (`400` `INVALID_AMOUNT`) and per-payment ceilings (`400` `PAYMENT_AMOUNT_EXCEEDS_LIMIT`).
-4. Settled payments book to per-currency ledger entries and [customer balances](/docs/customer-balance) without currency conversion.
+If the plan costs USD 15.00 per seat each month, two seats cost USD 30.00 before discounts and tax. The invoice records that subtotal as `3000` in `USD`.
+
+At checkout, the payment method determines whether it can collect the amount due. When the payment settles, the ledger records it in the payment currency. Senly records USDC and USDT as USD at 1:1.
 
 ## Supported currencies
 
-| Code  | Minor units per unit | Notes                                                               |
-| ----- | -------------------- | ------------------------------------------------------------------- |
-| `KES` | 100                  | Kenyan Shilling minor units (`100` = `KES 1.00`). Default currency. |
-| `USD` | 100                  | US Dollar minor units (`100` = `USD 1.00`, 1:1 with USDC and USDT). |
+API version `2026-12-27` uses a currency registry. The **exponent** tells you how many decimal places to use when displaying an amount. These examples show how the same integer appears in different currencies.
 
-Senly rejects unsupported currency codes. Pass amounts as minor-unit integers on prices and every other billing object:
+| Currency | Exponent | Stored amount | Display   |
+| -------- | -------- | ------------- | --------- |
+| JPY      | 0        | `1200`        | JPY 1,200 |
+| CHF      | 2        | `1200`        | CHF 12.00 |
+| BHD      | 3        | `1200`        | BHD 1.200 |
 
-```ts title="src/prices.ts"
-await billing.prices.create({
-	product_id: product.id,
-	unit_amount: 150000, // KES 1,500.00
-	currency: "KES",
-	currency_options: {
-		USD: { unit_amount: 1200 }, // 12.00 USD (USDC or USDT at 1:1)
-	},
-	type: "RECURRING",
-	billing_interval: "MONTH",
-	billing_interval_count: 1,
-});
-```
+Use `shared.isActiveCurrency(code)` to check whether you can create a sale in that currency and `shared.currencyExponent(code)` to read its precision. [Payment providers](/docs/payments) each support a subset of currencies and methods.
 
 ## Per-currency totals
 
-Senly tracks customer balances, invoice totals, payout limits, and usage caps strictly per currency. A customer with credit in two currencies stores two separate balances:
+For a plan sold in two currencies, set each amount on the [price](/docs/catalog). This example adds a monthly price to an existing product using the [server SDK](/docs/manual-setup).
 
-```json title="Customer balances"
-{ "balances": { "KES": 50000, "USD": 1200 } }
+```ts title="src/prices.ts"
+import { billing } from "./billing";
+
+export function addMonthlyPrice(productId: string) {
+	return billing.prices.create({
+		product_id: productId,
+		unit_amount: 1500,
+		currency: "USD",
+		currency_options: { EUR: { unit_amount: 1400 } },
+		type: "RECURRING",
+		billing_interval: "MONTH",
+		billing_interval_count: 1,
+	});
+}
 ```
 
-Configuration options such as `invoices.minimumPartialPayment` and `payouts.maxAmount` accept one `{ amount, currency }` entry per currency. [Prices](/docs/catalog) define `currency_options` with an explicit `unit_amount` per currency. Senly never derives one currency's price from another.
+The monthly price is USD 15.00 or EUR 14.00. Both amounts come from the catalog, and Senly never fetches or applies an exchange rate.
+
+A customer with credit in both currencies has a separate [balance](/docs/customer-balance) for each. In the example below, only USD 5.00 can go toward the USD 15.00 invoice, leaving USD 10.00 due and the full EUR 4.00 available.
+
+```json title="Customer balances before payment"
+{ "balances": { "USD": 500, "EUR": 400 } }
+```
+
+Keep limits and reports separate too. For example, `invoices.minimumPartialPayment` and `payouts.maxAmount` take an amount and currency for each limit.
 
 ## Amount steps and limits
 
-Payment methods enforce fixed amount steps and per-payment limits. Amounts off the step fail with `400` `INVALID_AMOUNT` and name the required increment in `step`.
+A **payment step** is the smallest increment a method accepts. The Daraja adapter takes whole shillings, so its step is 100 KES minor units. It accepts KES 1,500.00 but cannot collect KES 1,500.50, even though both amounts fit the currency’s precision.
 
-| Currency | Step            | Limits per payment                        |
-| -------- | --------------- | ----------------------------------------- |
-| `KES`    | 100 (whole KES) | At least KES 1.00, at most KES 250,000.00 |
-| `USD`    | 1 (one cent)    | At least USD 1.00, at most USD 10,000.00  |
+For a one-time price, Senly checks each currency’s amount against the applicable step at creation. When collecting a payment, the selected method also determines the minimum and maximum. Daraja caps a single payment at KES 250,000.00.
 
-A one-time `KES` price of `150050` fails at creation time with `400` `INVALID_AMOUNT`. Payments above a method's ceiling fail with `400` `PAYMENT_AMOUNT_EXCEEDS_LIMIT`.
+| Error                              | What to check                                                                               |
+| ---------------------------------- | ------------------------------------------------------------------------------------------- |
+| `400 INVALID_AMOUNT`               | Compare the amount with `context.step` and, when present, `context.minimum` in minor units. |
+| `400 PAYMENT_AMOUNT_EXCEEDS_LIMIT` | Check `context.limit` for the maximum the method accepts in this currency.                  |
 
 ## Integer limits and rounding
 
-JavaScript represents every integer from `-9,007,199,254,740,991` through `9,007,199,254,740,991` exactly. These bounds apply in minor units to individual amounts and totals alike. Two valid ledger groups can still produce a report total too large to return. Request smaller date ranges and keep each currency separate.
+Use `Number.isSafeInteger` to check amounts and totals. JavaScript can represent every integer from `-9007199254740991` through `9007199254740991` exactly. When reading SQL integers as strings or `bigint` values, check that range before converting them to numbers.
 
 | Operation                         | Limit and rounding rule                                                                                                                                                                                                                                                                                                                     |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Prices and invoices               | Each unit amount, line product, subtotal, discount, tax, and final total must fit in a safe integer. Proration rounds a half away from zero.                                                                                                                                                                                                |
+| Prices and invoices               | Each unit amount, line total, subtotal, discount, tax, and final total must fit in a safe integer. Proration rounds a half away from zero.                                                                                                                                                                                                  |
 | Ledger posting                    | Every leg must be positive, and each side of the group must fit in a safe integer. Debits must equal credits in the same currency.                                                                                                                                                                                                          |
 | Customer balance and credit notes | One balance movement or credit note amount is limited to 2,147,483,647 minor units. The running balance must fit in a safe integer.                                                                                                                                                                                                         |
 | Refunds                           | A refund cannot exceed the remaining refundable amount. An external reversal accepts at most 2,147,483,647 minor units.                                                                                                                                                                                                                     |
@@ -75,54 +79,55 @@ JavaScript represents every integer from `-9,007,199,254,740,991` through `9,007
 | Recurring revenue                 | Senly normalizes day, week, month, and year prices using 365 days, 52 weeks, and 12 months per year. It sums exact fractions per customer and currency, then rounds to the nearest minor unit with ties toward positive infinity. Annual recurring revenue is 12 times monthly recurring revenue and must fit in a safe integer separately. |
 | Ledger balance reports            | Debit and credit totals for each currency and account must each fit in a safe integer, even when their net difference fits.                                                                                                                                                                                                                 |
 
-When you read SQL `BIGINT` or `DECIMAL` values, keep the original integer string or `bigint` until you inspect the range. If you convert a value into a JavaScript number and JavaScript rounds it, you cannot recover the original minor units. Internally, Senly calculates intermediate products such as proportional allocations with exact integer arithmetic. It tests bounds before returning numeric amounts.
+If a report exceeds the safe range, request smaller date ranges. Keep each currency separate and use exact integer arithmetic when combining results.
 
 ## Money helpers
 
-Import `shared` from `@senlys/core` to create and add monetary amounts as safe integer minor units paired with currency codes.
+The `shared` export in `@senlys/core` includes helpers for arithmetic and display. If the package is already installed in the application, use the existing dependency.
 
-```bash tab="npm" tab-group="senly-pm"
+```bash title="Terminal" tab="npm" tab-group="senly-pm"
 npm install @senlys/core
 ```
 
-```bash tab="pnpm"
+```bash title="Terminal" tab="pnpm" tab-group="senly-pm"
 pnpm add @senlys/core
 ```
 
-```bash tab="yarn"
+```bash title="Terminal" tab="yarn" tab-group="senly-pm"
 yarn add @senlys/core
 ```
 
-```bash tab="bun"
+```bash title="Terminal" tab="bun" tab-group="senly-pm"
 bun add @senlys/core
 ```
+
+For a purchase of USD 15.00 with a fee of USD 0.40, `addMoney` adds the fee to the subtotal and `formatMoney` displays `USD 15.40`. Use `totalsByCurrency` when a report contains more than one currency.
 
 ```ts title="src/totals.ts"
 import { shared } from "@senlys/core";
 
 const { addMoney, formatMoney, money, totalsByCurrency } = shared;
+const subtotal = money(1500, "USD");
+const fee = money(40, "USD");
+const total = addMoney(subtotal, fee);
 
-const subtotal = money(150000, "KES");
-const fee = money(5000, "KES");
+console.log(formatMoney(total));
 
-formatMoney(addMoney(subtotal, fee));
-
-const totals = totalsByCurrency([
-	money(150000, "KES"),
-	money(2500, "USD"),
-	money(50000, "KES"),
-]);
+const totals = totalsByCurrency([total, money(1400, "EUR")]);
+for (const value of totals.values()) {
+	console.log(formatMoney(value));
+}
 ```
 
-`formatMoney(addMoney(subtotal, fee))` returns `KES 1,550.00`. For a `USD` subtotal of `1200` plus a `40` fee, `formatMoney` returns `$12.40` (`12.40 USDC` or `12.40 USDT` at 1:1). `totals` contains one entry per currency: `KES` `200000` and `USD` `2500`.
+The loop prints `USD 15.40` and `EUR 14.00` on separate lines. Adding or comparing two amounts with different currencies raises an error.
 
-| Helper                                                | Returns                                                                                              |
-| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `money(amount, currency)`                             | A `Money` value. Throws unless the amount is a safe integer and the code is three uppercase letters. |
-| `addMoney(a, b)`, `subtractMoney(a, b)`               | Sum or difference in the same currency.                                                              |
-| `compareMoney(a, b)`                                  | `-1`, `0`, or `1`.                                                                                   |
-| `sumMoney(currency, amounts)`                         | Total of one currency's amounts, or zero for an empty list.                                          |
-| `totalsByCurrency(amounts)`                           | A `Map` with one total per currency, ordered by first appearance.                                    |
-| `applyRatio(value, numerator, denominator, rounding)` | Scaled minor-unit integer rounded with `floor`, `ceil`, `half_up`, or `half_away_from_zero`.         |
-| `formatMoney(value, locales?)`                        | Formatted string such as `KES 1,500.00` or `$12.00` (defaults to `en-KE` locale).                    |
-| `currencyExponent(currency)`                          | Minor-unit decimal digits: `2` for `KES` and `USD`.                                                  |
+| Helper                                                | Result                                                                                                  |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `money(amount, currency)`                             | A `Money` value with a safe integer amount and a registered currency code.                              |
+| `addMoney(a, b)`, `subtractMoney(a, b)`               | Sum or difference in one currency.                                                                      |
+| `compareMoney(a, b)`                                  | `-1`, `0` or `1` for a smaller, equal or larger first amount.                                           |
+| `sumMoney(currency, amounts)`                         | Total in the specified currency, including zero for an empty list.                                      |
+| `totalsByCurrency(amounts)`                           | A map of currency codes to `Money` totals in order of first appearance.                                 |
+| `applyRatio(value, numerator, denominator, rounding)` | A `Money` value rounded to whole minor units using `floor`, `ceil`, `half_up` or `half_away_from_zero`. |
+| `formatMoney(value, locales?)`                        | Currency code and amount with local separators. The default locale is `en-KE`.                          |
+| `currencyExponent(currency)`                          | Number of decimal places for the registered currency.                                                   |

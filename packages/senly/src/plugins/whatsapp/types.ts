@@ -104,6 +104,7 @@ export interface WhatsAppCloudClient {
 		phoneNumberId: string;
 		apiVersion: string;
 		payload: WhatsAppSendPayload;
+		signal?: AbortSignal | undefined;
 	}): Promise<WhatsAppSendResult>;
 }
 
@@ -129,6 +130,7 @@ export interface WhatsAppPluginOptions {
 				invoicePaid?: WhatsAppTemplateConfig | undefined;
 				invoiceVoided?: WhatsAppTemplateConfig | undefined;
 				refundSucceeded?: WhatsAppTemplateConfig | undefined;
+				usageAlertThresholdReached?: WhatsAppTemplateConfig | undefined;
 		  }
 		| undefined;
 	client?: WhatsAppCloudClient | undefined;
@@ -153,6 +155,7 @@ export interface ResolvedWhatsAppOptions {
 		invoicePaid?: WhatsAppTemplateConfig | undefined;
 		invoiceVoided?: WhatsAppTemplateConfig | undefined;
 		refundSucceeded?: WhatsAppTemplateConfig | undefined;
+		usageAlertThresholdReached?: WhatsAppTemplateConfig | undefined;
 	};
 }
 
@@ -367,6 +370,10 @@ export const resolveWhatsAppOptions = (
 			refundSucceeded: validateTemplateConfig(
 				"refundSucceeded",
 				options.notifications?.refundSucceeded,
+			),
+			usageAlertThresholdReached: validateTemplateConfig(
+				"usageAlertThresholdReached",
+				options.notifications?.usageAlertThresholdReached,
 			),
 		},
 	};

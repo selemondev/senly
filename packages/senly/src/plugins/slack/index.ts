@@ -16,8 +16,9 @@ import {
 } from "@/core/benefits/fulfillment-events";
 import { defineSenlyJob, defineSenlyPlugin } from "@/core/plugins";
 import { benefitDeliveryJobId } from "@/core/plugins/job-ids";
+import { resolveUsageAlertRecipient } from "@/core/plugins/usage-alert-retry";
 
-import { createSlackClient } from "./client";
+import { createSlackClient, slackUserId } from "./client";
 import type { SlackJobPayload, SlackPluginOptions } from "./types";
 
 export { createSlackClient } from "./client";
@@ -39,10 +40,32 @@ const slackBenefitPropertiesSchema = z.object({
 
 export const slack = (options: SlackPluginOptions) => {
 	const client = options.client ?? createSlackClient();
+	const { resolveUserId } = options;
+	const sendDirectMessage = client.sendDirectMessage?.bind(client);
 
 	return defineSenlyPlugin({
 		id: "slack",
 		version: "1.0.0",
+
+		usageAlert:
+			resolveUserId && sendDirectMessage
+				? async ({ customerId, text, idempotencyKey, signal }) => {
+						const userId = slackUserId.safeParse(
+							await resolveUsageAlertRecipient(signal, () =>
+								resolveUserId({ customerId, signal }),
+							),
+						);
+						if (!userId.success) return;
+						signal.throwIfAborted();
+						await sendDirectMessage({
+							userId: userId.data,
+							botToken: options.botToken,
+							text,
+							idempotencyKey,
+							signal,
+						});
+					}
+				: undefined,
 
 		hooks: {
 			onBenefitGranted: async (event, ctx) => {

@@ -132,6 +132,8 @@ export interface TelegramBotClient {
 		botToken: string;
 		chatId: string;
 		text: string;
+		signal?: AbortSignal | undefined;
+		disableLinkPreview?: boolean | undefined;
 		replyMarkup?: TelegramInlineKeyboardMarkup | undefined;
 	}): Promise<{ messageId: number }>;
 }

@@ -1,25 +1,33 @@
 ---
 title: "Rate Limits & Client IP"
-description: "Configure Redis-backed sliding-window rate limits, trusted client IP headers, trusted browser origins, and error responses."
+description: "Request limits, client addresses, browser origins and retry times."
 ---
 
-Senly enforces sliding-window HTTP rate limits per client IP across separate buckets for `read`, `create`, `update`, `delete`, and `validate` routes. Counters live in Redis so every application server sharing Redis shares the same limits.
+A rate limit controls how many requests a client can make during a period. By default, a client can make 500 read requests in the last 60 seconds. If the next read arrives before the oldest request leaves that window, it returns `429`. Creating a checkout session uses a separate counter.
 
 ## Default limits
 
-| Category   | Requests per 60 seconds | Applies to                      |
-| ---------- | ----------------------- | ------------------------------- |
-| `read`     | 500                     | `GET` routes                    |
-| `create`   | 200                     | Routes that create objects      |
-| `update`   | 200                     | Routes that update objects      |
-| `delete`   | 100                     | Routes that delete or anonymize |
-| `validate` | 1000                    | `POST /license_keys/validate`   |
+Servers that share Redis count requests together by client address and route category. The window moves with each request, so the counter does not reset at the start of a clock minute.
 
-Direct server SDK calls such as `billing.customers.list()` bypass HTTP and skip rate limits. If Redis cannot check the limit, requests subject to rate limits return HTTP 503.
+| Category   | Requests per 60 seconds | Example                        |
+| ---------- | ----------------------- | ------------------------------ |
+| `read`     | 500                     | Retrieve a checkout session    |
+| `create`   | 200                     | Create a record                |
+| `update`   | 200                     | Change a record                |
+| `delete`   | 100                     | Delete or anonymize a customer |
+| `validate` | 1,000                   | Validate a license key         |
+
+Direct SDK calls such as `billing.customers.list()` skip the HTTP rate limiter. If your application exposes its own route around an SDK call, apply the limits you need on that route.
 
 ## Configure limits
 
+In this deployment a reverse proxy sets `X-Real-IP` on every request, and only the proxy can reach the server. The configuration raises the read limit to 1,000 per minute and lowers the delete limit to 20. It uses the [database and Redis clients](/docs/manual-setup) from `db.ts`.
+
 ```ts title="src/billing.ts"
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+import { pool, redis } from "./db";
+
 export const billing = createSenly({
 	version: "2026-12-27",
 	database: pool,
@@ -35,95 +43,78 @@ export const billing = createSenly({
 });
 ```
 
-| Option                                           | Meaning                                                                                                    |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `rateLimit.enabled`                              | Set `false` to disable all rate limits (default `true`).                                                   |
-| `rateLimit.limits.<category>`                    | `{ maxRequests, windowSeconds }` using positive whole numbers. Unspecified categories keep default limits. |
-| `rateLimit.promotionCodeFailures.perClient`      | Failed promotion code attempts allowed per client IP in any 10 minutes (default `15`).                     |
-| `rateLimit.promotionCodeFailures.perPaymentLink` | Failed promotion code attempts allowed per payment link in any 10 minutes (default `50`).                  |
+Omitted categories keep their defaults. Unknown categories and invalid limits stop startup. Use positive whole numbers for `maxRequests` and `windowSeconds`.
 
-Unknown categories or non-positive integers stop startup with an error naming the invalid option.
+Promotion codes also have a separate window of 10 minutes. Each checkout session allows 10 attempts. Failed attempts also count against the client address and the payment link when available. The defaults are 15 failures per client and 50 per link, reduced to 10 and 30 in the example. Setting `rateLimit.enabled` to `false` disables these checks along with the route limits.
 
 ## Client IP
 
-Each client IP has its own bucket, and IPv6 addresses within the same `/64` share one bucket. Requests missing a client IP share one fallback bucket, which lets a single caller exhaust limits for other buyers.
+Senly needs a source for the client’s address to distinguish one caller from another. In production, startup fails if rate limiting is enabled and neither source is configured.
 
-In production, `createSenly()` refuses to start without a client IP source unless `rateLimit.enabled` is `false`:
+| Network setup     | Source                                                                                                          |
+| ----------------- | --------------------------------------------------------------------------------------------------------------- |
+| Behind a proxy    | Set `trustedIpHeaders` to the names of headers the proxy overwrites. Restrict direct access to the application. |
+| Direct connection | Set `trustSocketAddress: true` and pass connection details as the second argument to `billing.handler`.         |
 
-| Option               | Use when                                                                                                               |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `trustedIpHeaders`   | A reverse proxy writes the client IP to a header, such as `["x-real-ip"]` or `["cf-connecting-ip"]`.                   |
-| `trustSocketAddress` | The server receives traffic directly without a proxy and passes its connection to `billing.handler` (default `false`). |
+Senly reads the first populated trusted header. For `x-forwarded-for` it takes the rightmost nonempty address. With several proxies, check which address reaches that position. Other headers must contain a single address.
 
-Senly inspects `trustedIpHeaders` in order and takes the first populated value. For `x-forwarded-for`, it takes the rightmost address added by the nearest proxy. Senly uses every other header as written, so your proxy must overwrite it on every request.
+By default, the trusted header list is empty. In development with the Cloudflare tunnel plugin, it defaults to `["cf-connecting-ip"]`. For a direct connection, the [framework examples](/docs/manual-setup#client-ip) show how to pass a Bun server, `{ incoming }` or `{ remoteAddress }`.
 
-In development with the Cloudflare tunnel plugin, `trustedIpHeaders` defaults to `["cf-connecting-ip"]`. In other environments, it defaults to `[]`.
-
-```ts title="src/server.ts"
-Bun.serve({
-	routes: { "/api/billing/*": billing.handler },
-});
-```
-
-If you set `trustSocketAddress: true`, pass a Bun server, `{ incoming }` from `@hono/node-server`, or `{ remoteAddress }` as the second argument to `billing.handler`. Next.js route handlers lack socket access and must use `trustedIpHeaders`. See [Manual setup](/docs/manual-setup#client-ip) for framework examples.
-
-Senly also compares the resolved client IP against provider source allowlists on incoming callbacks and records it in the audit log.
+IPv6 addresses in the same `/64` share a counter. Callers with no usable address also share one counter per category. If unrelated customers start receiving `429` responses together, look for `rate_limit.client_ip_missing` in the logs and check the proxy or socket configuration.
 
 ## Trusted origins
 
-`trustedOrigins` lists browser origins allowed to call user-facing Senly routes. Senly always allows the origin of `baseURL`.
+The client address identifies the caller for rate limiting. A browser **origin** identifies the site making the request, including its protocol, host and port. If checkout runs at `https://app.example.com` and the billing API runs at `https://billing.example.com`, add the checkout origin to `trustedOrigins`. This example uses the same proxy as the rate limit configuration above.
 
 ```ts title="src/billing.ts"
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+import { pool, redis } from "./db";
+
 export const billing = createSenly({
 	version: "2026-12-27",
-	baseURL: "https://acme.example",
-	trustedOrigins: ["https://app.acme.example", "*.acme.example"],
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	trustedIpHeaders: ["x-real-ip"],
+	baseURL: "https://billing.example.com",
+	trustedOrigins: ["https://app.example.com"],
 });
 ```
 
-- Requests whose `Origin` header (or `Referer` when `Origin` is absent) matches no entry fail with `403` `REQUEST_ORIGIN_FORBIDDEN`. Requests with neither header pass.
-- Entries can be full origins (`https://app.acme.example`), bare hosts (`app.acme.example` for `https` only), or wildcard patterns (`*.acme.example`).
-- Entries must use `https` with no path, query, or fragment. Senly rejects local hosts such as `localhost` outside development.
-- Provider callback routes under `/providers/` bypass origin filtering.
+The `baseURL` origin is already allowed. Additional entries can be full origins, HTTPS host names or wildcard patterns such as `*.example.com`. Outside development, use HTTPS and exclude local hosts, paths, queries and fragments.
 
-`trustedOrigins` mitigates cross-site browser requests and does not replace authentication. In production with an empty `trustedOrigins` list, Senly logs a startup warning reminding you to isolate internal routes.
+The handler checks `Origin` first, then `Referer` when the origin is missing. A mismatch returns `403 REQUEST_ORIGIN_FORBIDDEN`. Requests without either header can pass, and provider callback routes under `/providers/` bypass the check. Keep authentication and permissions on administrative routes.
 
 ## Errors
 
-Requests exceeding a limit fail with `429` `RATE_LIMIT_EXCEEDED`:
+A `429 RATE_LIMIT_EXCEEDED` response identifies the exhausted category in `error.context`. In this example, the client should wait 12 seconds before retrying the create request.
 
-```json title="Rate limit error"
+```json title="Rate limit response excerpt"
 {
 	"error": {
-		"type": "rate_limit_error",
 		"code": "RATE_LIMIT_EXCEEDED",
 		"status": 429,
-		"message": "Rate limit exceeded. Maximum 200 requests per minute.",
-		"request_id": "req_6f1c2e4a-8b3d-4c5e-9f7a-1b2c3d4e5f60",
 		"context": {
+			"category": "create",
 			"limit": 200,
 			"remaining": 0,
 			"reset": 1795000060,
-			"retry_after": 12,
-			"category": "create"
+			"retry_after": 12
 		}
 	}
 }
 ```
 
-The error body also includes a `timestamp` and retry guidance for agents.
+| Response header         | Meaning                                         |
+| ----------------------- | ----------------------------------------------- |
+| `X-RateLimit-Limit`     | Maximum requests for this category.             |
+| `X-RateLimit-Remaining` | Requests still available in the current window. |
+| `X-RateLimit-Reset`     | Unix time in seconds for the next reset.        |
+| `Retry-After`           | Seconds to wait before trying again.            |
 
-| Header                  | Value                                                                                                                                                                                          |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `X-RateLimit-Limit`     | Category `maxRequests`.                                                                                                                                                                        |
-| `X-RateLimit-Remaining` | Requests remaining in the current window.                                                                                                                                                      |
-| `X-RateLimit-Reset`     | Unix time in seconds when the window resets.                                                                                                                                                   |
-| `Retry-After`           | Seconds to wait before retrying. Rate-limited `429` responses send a dynamic value, and `503` `SERVICE_UNAVAILABLE` responses send `30` seconds when Redis cannot check an enabled rate limit. |
-
-Every admitted request includes the three `X-RateLimit-*` headers as well.
+If Redis cannot check an enabled limit, the route returns `503 SERVICE_UNAVAILABLE`. Check Redis connectivity and follow `Retry-After`. For a write that takes an [idempotency key](/docs/concepts/idempotency), keep the same key and input when retrying.
 
 ## Next steps
 
-- [Redis](/docs/redis) stores rate limit counters.
-- [Manual setup](/docs/manual-setup#client-ip) configures client IP detection per framework.
-- [Go-live checklist](/docs/go-live) reviews production security settings.
+- [Check the Redis connection](/docs/redis).
+- [Review the public checkout route before launch](/docs/go-live#3-network-reverse-proxy-and-checkout-hardening).

@@ -38,6 +38,32 @@ const refusalOf = <Extra>(extra: Extra) => {
 };
 
 describe("createSenly option guard", () => {
+	test("refuses a missing SMS send function or an invalid callback handler at startup", () => {
+		expect(() => start({ sms: {} })).toThrow("Configure sms");
+		expect(() =>
+			start({
+				sms: { send: async () => ({ type: "accepted" }), handler: "invalid" },
+			}),
+		).toThrow("Configure sms");
+	});
+	test("points to the invalid provider before initializing queues", () => {
+		const provider = {
+			id: "local",
+			connect() {
+				throw new Error("unexpected connection");
+			},
+		};
+		expect(() => start({ sms: [] })).toThrow("at least one provider");
+		expect(() =>
+			start({ sms: [provider, { send: async () => ({ type: "accepted" }) }] }),
+		).toThrow("sms[1]");
+		expect(() => start({ sms: [provider, provider] })).toThrow(
+			'Duplicate SMS provider "local"',
+		);
+		expect(() => start({ sms: { ...provider, send: null } })).toThrow(
+			"Configure sms",
+		);
+	});
 	test("accepts transfer metadata and rejects an inline RPC credential", () => {
 		const provider = evm();
 		expect(() =>

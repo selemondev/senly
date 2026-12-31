@@ -555,3 +555,89 @@ describe("Checkout responsive layout without horizontal scroll", () => {
 		}
 	}
 });
+
+describe("Usage alert channels", () => {
+	for (const framework of FRAMEWORKS) {
+		test(`${framework} saves plugin IDs under their displayed names`, async ({
+			app,
+			browser,
+			screen,
+		}) => {
+			await browser.setViewport({ width: 390, height: 840 });
+			await app.open(
+				`/usage-alerts/${framework}?preview&wallets=none&channel=telegram&channel=whatsapp&channel=%40acme/chat&channel=telegram&channel=${"x".repeat(255)}`,
+			);
+			const telegram = screen.getByRole("button", "Telegram");
+			await expect(telegram).toHaveCount(1);
+			const positions = () =>
+				browser.evaluate(() =>
+					Array.from(
+						document.querySelectorAll(".senly-usage-alerts__channels button"),
+						(button) => {
+							const { left, top, right } = button.getBoundingClientRect();
+							return { left, top, right };
+						},
+					),
+				);
+			const before = await positions();
+			for (const { left, right } of before) {
+				expect(left).toBeGreaterThanOrEqual(0);
+				expect(right).toBeLessThanOrEqual(390);
+			}
+			await telegram.press("Space");
+			await screen.getByRole("button", "WhatsApp").tap();
+			await screen.getByRole("button", "Team chat").tap();
+			await screen.getByRole("button", "Save").tap();
+			await expect(screen.getByText("Saved")).toBeVisible();
+			expect(await positions()).toEqual(before);
+			const saved = await browser.evaluate(() =>
+				sessionStorage.getItem("fixture-usage-alerts"),
+			);
+			expect(JSON.parse(saved ?? "{}").channels).toEqual([
+				"email",
+				"telegram",
+				"whatsapp",
+				"@acme/chat",
+			]);
+		});
+
+		test(`${framework} keeps saved SMS editable through a failed save`, async ({
+			app,
+			browser,
+			screen,
+		}) => {
+			const url = `/usage-alerts/${framework}?preview&wallets=none`;
+			const sms = screen.getByRole("button", "SMS");
+			const email = screen.getByRole("button", "Email");
+			const save = screen.getByRole("button", "Save");
+			await app.open(url);
+			await expect(email).toHaveAttribute("aria-pressed", "true");
+			await expect(sms).toHaveCount(0);
+			await app.open(url + "&sms");
+			await sms.press("Space");
+			await expect(sms).toHaveAttribute("aria-pressed", "true");
+			await save.tap();
+			await expect(screen.getByText("Saved")).toBeVisible();
+			await expect(sms).toHaveAttribute("aria-pressed", "true");
+
+			await browser.setViewport({ width: 320, height: 740 });
+			await app.open(url + "&theme=dark&saved-sms&fail-once");
+			await expect(sms).toHaveAttribute("aria-pressed", "true");
+			await sms.tap();
+			await save.tap();
+			await expect(
+				screen.getByText("Could not save. Try again."),
+			).toBeVisible();
+			await expect(sms).toHaveAttribute("aria-pressed", "false");
+			expect(
+				await browser.evaluate(
+					() => document.documentElement.scrollWidth <= innerWidth,
+				),
+			).toBe(true);
+			await save.tap();
+			await expect(screen.getByText("Saved")).toBeVisible();
+			await expect(sms).toHaveCount(0);
+			await expect(email).toHaveAttribute("aria-pressed", "true");
+		});
+	}
+});
