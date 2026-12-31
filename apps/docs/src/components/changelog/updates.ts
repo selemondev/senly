@@ -25,6 +25,174 @@ export const packageName = (name: string) => `@senlys/${name.toLowerCase()}`;
 
 export const releases: Release[] = [
 	{
+		version: "0.4.0",
+		unreleased: false,
+		updates: [
+			{
+				slug: "billing-texts",
+				date: "2026-12-31",
+				category: "SMS",
+				title: "Billing texts through Africa’s Talking, Termii and Twilio",
+				summary:
+					"Send payment receipts, trial reminders and failed payment notices by text.",
+				details: [
+					"Choose a provider for each country and preview the route for a phone number without sending a message.",
+					"The SMS worker skips a queued receipt if the customer’s phone number has changed or is missing.",
+				],
+				href: "/docs/sms",
+				guide: "SMS notifications",
+				kind: "Feature",
+				packages: ["SMS", "Core"],
+			},
+			{
+				slug: "usage-alert-channels",
+				date: "2026-12-31",
+				category: "Usage",
+				title: "Choose how customers receive usage alerts",
+				summary:
+					"Customers can receive a warning by email, SMS or both when they reach a usage threshold.",
+				details: [
+					"For a plan with 10,000 API calls per billing period, an 80% threshold gives the customer a warning with 2,000 calls left.",
+					"The billing components show the channels configured for the account and preserve saved choices.",
+				],
+				href: "/docs/sms/messages#warn-a-customer-at-80",
+				guide: "Messages and usage alerts",
+				kind: "Feature",
+				packages: ["Core", "SMS", "Email", "React", "Vue", "Svelte"],
+			},
+			{
+				slug: "regional-prices",
+				date: "2026-12-31",
+				category: "Documentation",
+				title: "Regional prices in billing examples",
+				summary:
+					"Guides, API examples and Markdown exports show sample prices in USD, KES, NGN, GBP, INR or EUR based on the reader’s country.",
+				details: [
+					"Each currency has its own catalog price. The monthly plan costs KES 1,500 in the Kenyan example and INR 1,200 in the Indian example.",
+					"The sample amounts change together in code, invoices and checkout previews.",
+				],
+				href: "/docs/catalog",
+				guide: "Products and prices",
+				kind: "Feature",
+				packages: ["Core"],
+			},
+		],
+	},
+	{
+		version: "0.3.0",
+		unreleased: false,
+		updates: [
+			{
+				slug: "provider-registration",
+				date: "2026-12-31",
+				category: "Payments",
+				title: "Register payment providers on each billing instance",
+				summary:
+					"Payment providers now live in @senlys/provider. Install the version that matches @senlys/core and register each provider the application accepts.",
+				details: [
+					"Before switching an existing Daraja integration, reconcile outstanding charges, retries, refunds and payouts.",
+					"Applications can keep the 2026-11-26 API version while upgrading the packages.",
+				],
+				href: "/docs/payments#upgrade-an-existing-app",
+				guide: "Upgrade an existing app",
+				kind: "Breaking change",
+				packages: ["Provider", "Core"],
+			},
+			{
+				slug: "hosted-payment-providers",
+				date: "2026-12-31",
+				category: "Checkout",
+				title: "Hosted checkout with Stripe, Bachs and Flutterwave",
+				summary:
+					"Checkout shows the payment methods available through each configured provider.",
+				details: [
+					"Senly checks the provider’s payment record before settling a checkout.",
+					"Studio checks the original payment channel before offering a refund.",
+				],
+				href: "/docs/payments",
+				guide: "Payment providers",
+				kind: "Feature",
+				packages: ["Provider", "Core", "Studio"],
+			},
+			{
+				slug: "sendy-delivery",
+				date: "2026-12-31",
+				category: "Email",
+				title: "Track Sendy invoice emails in Studio",
+				summary:
+					"The Sendy HTTP adapter links each invoice email to its delivery record in Studio.",
+				details: [
+					"Sendy assigns a job ID to each queued message. Use that ID to check delivery on the invoice.",
+					"For messages sent over SMTP, check delivery in Sendy.",
+				],
+				href: "/docs/email/sendy",
+				guide: "Set up Sendy",
+				kind: "Feature",
+				packages: ["Email", "Core", "Studio"],
+			},
+			{
+				slug: "versioned-guides",
+				date: "2026-12-31",
+				category: "Documentation",
+				title: "Guides and search for each API version",
+				summary:
+					"The version picker keeps guides, search results and Markdown exports on the selected API version.",
+				details: [
+					"The 2026-12-27 reference includes the new payment provider setup.",
+					"Select 2026-11-26 to check the earlier request and response formats.",
+				],
+				href: "/docs/2026-12-27",
+				guide: "Versioned documentation",
+				kind: "Feature",
+				packages: ["Core"],
+			},
+		],
+	},
+	{
+		version: "0.2.1",
+		unreleased: false,
+		updates: [
+			{
+				slug: "viem-patch",
+				date: "2026-12-27",
+				category: "Dependencies",
+				title: "New minimum version for viem",
+				summary:
+					"Core and the React, Vue and Svelte packages now require viem 2.58.10 or later in the 2.x series when installed.",
+				details: [
+					"For projects using viem 2.58.0 through 2.58.9, upgrade the dependency and refresh the lockfile.",
+					"Projects without viem can skip this step.",
+				],
+				href: "https://github.com/selemondev/senly/blob/v0.2.1/packages/cli/upgrades/0.2.1.md",
+				guide: "v0.2.1 upgrade guide",
+				kind: "Fix",
+				packages: ["Core", "React", "Vue", "Svelte"],
+			},
+		],
+	},
+	{
+		version: "0.2.0",
+		unreleased: false,
+		updates: [
+			{
+				slug: "telemetry-collector",
+				date: "2026-12-26",
+				category: "Telemetry",
+				title: "Telemetry for published Senly packages",
+				summary:
+					"The telemetry collector now accepts usage events from packages published under @senlys.",
+				details: [
+					"A CLI event can include the command name, flag names and duration. It omits flag values and database credentials.",
+					"Preview an event locally or turn off telemetry before the first run.",
+				],
+				href: "/docs/telemetry",
+				guide: "Telemetry settings",
+				kind: "Feature",
+				packages: ["CLI", "Core", "Studio"],
+			},
+		],
+	},
+	{
 		version: "0.1.0",
 		unreleased: false,
 		updates: [
