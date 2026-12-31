@@ -14,6 +14,7 @@ import { WebhookArt } from "./platform-art/webhooks";
 const BEAT_GAP = 2;
 
 interface Card {
+	href?: string;
 	title: string;
 	body: string;
 	art: ReactNode;
@@ -32,6 +33,7 @@ const cards: Card[] = [
 	},
 	{
 		title: "Entitlements",
+		href: "/docs/entitlements",
 		body: "Grant features, credits, license keys and files the moment a payment clears.",
 		art: <EntitlementArt />,
 		textAt: "bottom",
@@ -108,6 +110,7 @@ interface DelayStyle extends CSSProperties {
 }
 
 function BentoCard({
+	href,
 	title,
 	body,
 	art,
@@ -133,7 +136,13 @@ function BentoCard({
 				)}
 			>
 				<h3 className="font-sans text-base font-medium text-fd-foreground">
-					{title}
+					{href ? (
+						<a href={href} className="hover:underline">
+							{title}
+						</a>
+					) : (
+						title
+					)}
 				</h3>
 				<p className="max-w-sm text-sm leading-relaxed text-pretty text-fd-muted-foreground">
 					{body}
