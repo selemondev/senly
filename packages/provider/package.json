@@ -1,6 +1,6 @@
 {
   "name": "@senly/provider",
-  "version": "0.2.1",
+  "version": "0.4.0",
   "description": "Contracts, callback verification and test helpers for Senly payment providers.",
   "keywords": [
     "daraja",

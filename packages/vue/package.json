@@ -1,6 +1,6 @@
 {
   "name": "@senly/vue",
-  "version": "0.2.1",
+  "version": "0.4.0",
   "description": "Billing components for Senly in Vue: checkout, pricing table, customer portal, invoices and usage.",
   "keywords": [
     "billing",

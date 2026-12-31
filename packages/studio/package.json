@@ -1,6 +1,6 @@
 {
   "name": "@senly/studio",
-  "version": "0.2.1",
+  "version": "0.4.0",
   "description": "Senly Studio local connector: boots the Senly SDK in studio mode and serves the developer dashboard API.",
   "license": "MIT",
   "repository": {
