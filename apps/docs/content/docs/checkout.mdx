@@ -3,7 +3,7 @@ title: Checkout Sessions
 description: Create checkout sessions for one-time payments, subscriptions, guest buyers, and promo codes.
 ---
 
-A checkout session (`cs_...`) is a short-lived payment flow created on the merchant's server so one buyer can purchase one or more [prices](/docs/catalog). For example, an application creates a `PAYMENT` session for two items totaling `KES 3,000.00`. It can also create a `SUBSCRIPTION` session for a monthly plan, then redirect the buyer to `session.url`.
+A checkout session (`cs_...`) is a short-lived payment flow created on the merchant's server so one buyer can purchase one or more [prices](/docs/catalog). For example, an application creates a `PAYMENT` session for two items totaling `USD 30.00`. It can also create a `SUBSCRIPTION` session for a monthly plan, then redirect the buyer to `session.url`.
 
 Checkout sessions calculate totals, discounts, and tax, switch currencies, and offer hosted checkout, mobile money prompts and stablecoin transfers on your `/checkout/<token>` route. Payments settle asynchronously, so start fulfillment only from signed [webhooks](/docs/webhooks) (`checkout_session.completed`). Senly refunds or credits late payments on expired or currency-switched sessions automatically.
 

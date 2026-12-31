@@ -1,5 +1,4 @@
 "use client";
-
 import { Avatar, AvatarFallback } from "@senly/ui/react/avatar";
 import { Badge } from "@senly/ui/react/badge";
 import { Button } from "@senly/ui/react/button";
@@ -31,6 +30,7 @@ import { MoreHorizontal, Send } from "lucide-react";
 import { useState } from "react";
 
 import type { PreviewComponent } from "../component-preview";
+import { CurrencyCode } from "../example-currency";
 
 const BADGE_GREEN_STYLE = {
 	backgroundColor: "var(--senly-color-success-subtle)",
@@ -106,7 +106,9 @@ function PatternInvoiceHeader() {
 						<span className="text-xs text-fd-muted-foreground">
 							Amount settled
 						</span>
-						<span className="font-mono text-lg font-semibold">$240.00 USD</span>
+						<span className="font-mono text-lg font-semibold">
+							<CurrencyCode /> 240.00
+						</span>
 					</div>
 				</CardContent>
 			</Card>

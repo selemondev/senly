@@ -1,138 +1,80 @@
 ---
 title: Core Concepts
-description: Understand how products, prices, currencies, checkout sessions, subscriptions, and entitlements fit together in Senly.
+description: "Products, prices, customers, payments and access to a subscription."
 ---
-
-import { Callout } from "fumadocs-ui/components/callout";
 
 <DocsHero
 	eyebrow="Core concepts"
-	headline="How Senly models billing"
-	summary="Products define what you sell, prices define how you charge, and checkout sessions, subscriptions, invoices, and entitlements coordinate every payment from initiation to access."
-	pills={[
-		"Minor units only",
-		"No FX conversions",
-		"Idempotent writes",
-		"Explicit statuses",
-	]}
+	headline="From a plan to a paid subscription"
+	summary="A customer chooses the monthly Pro plan and pays the first invoice. The invoice tells you what they paid, while their customer state tells you whether they can use priority support."
+	pills={["Catalog", "Checkout", "Renewals", "Access"]}
 />
 
-## The 6 building blocks
+## How the billing records fit together [#the-6-building-blocks]
 
 <ArchitectureFlow />
 
-### 1. Products and Prices
+### Products and prices [#1-products-and-prices]
 
-A Product is _what_ you sell (such as `"Pro Plan"` or `"API Credits"`). A Price is _how much_ and _how often_ you charge for it, such as `KES 1,500.00` or `12.00 USDC` per month.
+The **product** is the Pro plan. Its **prices** are the choices you offer at checkout, such as monthly or annual billing. Both prices belong to the same product and share its benefits.
 
-Separating products and prices lets one product have monthly, yearly, tiered, or usage-based prices without duplicating the product record.
+To change the monthly amount for new customers, [create a replacement price](/docs/catalog) and archive the old one. Existing subscriptions can continue to renew at the original price.
 
-- Prices are immutable: amount and currency never change after creation. To adjust pricing, create a new price and archive the old one so existing invoices and subscriptions stay accurate.
-- See [Products, prices and customers](/docs/catalog) for code examples.
+### Customers [#2-customers]
 
-### 2. Customers
+The [customer](/docs/concepts/customers) is the person or organization responsible for the bill. If a company pays for a shared workspace, use the workspace ID as `external_id` and save the returned `cus_...` ID for future purchases.
 
-A Customer represents the person or organization paying you. Every checkout, subscription, invoice, and credit balance belongs to a customer.
+For a returning customer, pass that ID as `customer_id` at checkout. Supplying only an email address starts a guest checkout and creates a separate customer record, even when the email matches.
 
-Store Senly's `cus_...` ID on your user or organization record, or pass your own user ID as `external_id` to look up the customer directly.
+### Money and currencies [#3-money-and-currencies]
 
-### 3. Money and Currencies
+The Pro plan costs USD 15.00 per month. Store that price in [minor units](/docs/concepts/money), pairing `1500` with `USD`. At checkout, the invoice uses the currency the customer selected.
 
-Senly enforces two rules for money:
+If you also offer the plan for EUR 14.00, set that amount separately. A customer who pays in `USD` keeps any `EUR` credit for a future invoice in `EUR`. Senly never converts between currencies.
 
-1. Every amount is an integer in minor units. Never pass decimals or floating-point numbers. Always pair an integer with its ISO currency code:
-   - `150000` with `KES` = `KES 1,500.00`
-   - `1200` with `USD` = `12.00 USD` (`12.00 USDC` or `12.00 USDT` at 1:1)
+### Checkout sessions, payment intents and invoices [#4-checkout-sessions-payment-intents-and-invoices]
 
-2. Senly never converts currencies. Senly records money in the exact currency it moved in. It never fetches exchange rates, applies fixed conversion rates, or sums amounts across different currencies. Totals, balances, refunds, and limits stay strictly per currency.
+For a recurring price, your server creates a [checkout session](/docs/checkout) in `SUBSCRIPTION` mode. Each record answers a different question about the purchase.
 
-<Callout type="info">
-	Why no automatic FX conversion? Exchange rates change every second and differ
-	by source. Recording exact native amounts keeps your database and settled
-	account balances matching to the last minor unit.
-</Callout>
+| Record                      | What to look up                                                                           |
+| --------------------------- | ----------------------------------------------------------------------------------------- |
+| Checkout session (`cs_...`) | Which price and quantity did the customer select, and did they finish checkout?           |
+| Invoice (`in_...`)          | Which items, discounts and taxes make up the amount due, and how much remains unpaid?     |
+| Payment intent (`pi_...`)   | What happened when the customer tried to pay, and has the provider confirmed the payment? |
 
-```ts title="src/pricing.ts"
-// Every amount is an integer in minor units paired with its currency
-const price = await billing.prices.create({
-	product_id: "prod_01923f3a-7c2e-7000-8000-000000000001",
-	unit_amount: 150000, // KES 1,500.00
-	currency: "KES",
-	currency_options: {
-		USD: { unit_amount: 1200 }, // 12.00 USD (USDC or USDT at 1:1)
-	},
-	type: "RECURRING",
-	billing_interval: "MONTH",
-	billing_interval_count: 1,
-});
-```
+Checkout can finish with nothing due, for example when the plan starts with a free trial. To confirm that money changed hands, check the payment record.
 
-### 4. Checkout Sessions, Payment Intents, and Invoices
+### Subscriptions and billing periods [#5-subscriptions-and-billing-periods]
 
-These three objects play distinct roles in a payment lifecycle:
+A [subscription](/docs/subscriptions) ties the customer to the recurring price. Its [billing period](/docs/subscriptions/billing-periods) sets the dates the charge covers. For a monthly plan starting on 10 July, the next period normally begins on 10 August.
 
-| Object           | Prefix   | What it represents                                                                                                                   |
-| ---------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Checkout Session | `cs_...` | User-facing checkout flow where a buyer enters details and submits payment.                                                          |
-| Payment Intent   | `pi_...` | Single attempt to collect money through a payment provider (tracks prompts, callbacks, retries, and settlement).                     |
-| Invoice          | `in_...` | Formal accounting record of what a customer owes or paid, with line items, taxes, discounts, and a sequential number (`INV-000001`). |
+A change halfway through the period can produce a partial charge or credit, called **proration**. If renewal collection fails, the [retry schedule](/docs/subscriptions/dunning) determines when to try again.
 
-For a one-time purchase or new subscription, you typically create only a [Checkout Session](/docs/checkout). Senly creates and coordinates the underlying payment intent and invoice automatically.
+### Entitlements and benefits [#6-entitlements-and-benefits]
 
-### 5. Subscriptions and Billing Periods
+A [benefit](/docs/benefits) describes what the plan includes, such as priority support. An [entitlement](/docs/entitlements) tells your app whether the customer currently has that access.
 
-A Subscription (`sub_...`) bills a customer on a repeating schedule (daily, weekly, monthly, or yearly).
+If the Pro plan grants the `priority-support` flag, check it on the server before routing a support request. This example uses the [billing instance](/docs/manual-setup) and the customer ID saved for the signed-in workspace.
 
-- At the end of each [billing period](/docs/subscriptions/billing-periods), Senly generates and finalizes the next invoice.
-- When a customer upgrades or downgrades mid-period, Senly can calculate proration to charge or credit only for unused time.
-- When a payment fails, [dunning](/docs/subscriptions/dunning) retries collection on a configurable schedule and notifies the customer before ending access.
+```ts title="src/support.ts"
+import { checkFlag } from "@senlys/core";
+import { billing } from "./billing";
 
-### 6. Entitlements and Benefits
-
-Payment settles money, while entitlements grant application access.
-
-- Attach [benefits](/docs/benefits) (feature flags, seat limits, usage quotas, or license keys) to a product.
-- Senly grants benefits on payment settlement and revokes them when a subscription cancels or expires.
-- Call `check()`, `checkUsage()`, or `limit()` from `@senlys/core` in your server code instead of writing custom invoice-status logic. See [Entitlements](/docs/entitlements).
-
-```ts title="src/gate.ts"
-declare const customerId: string;
-// ---cut---
-import { checkUsage, limit } from "@senlys/core";
-
-const state = await billing.customers.state({ id: customerId });
-
-const seats = limit(state, "seats");
-const canCallApi = checkUsage(state, "api-calls").allowed;
+export async function hasPrioritySupport(customerId: string) {
+	const state = await billing.customers.state({ id: customerId });
+	return checkFlag(state, "priority-support").allowed;
+}
 ```
 
 ## How Senly keeps money accurate
 
-Money arrives asynchronously, and provider callbacks can arrive late, twice, or out of order. Senly enforces three safeguards across every write:
+A lost response and a repeated payment notification can affect the same order. Each has its own identifier.
 
-<FeatureGrid>
-	<FeatureTile
-		icon="key"
-		title="Idempotency"
-		description="Write endpoints accept an `idempotencyKey`. Network retries return the original result instead of double-charging. Reusing a key with different input fails with 422."
-	/>
-	<FeatureTile
-		icon="lock"
-		title="Explicit Statuses"
-		description="Invoices, subscriptions, refunds, and payment intents follow strict status transitions. Invalid transitions fail with documented error codes."
-		href="/docs/errors"
-	/>
-	<FeatureTile
-		icon="webhook"
-		title="Reliable Webhooks"
-		description="Signed webhook deliveries with automatic retries, per-endpoint secret rotation, and delivery logs keep downstream services in sync."
-		href="/docs/webhooks"
-	/>
-</FeatureGrid>
+- If the checkout request times out, retry with the same input and [idempotency key](/docs/concepts/idempotency) to recover the saved response.
+- If the provider confirms payment after the customer leaves, a [signed webhook](/docs/webhooks) can still reach your server. Save the event ID with the order update to recognize a repeated delivery.
 
 ## Next steps
 
-- Follow the [Quickstart](/docs) to set up Senly and pay a simulated invoice locally.
-- Explore [Studio](/docs/studio) to inspect your database visually.
-- Configure [Test Clocks](/docs/test-clocks) to test renewals in seconds.
-- See [Payment Providers](/docs/payments) to turn on only the providers you need.
+- [Create a product and a monthly price](/docs/catalog).
+- [Follow the first payment through checkout](/docs/checkout).
+- [Simulate the next renewal](/docs/test-clocks).
