@@ -1,25 +1,38 @@
 ---
 title: Audit logs
-description: The audit_logs table records who changed each billing record, with actor types for the API, workers, customers, and operators.
+description: "How to trace a refund or another billing change to its actor and event."
 ---
 
-The `audit_logs` table records each change to a billing record with its action, actor, object, and before and after values. Rows are append-only.
+An audit entry ties a billing change to the actor that made it. If a customer asks who recorded a refund, look up the refund in `audit_logs` and check the action, time and actor together.
+
+This query lists the 20 most recent refund entries in PostgreSQL or MySQL using the default table name. Match `object_id` to the refund you are investigating. Several entries can refer to the same refund as its status changes.
+
+```sql title="recent-refunds.sql"
+SELECT created_at, action, actor_type, actor_id, object_id
+FROM audit_logs
+WHERE object_type = 'refund'
+ORDER BY created_at DESC, id DESC
+LIMIT 20;
+```
 
 ## Actors
 
-| `actor_type` | Written when                                                                                                                                                                                     | `actor_id`                              |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------- |
-| `API`        | A request with the secret key changes a record.                                                                                                                                                  | Empty                                   |
-| `SYSTEM`     | A worker or scheduled job changes a record.                                                                                                                                                      | Empty, or the rule that decided         |
-| `CUSTOMER`   | A customer acts in the customer portal: cancels or resumes a subscription, adds or picks a payment method.                                                                                       | The customer ID                         |
-| `OPERATOR`   | A request names an operator in `actor`: operator approval requests, approvals and cancellations, receipt resolution, credit reassignment, recorded refunds, x402 keeps, and VAT bad-debt relief. | The `actor` value, such as `ops-hannah` |
+The `actor_type` identifies the source of the change. When the source supplies an identifier, `actor_id` helps you narrow the search.
 
-Customer portal rows store the portal session ID in `metadata.customer_portal_session_id`.
+| Actor      | How to interpret the row                                                                                                                                            |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OPERATOR` | The operation supplied an `actor` value, such as `ops-wanjiku` when a support agent recorded a refund. Match it to your application’s operator records.             |
+| `CUSTOMER` | The customer ID identifies the person who acted in the portal. Look up the session in `metadata.customer_portal_session_id`.                                        |
+| `API`      | A request caused the change. If `actor_id` is empty, use `metadata.request_id` when available to find the [request logs](/docs/logging-and-errors#http-error-body). |
+| `SYSTEM`   | A worker or automated rule made the change. The actor ID can identify a rule or be empty.                                                                           |
+| `PROVIDER` | The row attributes the change to a provider. Check the recorded metadata for details.                                                                               |
 
 ## Money-moving changes
 
-Every money-moving change writes at least one audit row. This rule covers invoices, payment intents, payment receipts, credit notes, refunds, and payouts. It also covers customer balance transactions, subscription seats, VAT bad-debt relief, and x402 payments. If a change writes no row of its own, its event adds one:
+Audit coverage includes invoices, payment intents, payment receipts, credit notes, refunds, payouts, customer balance transactions, subscription seats, VAT bad debt relief and x402 payments.
 
-- `action` is `CREATE` for a `.created` event, `CANCEL` for `.canceled`, `DELETE` for `.deleted`, and `UPDATE` otherwise.
-- `actor_type` is `API` for a request and `SYSTEM` for a worker.
-- `changes.after` holds the object from the event. `metadata` holds `event_id`, `event_type`, and `request_id`.
+When an operation emits an event for one of these objects without writing its own audit entry, Senly creates an entry from the event. For example, `refund.created` produces `CREATE`. Events ending in `.canceled` or `.deleted` produce `CANCEL` or `DELETE`, and other events produce `UPDATE`.
+
+For these entries, the actor is `API` when the event has a request ID and `SYSTEM` otherwise. Use `metadata.event_id`, `metadata.event_type` and `metadata.request_id` to connect the entry to its source.
+
+Check `changes` before comparing values. An event that contains the refund object in `data.refund` supplies `changes.after`, while a row without that object can have no snapshot. A previous value is available only when the writer saved `changes.before`.

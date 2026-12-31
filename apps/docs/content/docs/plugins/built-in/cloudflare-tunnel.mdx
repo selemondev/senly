@@ -1,13 +1,13 @@
 ---
 title: "Cloudflare Tunnel"
-description: "Host Studio and receive test payment callbacks on your Cloudflare domain."
+description: "Cloudflare setup for Studio and local payment callbacks."
 ---
 
-The `cloudflare` plugin hosts Studio and gives registered test callbacks a public HTTPS URL on your Cloudflare zone. One Worker serves both on the same hostname. It forwards only the registered method and path for each callback.
+A payment provider needs a public URL to send a test payment result to your local app. The `cloudflare` plugin connects your development server to a Cloudflare Worker, which hosts Studio and forwards requests that match a registered callback path and HTTP method.
 
-## Requirements
+## 1. Choose a Hostname [#requirements]
 
-Choose an unused hostname on an active Cloudflare zone, such as `studio.acme.dev` on `acme.dev`. The plugin uses a Cloudflare Worker. It does not start a [Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
+Choose an unused hostname on an active Cloudflare zone, such as `studio.acme.dev` on `acme.dev`. This setup requires a domain you control, even for sandbox payments.
 
 Limit the [Cloudflare API token](https://developers.cloudflare.com/fundamentals/api/reference/template/) to the target account and zone. Grant these permissions.
 
@@ -18,23 +18,23 @@ Limit the [Cloudflare API token](https://developers.cloudflare.com/fundamentals/
 
 [Install Studio](/docs/cli/studio#prerequisites) in the project where you deploy the Worker.
 
-## Add the plugin
+## 2. Register the Plugin [#add-the-plugin]
 
 Run **`init --tunnel`** to register the plugin in your billing file and add the Cloudflare variables to `.env`.
 
-```bash tab="npm" tab-group="senly-pm"
+```bash title="Terminal" tab="npm" tab-group="senly-pm"
 npx @senlys/cli init --tunnel
 ```
 
-```bash tab="pnpm"
+```bash title="Terminal" tab="pnpm" tab-group="senly-pm"
 pnpm dlx @senlys/cli init --tunnel
 ```
 
-```bash tab="yarn"
+```bash title="Terminal" tab="yarn" tab-group="senly-pm"
 yarn dlx @senlys/cli init --tunnel
 ```
 
-```bash tab="bun"
+```bash title="Terminal" tab="bun" tab-group="senly-pm"
 bunx @senlys/cli init --tunnel
 ```
 
@@ -44,7 +44,7 @@ Set `hostname` on the `cloudflare()` entry in your billing file. If you register
 	../../../../snippets/cloudflare-tunnel.ts
 </include>
 
-## Configure
+## 3. Set the Environment Variables [#configure]
 
 Replace `studio.acme.dev` with your hostname, without a scheme, port or path. To use a different hostname in each environment, leave `cloudflare()` in your billing file and set `SENLY_CLOUDFLARE_HOSTNAME` instead.
 
@@ -66,7 +66,7 @@ SENLY_TUNNEL_CLOUDFLARE_TOKEN=…
 | `SENLY_TUNNEL_CLOUDFLARE_TOKEN`      | Yes      | Cloudflare API token with the [required permissions](#requirements).                 |
 | `SENLY_CLOUDFLARE_HOSTNAME`          | No       | Hostname for Studio and test callbacks when you omit `hostname` in the billing file. |
 
-## Deploy the Worker
+## 4. Deploy the Worker [#deploy-the-worker]
 
 Run **`cloudflare status`** to check that Studio and callbacks both use `https://studio.acme.dev`. Then deploy the Worker to your Cloudflare account.
 
@@ -90,9 +90,9 @@ bunx @senlys/cli cloudflare status
 bunx @senlys/cli cloudflare deploy
 ```
 
-Deploy again when you change the registered callback routes. To check the deployed Worker and its domain, run `npx @senlys/cli cloudflare status --remote`.
+Deploy again when you change the registered callback routes. To check the deployed Worker and its domain, run `cloudflare status --remote` with the Senly CLI.
 
-## Startup and status
+## 5. Check the Connection [#startup-and-status]
 
 Start your development server with `NODE_ENV=development` or `NODE_ENV=dev`. When the server connects to the Worker, your terminal logs the public URL.
 
@@ -100,13 +100,11 @@ Start your development server with `NODE_ENV=development` or `NODE_ENV=dev`. Whe
 Tunnel connected: https://studio.acme.dev
 ```
 
-- `GET /api/billing/tunnel/status` returns `{ state }` (`disabled`, `connecting`, `connected`, or `error`). When `connected`, the response also includes `url`, `workerName`, and `hostname`.
-- In test mode, callback URLs use the tunnel hostname. For manual setup, copy the full URL from [provider status](/docs/cli/providers). Keep the `/scopes/` segment and the registration name. Senly sends the callback URL with each Daraja phone prompt.
-- In live mode, provider callbacks use the configured billing URL.
-- When `NODE_ENV` is `development`, `trustedIpHeaders` defaults to `["cf-connecting-ip"]`.
-- [**`npx @senlys/cli listen`**](/docs/cli/listen) streams tunnel and payment events.
+In development, open `GET /api/billing/tunnel/status` on your local server. When `state` is `connected`, check that the response includes the expected `hostname`, `url` and `workerName`. If the state stays at `connecting` or changes to `error`, check the [token permissions](#requirements) and the deployed hostname.
 
-Run [`npx @senlys/cli studio`](/docs/cli/studio) and open the pairing link in your terminal. In development, Studio loads over HTTPS and connects to your computer without asking you to sign in. To open Studio on localhost, run `npx @senlys/cli studio --local`.
+Start [`listen`](/docs/cli/listen) and send a Daraja sandbox prompt. The prompt includes the tunnel callback URL, so you can watch the payment result arrive locally. For providers that require manual registration, copy the full callback URL from [provider status](/docs/cli/providers), including `/scopes/` and the registration name. Live payments use the public billing URL.
+
+Run [`studio`](/docs/cli/studio) and open the pairing link from your terminal. In development, Studio connects to your computer over HTTPS without a sign-in prompt. Use `studio --local` to open it on localhost.
 
 ## Deploy Studio to production
 
@@ -170,7 +168,7 @@ Open `https://studio.acme.dev` and sign in with the owner email. Senly refuses d
 
 Each provider sets the delivery rules for its callbacks.
 
-- For events that support replay, the Worker checks the source IP and stores the request before it sends a receipt. It forwards queued events when the server reconnects.
+- For events that support replay, the Worker checks the source IP and stores the request before it sends a receipt. Queued events reach the server when it reconnects.
 - For validation requests, the Worker waits up to five seconds for a decision. If the server is offline, times out or returns a server error, the Worker sends the provider’s rejection response or `503`. It never queues the decision.
 - For signed webhooks that require immediate verification, such as Paystack, the Worker forwards the original body and headers. These webhooks and browser returns get `503` while the server is offline.
 
@@ -186,15 +184,12 @@ The Worker rejects callback bodies larger than 65,536 bytes with `413`.
 
 ## Errors and limits
 
-| Condition           | Behavior                                                                                                                                                                                      |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Missing variables   | If a test provider needs the tunnel, startup fails. Check the variable names in the startup error.                                                                                            |
-| Missing permissions | The log names the specific permission the API token lacks (such as `Workers Scripts Write (account)`). You can also test token permissions with [`npx @senlys/cli doctor`](/docs/cli/doctor). |
-| Production          | The development tunnel stays disabled. Studio requires owner sign-in and payment providers use your configured public billing URL.                                                            |
+| Condition           | Behavior                                                                                                                                                                      |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Missing variables   | If a test provider needs the tunnel, startup fails. Check the variable names in the startup error.                                                                            |
+| Missing permissions | The log names the specific permission the API token lacks (such as `Workers Scripts Write (account)`). You can also test token permissions with [`doctor`](/docs/cli/doctor). |
+| Production          | The development tunnel stays disabled. Studio requires owner sign-in and payment providers use your configured public billing URL.                                            |
 
 ## Next steps
 
-- [Payment providers](/docs/payments): Configuring payment providers.
-- [CLI listen](/docs/cli/listen): Streaming tunnel and webhook events.
-- [Test clocks](/docs/test-clocks): Simulating time-based billing cycles.
-- [Plugins](/docs/plugins): Building and configuring Senly plugins.
+Choose a [payment provider](/docs/payments) and use [test clocks](/docs/test-clocks) to check how your app handles a subscription renewal.

@@ -1,31 +1,36 @@
 ---
 title: Failed Payments & Dunning
-description: Schedule payment link reminders for unpaid due-on-receipt renewals, send due-date invoice reminders, and transition unpaid subscriptions.
+description: Payment links, reminders for unpaid invoices and subscription access after missed renewals.
 ---
 
-Dunning is the reminder sequence that Senly executes when a due-on-receipt subscription renewal stays unpaid or a dated invoice passes its due date. For example, when a KES 1,500.00 monthly mobile money renewal finalizes with a balance due and `due_date: null`, Senly moves the subscription to `PAST_DUE` and emails a `/pay/:token` payment link instead of pushing a phone prompt. Default `retryDelaysDays` checkpoints sit at days 1, 4, and 9, while each reminder email can send up to 24 hours earlier unless too close, shifted by local `retryHours` and `paydayWindow`. When the invoice stays unpaid through the 16-day default window, Senly marks the subscription `UNPAID`.
-
-Mobile money subscriptions never push automatic phone prompts for renewals, failed attempts, prorations, or saved number changes. Instead, Senly emails a `/pay/:token` payment link on the merchant origin, shows the masked saved contact and saved payment method, and starts a push prompt only when the customer presses Pay (`GET` never triggers an STK prompt). Legacy unconfirmed queued subscription prompts are retired and need fresh customer confirmation on the payment link. Senly schedules reminder emails within `retryHours`, aligns insufficient-funds reminders with `paydayWindow`, and revokes entitlements only when the recovery window ends.
-
-Quiet hours (`retryHours`) and payday windows (`paydayWindow`) apply in the IANA [billing time zone](/docs/subscriptions/billing-periods) of each subscription (`Africa/Nairobi` by default). Scheduling checkpoints use whole-day offsets with a deterministic per-invoice spread (`spreadMinutes`) inside the opening hour, and reminder emails can fire up to `leadHours` earlier when space permits. On due-on-receipt mobile money subscriptions, dunning reminders are tracked separately from actual payment attempts. `attempt_count` counts actual payment attempts, and `next_payment_attempt` is `null`.
+Dunning is the series of reminders a customer receives when a subscription invoice goes unpaid. For a mobile money renewal due on receipt, the customer gets an email with a payment link. Only pressing **Pay** on that page starts a phone prompt.
 
 ## Recovery flow
 
-1. A due-on-receipt renewal (`due_date: null`) with a positive balance due moves an `ACTIVE` or `TRIALING` subscription to `PAST_DUE` at finalization, leaves the invoice `OPEN`, and emails the `/pay/:token` payment link (`attempt_count` stays `0` until the customer presses Pay, and `next_payment_attempt` is `null`). Without a configured `email` adapter, a mobile auto-advancing renewal draft does not finalize while a positive amount is due.
-2. Senly schedules follow-up reminders from the `retryDelaysDays` checkpoints without pushing a phone prompt. Each reminder can send up to `leadHours` (default `24`) before its checkpoint unless too close, adjusted for `retryHours` and `paydayWindow` after an insufficient-funds failure. Senly emits the `invoice.payment_reminder` webhook (`{ invoice, reminder_number, final_reminder }`) on each reminder even when reminder emails are off, while the email itself uses internal type `invoice.payment_retry_upcoming` under `dunning.emails.retryUpcoming`.
-3. When customer payment clears all open due-on-receipt invoices, the invoice moves to `PAID` and the subscription returns to `ACTIVE`.
-4. When reminders finish, or when the episode reaches the sum of `retryDelaysDays` (16 days by default), Senly applies `endAction`. The default `UNPAID` action marks the invoice `UNCOLLECTIBLE`, moves the subscription to `UNPAID`, and revokes benefits. The `CANCEL` action moves the subscription to `CANCELED`, and `PAST_DUE` stops further reminders while the subscription stays `PAST_DUE`.
-5. Invoices with an explicit `due_date` (`days_until_due` set) follow due-date terms. Senly sends reminders at `invoiceReminders.offsetsDays` (`[-3, 0, 3]` around the due date) and marks the invoice `UNCOLLECTIBLE` after `uncollectibleAfterDays` (`7` days).
+An invoice **due on receipt** has no separate payment deadline (`due_date: null`). When a renewal has a balance due, the [email adapter](/docs/email) needs to be configured before the mobile money invoice can finalize automatically. Without it, the invoice stays in `DRAFT`.
+
+| What happens                                                       | Invoice         | Subscription and access                   |
+| ------------------------------------------------------------------ | --------------- | ----------------------------------------- |
+| The renewal finalizes with a balance due.                          | `OPEN`          | `PAST_DUE`, with benefits still available |
+| The customer pays all open invoices due on receipt.                | `PAID`          | `ACTIVE`, with benefits available         |
+| The reminder period ends without payment under the default policy. | `UNCOLLECTIBLE` | `UNPAID`, with benefits revoked           |
+
+An invoice with an **explicit due date** follows a separate schedule. For example, with a due date of 15 July, the default reminders fall on 12, 15 and 18 July. If the invoice remains unpaid, it becomes `UNCOLLECTIBLE` on 22 July.
 
 ## Configuration
 
-Dunning is active by default. Pass a `dunning` block to `createSenly()` to override instance defaults.
+Dunning is on by default. The `dunning` options below show the defaults for both schedules. To change one setting, add just that option to your existing [billing configuration](/docs/manual-setup#configure-the-database), keeping your email adapter in place.
 
 ```ts title="src/billing.ts"
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+import { pool, redis } from "./db";
+
 export const billing = createSenly({
 	version: "2026-12-27",
-	// ...
-	billingTimeZone: "Africa/Nairobi",
+	appName: "Acme",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
 	dunning: {
 		retryDelaysDays: [1, 3, 5, 7],
 		retryHours: { start: 8, end: 20 },
@@ -42,63 +47,74 @@ export const billing = createSenly({
 });
 ```
 
-You can override these fields on individual subscriptions with the `dunning` parameter on `POST /subscriptions` or `POST /subscriptions/:id`. Out-of-range overrides return `400` `INVALID_DUNNING_OVERRIDE`.
+To give one customer different terms, pass `dunning` to [`billing.subscriptions.create()` or `update()`](/docs/api/subscriptions). Subscription settings take precedence over product settings, which take precedence over server defaults.
 
 ## Retry schedule
 
-- The `retryDelaysDays` list (`[1, 3, 5, 7]` by default) sets the scheduling checkpoints between dunning steps, with the final entry as the grace wait before Senly applies `endAction` (checkpoints at days 1, 4, and 9, with end action after the 16-day sum). Reminder emails can fire up to `leadHours` (24 hours by default) earlier unless too close, and local `retryHours` and `paydayWindow` shift delivery rather than sending on fixed dates. The initial payment-link email at finalization starts the schedule without incrementing `attempt_count`.
-- The recovery episode never extends past the sum of `retryDelaysDays`. `attempt_count` counts actual payment attempts (separate from dunning reminders) and `next_payment_attempt` is `null` on mobile money subscriptions. You can inspect collection status in [Studio](/docs/studio).
-- Customer-initiated payment failures record an actual attempt on `attempt_count` and never trigger an automatic mobile money push prompt. A customer-initiated failure on an `ACTIVE` or `TRIALING` subscription moves it to `PAST_DUE` and starts dunning. A customer-initiated failure on a `PAST_DUE` subscription leaves the dunning schedule unchanged, except that mobile money insufficient-funds errors align the next reminder with `paydayWindow`.
-- Updating a `PAST_DUE` subscription to a new `payment_method_id` updates the saved phone number for future `/pay/:token` visits and never queues an automatic push prompt.
+For a renewal due on receipt, `retryDelaysDays` gives the number of days **between** steps. The first payment link goes out when the invoice finalizes. With `[1, 3, 5, 7]`, the reminder schedule works out as follows.
+
+| Time from finalization | Scheduled step                                    |
+| ---------------------- | ------------------------------------------------- |
+| Day 1                  | First reminder                                    |
+| Day 4                  | Second reminder, three days after the first       |
+| Day 9                  | Third reminder, five days after the second        |
+| Day 16                 | End of the seven-day wait after the last reminder |
+
+These dates are reference points. `emails.retryUpcoming.leadHours` can move a reminder up to 24 hours earlier by default, provided there’s time to send it within the allowed hours. Adjustments never extend the 16-day window.
+
+At the end of that window, `endAction` controls the subscription. The default `UNPAID` revokes benefits, `CANCEL` ends the subscription, and `PAST_DUE` stops reminders for that invoice while leaving the subscription past due.
 
 ## Retry classes and quiet hours
 
-Senly classifies each failure code to align insufficient-funds reminders with `paydayWindow` and keep reminder emails inside `retryHours`. Subscriptions never send automatic mobile money push prompts after a failure.
+By default, reminder emails go out between 08:00 and 20:00 in the subscription’s [billing time zone](/docs/subscriptions/billing-periods). The first hour spreads deliveries across invoices. Customers can still open the link and pay outside those hours, subject to the configured phone prompt limits.
 
-| Class              | Example codes                                                                                                                                                                                                                                                   | Reminder behavior                                                                            | Counts attempt |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | -------------- |
-| Insufficient funds | `insufficient_funds`, `daily_limit_exceeded`                                                                                                                                                                                                                    | Shifts the next reminder to `paydayWindow` (25th to 5th by default) when outside the window. | Yes            |
-| Unreachable        | `customer_unreachable`, `transaction_expired`                                                                                                                                                                                                                   | Sends no automatic push prompt. Payment-link reminders continue on the configured schedule.  | Yes            |
-| Declined           | `transaction_cancelled`, `invalid_pin`, `unknown_error`                                                                                                                                                                                                         | Uses the configured day offset for payment-link reminders.                                   | Yes            |
-| Provider           | `transaction_in_progress`, `provider_unavailable`, `provider_timeout`, `rate_limit_exceeded`, `internal_server_error`, `invalid_credentials`, `invalid_access_token`, `payment_initiation_failed`, `payment_method_inactive`, `merchant_balance_limit_exceeded` | Sends no automatic push prompt. Payment-link reminders continue on the configured schedule.  | No             |
-| Stop               | `invalid_phone_number`, `invalid_amount`, `NO_PAYMENT_METHOD`, `PAYMENT_AMOUNT_EXCEEDS_LIMIT`                                                                                                                                                                   | Emails with the payment link continue until the episode ends.                                | None           |
+| Payment failure                                 | What the customer can do                                                                                            |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `insufficient_funds` or `daily_limit_exceeded`  | Pay when funds are available. The next reminder favors the 25th through the 5th when that window fits the schedule. |
+| `customer_unreachable` or `transaction_expired` | Open the link and press **Pay** again when the phone is reachable.                                                  |
+| `transaction_cancelled` or `invalid_pin`        | Start a new payment from the link and confirm it on the phone.                                                      |
+| `provider_timeout` or `provider_unavailable`    | Check the invoice status before trying again.                                                                       |
+| `invalid_phone_number` or `NO_PAYMENT_METHOD`   | Correct the payment details before pressing **Pay**.                                                                |
 
-| Control                    | Rule                                                                                                                                                                                                                                                                       |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Quiet hours (`retryHours`) | Reminder emails run only between `08:00` and `20:00` in the [billing time zone](/docs/subscriptions/billing-periods), spread across the first `spreadMinutes` (`60`). Events due outside those hours wait for the next opening or end the episode if past the episode end. |
-| Customer-started payments  | Mobile money sends no automatic push prompts. Senly never blocks customer-started payments through `/pay/:token` (subject to `promptLimits`).                                                                                                                              |
+Changing the saved number updates the payment page. The customer still has to confirm a new prompt.
 
 ## Renewals while unpaid
 
-A `PAST_DUE` or `UNPAID` subscription keeps renewing at each period end with one invoice per period.
-
-- While `PAST_DUE`, each new due-on-receipt renewal invoice with a balance due emails a `/pay/:token` payment link and follows its own reminder schedule.
-- Once `UNPAID`, new renewal invoices stay `DRAFT` until finalized manually. Senly skips payment link emails on those drafts.
-- Paying all open due-on-receipt invoices returns the subscription to `ACTIVE`.
+Each period produces a new invoice. While the subscription is `PAST_DUE`, each renewal due on receipt with a balance has its own link and reminders. Once the subscription is `UNPAID`, new invoices stay in `DRAFT` until someone [finalizes them](/docs/invoices).
 
 ## Emails, webhooks, and manual reminders
 
-| Notification                      | Behavior                                                                                                                                                                                                                                            |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `invoice.payment_failed`          | Sent after a failed payment attempt with the amount due, attempt count, error code, and payment link. Toggle this email under `dunning.emails`.                                                                                                     |
-| `invoice.payment_reminder`        | Webhook emitted on each dunning reminder with `{ invoice, reminder_number, final_reminder }` even when reminder emails are off. The reminder email itself uses internal type `invoice.payment_retry_upcoming` under `dunning.emails.retryUpcoming`. |
-| `invoice.payment_retry_upcoming`  | Internal email type controlled by `dunning.emails.retryUpcoming` (`leadHours: 24` by default) for upcoming dunning reminder emails.                                                                                                                 |
-| `subscription.unpaid`             | Sent with the payment link when dunning reminders finish without payment. Toggle this email under `dunning.emails`.                                                                                                                                 |
-| `SEND_INVOICE` due-date reminders | Sent on invoices with a `due_date` at `invoiceReminders.offsetsDays` (`[-3, 0, 3]` days around the due date, snapped inside `retryHours`). The invoice moves to `UNCOLLECTIBLE` after `uncollectibleAfterDays` (`7`).                               |
+For mobile money, listen for the [webhook](/docs/webhooks) `invoice.payment_reminder`. Its `invoice`, `reminder_number` and `final_reminder` fields identify the invoice and the customer’s place in the sequence. The event still fires when reminder emails are off.
 
-The `uncollectibleAfterDays` wait must fall at least 1 hour after the last reminder. First `SEND_INVOICE` invoices and `ALWAYS_INVOICE` proration invoices finalize and emit `invoice.finalized` immediately. Webhook consumers migrating from `invoice.payment_retry_upcoming` for mobile money now handle `invoice.payment_reminder`, while email toggles still use `dunning.emails.retryUpcoming`. Legacy unconfirmed queued subscription prompts are retired and need fresh customer confirmation on the payment link. Use [Test Clocks](/docs/test-clocks#dunning) to simulate a full dunning sequence in seconds during development.
+| Email setting under `dunning.emails` | Customer notice                                                                  |
+| ------------------------------------ | -------------------------------------------------------------------------------- |
+| `paymentFailed`                      | The failed payment, amount due and link to try again                             |
+| `retryUpcoming`                      | The payment reminder, called `invoice.payment_retry_upcoming` in email templates |
+| `unpaid`                             | The change to `UNPAID` after reminders end                                       |
+
+If a customer loses the link, [resend the open invoice](/docs/api/invoices#send-an-invoice-email-again) with its ID. Use the same key when retrying this send and a new key for a separate email.
+
+```ts title="src/resend-invoice.ts"
+import { billing } from "./billing";
+
+await billing.invoices.send(
+	{ id: "in_01923f3a-7c2e-7000-8000-000000000040" },
+	{ idempotencyKey: "resend-invoice-0040-01" },
+);
+```
+
+To check the schedule, advance a [test clock](/docs/test-clocks#dunning) through an unpaid renewal. With no customer payment attempts, `attempt_count` stays at zero and `next_payment_attempt` stays `null` even as reminder events arrive.
 
 ## Configuration ranges and errors
 
-| Field                                        | Allowed values                                          |
-| -------------------------------------------- | ------------------------------------------------------- |
-| `retryDelaysDays`                            | 1 to 8 entries, whole days from `1` to `30`.            |
-| `retryHours.start`, `retryHours.end`         | Whole hours `0` to `24` (`start < end`).                |
-| `spreadMinutes`                              | `0` to `(end - start) * 60`.                            |
-| `paydayWindow.fromDay`, `paydayWindow.toDay` | Days `1` to `31`, or `false`.                           |
-| `emails.retryUpcoming.leadHours`             | Whole hours `1` to `168`.                               |
-| `invoiceReminders.offsetsDays`               | 1 to 10 ascending unique whole days from `-30` to `30`. |
-| `invoiceReminders.uncollectibleAfterDays`    | Greater than the last offset, at most `90`.             |
-| `endAction`                                  | `UNPAID`, `CANCEL`, or `PAST_DUE`.                      |
+| Setting                                   | Allowed values                                                                                |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `retryDelaysDays`                         | 1 to 8 delays of 1 to 30 whole days each                                                      |
+| `retryHours`                              | Whole hours from 0 to 24, with `start` earlier than `end`                                     |
+| `spreadMinutes`                           | 0 through the number of minutes in the sending window                                         |
+| `paydayWindow`                            | `fromDay` and `toDay` from 1 to 31, or `false` to disable                                     |
+| `emails.retryUpcoming`                    | `false` to disable the email, `true` for the default or `leadHours` from 1 to 168 whole hours |
+| `invoiceReminders.offsetsDays`            | 1 to 10 distinct whole days from −30 to 30 in ascending order, relative to the due date       |
+| `invoiceReminders.uncollectibleAfterDays` | Later than the last offset and at most 90 days                                                |
 
-Out-of-range instance configuration throws `500` `INVALID_DUNNING_CONFIG` at startup and names the field and allowed range in `details`.
+For dated invoices, the final reminder and the change to `UNCOLLECTIBLE` are at least one hour apart. An invalid server setting stops startup with `INVALID_DUNNING_CONFIG`, while an invalid subscription override returns `INVALID_DUNNING_OVERRIDE`.

@@ -1,37 +1,37 @@
 ---
 title: "File Downloads"
-description: "Deliver digital files such as ebooks, installers, and templates to customers after purchase."
+description: "File uploads, customer downloads and link expiry for digital purchases."
 ---
 
-A `FILE_DOWNLOADS` benefit gives customers access to files uploaded to it. Customers download them from the [Customer Portal](/docs/customer-portal) using short-lived signed links.
+A file download benefit gives buyers a library of files for a product. If you sell a field handbook, you can include the PDF at launch and add a printable checklist later for everyone who still has access.
 
 ## What the customer gets
 
-- Access to every file on the benefit. Files uploaded after purchase also appear.
-- Downloads through signed links that expire after 5 minutes.
-- Continued access while the grant is live. Revoking the grant blocks new download links.
+The [benefits portal](/docs/customer-portal) lists every file on the customer's active grants. Selecting a file creates a signed URL, a temporary link that lets the buyer download that file from private storage.
 
 ## Install
 
-File downloads require a storage adapter. The S3 adapter works with AWS S3 and S3-compatible buckets such as R2, MinIO, and B2, and requires the AWS SDK packages:
+The example uses a private S3 bucket. Install the AWS client and URL signer alongside the [billing server](/docs/manual-setup#create-billing).
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @aws-sdk/client-s3 @aws-sdk/s3-request-presigner
 ```
 
-```bash tab="pnpm"
+```bash tab="pnpm" tab-group="senly-pm"
 pnpm add @aws-sdk/client-s3 @aws-sdk/s3-request-presigner
 ```
 
-```bash tab="yarn"
+```bash tab="yarn" tab-group="senly-pm"
 yarn add @aws-sdk/client-s3 @aws-sdk/s3-request-presigner
 ```
 
-```bash tab="bun"
+```bash tab="bun" tab-group="senly-pm"
 bun add @aws-sdk/client-s3 @aws-sdk/s3-request-presigner
 ```
 
 ## Configure storage
+
+Set `AWS_BUCKET_NAME` and `AWS_REGION` for the test bucket and [configure AWS credentials](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/setting-credentials-node.html) for the server. Give it permission to write, read and delete the benefit files. Add this `storage` setting to your existing billing configuration.
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senlys/core";
@@ -45,22 +45,17 @@ export const billing = createSenly({
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	storage: s3StorageAdapter({
-		bucket: "acme-downloads",
-		region: "auto",
-		endpoint: process.env.S3_ENDPOINT,
-		credentials: {
-			accessKeyId: process.env.S3_ACCESS_KEY_ID ?? "",
-			secretAccessKey: process.env.S3_SECRET_ACCESS_KEY ?? "",
-		},
+		bucket: process.env.AWS_BUCKET_NAME!,
+		region: process.env.AWS_REGION!,
 	}),
 });
 ```
 
-Omit `endpoint` for AWS S3, and omit `credentials` to use the AWS SDK default credential chain. Use `memoryStorageAdapter()` from `@senlys/core/storage` for in-memory tests. See [Storage](/docs/file-storage) for every option.
+For an S3-compatible provider, see [storage options](/docs/file-storage#s3-options). To test locally without a bucket, use [memory storage](/docs/file-storage#memory-storage). Files in memory disappear when the server stops.
 
 ## Create the benefit
 
-`FILE_DOWNLOADS` has no properties.
+Replace the [product ID](/docs/catalog) with the handbook product. A `FILE_DOWNLOADS` benefit needs no properties. Save the printed benefit ID for uploads.
 
 ```ts title="scripts/handbook.ts"
 import { billing } from "../src/billing";
@@ -75,11 +70,13 @@ await billing.products.benefits.attach({
 	id: "prod_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70",
 	benefit_id: handbook.id,
 });
+
+console.log(handbook.id);
 ```
 
 ## Upload files
 
-`POST /benefits/:id/files` accepts `multipart/form-data` with the file in the `file` field and requires a `Content-Length` header. Forward the incoming request from an admin-only route:
+In an admin route, verify that the caller can edit this benefit. Pass the original `Request` to the [server upload method](/docs/api/benefits#upload-a-benefit-file) before reading its body.
 
 ```ts title="src/routes/admin/benefit-files.ts"
 import { billing } from "../../billing";
@@ -88,24 +85,24 @@ export const uploadBenefitFile = (benefitId: string, request: Request) =>
 	billing.$api.benefits.files.upload({ params: { id: benefitId }, request });
 ```
 
-- The response returns a `benefit_file` object with `id`, `benefit_id`, `filename`, `size`, and `content_type`.
-- `billing.benefits.files.list({ id })` lists the files on a benefit.
-- `billing.benefits.files.delete({ id, fileId })` deletes a file from storage and from the benefit.
-- Every upload and delete emits `benefit.updated`.
+Submit `handbook.pdf` in a `multipart/form-data` field named `file`. Include `Content-Length` and keep the entire request, including multipart headers, within 25 MiB (26,214,400 bytes).
+
+Check the returned `filename`, `size`, `content_type` and `id`. An empty filename becomes `download`, and names longer than 255 characters are truncated.
+
+- `billing.benefits.files.list({ id })` returns the files on the benefit.
+- `billing.benefits.files.delete({ id, fileId })` removes the file from storage and the benefit for all buyers.
+
+Both uploads and deletions emit `benefit.updated`.
 
 ## Grant and revoke
 
-| Event            | Result                                                                                    |
-| ---------------- | ----------------------------------------------------------------------------------------- |
-| Grant            | Files appear in the customer state and the portal.                                        |
-| File added later | Every customer with a live grant sees the new file.                                       |
-| Revoke           | Files leave the customer state. New download links return `403` `BENEFIT_FILE_FORBIDDEN`. |
+Complete a test purchase and check that the PDF appears in the buyer's library. Upload the checklist and refresh the same library to verify that existing buyers can see it.
 
-A signed link generated before revocation continues working until its 5-minute lifetime ends.
+After the last grant ends, a request for a new link returns `403 BENEFIT_FILE_FORBIDDEN`. An existing signed URL can still work until its five-minute expiry.
 
 ## Deliver downloads
 
-When a purchase grants a benefit, customers with an email address receive a "Your benefits are ready" email with a portal link. Generate a link for any customer with `billing.benefitsPortal.sessions.create()`:
+Use the signed-in buyer's billing customer ID to create a [portal session](/docs/customer-portal#portal-sessions). Your account page can redirect the buyer to the returned URL. Treat the URL as private, since anyone with the link can open the session.
 
 ```ts title="src/routes/downloads.ts"
 import { billing } from "../billing";
@@ -118,11 +115,11 @@ export async function downloadsLink(customerId: string) {
 }
 ```
 
-The portal page calls `GET /benefits/portal/:token/files/:fileId`, which returns `{ "url": "..." }` for one file. See [Customer Portal](/docs/customer-portal) for the full route reference.
+The session lasts 30 days by default. When the buyer selects a file, the portal requests `GET /benefits/portal/:token/files/:fileId` under your billing base URL and receives `{ url }`. Creating the session sends no email.
 
 ## List customer files
 
-The customer state lists each file as `{ id, filename, size }`. `toBrowserState(state)` keeps `filename` and `size`.
+For an account page in your own application, pass the signed-in user's external ID to `handbookFiles`. The result includes `id`, `filename` and `size` for each file, or an empty list without access.
 
 ```ts title="src/routes/library.ts"
 import { check } from "@senlys/core";
@@ -138,6 +135,8 @@ export async function handbookFiles(userId: string) {
 }
 ```
 
+The browser copy from `toBrowserState(state)` includes the filename and size. Use the portal for the download link.
+
 ## Errors and limits
 
 | Code                         | Status | Meaning                                        |
@@ -146,15 +145,11 @@ export async function handbookFiles(userId: string) {
 | `BENEFIT_NOT_FILE_DOWNLOADS` | 400    | The benefit is not a `FILE_DOWNLOADS` benefit. |
 | `UNSUPPORTED_MEDIA_TYPE`     | 415    | The upload is not `multipart/form-data`.       |
 | `CONTENT_LENGTH_REQUIRED`    | 411    | The upload has no `Content-Length` header.     |
-| `BENEFIT_FILE_TOO_LARGE`     | 413    | The file exceeds 25 MB.                        |
+| `BENEFIT_FILE_TOO_LARGE`     | 413    | The request or file exceeds 25 MiB.            |
 | `FILE_FIELD_REQUIRED`        | 400    | The form has no `file` field.                  |
 | `BENEFIT_FILE_NOT_FOUND`     | 404    | No file has this ID on the benefit.            |
 | `BENEFIT_FILE_FORBIDDEN`     | 403    | The customer has no live grant with this file. |
 
-Senly truncates filenames to 255 characters. Senly saves a file without a name as `download`.
-
 ## Next steps
 
-- [Customer Portal](/docs/customer-portal): the page customers download from.
-- [Storage](/docs/file-storage): storage adapters and options.
-- [License Keys](/docs/benefits/license-keys): pair an installer with a license key.
+Pair an installer with a [license key](/docs/benefits/license-keys) or [revoke a shared portal link](/docs/api/benefits#revoke-a-benefit-portal-session) without changing the purchase.

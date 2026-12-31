@@ -7,7 +7,7 @@ A customer balance is store credit held on a customer record per currency in min
 
 Asynchronous reference transfers, partial payments, downgrade prorations, and credit notes can leave funds that belong to a customer outside an active charge. Spending available balance first settles future invoices automatically without sending another payment prompt. Every movement appends an immutable balance transaction (`cbt_...`), and customer responses expose the current `balance`.
 
-Senly stores balances as integer minor units per ISO 4217 currency (`KES`, or `USD` covering `USDC` and `USDT` at 1:1). Senly never combines or converts balances across currencies. Manual adjustments, unmatched transfer resolution, and receipt credit reassignment require an `Idempotency-Key` header.
+Senly stores balances as integer minor units per ISO 4217 currency, with `USDC` and `USDT` recorded as `USD` at 1:1. Senly never combines or converts balances across currencies. Manual adjustments, unmatched transfer resolution, and receipt credit reassignment require an `Idempotency-Key` header.
 
 ## Balance flow
 

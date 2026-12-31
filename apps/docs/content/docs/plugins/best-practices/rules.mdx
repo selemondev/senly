@@ -1,590 +1,92 @@
 ---
 title: Rules
-description: Runtime rules and recommended patterns for plugin hooks, jobs, money, stability, errors, endpoints, tables, answer calls, and tests.
+description: "Plugin hooks, retries, billing data and tests."
 ---
 
-import { Callout } from "fumadocs-ui/components/callout";
-
-Every rule on this page reflects guards enforced in the Senly plugin runtime, queue worker, and HTTP router.
+A plugin can run the same work twice if a server stops between sending a request and saving the result. In the [invoice export](/docs/plugins/build-a-plugin), the accounting service uses the invoice ID to return the first receipt when the worker retries.
 
 ## Hooks
 
-Lifecycle hooks under `hooks` react to billing events after data commits.
+A lifecycle hook runs after a billing change commits. If the hook fails, the customer still has a paid invoice. Keep the hook short and queue a job for work that needs retries.
 
-- Never try to alter or roll back the triggering write in a hook. Every hook executes after the database commit succeeds.
-- Move slow or network work out of hooks into jobs. Event-backed hooks execute one at a time on one process-wide chain in commit order. One slow hook delays every later hook until `pluginHookTimeoutMs` (default `30000` ms) expires.
-- Set `pluginHookTimeoutMs` to a positive integer when hooks need a shorter or longer budget. `createSenly()` rejects `0`, negative numbers, and non-integers at startup.
-- Do not rely on hook cancellation or automatic retries. A timed-out hook logs an error, marks its delivery `FAILED`, and lets the next hook start while the unfinished promise stays pending. A throwing hook is logged, marked `FAILED`, never retried, and kept in `plugin_hook_deliveries` for `retention.pluginHookFailureDays` (default `90` days).
-- Make every hook idempotent and pass a deterministic `jobId`. Senly stores event-backed hooks in `plugin_hook_deliveries` inside the same transaction as the state change. If the process stops before completion, startup replays pending hooks once the lease (`max(30000, pluginHookTimeoutMs) + 30000` ms) expires. The fulfillment sweep can also dispatch `onBenefitGranted` again.
-- Guard nullable payload fields and zero-total invoices. `customer` is `null` if the customer was deleted, and `invoice` is `null` on `onRefundSucceeded` when the payment had no invoice. `onInvoiceFinalized` receives `status: "PAID"` on zero-total or balance-covered invoices right before `onInvoicePaid` fires.
+| What happened                                     | What happens next                                                                                                                                                                   |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The server stopped before an event hook finished. | A normal server can reclaim a pending delivery after its lease expires. A lease is the time reserved for one worker to finish.                                                      |
+| The hook threw or exceeded `pluginHookTimeoutMs`. | Senly logs the error and marks an event delivery as failed. Failed deliveries stay available for inspection and do not retry automatically. A timed out operation can still finish. |
+| A plugin called `ctx.lifecycle.customerResolved`. | The hook runs directly after the transaction, without a saved delivery to replay.                                                                                                   |
 
-```ts title="src/plugins/sync-incorrect.ts"
-import { defineSenlyPlugin } from "@senlys/core";
-
-// Incorrect: calls external HTTP directly inside a hook, stalls the hook chain, and loses retries on failure
-export const slowSync = defineSenlyPlugin({
-	id: "slow-sync",
-	hooks: {
-		async onInvoiceFinalized({ invoice }) {
-			await fetch("https://erp.example.com/invoices", {
-				method: "POST",
-				body: JSON.stringify({ id: invoice.id, total: invoice.total }),
-			});
-		},
-	},
-});
-```
-
-```ts title="src/plugins/sync-correct.ts"
-// @filename: erp.ts
-export declare const erp: {
-	upsertInvoice(input: {
-		id: string;
-		total: number;
-		currency: string;
-	}): Promise<void>;
-};
-// @filename: sync-correct.ts
-// ---cut---
-import { defineSenlyJob, defineSenlyPlugin } from "@senlys/core";
-
-import { erp } from "./erp";
-
-const pushInvoice = defineSenlyJob<{ invoiceId: string }>({
-	options: { attempts: 5, backoff: { type: "exponential", delay: 10_000 } },
-	async handler({ invoiceId }, ctx) {
-		const invoice = await ctx.internalAdapter.findInvoiceById(invoiceId);
-		if (!invoice || invoice.status === "VOID") return;
-		await erp.upsertInvoice({
-			id: invoice.id,
-			total: invoice.total,
-			currency: invoice.currency,
-		});
-	},
-});
-
-// Correct: returns quickly and deduplicates queued work with a deterministic jobId
-export const fastSync = defineSenlyPlugin({
-	id: "fast-sync",
-	hooks: {
-		async onInvoiceFinalized({ invoiceId }, ctx) {
-			await ctx.jobs.enqueue(
-				"pushInvoice",
-				{ invoiceId },
-				{ jobId: `push-${invoiceId}` },
-			);
-		},
-	},
-	jobs: () => ({ pushInvoice }),
-});
-```
+[Benefit hooks](/docs/plugins/guides/grant-access-with-benefits) run directly by default. Choose `benefitHookDelivery: "event"` to record grant and revocation deliveries.
 
 ## Jobs
 
-Each plugin that declares `jobs` gets its own BullMQ queue (`senly-plugin-<namespace>`) and worker, started after every plugin `init(ctx)` succeeds.
+Declare the job in `jobs(ctx)` before calling `ctx.jobs.enqueue` with its name. If the call returns `null`, check the worker's Redis connection before reporting that the export has started.
 
-- Declare every job key in `jobs(ctx)` before calling `ctx.jobs.enqueue()`. Enqueuing an undeclared name throws `SenlyError`, and a worker receiving an unknown job name fails with `UnrecoverableError`.
-- Configure a BullMQ-compatible TCP Redis connection and install `bullmq`. `createSenly()` requires a queue connection at startup (`ioRedisAdapter` reuses its TCP connection, while REST-only clients such as Upstash require `queueConnection`). When linked without a queue connection in isolated unit tests, `ctx.jobs.enqueue()` logs a warning and returns `null`.
-- Set `attempts`, exponential `backoff`, and `onFailed` on every external job because BullMQ defaults to `1` attempt. Call-site options passed to `ctx.jobs.enqueue(name, payload, jobOptions)` override defaults defined on `defineSenlyJob({ options })`.
-- Throw an error with `name = "UnrecoverableError"` for permanent failures. BullMQ then stops retrying immediately and invokes `onFailed(payload, error, ctx)` once. If `onFailed` throws, Senly logs the error and does not retry it.
-- Reload mutable records inside the job handler. Delayed retries can execute after an invoice becomes voided or a benefit grant becomes revoked.
+For a paid invoice, derive `jobId` from the invoice ID. The queue suppresses duplicates while that job exists. Keep a unique invoice ID in the accounting service too, so removing a completed job cannot allow a second receipt.
 
-```ts title="src/plugins/jobs-incorrect.ts"
-import { defineSenlyPlugin } from "@senlys/core";
-
-// Incorrect: enqueues an undeclared job name (throws SenlyError at runtime)
-export const missingJobPlugin = defineSenlyPlugin({
-	id: "missing-job",
-	hooks: {
-		async onInvoicePaid({ invoiceId }, ctx) {
-			await ctx.jobs.enqueue("sendReceipt", { invoiceId });
-		},
-	},
-});
-```
-
-```ts title="src/plugins/jobs-correct.ts"
-// @filename: mailer.ts
-export declare const mailer: { sendReceipt(invoiceId: string): Promise<void> };
-// @filename: jobs-correct.ts
-// ---cut---
-import { defineSenlyJob, defineSenlyPlugin } from "@senlys/core";
-
-import { mailer } from "./mailer";
-
-const sendReceipt = defineSenlyJob<{ invoiceId: string }>({
-	options: { attempts: 5, backoff: { type: "exponential", delay: 15_000 } },
-	async handler({ invoiceId }) {
-		await mailer.sendReceipt(invoiceId);
-	},
-	async onFailed({ invoiceId }, error, ctx) {
-		ctx.logger.error("Receipt delivery exhausted retries", {
-			invoiceId,
-			error: error.message,
-		});
-	},
-});
-
-// Correct: job declared in jobs() with retries, backoff, onFailed, and deterministic jobId
-export const receiptPlugin = defineSenlyPlugin({
-	id: "receipts",
-	hooks: {
-		async onInvoicePaid({ invoiceId }, ctx) {
-			await ctx.jobs.enqueue(
-				"sendReceipt",
-				{ invoiceId },
-				{ jobId: `receipt-${invoiceId}` },
-			);
-		},
-	},
-	jobs: () => ({ sendReceipt }),
-});
-```
+A subscription can change twice while one job runs. Queue each change and [read the latest subscription](/docs/plugins/guides/sync-records) before writing it. Use one writer per subscription or reject older versions at the destination.
 
 ## Money rules
 
-Every plugin follows the same currency rules as core Senly (read [Money & Currencies](/docs/concepts/money)):
+Keep the integer amount with its currency, including on refunds. For example, `{ amount: 2500, currency: "KES" }` represents KES 25.00. Store USD receipts in a separate total, even if their minor unit amounts match.
 
-- Represent every amount as a safe integer in minor units paired with an ISO currency code. Decimals and floats introduce rounding drift and fail Senly validation (`150000` with `KES` is `KES 1,500.00` and `2500` with `USD` is `USD 25.00`).
-- Never convert currencies or accept a merchant-defined fixed exchange rate. Senly records every amount in the currency it moved in, mapping `USDC` and `USDT` to `USD` at 1:1 with no exchange rate applied.
-- Never sum or compare amounts across currencies because balances, totals, limits, and reports stay isolated per currency. Group multi-currency totals per currency with `shared.totalsByCurrency` from `@senlys/core`.
-- Record reporting equivalents only through `ctx.reporting.set()`. Senly stores reporting values verbatim on an `invoice`, `credit_note`, `payment_intent`, `refund`, or `payout`. It never uses them for totals, balances, or webhook amounts (read [Reporting values](/docs/tax#reporting-values)).
-
-```ts title="src/plugins/money-incorrect.ts"
-import type { InvoiceResponse } from "@senlys/core/schemas";
-
-// Incorrect: sums KES and USD amounts into one number and applies a fixed exchange rate
-export function mixedTotal(invoices: InvoiceResponse[]): number {
-	return invoices.reduce((sum, invoice) => {
-		const inUsd =
-			invoice.currency === "KES" ? invoice.total / 130 : invoice.total;
-		return sum + inUsd;
-	}, 0);
-}
-```
-
-```ts title="src/plugins/money-correct.ts"
-import type { InvoiceResponse } from "@senlys/core/schemas";
-import { shared } from "@senlys/core";
-
-const { money, totalsByCurrency } = shared;
-
-// Correct: keeps minor-unit integers separated by currency with zero conversion
-export function perCurrencyTotals(invoices: InvoiceResponse[]) {
-	return totalsByCurrency(
-		invoices.map((invoice) => money(invoice.total, invoice.currency)),
-	);
-}
-```
+For a report, read every page before computing totals. Check the last page with a refund in a second currency so a missing page or a combined total is visible.
 
 ## Stability
 
-`SenlyPluginContext` (`ctx`) exposes both the stable plugin surface and internal Senly objects. This distinction states the stability promise of Senly, not a restriction. Application owners keep full control over their own codebase.
+Use `ctx.invoices.setExternalReference` to save a receipt. It writes under your plugin's namespace, preserves other references and emits `invoice.updated` only when the value changes.
 
-- Prefer the stable plugin surface on `ctx`. Senly maintains backward compatibility for `pluginId`, `namespace`, `appName`, `baseURL`, `version`, `secret`, `events`, `jobs`, `email`, `invoices`, `reporting`, `logger`, `endpoints`, `lifecycle`, `rateLimit`, and `runtimeEvents`.
-- Treat `adapter`, `internalAdapter`, and `options` as internals with no stability promise. Their method names, parameter types, and return shapes can change between core releases without a deprecation cycle. Use them only when no stable `ctx` helper covers the need. Common cases include querying a plugin table with `ctx.adapter` or reloading a record inside a job.
-- Never replace a stable `ctx` helper with a direct `internalAdapter` call. Bypassing `ctx.invoices.setExternalReference()`, `ctx.events.emit()`, or `ctx.reporting.set()` skips input tests, namespace isolation, webhook dispatch, and audit logs.
-
-```ts title="src/plugins/stability-incorrect.ts"
-import type { SenlyPluginContext } from "@senlys/core";
-
-// Incorrect: bypasses validation, namespace isolation, invoice.updated webhooks, and audit logs
-export async function saveReferenceDirect(
-	ctx: SenlyPluginContext,
-	invoiceId: string,
-) {
-	await ctx.internalAdapter.setInvoiceExternalReference(invoiceId, "erpSync", {
-		status: "synced",
-	});
-}
-```
-
-```ts title="src/plugins/stability-correct.ts"
-import type { SenlyPluginContext } from "@senlys/core";
-
-// Correct: validates input, scopes to ctx.namespace, writes audit log, and emits invoice.updated
-export async function saveReference(
-	ctx: SenlyPluginContext,
-	invoiceId: string,
-) {
-	await ctx.invoices.setExternalReference(invoiceId, {
-		status: "synced",
-	});
-}
-```
+When a job needs a read available only through `ctx.internalAdapter`, keep that call in one function and test it when you upgrade. The [context reference](/docs/plugins/reference#context-members) lists the internal interfaces.
 
 ## Errors
 
-- Define plugin errors with `defineSenlyErrors(pluginId, definitions)`. The Senly HTTP error handler recognizes `SenlyPluginError` and returns `{ error: { type: "plugin_error", code, status, message, plugin_id, request_id, timestamp } }`. Throwing a plain `Error` collapses into `500` `INTERNAL_SERVER_ERROR`.
-- Choose an HTTP status code that matches the failure class because callers and webhooks branch on status codes. Omitting `statusCode` defaults to `500`.
+Use `defineSenlyErrors` for failures the caller can correct. For example, return `401` for a callback with an invalid signature. Log the request ID and keep the signing secret out of the response.
 
-| Status        | Meaning                                                                        |
-| ------------- | ------------------------------------------------------------------------------ |
-| `400`         | Malformed input or invalid format.                                             |
-| `401`         | Missing or invalid authentication credential or webhook signature.             |
-| `403`         | Authenticated caller lacks permission (for example, unconfirmed email).        |
-| `404`         | Referenced record or link does not exist.                                      |
-| `409`         | State conflict or duplicate resource.                                          |
-| `422`         | Well-formed input failed a domain validation rule (such as `validateBenefit`). |
-| `500`         | Unexpected plugin bug.                                                         |
-| `502` / `503` | Upstream external service failed or is unavailable.                            |
-
-```ts title="src/plugins/errors.ts"
-import { defineSenlyErrors } from "@senlys/core";
-
-export const erpErrors = defineSenlyErrors("erp-sync", {
-	invalidSignature: {
-		code: "ERP_WEBHOOK_UNAUTHORIZED",
-		message: "Missing or invalid webhook signature.",
-		statusCode: 401,
-	},
-	accountMissing: {
-		code: "ERP_ACCOUNT_NOT_FOUND",
-		message: "No ERP account is mapped to this customer.",
-		statusCode: 404,
-	},
-});
-
-export function requireMappedAccount(accountId: string | null): string {
-	if (!accountId) {
-		throw erpErrors.accountMissing();
-	}
-	return accountId;
-}
-```
+For a temporary service failure, throw from the job handler so the worker can retry. Record the invoice ID in `onFailed` when attempts run out.
 
 ## Endpoints and middlewares
 
-- Choose the narrowest `metadata.scope` for every endpoint built with `createSenlyEndpoint()`:
-  - `"rpc"` (default): exposed on the typed SDK (`billing.<namespace>.<method>()`) and mounted on the HTTP router.
-  - `"http"`: mounted on the HTTP router only, omitted from the SDK at runtime and in TypeScript types.
-  - `"server"`: omitted from both the SDK and the HTTP router, registered in `ctx.endpoints` under the plugin `namespace` for sibling plugins (`ctx.endpoints.get` and `ctx.endpoints.require`).
-- Set `metadata: { public: true }` only on endpoints that authenticate their own caller. `createSenlyEndpoint()` marks every route `SERVER_ONLY` by default and blocks HTTP access on `billing.handler` in production. Senly is a billing library, not an auth layer. Every `public: true` route must test a session, signed token, or HMAC webhook signature (with `cloneRequest: true` when reading raw bodies).
-- Attach `ctx.rateLimit(...)` to every public HTTP endpoint because public routes face the internet. Pass a built-in category (`"read"`, `"create"`, `"update"`, `"delete"`, `"validate"`) or `{ max, window, key? }` (default key `plugin:<pluginId>`). Limits apply per client IP and skip in-process SDK calls without an HTTP request.
-- Use `plugin.middlewares` only for HTTP-routed guards. Each `{ path, middleware }` entry matches exact paths or `/*` prefixes and wraps only HTTP-routed endpoints (`rpc` and `http`). SDK calls and `server`-scoped endpoints bypass it, so put guards for SDK calls inside the endpoint `use` array.
-- Prefix every route with the plugin ID because `<METHOD> <path>` collisions with core routes or another plugin abort `createSenly()` at startup.
+Expose only the methods that need HTTP access. A public callback needs its own signature check, while application code can call a server endpoint through the registry. HTTP middleware only runs on matching HTTP requests. Put checks shared with SDK callers in the handler.
 
-```ts title="src/plugins/endpoints-incorrect.ts"
-import { createSenlyEndpoint, defineSenlyPlugin } from "@senlys/core";
-
-// Incorrect: exposes a public mutation with no caller verification and no rate limit
-export const openWebhook = defineSenlyPlugin({
-	id: "erp-open",
-	endpoints: () => ({
-		hook: createSenlyEndpoint(
-			"/erp-open/webhook",
-			{ method: "POST", metadata: { scope: "http", public: true } },
-			async () => ({ received: true }),
-		),
-	}),
-});
-```
-
-```ts title="src/plugins/endpoints-correct.ts"
-import {
-	createSenlyEndpoint,
-	defineSenlyErrors,
-	defineSenlyJob,
-	defineSenlyPlugin,
-	webhooks,
-} from "@senlys/core";
-import * as z from "zod";
-
-const erpErrors = defineSenlyErrors("erp-sync", {
-	unauthorized: {
-		code: "ERP_WEBHOOK_UNAUTHORIZED",
-		message: "Invalid webhook signature.",
-		statusCode: 401,
-	},
-});
-
-const processErpEvent = defineSenlyJob<{ externalId: string }>({
-	options: { attempts: 5, backoff: { type: "exponential", delay: 5_000 } },
-	async handler({ externalId }, ctx) {
-		ctx.logger.info("Processing ERP event", { externalId });
-	},
-});
-
-// Correct: http-only public route with rate limit, cloneRequest, and HMAC signature verification
-export const erpSync = defineSenlyPlugin({
-	id: "erp-sync",
-	endpoints: (ctx) => ({
-		webhook: createSenlyEndpoint(
-			"/erp-sync/webhooks/inbound",
-			{
-				method: "POST",
-				metadata: { scope: "http", public: true },
-				cloneRequest: true,
-				body: z.object({ external_id: z.string() }),
-				use: [ctx.rateLimit({ max: 60, window: 60 })],
-			},
-			async ({ body }) => {
-				await ctx.jobs.enqueue(
-					"processErpEvent",
-					{ externalId: body.external_id },
-					{ jobId: `erp-${body.external_id}` },
-				);
-				return { received: true };
-			},
-		),
-	}),
-	middlewares: [
-		{
-			path: "/erp-sync/webhooks/*",
-			middleware: async (context: unknown) => {
-				const request = (context as { request?: Request }).request;
-				const secret = process.env.ERP_WEBHOOK_SECRET;
-				if (!request || !secret) throw erpErrors.unauthorized();
-				const check = await webhooks.verifyWebhookFromRequest(request, {
-					secret,
-				});
-				if (!check.ok) throw erpErrors.unauthorized();
-			},
-		},
-	],
-	jobs: () => ({ processErpEvent }),
-});
-```
+The [endpoint example](/docs/plugins/guides/api-endpoints) verifies the original body before it queues work.
 
 ## Tables
 
-- Define plugin tables with `defineTable` from `@senlys/schema` under `schema.tables`. `createSenly()` bridges them into `billing.$schema` and the database adapter so migrations and queries see them.
-- Prefix SQL table names with the plugin name. Colliding with a core table or another plugin table fails both schema compilation (`conflicting_table_definition`) and plugin startup tests.
-- Apply migrations whenever a plugin adds or changes tables:
+Give plugin tables distinct names, then register the plugin before running migrations. For a link that must be unique, enforce that constraint in the database so two workers cannot insert duplicate rows. See [plugin tables](/docs/plugins/guides/plugin-tables).
 
-```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli migrate
-```
+## Checks before a write [#answer-calls]
 
-```bash tab="pnpm"
-pnpm dlx @senlys/cli migrate
-```
-
-```bash tab="yarn"
-yarn dlx @senlys/cli migrate
-```
-
-```bash tab="bun"
-bunx @senlys/cli migrate
-```
-
-`SenlyPlugin.schema` bridges `tables` only. Read [Store plugin data in tables](/docs/plugins/guides/plugin-tables) and the Schema plugin guides for details:
-
-- [`definePlugin`](/docs/schema/plugins/define-plugin): Declaring tables and dependencies in `@senlys/schema`.
-- [Table extensions](/docs/schema/plugins/table-extensions): Adding columns, indexes, and constraints to existing tables.
-- [Compose plugins](/docs/schema/plugins/compose): Compiling plugin tables and retiring removed plugin tables safely.
-
-## Answer calls
-
-Answer calls are callbacks whose return value or thrown error decides whether a billing write succeeds. Senly has two answer calls: `validateBenefit` and `calculateLineTax`.
-
-- Keep `validateBenefit` read-only and return early for other benefit types. Senly calls every plugin `validateBenefit` hook in registration order before creating a benefit or updating its `properties`. A later plugin can still reject the request.
-- Set explicit timeouts inside `validateBenefit` when querying external APIs because Senly awaits `validateBenefit` with no built-in timeout. Throw a `SenlyPluginError` with a `4xx` status (such as `422`) when properties are invalid. Read [Grant access with benefits](/docs/plugins/guides/grant-access-with-benefits).
-- Keep `calculateLineTax` synchronous, pure, and local because it executes inside the pricing database transaction. Pre-load external rates in `init` and refresh them on an `.unref()` timer.
-- Register at most one `calculateLineTax` plugin because `createSenly()` rejects a second tax calculator at startup. Return safe integers with matching sign and `Math.abs(taxAmount) <= Math.abs(input.amount)`, where `amount === input.amount` or `amount + taxAmount === input.amount`. Any violation or throw fails the request with `500` `INVALID_LINE_TAX`. Read [Custom line tax](/docs/plugins/guides/custom-line-tax) and [Tax plugins](/docs/tax#tax-plugins).
+Two plugin functions can change the outcome before a write commits. Use `validateBenefit` to reject invalid benefit properties. For a synchronous [tax calculation](/docs/plugins/guides/custom-line-tax), supply `calculateLineTax` and load external rates before pricing begins.
 
 ## Testing a plugin
 
-Test plugins at two levels to match the Senly test suite:
+Save this test beside the accounting client from [Build a plugin](/docs/plugins/build-a-plugin#step-1-define-the-retried-job). The first assertion checks a retry, the second checks that a new amount cannot replace the original receipt.
 
-1. Unit tests (no database or Redis): Inject a fake external client into the plugin factory. Call `hooks.*`, `jobs(ctx).<name>.handler`, `validateBenefit`, or `calculateLineTax` directly with a stub `SenlyPluginContext` that captures `ctx.jobs.enqueue`, `ctx.invoices.setExternalReference`, and `ctx.events.emit` calls.
-2. Integration tests (PostgreSQL, Redis, and Test Clocks): Boot `createSenly({ version: "2026-12-27", plugins: [plugin], testClocks: true, ... })` with `NODE_ENV=development` and await `billing.$context`. Run real billing operations through `billing.*` or `billing.handler`, advance time with `billing.testClocks.advanceAndWait()`, assert persisted state, and call `await billing.close()` in teardown. Read [Test clocks](/docs/test-clocks).
-
-```ts title="tests/erp-sync.unit.test.ts"
-// @filename: erp-sync.ts
-import { defineSenlyJob, defineSenlyPlugin } from "@senlys/core";
-export interface ErpClient {
-	pushPaidInvoice(invoiceId: string): Promise<{ entryId: string }>;
-}
-export const createErpSyncPlugin = (client: ErpClient) =>
-	defineSenlyPlugin({
-		id: "erp-sync",
-		hooks: {
-			async onInvoicePaid({ invoiceId }, ctx) {
-				await ctx.invoices.setExternalReference(invoiceId, {
-					status: "pending",
-				});
-				await ctx.jobs.enqueue(
-					"syncPaidInvoice",
-					{ invoiceId },
-					{ jobId: `sync-${invoiceId}` },
-				);
-			},
-		},
-		jobs: () => ({
-			syncPaidInvoice: defineSenlyJob<{ invoiceId: string }>({
-				options: {
-					attempts: 3,
-					backoff: { type: "exponential", delay: 1_000 },
-				},
-				async handler({ invoiceId }, ctx) {
-					const { entryId } = await client.pushPaidInvoice(invoiceId);
-					await ctx.invoices.setExternalReference(invoiceId, {
-						id: entryId,
-						status: "synced",
-					});
-				},
-			}),
-		}),
-	});
-// @filename: erp-sync.unit.test.ts
+```ts title="src/erp-sync/erp-client.test.ts"
+// @filename: erp-client.ts
+export declare function pushPaidInvoice(entry: {
+	invoiceId: string;
+	total: number;
+	currency: string;
+}): Promise<{ entryId: string }>;
+// @filename: erp-client.test.ts
 // ---cut---
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { strict as assert } from "node:assert";
+import { test } from "node:test";
+import { pushPaidInvoice } from "./erp-client";
 
-import type { SenlyPluginContext } from "@senlys/core";
-import type { InvoiceResponse } from "@senlys/core/schemas";
-
-import { createErpSyncPlugin } from "./erp-sync";
-
-describe("erp-sync plugin", () => {
-	it("marks pending and enqueues a deduplicated job when an invoice is paid", async () => {
-		const references: unknown[] = [];
-		const queued: unknown[] = [];
-		const ctx = {
-			invoices: {
-				setExternalReference: async (invoiceId: string, ref: unknown) => {
-					references.push({ invoiceId, ref });
-					return {} as InvoiceResponse;
-				},
-			},
-			jobs: {
-				enqueue: async (name: string, payload: unknown, options?: unknown) => {
-					queued.push({ name, payload, options });
-					return null;
-				},
-			},
-		} as unknown as SenlyPluginContext;
-
-		const plugin = createErpSyncPlugin({
-			pushPaidInvoice: async () => ({ entryId: "ERP-42" }),
-		});
-
-		await plugin.hooks?.onInvoicePaid?.(
-			{
-				invoiceId: "in_01a1",
-				invoice: {} as InvoiceResponse,
-				customer: null,
-			},
-			ctx,
-		);
-
-		assert.deepEqual(references, [
-			{ invoiceId: "in_01a1", ref: { status: "pending" } },
-		]);
-		assert.deepEqual(queued, [
-			{
-				name: "syncPaidInvoice",
-				payload: { invoiceId: "in_01a1" },
-				options: { jobId: "sync-in_01a1" },
-			},
-		]);
-	});
+test("one receipt per paid invoice", async () => {
+	const entry = { invoiceId: "in_1086", total: 2500, currency: "KES" };
+	const receipt = await pushPaidInvoice(entry);
+	assert.deepEqual(await pushPaidInvoice(entry), receipt);
+	await assert.rejects(
+		pushPaidInvoice({ ...entry, total: 2600 }),
+		/Invoice amount changed/,
+	);
 });
 ```
 
-```ts title="tests/erp-sync.integration.test.ts"
-// @filename: erp-sync.ts
-import { createSenlyEndpoint, defineSenlyPlugin } from "@senlys/core";
-import * as z from "zod";
-export const erpSync = defineSenlyPlugin({
-	id: "erp-sync",
-	endpoints: (ctx) => ({
-		markSynced: createSenlyEndpoint(
-			"/erp-sync/mark-synced",
-			{
-				method: "POST",
-				body: z.object({ invoice_id: z.string(), external_id: z.string() }),
-			},
-			async ({ body }) =>
-				ctx.invoices.setExternalReference(body.invoice_id, {
-					id: body.external_id,
-					status: "synced",
-				}),
-		),
-	}),
-});
-// @filename: erp-sync.integration.test.ts
-// ---cut---
-import assert from "node:assert/strict";
-import { after, before, describe, it } from "node:test";
-
-import { createSenly } from "@senlys/core";
-import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
-
-import { erpSync } from "./erp-sync";
-
-describe("erpSync integration (NODE_ENV=development)", () => {
-	const testBilling = createSenly({
-		version: "2026-12-27",
-		appName: "plugin-test",
-		baseURL: "http://localhost:3000",
-		database: pool,
-		redis: ioRedisAdapter({ client: redis }),
-		testClocks: true,
-		plugins: [erpSync],
-	});
-
-	before(async () => {
-		await testBilling.$context;
-	});
-
-	after(async () => {
-		await testBilling.close();
-	});
-
-	it("stores a namespaced external reference on a finalized invoice", async () => {
-		const customer = await testBilling.customers.create({
-			email: "buyer@example.com",
-			first_name: "Ada",
-			phone_number: "+254712000778",
-		});
-		const product = await testBilling.products.create({
-			name: "Pro plan",
-			type: "SERVICE",
-		});
-		const price = await testBilling.prices.create({
-			product_id: product.id,
-			unit_amount: 10000, // KES 100.00 (or use "USD" for USDC/USDT at 1:1)
-			currency: "KES",
-			type: "ONE_TIME",
-		});
-		const invoice = await testBilling.invoices.create({
-			customer_id: customer.id,
-			currency: "KES",
-			collection_method: "SEND_INVOICE",
-			days_until_due: 7,
-		});
-		await testBilling.invoiceItems.create({
-			invoice_id: invoice.id,
-			price_id: price.id,
-			description: "Pro plan",
-			quantity: 1,
-			unit_amount: 10000, // KES 100.00 (matching the invoice currency)
-			currency: "KES",
-		});
-
-		const open = await testBilling.invoices.finalize({ id: invoice.id });
-		const updated = await testBilling.erpSync.markSynced({
-			invoice_id: open.id,
-			external_id: "ERP-42",
-		});
-
-		assert.equal(updated.external_references.erpSync?.id, "ERP-42");
-		assert.equal(updated.external_references.erpSync?.status, "synced");
-	});
-});
-```
-
-<Callout type="warn" title="Set NODE_ENV to development for test clocks">
-	`createSenly({ version: "2026-12-27", testClocks: true })` throws
-	`TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION` unless `NODE_ENV` is `development` or
-	`dev`. Set `NODE_ENV=development` in your test runner configuration when running
-	test-clock integration tests.
-</Callout>
+For an integration test, start a billing instance with a test database and Redis, await `billing.$context` and pay a test invoice. After the worker runs, retrieve the invoice and check `external_references.erpSync`. Close the instance with `await billing.close()` after the test.
 
 ## Next steps
 
-- [Release checklist](/docs/plugins/best-practices/release-checklist): Pre-release review list.
-- [Common mistakes](/docs/plugins/best-practices/common-mistakes): Startup rejections and runtime failures with fixes.
-- [Reference](/docs/plugins/reference): Exact types and behavior for every plugin field and context member.
+Use the [release checklist](/docs/plugins/best-practices/release-checklist) to check recovery after a worker restart.

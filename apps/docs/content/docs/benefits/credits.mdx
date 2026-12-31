@@ -1,21 +1,17 @@
 ---
 title: "Credits"
-description: "Grant prepaid units on a meter, spend them before charging money, and read the remaining balance."
+description: "Prepaid meter units, spending order, expiry and remaining balances."
 ---
 
-A `CREDITS` benefit adds prepaid units to one [meter](/docs/metering) for each grant. Renewal and threshold invoices spend these units before charging money.
+A credit covers one unit of usage on a specific [meter](/docs/metering). With a pack of 10,000 API calls and 12,000 calls on the next invoice, the pack covers 10,000 and the customer pays for 2,000.
 
 ## What the customer gets
 
-- A fixed number of units on one meter, such as 10,000 API calls.
-- Units that expire after a set number of days, or never expire.
-- A remaining balance your application can display from the customer state.
-
-Senly counts credits in meter units rather than money, so credits carry no currency.
+A credit pack adds units to the customer's meter balance. Each purchase has its own remaining quantity and expiry date. If you want requests to stop at a limit, set a [hard cap](/docs/usage-limits) separately.
 
 ## Create the benefit
 
-Create the meter first, then reference its slug in the benefit properties.
+Create the [API calls meter](/docs/metering#recording-and-querying-usage) first. On the [billing server](/docs/manual-setup#create-billing), replace the sample product ID with the ID of a one-time [product](/docs/catalog) for the pack.
 
 ```ts title="scripts/credits.ts"
 import { billing } from "../src/billing";
@@ -37,79 +33,61 @@ await billing.products.benefits.attach({
 });
 ```
 
-| Property       | Type      | Required | Rules                                                                         |
-| -------------- | --------- | -------- | ----------------------------------------------------------------------------- |
-| `meter_slug`   | `string`  | Yes      | 1 to 255 characters. Slug of an existing meter.                               |
-| `units`        | `integer` | Yes      | Positive whole number. Units added per grant.                                 |
-| `expires_days` | `integer` | No       | `1` to `3650`. Days from grant until unused units expire. Omit for no expiry. |
+| Property       | Value                                                                    |
+| -------------- | ------------------------------------------------------------------------ |
+| `meter_slug`   | Required. Use the meter's slug, 1 to 255 characters.                     |
+| `units`        | Required. A positive whole number of units per grant.                    |
+| `expires_days` | Optional. Set 1 to 3,650 days from the grant date or omit for no expiry. |
 
-- Benefit creation does not look up the meter. A grant for a missing meter slug fails with `BENEFIT_GRANT_METER_NOT_FOUND`.
-- Attach the benefit to a one-time product for a credit pack, or to a subscription product for plan units.
+The meter lookup happens when the customer receives the grant. Check the spelling of `api-calls` even if the benefit creation succeeds.
 
 ## Grant and revoke
 
-| Event                                          | Result                                                                             |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Grant                                          | Senly adds `units` to the meter for that customer.                                 |
-| Subscription renews                            | Senly adds no new units. A subscription grants its credits once, not every period. |
-| Revoke                                         | Senly removes unspent units from that grant.                                       |
-| The same grant turns `GRANTED` again           | The removed units return. Senly adds no new batch.                                 |
-| Subscription canceled with a final invoice due | Credits stay until that final invoice spends them.                                 |
-| `expires_days` passes                          | Unused units expire and Senly sends `customer.state_changed`.                      |
-
-To sell a top-up to an existing subscriber, attach the `CREDITS` benefit to a one-time product. Each completed purchase creates a new grant with a fresh batch of units.
+| Change                        | Effect on the balance                                                                                       |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Customer buys another pack    | Each completed purchase adds a separate batch of 10,000 units.                                              |
+| Subscription includes credits | The initial grant adds units once. Renewals leave the balance unchanged.                                    |
+| Grant ends                    | The customer loses the unused units from that grant. Restoring it brings back the unspent, unexpired units. |
+| Subscription pauses or ends   | A pause preserves credits. At cancellation, credits can stay available until the final usage invoice.       |
 
 ## Spending order
 
-1. Credits with an expiry spend first, earliest expiry first.
-2. Credits with no expiry spend next, oldest grant first.
-3. Senly bills remaining usage after all credits are spent at the meter's price.
+A credit can cover an invoice only if the usage period ends **before** the credit expires. When several batches qualify, the invoice spends those with the earliest expiry first, then those without expiry in order of purchase.
 
-Credits apply only to billing periods that end before their expiry. See [Metering](/docs/metering) for details on renewal and threshold invoices.
+For example, a 90-day pack with 600 calls left covers the first 600 calls before a pack with no expiry. A pending renewal can reserve eligible units until invoicing finishes.
 
 ## Check the balance
 
-The customer state lists each `CREDITS` benefit with its meter, `units` per grant, and `available` balance. It also lists each batch with remaining units.
+After a test purchase, fetch the customer's state using the user ID saved as `external_id`. Find a credit benefit by meter slug to include any other packs for that meter.
 
 ```ts title="src/routes/credits.ts"
-import { check } from "@senlys/core";
-
 import { billing } from "../billing";
 
 export async function apiCallsLeft(userId: string) {
 	const state = await billing.customers.stateByExternalId({
 		external_id: userId,
 	});
-	const { benefit } = check(state, "api-calls-10k");
-	return benefit?.type === "CREDITS" ? benefit.available : 0;
+	const pack = state.benefits.find(
+		(entry) => entry.type === "CREDITS" && entry.meter_slug === "api-calls",
+	);
+	return pack?.type === "CREDITS" ? pack.available : 0;
 }
 ```
 
-| Field        | Meaning                                                                                  |
-| ------------ | ---------------------------------------------------------------------------------------- |
-| `meter_slug` | The meter the units apply to.                                                            |
-| `units`      | Units each grant adds.                                                                   |
-| `available`  | Units left on the meter for this customer across all credit grants.                      |
-| `credits`    | One entry per batch: `grant_id`, `remaining`, and `expires_at` (Unix seconds or `null`). |
+For a customer who began with zero credits, expect 10,000 after one purchase and 20,000 after two. Each credit benefit on this meter reports the same `available` balance, so read it once.
 
-- `available` tracks the meter balance, so two credit benefits on the same meter report the same `available` value.
-- `toBrowserState(state)` keeps `credits: { meter_slug, units, available }` for each benefit and drops individual batches.
-- `billing.meters.usage()` returns `available_credits`, `credited_usage`, and `billable_usage` for a queried time window.
+| Field       | What to display                                                                                   |
+| ----------- | ------------------------------------------------------------------------------------------------- |
+| `units`     | Size of a single grant                                                                            |
+| `available` | Current balance across the customer's grants for the meter                                        |
+| `credits`   | Batches for this benefit, with `grant_id`, `remaining` and `expires_at` in Unix seconds or `null` |
 
-Credits do not block usage. To reject requests past a quota, add a usage alert with a hard cap. Read it with `checkUsage(state, meterSlug)`. See [Usage Alerts & Caps](/docs/usage-limits).
+For the amount an invoice can cover, [query usage for the billing period](/docs/metering#recording-and-querying-usage). With one eligible pack and 12,000 calls, expect `credited_usage: 10000` and `billable_usage: 2000` before invoicing. The balance changes when the invoice spends the units.
 
 ## Errors and limits
 
-| Cause                                        | Result                                                                     |
-| -------------------------------------------- | -------------------------------------------------------------------------- |
-| `units` or `expires_days` out of range       | `benefits.create()` returns `400` `VALIDATION_ERROR`.                      |
-| `meter_slug` names no meter at grant time    | The grant turns `FAILED` and `error` reports that the meter was not found. |
-| `meter_slug` or `units` missing on the grant | The grant turns `FAILED` and `error` reports missing properties.           |
-
-A failed grant sends `benefit_grant.failed` with the error message in `error`. After you create the meter, call `billing.benefitGrants.create()` to grant the units manually.
+Invalid units or expiry values return `400 VALIDATION_ERROR`. If the meter is missing at grant time, check `BENEFIT_GRANT_METER_NOT_FOUND` and the grant's `error`. Restore the matching meter and [check pending billing work](/docs/benefits#recover-billing-grants) before issuing any replacement credits.
 
 ## Next steps
 
-- [Metering](/docs/metering): meters, usage events, and how invoices spend credits.
-- [Usage Alerts & Caps](/docs/usage-limits): block usage past a quota.
-- [Feature Flags](/docs/benefits/feature-flags): boolean feature gates.
+Use [usage alerts](/docs/usage-limits) to notify customers when they reach a usage threshold or [metering](/docs/metering#meter-credits) to review how invoices spend credits.

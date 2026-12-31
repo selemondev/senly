@@ -1,188 +1,165 @@
 ---
 title: Invoices
-description: Create, finalize, and email numbered invoices with PDF rendering, partial payments, and custom tax hooks.
+description: One-off invoices, payment deadlines, partial payments and PDF receipts.
 ---
 
-An invoice (`in_...`) is a numbered billing record of what a customer owes or paid. It stores line items, discounts, tax, applied customer balance, and payment receipt references. For example, a monthly renewal or manual B2B bill creates an invoice for KES 2,000.00 (or 16.00 USDC) with number `INV-000001`.
-
-Subscriptions create and finalize invoices automatically on renewals, plan changes, and usage thresholds. Manual invoices support net-7 or net-30 payment links over asynchronous mobile money and stablecoin rails. Invoice payment state determines subscription status, entitlements, and downloadable PDF receipts.
-
-Every invoice amount is an integer in minor units paired with an ISO 4217 currency code (`KES`, or `USD` covering `USDC` and `USDT` at 1:1). Senly never converts currencies across lines or totals. One-call creation with `lines` or `finalize`, invoice emails, and payment calls use `Idempotency-Key` deduplication. Finalized invoices and receipts render on demand as A4 `application/pdf` responses with `Cache-Control: private, no-store`.
-
-## Invoice lifecycle
-
-1. A new invoice starts in `DRAFT` with `number: null`. You can change lines, discounts, and settings in `DRAFT`, or move the draft to `VOID` without consuming a sequence number.
-2. Finalizing moves the invoice from `DRAFT` to `OPEN` and assigns the next sequential number (`INV-000001`). Senly applies available [customer balance](/docs/customer-balance) in the same currency automatically. An invoice with `0` left due moves straight to `PAID`.
-3. On an `OPEN` invoice, Senly collects payment through a `/pay/:token` payment link or API payment call. Every invoice uses `collection_method: "SEND_INVOICE"`: omitting `days_until_due` creates a due-on-receipt invoice (`due_date: null`), while setting `days_until_due` (`1` to `3,650`) sets an explicit due date. Due-on-receipt mobile money renewals with a balance due move the subscription to `PAST_DUE` and email the `/pay/:token` payment link where the customer presses Pay. Partial payments lower `amount_due` until payments, [credit notes](/docs/credit-notes), or customer balance clear the remainder and move the invoice to `PAID`.
-4. An unpaid `OPEN` invoice can move to `UNCOLLECTIBLE` through the API, when dunning ends unpaid, or when a paused subscription marks invoices uncollectible. An `OPEN` or `UNCOLLECTIBLE` invoice can also move to `VOID` as a final state. An `UNCOLLECTIBLE` invoice can still settle to `PAID` through payment or customer balance.
-
-## Renewal collection and recovery
-
-For due-on-receipt mobile money subscription renewals (`due_date: null`) with a positive balance due, Senly never queues an automatic push prompt. Finalization moves the subscription to `PAST_DUE` and emails a `/pay/:token` payment link, while a missing `email` adapter keeps the draft unfinalized while a positive amount is due.
-
-Mobile money subscriptions never send automatic push prompts on resume, and due drafts follow the normal finalization scan. Legacy unconfirmed queued subscription prompts are retired and need fresh customer confirmation on the payment link.
-
-To inspect pending collection recovery deliveries, query `plugin_hook_deliveries` where `plugin_id = '!senly/collection'` and join `event_id` to `events.id`. Inspect worker logs for `invoice_collection_recovery`. Senly deletes the row when the queue accepts the job or when the invoice terms no longer qualify. Inspect the invoice and provider receipts before intervening.
-
-Upgrade the API and workers together so every instance recognizes the reserved delivery rows. Keep Redis durable to preserve jobs that the queue acknowledged.
+An invoice lists the charges for one customer and the amount still due. A subscription creates an invoice at renewal, while a one-off job, such as a data import, can have its own invoice without a subscription.
 
 ## Manual invoice creation
 
-Send `lines`, `finalize: true`, and `send: true` to `POST /invoices` with an `Idempotency-Key` header. Senly creates, numbers, and emails the invoice in one atomic transaction:
+For a KES 2,000 data import due in seven days, start with a draft so you can check the total before issuing a bill. Replace the example ID with an existing [customer ID](/docs/concepts/customers) and use the server-side `billing` instance from [setup](/docs/cli/init).
 
-```ts title="src/routes/invoices.ts"
-import type { InvoiceResponse } from "@senlys/core/schemas";
-// ---cut---
-const response = await fetch("http://localhost:3000/api/billing/invoices", {
-	method: "POST",
-	headers: {
-		"content-type": "application/json",
-		"Idempotency-Key": "invoice-claire-2026-11",
-	},
-	body: JSON.stringify({
+An **idempotency key** identifies one billing request across multiple attempts. Use a distinct key for each job and keep it for retries, so a lost response won’t cause a second invoice.
+
+```ts title="src/data-import.ts"
+import { billing } from "./billing";
+
+const draft = await billing.invoices.create(
+	{
 		customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
-		currency: "KES", // or "USD" for USDC/USDT at 1:1
-		collection_method: "SEND_INVOICE",
+		currency: "KES",
 		days_until_due: 7,
-		lines: [
-			{
-				price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
-				discount_id: "di_01923f3a-7c2e-7000-8000-000000000050",
-			},
-		],
-		finalize: true,
-		send: true,
-	}),
-});
-
-const invoice: InvoiceResponse = await response.json();
-```
-
-- Each entry in `lines` accepts `price_id` or `unit_amount` with `description`, plus optional `quantity` (default `1`, max `1,000,000`), `discount_id`, and `metadata`. Lines must match the invoice currency (`400` `CURRENCY_MISMATCH`). Standalone line `discount_id` entries validate active status, schedule window, usage limits, `minimum_amount`, customer restrictions, and product/price restrictions, and reserve or release redemptions as lines are added, updated, deleted, or voided. Senly refuses direct quotes on tiered, volume, package, and metered prices (`400` `PRICE_NOT_QUOTABLE`).
-- `collection_method` defaults to `SEND_INVOICE`. `days_until_due` is optional (`1` to `3,650`, or `null` on draft update to clear an existing due date).
-- `finalize: true` moves the invoice from `DRAFT` to `OPEN` and assigns its sequential number in the same transaction. On due-on-receipt mobile money renewals with a balance due (`due_date: null`), it moves the subscription to `PAST_DUE` and emails the `/pay/:token` payment link instead of pushing a phone prompt.
-- `send: true` requires `finalize: true`, an email adapter, and `baseURL`. It sends the invoice email with a payment link and emits `invoice.sent`. If the email fails with `503` `SERVICE_UNAVAILABLE`, the finalized invoice stays committed. Retry with the same `Idempotency-Key` to send the email once.
-- `Idempotency-Key` is required when sending `lines` or `finalize`. Retrying with the same key returns the original invoice. Reusing the key with a different body returns `422` `IDEMPOTENCY_KEY_REUSE`.
-
-## PDFs and public receipts
-
-`billing.invoices.pdf()` (`GET /invoices/:id/pdf`) renders a finalized invoice on demand as `INV-000001.pdf`:
-
-```ts title="src/invoice-pdf.ts"
-const pdf: Response = await billing.invoices.pdf({
-	id: "in_01923f3a-7c2e-7000-8000-000000000040",
-});
-```
-
-Each PDF contains seller details, invoice number, status, dates, and the customer bill-to block. It also includes line items (with negative credits), subtotal, discount, tax, applied customer balance, amount due, payment receipt references, and memo.
-
-| Code                    | Status | Meaning                                       |
-| ----------------------- | ------ | --------------------------------------------- |
-| `INVOICE_NOT_FOUND`     | `404`  | No invoice has this ID.                       |
-| `INVOICE_NOT_FINALIZED` | `409`  | The invoice is a draft and has no number yet. |
-
-After an invoice moves to `PAID`, the buyer can download `INV-000001-receipt.pdf` from the public payment-link receipt route linked in the payment-received email:
-
-```bash title="Terminal"
-curl -o INV-000001-receipt.pdf http://localhost:3000/api/billing/pay/<token>/receipt.pdf
-```
-
-The public receipt masks sensitive contact details such as phone numbers and includes payment receipt references.
-
-| Code                       | Status | Meaning                                                                                                   |
-| -------------------------- | ------ | --------------------------------------------------------------------------------------------------------- |
-| `PAYMENT_LINK_NOT_FOUND`   | `404`  | No invoice matches the token.                                                                             |
-| `RECEIPT_NOT_AVAILABLE`    | `409`  | The invoice is `OPEN` or `UNCOLLECTIBLE` and not paid yet. `GET /pay/:token/attempt` reports paid status. |
-| `PAYMENT_LINK_UNAVAILABLE` | `410`  | The invoice is `VOID` or `DRAFT`, and `context.reason` identifies which status applies.                   |
-
-## Seller details and numbering
-
-Configure business details and a custom invoice number prefix in `createSenly()`:
-
-```ts title="src/billing.ts"
-import { createSenly } from "@senlys/core";
-
-export const billing = createSenly({
-	version: "2026-12-27",
-	appName: "Acme",
-	database: pool,
-	redis: ioRedisAdapter({ client: redis }),
-	invoices: {
-		numberPrefix: "ACME-",
-		seller: {
-			name: "Acme Ltd",
-			address: ["410 Market Street", "Austin"],
-			taxPin: "P051234567X",
-			email: "billing@acme.example",
-			phone: "+254711000000",
-		},
+		lines: [{ description: "Data import", unit_amount: 200000 }],
 	},
-});
+	{ idempotencyKey: "invoice-import-482" },
+);
+
+console.log(draft.id, draft.status, draft.number, draft.lines);
 ```
 
-- Senly assigns sequential numbers when an invoice moves from `DRAFT` to `OPEN`. Numbers zero-pad to 6 digits (`INV-000001`) and expand past `999999`. Voided drafts consume no number, and Senly skips numbers already in use.
-- `numberPrefix` defaults to `INV-`. It accepts 1 to 12 uppercase letters, digits, or hyphens starting with a letter or digit. Senly reserves `CN-` for credit notes, and each prefix keeps its own sequence (`ACME-000001`).
-- `seller` defaults to `{ name: appName }` and accepts `name` (required), `address` (`string[]`), `taxPin`, `email`, and `phone`.
+The draft has an `in_` ID, status `DRAFT` and `number: null`. Check the line amount in [minor units](/docs/concepts/money) and save the ID for finalization.
 
-## Partial payments
+| Invoice detail | What to supply                                                                                                                               |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Charges        | Include 1 to 100 entries in `lines`. Each line takes the invoice currency and defaults to a quantity of 1.                                   |
+| Catalog item   | Use `price_id` for a flat or per-unit price available in the invoice currency. A different currency returns `CURRENCY_MISMATCH`.             |
+| Custom charge  | Pair `description` with `unit_amount`. For multiple units, set `quantity` to a positive integer.                                             |
+| Discount       | Set `discount_id` on an eligible line. [Discounts](/docs/catalog/promotion-codes) can restrict which customers, products and prices qualify. |
+| Due date       | Set `days_until_due` from 1 to 3,650 or omit it for payment on receipt (`due_date: null`).                                                   |
 
-By default, `OPEN` invoices accept partial payments smaller than `amount_due`. Each payment lowers `amount_due`, raises `amount_paid`, allocates proportional VAT, and emits `invoice.payment_succeeded` (`partial: true`). The final payment emits `invoice.paid`.
+### Finalize and email the invoice
 
-- Pass an optional `amount` in minor units to `POST /invoices/:id/pay` or `POST /pay/:token`. Amounts above `amount_due`, below the minimum, or disallowed by the invoice return `422` `INVOICE_PAYMENT_AMOUNT_INVALID`. Non-positive or non-integer amounts return `400`.
-- Reminder emails for partially paid invoices show both the amount already paid and the remaining balance.
-- Configure `invoices: { partialPayments: "disallowed", minimumPartialPayment: [{ amount: 100, currency: "KES" }, { amount: 100, currency: "USD" }] }` in `createSenly()` to disable or tune part payments per currency. `USD` covers `USDC` and `USDT` at 1:1. Draft invoices override the default with `partial_payments: "allowed" | "disallowed" | null`.
+Finalization assigns a number, locks the charges and applies any [customer balance](/docs/customer-balance) in the invoice currency. If credit covers the full bill, the invoice is already `PAID`. Only an `OPEN` invoice needs a payment link.
 
-## Line tax and tax plugins
+Before calling the function below, configure [email delivery](/docs/email), set `baseURL` and check the customer’s email address. Calling it with the saved draft ID issues the invoice and queues a real email if money is due.
 
-A product's `tax` field sets a whole-percent VAT rate (`0` to `100`). A price's immutable `tax_behavior` controls whether the price amount includes tax:
+```ts title="src/issue-invoice.ts"
+import { billing } from "./billing";
 
-- `exclusive` (default) adds tax on top of the line amount. Senly sums tax per rate, rounds half-up to a whole minor unit, and splits it back across lines.
-- `inclusive` extracts tax from the gross amount (`net = round(gross / (1 + rate))`, `tax = gross - net`).
-
-To replace both rules with custom logic, register a synchronous `calculateLineTax` hook in one [plugin](/docs/plugins):
-
-```ts title="src/plugins/vat.ts"
-import { defineSenlyPlugin } from "@senlys/core";
-// ---cut---
-const vatInclusive = defineSenlyPlugin({
-	id: "vat-inclusive",
-	calculateLineTax: ({ amount, taxRate }) => {
-		const taxAmount = Math.round((amount * taxRate) / (100 + taxRate));
-		return { amount: amount - taxAmount, taxAmount };
-	},
-});
-```
-
-- `calculateLineTax` must be synchronous with no I/O, and credit or proration lines pass a negative `amount`. Senly accepts only results whose `amount` and `taxAmount` match the original line total (tax exclusive or tax inclusive). Any other result fails with `INVALID_LINE_TAX`. See [Tax plugins](/docs/tax#tax-plugins).
-- When a tax plugin is active, changing only `price_id` on a usage, tiered, or volume invoice item requires `quantity` and `unit_amount` (`409` `INVOICE_ITEM_AMOUNT_REQUIRED`).
-
-## Pay-with-reference instructions
-
-For payment methods that support manual reference transfers, submitting a payment intent without push-prompt details returns transfer instructions in `next_action` instead of opening a prompt:
-
-```json title="next_action"
-{
-	"type": "pay_with_reference",
-	"network": "mobile_money",
-	"account": "600000",
-	"reference": "K7Q4M2XD",
-	"amount": 10000,
-	"currency": "KES",
-	"expires_at": 1795867200
+export async function issueInvoice(id: string) {
+	const invoice = await billing.invoices.finalize({ id });
+	if (invoice.status === "OPEN") {
+		await billing.invoices.send(
+			{ id },
+			{ idempotencyKey: "first-email-" + id },
+		);
+	}
+	return invoice;
 }
 ```
 
-- `account` is the configured receiving account. The buyer enters `reference` (case- and space-insensitive) as the transfer reference.
-- `amount` and `currency` use minor units in the invoice currency, such as `10000` `KES` for `KES 100.00` or `USD` for `USDC`/`USDT` transfers.
-- `expires_at` is 15 minutes after submission, followed by a 60-minute grace window (75 minutes total). An exact-amount payment settles once, and a mismatched amount emits `payment_receipt.needs_review`. A late payment stays unmatched until you resolve it with [`paymentReceipts.resolve`](/docs/customer-balance#resolve-an-unmatched-transfer). See [Payment Providers](/docs/payments) for setup.
+With no credit applied, the customer owes KES 2,000 and the payment link appears in the email. The `invoice.sent` event confirms that the queue accepted the email. Check your email provider for delivery.
+
+### Retry a failed request
+
+If the email queue fails after finalization, the invoice keeps its number. Retry [`billing.invoices.send`](/docs/api/invoices#send-an-invoice-email-again) with the same invoice ID and email key. Calling `finalize` again fails because the invoice has already left `DRAFT`.
+
+If you don’t need to review a draft, [`billing.invoices.create`](/docs/api/invoices#create-an-invoice) also accepts `finalize: true` and `send: true` together. Supply `idempotencyKey` whenever you include `lines` or set `finalize: true`.
+
+- If queueing fails with `503 SERVICE_UNAVAILABLE`, repeat the original create call with the same input and key. With that key, the retry uses the saved invoice. Changing the input returns `422 IDEMPOTENCY_KEY_REUSE`.
+- If credit would cover the bill, the combined request with `send: true` returns `409 INVOICE_ALREADY_PAID` and rolls back creation. To record the paid invoice, omit `send` and use a new key for the revised request.
+
+## Invoice lifecycle
+
+| Status          | What it means for the customer                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `DRAFT`         | You can edit the bill or void it without using an invoice number.                                                   |
+| `OPEN`          | The customer can pay through the payment link. Payments and [credit notes](/docs/credit-notes) reduce `amount_due`. |
+| `PAID`          | The balance due is zero and the customer can download a receipt.                                                    |
+| `UNCOLLECTIBLE` | Collection has stopped, but a later payment or customer credit can still settle the bill.                           |
+| `VOID`          | The invoice is cancelled and its payment link no longer accepts payments.                                           |
+
+## PDFs and public receipts
+
+For a finalized invoice, pass the saved ID to `billing.invoices.pdf`. After checking the user’s access to that invoice, your server can return the PDF response directly.
+
+```ts title="src/invoice-pdf.ts"
+import { billing } from "./billing";
+
+export async function invoicePdf(id: string): Promise<Response> {
+	return billing.invoices.pdf({ id });
+}
+```
+
+The PDF includes the seller and customer details, invoice number, charges, discounts, tax, credits and remaining balance. A draft returns `409 INVOICE_NOT_FINALIZED` and an unknown ID returns `404 INVOICE_NOT_FOUND`.
+
+After payment, the buyer can download a receipt from the payment link. With the handler mounted at `/api/billing`, the receipt URL is `/api/billing/pay/:token/receipt.pdf`. Use the token from the buyer’s link, keeping it private. The receipt masks contact details and includes payment references.
+
+| Receipt response               | Meaning                                                                  |
+| ------------------------------ | ------------------------------------------------------------------------ |
+| `404 PAYMENT_LINK_NOT_FOUND`   | The token matches no invoice.                                            |
+| `409 RECEIPT_NOT_AVAILABLE`    | The invoice is still `OPEN` or `UNCOLLECTIBLE`.                          |
+| `410 PAYMENT_LINK_UNAVAILABLE` | The invoice is `VOID` or `DRAFT`. Check `context.reason` for the status. |
+
+## Seller details and numbering
+
+By default, the PDF shows your `appName` as the seller and numbering starts at `INV-000001`. To print a different business name and start a separate sequence at `ACME-000001`, pass the following `invoices` option to `createSenly`.
+
+```ts title="src/invoice-options.ts"
+import type { SenlyOptions } from "@senlys/core";
+
+export const invoices = {
+	numberPrefix: "ACME-",
+	seller: {
+		name: "Acme Ltd",
+		address: ["Westlands", "Nairobi"],
+		email: "billing@acme.example",
+	},
+} satisfies SenlyOptions["invoices"];
+```
+
+Choose up to 12 uppercase letters, digits or hyphens for the prefix, starting with a letter or digit. Each prefix has its own sequence, with `CN-` reserved for credit notes. A custom `seller` requires `name` and can also include `address`, `email`, `phone` and `taxPin`.
+
+## Partial payments
+
+If the customer pays KES 750 toward the KES 2,000 invoice, `amount_paid` becomes KES 750 and `amount_due` falls to KES 1,250. The invoice stays `OPEN` and the `invoice.payment_succeeded` event includes `partial: true`. When the customer clears the balance, you receive `invoice.paid`.
+
+Partial payments are allowed by default. To collect a specific amount, pass `amount` in the invoice currency’s minor units to [`billing.invoices.pay`](/docs/api/invoices#pay-an-invoice) or the buyer’s `POST /pay/:token` request.
+
+- To require full payment, set `invoices.partialPayments` to `"disallowed"`. A draft’s `partial_payments` setting overrides the default, and `null` restores it.
+- To set a minimum of KES 100, use `minimumPartialPayment: [{ amount: 10000, currency: "KES" }]` under `invoices`. The customer can still pay the full remaining balance when it falls below that minimum.
+
+An invalid partial payment returns `422 INVOICE_PAYMENT_AMOUNT_INVALID`. Check the amount against the balance, minimum and provider’s payment increment. Amounts must be positive integers.
+
+## Line tax and tax plugins
+
+For a product with `tax: 10` and a KES 1,100 price, `tax_behavior` determines whether the listed price includes the 10% tax.
+
+| Setting               | Before tax | Tax     | Customer pays |
+| --------------------- | ---------- | ------- | ------------- |
+| `exclusive` (default) | KES 1,100  | KES 110 | KES 1,210     |
+| `inclusive`           | KES 1,000  | KES 100 | KES 1,100     |
+
+For a custom calculation, register one synchronous [`calculateLineTax` hook](/docs/tax#tax-plugins). It receives a negative amount for credits and must return a consistent net amount and tax. Inconsistent totals return `INVALID_LINE_TAX`.
+
+## Pay-with-reference instructions
+
+Some [payment providers](/docs/payments) let customers transfer money manually. When a payment intent returns `next_action.type` equal to `pay_with_reference`, show the buyer the network, receiving `account`, exact `reference`, amount, currency and deadline from `expires_at`.
+
+Format the amount in the returned currency before displaying it. For example, `{ amount: 10000, currency: "KES" }` means KES 100. If the transfer stays unmatched, [review the receipt](/docs/customer-balance#resolve-an-unmatched-transfer) before asking the buyer to pay again.
 
 ## Whole-unit amounts
 
-This rule applies only to currencies whose active payment provider charges whole units, such as `KES`. Currencies such as `USD` accept fractional minor units, such as `150050` for USD 1,500.50.
+Some providers accept only whole currency units. For a provider that accepts whole units, KES 293.33 is a valid accounting amount but the provider can collect only multiples of 100 minor units.
 
-When a currency's active payment provider accepts only multiples of `100` minor units, Senly refuses non-multiples upfront with `400` `INVALID_AMOUNT`. This refusal happens before creating any payment intent or charge:
+When an invoice has an explicit due date, finalization checks the remaining balance against the provider’s increment. If the balance fails that check, `400 INVALID_AMOUNT` identifies `amount_due`. Review the draft’s lines, discounts and tax before finalizing again.
 
-- Refused at creation or finalization: `ONE_TIME` prices (`POST /prices`), `PAYMENT` checkout sessions (`param: "line_items"`), and invoices with an explicit `due_date` (`param: "amount_due"`).
-- Refused at payment: `POST /payment_intents`, `POST /invoices/:id/pay`, `POST /pay/:token`, and part payments that leave a non-whole-unit remainder.
-- Due-on-receipt subscription invoices (`due_date: null`) round down instead. First invoices, renewals, and plan-change prorations without an explicit due date add a negative `Rounding` line (such as `-33` on `29333` to bill `29300`). Invoices and prorations that round to `0` finalize as `PAID` with no payment prompt or payment link.
-- When collection hits an unrounded API-created invoice, Senly records `invoice.payment_failed` with code `invalid_amount`. That stop-class failure in [Failed Payments & Dunning](/docs/subscriptions/dunning) never retries.
+For invoices due on receipt, a `Rounding` line adjusts the balance to the nearest payment increment, with ties rounded up. With a whole-unit provider, KES 293.33 becomes KES 293 and KES 293.50 becomes KES 294.
+
+## Renewal collection and recovery
+
+For a mobile money renewal due on receipt, the customer confirms payment from the emailed link. When money is due, finalization moves the subscription to `PAST_DUE`. Without an email adapter, the renewal stays in draft. Resuming the subscription does not trigger a payment prompt on the customer’s phone.
+
+If the payment link never arrives, check the invoice status, provider receipts and worker logs for `invoice_collection_recovery`. Pending collection jobs appear in `plugin_hook_deliveries` under `plugin_id = '!senly/collection'`. Join `event_id` to `events.id` to identify the invoice. The row disappears when the queue accepts the job or the invoice no longer qualifies.
+
+Keep the API and workers on the same version and enable Redis persistence for queued jobs. See [Failed payments and dunning](/docs/subscriptions/dunning) for retry and collection rules.

@@ -1,110 +1,98 @@
 ---
 title: Build a plugin
-description: Build a Senly plugin that reacts to paid invoices, queues retried background jobs, and stores external invoice references.
+description: "A paid invoice export with retries and a receipt number on the invoice."
 ---
 
-import { Callout } from "fumadocs-ui/components/callout";
-
-This walkthrough builds an `erp-sync` plugin that pushes paid invoices to an external system. The plugin retries failed requests with exponential backoff, records final failure details in `onFailed`, and writes the external record back onto each invoice.
+An accounting system needs one entry for each paid invoice, even if the worker stops after sending it. This plugin uses the invoice ID to identify the entry and saves the receipt number in `external_references.erpSync`.
 
 ## Prerequisites
 
-Plugin background jobs use BullMQ over a TCP Redis connection. Install `bullmq` alongside `@senlys/core`:
+Start with the [billing server and database clients](/docs/manual-setup#create-billing). A **job** is work a background worker can retry. The worker uses BullMQ with a TCP connection to Redis.
 
-```bash tab="npm" tab-group="senly-pm"
+```bash title="Terminal" tab="npm" tab-group="senly-pm"
 npm install bullmq
 ```
 
-```bash tab="pnpm"
+```bash title="Terminal" tab="pnpm" tab-group="senly-pm"
 pnpm add bullmq
 ```
 
-```bash tab="yarn"
+```bash title="Terminal" tab="yarn" tab-group="senly-pm"
 yarn add bullmq
 ```
 
-```bash tab="bun"
+```bash title="Terminal" tab="bun" tab-group="senly-pm"
 bun add bullmq
 ```
 
-`createSenly()` reuses the TCP Redis connection from `ioRedisAdapter`. Applications that use a REST-only Redis client such as Upstash must also pass a TCP `queueConnection` option to `createSenly()`.
+The example reuses the connection from `ioRedisAdapter`. If the billing cache uses an HTTP client, supply a separate TCP `queueConnection` to `createSenly`.
 
-## Step 1: Define the retried job
+## 1. Define the Job [#step-1-define-the-retried-job]
 
-`defineSenlyJob()` declares a typed job with retry options (`attempts`, `backoff`), a `handler`, and an `onFailed` callback. Senly calls `onFailed` once after the final attempt fails, or immediately when the handler throws an error with `name === "UnrecoverableError"`.
+Use a local stand-in for the accounting service first. It stores one receipt per invoice in memory and returns that receipt on repeated calls. Restarting the process clears the test data.
+
+```ts title="src/erp-sync/erp-client.ts"
+type Entry = { invoiceId: string; total: number; currency: string };
+const entries = new Map<string, Entry>();
+
+export async function pushPaidInvoice(entry: Entry) {
+	const prior = entries.get(entry.invoiceId);
+	if (
+		prior &&
+		(prior.total !== entry.total || prior.currency !== entry.currency)
+	) {
+		throw new Error("Invoice amount changed");
+	}
+	if (!prior) entries.set(entry.invoiceId, entry);
+	return { entryId: "receipt-" + entry.invoiceId };
+}
+```
+
+Before exporting, the job reloads the invoice and skips an invoice that already has a receipt or is no longer paid. A failed attempt waits 30 seconds before the first retry, then twice as long between retries.
 
 ```ts title="src/erp-sync/jobs.ts"
 // @filename: erp-client.ts
-export declare const erpClient: {
-	pushPaidInvoice(invoice: {
-		number: string | null;
-		customerEmail: string | null;
-		currency: string;
-		total: number;
-		paidAt: number | null;
-		lines: {
-			description: string | null;
-			quantity: number | null;
-			unitAmount: number | null;
-			amount: number;
-		}[];
-	}): Promise<{
-		entryId: string;
-		dashboardUrl: string;
-	}>;
-};
+export declare function pushPaidInvoice(entry: {
+	invoiceId: string;
+	total: number;
+	currency: string;
+}): Promise<{ entryId: string }>;
 // @filename: jobs.ts
 // ---cut---
 import { defineSenlyJob } from "@senlys/core";
-
-import { erpClient } from "./erp-client";
+import { pushPaidInvoice } from "./erp-client";
 
 export const syncPaidInvoice = defineSenlyJob<{ invoiceId: string }>({
 	options: { attempts: 8, backoff: { type: "exponential", delay: 30_000 } },
 	async handler({ invoiceId }, ctx) {
 		const invoice = await ctx.internalAdapter.findInvoiceById(invoiceId);
-		if (
-			!invoice ||
-			invoice.status !== "PAID" ||
-			invoice.external_references.erpSync?.status === "synced"
-		) {
-			return;
-		}
-		const entry = await erpClient.pushPaidInvoice({
-			number: invoice.number,
-			customerEmail: invoice.customer_email,
-			currency: invoice.currency,
+		if (!invoice || invoice.status !== "PAID") return;
+		if (invoice.external_references.erpSync?.status === "synced") return;
+
+		const receipt = await pushPaidInvoice({
+			invoiceId,
 			total: invoice.total,
-			paidAt: invoice.paid_at,
-			lines: invoice.lines.map((line) => ({
-				description: line.description,
-				quantity: line.quantity,
-				unitAmount: line.unit_amount,
-				amount: line.amount,
-			})),
+			currency: invoice.currency,
 		});
 		await ctx.invoices.setExternalReference(invoiceId, {
-			id: entry.entryId,
-			url: entry.dashboardUrl,
+			id: receipt.entryId,
 			status: "synced",
 		});
 	},
-	async onFailed({ invoiceId }, error, ctx) {
-		await ctx.invoices.setExternalReference(invoiceId, {
-			status: "failed",
-			metadata: { error: error.message },
+	onFailed({ invoiceId }, error, ctx) {
+		ctx.logger.error("Invoice export failed", {
+			invoiceId,
+			reason: error.name,
 		});
 	},
 });
 ```
 
-- Reload the current invoice inside the handler before calling `erpClient.pushPaidInvoice()`. Reloading stops retries from pushing an invoice that already reached `synced` or changed state. This example calls `ctx.internalAdapter.findInvoiceById()` because `ctx.invoices` does not expose a read method yet. Read [Stability](/docs/plugins/best-practices/rules#stability) for context rules.
-- `createSenly()` requires a BullMQ-compatible TCP Redis connection at startup. When a plugin links without a queue connection in an isolated unit test, `ctx.jobs.enqueue()` logs a warning and returns `null`.
-- `onFailed` receives `(payload, error, ctx)`. If `onFailed` throws, Senly logs the error and does not retry it.
+After eight unsuccessful attempts, `onFailed` logs the invoice ID. The read uses [`ctx.internalAdapter`](/docs/plugins/best-practices/rules#stability), an internal API to check when upgrading the billing package.
 
-## Step 2: Wire the `onInvoicePaid` hook
+## 2. Queue Paid Invoices [#step-2-wire-the-oninvoicepaid-hook]
 
-`onInvoicePaid` marks the external reference as `pending` and calls `ctx.jobs.enqueue()` with a deterministic `jobId` so replayed hook deliveries do not queue a duplicate job.
+The `onInvoicePaid` hook receives the invoice ID after payment commits. Register the job under the same name you pass to `enqueue`.
 
 ```ts title="src/erp-sync/plugin.ts"
 // @filename: jobs.ts
@@ -122,9 +110,6 @@ export const erpSync = defineSenlyPlugin({
 	id: "erp-sync",
 	hooks: {
 		async onInvoicePaid({ invoiceId }, ctx) {
-			await ctx.invoices.setExternalReference(invoiceId, {
-				status: "pending",
-			});
 			await ctx.jobs.enqueue(
 				"syncPaidInvoice",
 				{ invoiceId },
@@ -136,17 +121,11 @@ export const erpSync = defineSenlyPlugin({
 });
 ```
 
-<Callout title="Hooks after a restart">
-	Senly records each event-backed hook call in `plugin_hook_deliveries` inside
-	the same database transaction as the state change. If the process stops before
-	the hook finishes, the next startup replays it after its lease expires. Key
-	queued jobs and external writes on `invoiceId` so replayed hooks stay
-	idempotent.
-</Callout>
+A [BullMQ job ID](https://docs.bullmq.io/guide/jobs/job-ids) suppresses duplicates while the job remains in the queue. In production, use the invoice ID as a unique key at the destination too. The worker can then recover the original receipt if the worker stopped before saving it.
 
-## Step 3: Register the plugin
+## 3. Register the Plugin [#step-3-register-the-plugin]
 
-Pass the plugin in the `plugins` array of `createSenly()`:
+Add `erpSync` to the plugins in your development billing file. For this local test, [install the provider package](/docs/payments#install-the-package) and start the server with `NODE_ENV=development` and a test database. The simulator accepts test payments without Daraja credentials.
 
 ```ts title="src/billing.ts"
 // @filename: erp-sync/plugin.ts
@@ -155,6 +134,10 @@ export const erpSync = defineSenlyPlugin({ id: "erp-sync" });
 // @filename: billing.ts
 // ---cut---
 import { createSenly } from "@senlys/core";
+import { daraja } from "@senlys/provider/daraja";
+import { simulator } from "@senlys/provider/testing";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+import { pool, redis } from "./db";
 
 import { erpSync } from "./erp-sync/plugin";
 
@@ -163,36 +146,35 @@ export const billing = createSenly({
 	appName: "Acme",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
+	mode: "test",
+	testClocks: true,
+	providers: [simulator(daraja())],
 	plugins: [erpSync],
 });
 ```
 
-## Step 4: Inspect external references
+## 4. Verify the Receipt [#step-4-inspect-external-references]
 
-Every invoice API response and `invoice.updated` webhook includes `external_references.erpSync`. [Studio](/docs/studio) displays the status, external ID, link URL, and update timestamp on the invoice detail page.
+[Create a clock and a customer](/docs/test-clocks#create-a-clock-and-a-customer), then finalize a KES invoice with a positive balance for that customer. Pay the open invoice with a [simulated transfer](/docs/test-clocks#simulate-an-inbound-transfer). Once the worker finishes, call `billing.invoices.retrieve({ id: invoiceId })` on the server and inspect the reference.
 
-```json title="GET /invoices/in_01a1..."
+```json title="Invoice excerpt"
 {
-	"id": "in_01a1...",
-	"object": "invoice",
+	"id": "in_01923f3a-7c2e-7000-8000-000000000001",
 	"status": "PAID",
-	"currency": "USD",
-	"total": 4900,
 	"external_references": {
 		"erpSync": {
-			"id": "ERP-INV-90210",
-			"url": "https://erp.example.com/invoices/ERP-INV-90210",
-			"status": "synced",
-			"metadata": {},
-			"updated_at": 1893456000
+			"id": "receipt-in_01923f3a-7c2e-7000-8000-000000000001",
+			"status": "synced"
 		}
 	}
 }
 ```
 
+To test a replay, call `pushPaidInvoice` twice with the same invoice ID, total and currency. Both calls return the same `entryId`. Change the total on the second call to verify that the client rejects a conflicting entry.
+
 ## External reference fields
 
-`ctx.invoices.setExternalReference(invoiceId, reference)` writes only under the derived camelCase namespace of the plugin (for example, `erp-sync` becomes `erpSync` and `@acme/crm-bridge` becomes `crmBridge`).
+The plugin ID determines the field name. For `erp-sync`, `ctx.invoices.setExternalReference(invoiceId, reference)` writes under `erpSync` and leaves other plugins' references intact.
 
 | Field      | Type                     | Rule                                                                                     |
 | ---------- | ------------------------ | ---------------------------------------------------------------------------------------- |
@@ -201,16 +183,8 @@ Every invoice API response and `invoice.updated` webhook includes `external_refe
 | `url`      | `string \| null`         | Optional `http` or `https` URL, up to 2,048 characters. Omitting keeps the stored value. |
 | `metadata` | `Record<string, string>` | Optional, up to 20 keys. Omitting keeps the stored value.                                |
 
-- Each plugin writes only to its own namespace and leaves references from other plugins untouched.
-- Invalid fields fail with `400` `VALIDATION_ERROR`. A missing invoice fails with `404` `INVOICE_NOT_FOUND`.
-- Changes emit `invoice.updated` (with `previous_attributes.external_references`) and write an audit log entry. Identical writes are no-ops and emit no event.
+A changed reference emits `invoice.updated` and records an audit entry. An identical write emits no event. Invalid fields return `400 VALIDATION_ERROR`, and an unknown invoice returns `404 INVOICE_NOT_FOUND`.
 
 ## Next steps
 
-- [Sync records to another system](/docs/plugins/guides/sync-records): Extend this pattern to customers, subscriptions, and refunds.
-- [Grant access with benefits](/docs/plugins/guides/grant-access-with-benefits): Deliver and revoke external access on benefit grants.
-- [Rules](/docs/plugins/best-practices/rules): Runtime rules and patterns for hooks, jobs, money, stability, errors, endpoints, tables, and tests.
-- [Release checklist](/docs/plugins/best-practices/release-checklist): Pre-release review list before deploying to production.
-- [Common mistakes](/docs/plugins/best-practices/common-mistakes): Startup rejections and runtime plugin bugs with fixes.
-- [Reference](/docs/plugins/reference): Full field and context tables.
-- [Test clocks](/docs/test-clocks): Simulate outages and advance billing time in integration tests.
+[Sync other billing records](/docs/plugins/guides/sync-records) or [test a worker restart](/docs/plugins/best-practices/release-checklist) before connecting a live service.

@@ -1,116 +1,92 @@
 ---
 title: Customer Portal
-description: Give buyers a revocable portal link to download files, view license keys, and connect Discord or GitHub accounts.
+description: Customer access to purchased files, license keys and memberships.
 ---
 
-The benefits portal is a customer-scoped URL (`/benefits/<token>`). Buyers use it to access granted [benefits](/docs/benefits) such as file downloads, masked license keys, and Discord or GitHub account connections. For example, after buying a digital handbook or membership, the buyer opens the link to download the PDF or connect Discord.
-
-Senly owns billing state rather than application authentication. Signed portal links let buyers claim entitlements that follow payment and subscription state without calling server-only routes. Whenever a purchase grants a new benefit to a customer with an email address, Senly automatically emails a portal link valid for 30 days. For self-serve billing management (invoices, subscriptions, saved payment methods, and usage), see [Portal sessions](/docs/ui/portal-sessions).
-
-Benefit portal tokens use an HMAC-SHA256 signature derived from `SENLY_SECRET` (`<sessionId>.<expiresAt>.<signature>`). Senly compares the signature in constant time against the stored session record. Discord and GitHub linking follows OAuth 2.0 `state` matching bound to a 10-minute `HttpOnly`, `SameSite=Lax` nonce cookie (`Secure` on HTTPS).
+A customer who buys a digital handbook gets the PDF from the **benefits portal**. To download the invoice for that purchase or manage a subscription, they use the [billing portal](/docs/api/customer-portal#create-a-customer-portal-session). Each portal has its own session and link.
 
 ## Access flow
 
-1. A completed payment or active subscription moves a customer's benefit grant from `PENDING` to `GRANTED` (or `FAILED` if issuing credits or license keys fails).
-2. Senly creates a benefit portal session (`bps_...`) and emails the customer a 30-day link. Your server can also create one through `POST /benefits/portal/sessions`.
-3. Opening `/benefits/:token` calls `GET /benefits/portal/:token`. That endpoint returns every `GRANTED` benefit, its files, masked license keys (`GRANTED`, `REVOKED`, or `DISABLED`), and external fulfillment status (`PENDING`, `DELIVERED`, `FAILED`, or `REVOCATION_REQUIRED`).
-4. File downloads request a 5-minute signed URL from `GET /benefits/portal/:token/files/:fileId`. Discord or GitHub benefits start OAuth linking through `connect.connect_url`.
-5. When a payment receives a full refund or a subscription ends or turns unpaid, the grant moves to `REVOKED` and leaves the portal. Calling `POST /benefits/portal/sessions/:id/revoke` invalidates the link immediately.
+The handbook file is a [benefit](/docs/benefits) included with the purchase, and a **grant** records the buyer’s right to download it. Buyers see all their `GRANTED` benefits, including those from earlier purchases.
+
+Each **session** gives the buyer a temporary link to that list. When a purchase grants a new benefit, the buyer can receive a 30-day link by [email](/docs/email) or by [SMS](/docs/sms/messages) if you enable `benefitsReady`. Delivery requires a configured channel, a matching customer address or phone number, and a running worker. If delivery fails, the grant stays active.
 
 ## Portal sessions
 
-`POST /benefits/portal/sessions` (or `billing.benefitsPortal.sessions.create()`) creates a scoped portal session and returns `token` and `url` once:
+To add a **My purchases** link to your app, create a session on your server. Set `baseURL` and `SENLY_SECRET` in your [billing configuration](/docs/configuration), then look up the signed-in user’s [customer ID](/docs/concepts/customers) on the server. Anyone with the link can access that customer’s benefits, so keep the URL and token out of logs.
 
-```ts title="src/routes/portal.ts"
-const response = await fetch(
-	"http://localhost:3000/api/billing/benefits/portal/sessions",
-	{
-		method: "POST",
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify({
-			customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
-			expires_in: 604800, // 7 days
-		}),
-	},
-);
+```ts title="src/benefits-portal.ts"
+import { billing } from "./billing";
 
-const { url }: { url: string } = await response.json();
-// Redirect the signed-in customer to url
-```
+export async function createBenefitsLink(customerId: string) {
+	const session = await billing.benefitsPortal.sessions.create({
+		customer_id: customerId,
+		expires_in: 604800,
+	});
 
-| Field         | Description                                                                     |
-| ------------- | ------------------------------------------------------------------------------- |
-| `customer_id` | Customer (`cus_...`) the portal link opens. Required.                           |
-| `expires_in`  | Session lifetime in seconds (`300` to `31536000`). Default `2592000` (30 days). |
+	return { id: session.id, url: session.url };
+}
 
-- Call `POST /benefits/portal/sessions/:id/revoke` to invalidate a link early. The session ID is the `bps_...` segment before the first `.` in the token. Revoking an already-revoked session returns it unchanged.
-
-## Portal endpoints
-
-The application renders `/benefits/:token` with two public endpoints.
-
-### Benefit listing
-
-`GET /benefits/portal/:token` returns the customer and every `GRANTED` benefit:
-
-```json title="Response"
-{
-	"object": "benefit_portal",
-	"customer": {
-		"id": "cus_01923f3a-7c2e-7000-8000-000000000001",
-		"email": "claire@example.com"
-	},
-	"benefits": [
-		{
-			"benefit_grant_id": "bgr_01923f3a-7c2e-7000-8000-000000000020",
-			"benefit": {
-				"id": "ben_01923f3a-7c2e-7000-8000-000000000070",
-				"type": "FILE_DOWNLOADS",
-				"name": "Handbook",
-				"description": null
-			},
-			"status": "GRANTED",
-			"granted_at": 1756290000,
-			"files": [
-				{
-					"id": "bfi_01923f3a-7c2e-7000-8000-000000000071",
-					"filename": "handbook.pdf",
-					"size": 482113,
-					"content_type": "application/pdf"
-				}
-			],
-			"license_keys": [],
-			"fulfillment": null,
-			"connect": null
-		}
-	]
+export async function revokeBenefitsLink(sessionId: string) {
+	return billing.benefitsPortal.sessions.revoke({ id: sessionId });
 }
 ```
 
-| Field          | Contents                                                                                                       |
-| -------------- | -------------------------------------------------------------------------------------------------------------- |
-| `files`        | `FILE_DOWNLOADS` items with `id`, `filename`, `size`, and `content_type`.                                      |
-| `license_keys` | `LICENSE_KEYS` items with `display_key`, `status`, and `expires_at`. Senly never returns the full secret key.  |
-| `fulfillment`  | `provider` and delivery `status` for `DISCORD`, `GITHUB_REPOSITORY`, or `SLACK_CONNECT` (`PENDING` initially). |
-| `connect`      | For `DISCORD` and `GITHUB_REPOSITORY`: `provider`, `linked` boolean, and `connect_url` when unlinked.          |
+Save `id` on the server and redirect the buyer to `url`. The [create call](/docs/api/benefits#create-a-benefit-portal-session) returns the URL and signed token once, without sending a message. Here the link lasts seven days. You can set `expires_in` from 300 to 31,536,000 seconds, with a default of 30 days.
+
+If a buyer shares a link by mistake, pass the saved `id` to `revokeBenefitsLink` and issue a new link. Revoking a session closes just that link. To end access to a benefit across sessions, [revoke its grant](/docs/api/benefits#revoke-a-benefit-grant).
+
+## Portal endpoints
+
+Your app serves the page at `/benefits/:token` on the origin of `baseURL`. With the billing handler mounted at `/api/billing`, the page uses two public requests, one to list purchases and one to get a download URL.
+
+### Benefit listing
+
+Read the token from the page URL and request `GET /api/billing/benefits/portal/:token`. The response contains `customer` and a `benefits` array. For the handbook, look for an entry with `benefit.type` set to `FILE_DOWNLOADS` and `handbook.pdf` in its `files` list.
+
+| Field on each benefit                 | What to show the buyer                                                                                 |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `benefit.name`, `benefit.description` | The title and description of the purchase.                                                             |
+| `files`                               | Show each file’s `filename` and `size`, and keep its `id` for the download request.                    |
+| `license_keys`                        | Show the masked `display_key`, its `status` and `expires_at`. The full key stays private.              |
+| `fulfillment`                         | For Discord, GitHub or Slack, show the provider and delivery status, such as `PENDING` or `DELIVERED`. |
+| `connect`                             | For Discord or GitHub, show a connection link when `linked` is `false`.                                |
 
 ### File downloads
 
-`GET /benefits/portal/:token/files/:fileId` returns `{ "url": "..." }`, a signed download URL valid for 5 minutes (`300` seconds), when the customer holds a `GRANTED` benefit for that file. See [Benefit files](/docs/benefits#benefit-files) for uploads.
+When the buyer chooses a file, request `GET /api/billing/benefits/portal/:token/files/:fileId` with its `id`. The handler checks the grant again and returns a signed `url` that lasts five minutes. Request a fresh URL for each download, even when the portal session lasts a week.
+
+This function runs in the browser when the buyer selects **Download**. The [error codes](#security-and-error-codes) distinguish an expired session from a missing file.
+
+```ts title="src/download.ts"
+export async function downloadFile(token: string, fileId: string) {
+	const portal = "/api/billing/benefits/portal/" + encodeURIComponent(token);
+	const response = await fetch(portal + "/files/" + encodeURIComponent(fileId));
+	if (!response.ok)
+		throw new Error("Download failed (" + response.status + ")");
+
+	const { url }: { url: string } = await response.json();
+	window.location.assign(url);
+}
+```
+
+To check access, open the link for a test customer with a [file benefit](/docs/benefits#benefit-files) and download the PDF. After you revoke the session, reload the same portal link. The listing request should return `404 BENEFIT_PORTAL_NOT_FOUND`.
 
 ## Account connections
 
-Opening `connect.connect_url` sets a 10-minute `HttpOnly`, `SameSite=Lax` cookie (`Secure` on HTTPS) and redirects to Discord or GitHub. The callback links the account only in the same browser that stores that cookie, then clears it. Denied consent redirects back with `?error=discord_connect_failed` or `?error=github_connect_failed`. Expired, replayed, or cross-browser callbacks receive `400 Invalid OAuth state`.
+For Discord or GitHub access, send the buyer to `connect.connect_url` in the same browser. A cookie ties the provider’s approval screen to that browser for ten minutes. After approval, refresh the listing and check `connect.linked` for the connection and `fulfillment.status` for delivery.
+
+If the buyer declines, the return URL includes `?error=discord_connect_failed` or `?error=github_connect_failed`. An expired, repeated or cross-browser callback returns `400 Invalid OAuth state`. In that case, start again from the portal.
 
 ## Security and error codes
 
-Rotating `SENLY_SECRET` invalidates all active benefit portal links.
+Changing `SENLY_SECRET` invalidates all existing benefits links. To replace a link, verify the buyer’s identity before creating another session.
 
-| Code                               | Status | Meaning                                                          |
-| ---------------------------------- | ------ | ---------------------------------------------------------------- |
-| `BENEFIT_PORTAL_NOT_FOUND`         | `404`  | The token is invalid, the session was revoked, or customer gone. |
-| `BENEFIT_PORTAL_SESSION_EXPIRED`   | `401`  | The portal session passed its `expires_at` time.                 |
-| `BENEFIT_PORTAL_SESSION_NOT_FOUND` | `404`  | No benefit portal session has this ID.                           |
-| `BENEFIT_FILE_FORBIDDEN`           | `403`  | The customer has no granted benefit for this file.               |
-| `BENEFIT_FILE_NOT_FOUND`           | `404`  | No benefit file has this ID.                                     |
-| `STORAGE_NOT_CONFIGURED`           | `501`  | `createSenly` has no `storage` adapter configured.               |
+| Status and code                        | What to check                                                               |
+| -------------------------------------- | --------------------------------------------------------------------------- |
+| `401 BENEFIT_PORTAL_SESSION_EXPIRED`   | The session has expired. Issue a fresh link.                                |
+| `404 BENEFIT_PORTAL_NOT_FOUND`         | Check for a damaged token, a revoked session or a deleted customer.         |
+| `404 BENEFIT_PORTAL_SESSION_NOT_FOUND` | Check the session ID you passed to `revoke`.                                |
+| `403 BENEFIT_FILE_FORBIDDEN`           | Confirm the customer still holds a grant for this file.                     |
+| `404 BENEFIT_FILE_NOT_FOUND`           | Refresh the listing to get the current file ID.                             |
+| `501 STORAGE_NOT_CONFIGURED`           | Configure the `storage` adapter in `createSenly` before offering downloads. |

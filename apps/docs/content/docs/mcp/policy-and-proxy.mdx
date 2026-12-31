@@ -37,7 +37,7 @@ Caps never trust an amount the agent declares. The server calculates what a requ
 | `POST /refunds/:id/process`, `POST /payouts/:id/process`, `POST /payment_intents/:id/confirm` | The stored refund, payout, or payment intent                                                           |
 | `POST /customers/:id/balance_transactions`                                                    | The absolute body `amount` and its `currency`                                                          |
 
-- If `USD` has a cap of `50000` ($500.00), `PolicyGate` allows a `USD` refund of `10000`.
+- If `USD` has a cap of `50000` (USD 500.00), `PolicyGate` allows a `USD` refund of `10000`.
 - A `USD` refund of `60000` returns `approval_required`.
 - An `EUR` refund without a configured `EUR` cap returns `approval_required` immediately.
 - When the server cannot determine the amount or currency, it returns `approval_required`. This covers a missing record, an operator action approval, or a payment receipt resolution.

@@ -1,11 +1,13 @@
 ---
 title: "Lists & Pagination"
-description: "Paginate list endpoints using cursor parameters, page limits, and consistent filters."
+description: "Page size, cursor direction and filters for retrieving a complete list."
 ---
 
-Every `list` call in Senly returns one page of records ordered newest first. Each response includes `has_more` to show whether additional pages exist.
+A customer list returns one page at a time. If 25 customers match a filter and you request 10 per page, the first response contains 10 customers and `has_more: true`. The last customer’s ID is the **cursor**, the point where the next request should continue.
 
 ## List response
+
+Here is a shorter page with two customers. The response omits their profile fields to make the cursor easier to see.
 
 ```json title="List response"
 {
@@ -18,84 +20,92 @@ Every `list` call in Senly returns one page of records ordered newest first. Eac
 }
 ```
 
-| Field      | Meaning                                              |
-| ---------- | ---------------------------------------------------- |
-| `data`     | Records returned on this page.                       |
-| `has_more` | `true` when additional records exist past this page. |
-
-Some list responses also include `url`, the endpoint path for the list.
+Use `data` for the records on this page and `has_more` to decide whether to continue in the requested direction. A full page can be the last page, so its length alone cannot tell you whether more records exist.
 
 ## Parameters
 
-| Parameter        | Meaning                                                               |
-| ---------------- | --------------------------------------------------------------------- |
-| `limit`          | Records per page, from `1` to `100` (defaults to `10` on most lists). |
-| `starting_after` | Object ID cursor. Returns records older than the specified object.    |
-| `ending_before`  | Object ID cursor. Returns records newer than the specified object.    |
+Customer and event lists return the newest records first. A cursor excludes the record it identifies.
 
-Each resource supports its own filters, such as `external_id` on `customers.list` or `type` on `events.list`. See the [API reference](/docs/api) for per-resource filters.
+| Parameter        | Meaning                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------ |
+| `limit`          | Number of records to request, from 1 to 100. Customer and event lists default to 10. |
+| `starting_after` | Return records after the last ID on this page, moving toward older records.          |
+| `ending_before`  | Return records before the first ID on this page, moving toward newer records.        |
 
-Do not combine `starting_after` and `ending_before` in one call. The customer portal invoice list defaults `limit` to `24` and accepts `starting_after` only.
+Use one direction per request. The [portal invoice list](/docs/api/customer-portal#list-the-customers-invoices) accepts only `starting_after` and defaults to 24 records.
 
 ## Next page
 
-```ts title="src/customers.ts"
-const first = await billing.customers.list({ limit: 100 });
+For the page above, send the ID ending in `0008` as `starting_after`. In the [server SDK](/docs/manual-setup), read it from the last customer instead of hardcoding it.
 
-const next = first.has_more
-	? await billing.customers.list({
-			limit: 100,
-			starting_after: first.data.at(-1)?.id,
-		})
-	: null;
-```
-
-To page backward toward newer records, pass the first ID from the current page as `ending_before`. Records on that page still appear newest first.
-
-## Iterate through every page
-
-```ts title="src/export-customers.ts"
+```ts title="src/customer-pages.ts"
 import { billing } from "./billing";
 
-type Customer = Awaited<
-	ReturnType<typeof billing.customers.list>
->["data"][number];
+const first = await billing.customers.list({ limit: 2 });
+const last = first.data.at(-1);
 
-export async function allCustomers(): Promise<Customer[]> {
-	const customers: Customer[] = [];
-	let startingAfter: string | undefined;
-	while (true) {
-		const page = await billing.customers.list({
-			limit: 100,
-			starting_after: startingAfter,
-		});
-		customers.push(...page.data);
-		const last = page.data.at(-1);
-		if (!page.has_more || !last) return customers;
-		startingAfter = last.id;
-	}
+if (first.has_more && last) {
+	const next = await billing.customers.list({
+		limit: 2,
+		starting_after: last.id,
+	});
+	console.log(next.data.map((customer) => customer.id));
 }
 ```
 
-Keep filters identical across every page request. If you change filters mid-loop, the cursor can point to a record excluded by the new filter.
+To return to the previous page, pass the first ID from `next.data` as `ending_before` with the same page size. The results still appear newest first.
+
+## Iterate through every page
+
+For an export, process each page as it arrives. This generator yields customers with USD credit, keeping the currency and balance filter unchanged across requests. It holds only the current page in memory.
+
+```ts title="src/customers-with-credit.ts"
+import { billing } from "./billing";
+
+export async function* customersWithCredit() {
+	let startingAfter: string | undefined;
+	while (true) {
+		const page = await billing.customers.list({
+			currency: "USD",
+			balance_gt: 0,
+			limit: 100,
+			starting_after: startingAfter,
+		});
+		yield* page.data;
+		if (!page.has_more) return;
+
+		const last = page.data.at(-1);
+		if (!last) throw new Error("Missing cursor for the next customer page");
+		startingAfter = last.id;
+	}
+}
+
+for await (const customer of customersWithCredit()) {
+	console.log(customer.id);
+}
+```
+
+With 205 matching customers and no changes during the export, the loop reads pages of 100, 100 and 5. If you change the filter, start from the first page again.
 
 ## Over HTTP
 
-Pass the same pagination parameters in the query string:
+For a portal invoice list, use the session token in the path and the final invoice ID from the previous response in the query string. This example assumes `PORTAL_TOKEN` and `LAST_INVOICE_ID` are set in your shell. Replace the example host with your own.
 
 ```bash title="Terminal"
-curl "https://acme.example/api/billing/customer_portal/<token>/invoices?limit=20&starting_after=in_01923f3a-7c2e-7000-8000-000000000021"
+curl --get "https://acme.example/api/billing/customer_portal/$PORTAL_TOKEN/invoices" \
+  --data-urlencode "limit=20" \
+  --data-urlencode "starting_after=$LAST_INVOICE_ID"
 ```
 
 ## Errors
 
-| Code               | Status | Cause                                                                             |
-| ------------------ | ------ | --------------------------------------------------------------------------------- |
-| `INVALID_CURSOR`   | `400`  | `starting_after` or `ending_before` does not match a record in the filtered list. |
-| `VALIDATION_ERROR` | `400`  | `limit` is outside `1` to `100`, or the request passes both cursor parameters.    |
+| Error                  | Recovery                                                                                                                      |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `400 INVALID_CURSOR`   | Check that the cursor identifies a record in the filtered list. If the record disappeared, restart the list without a cursor. |
+| `400 VALIDATION_ERROR` | Use a limit from 1 to 100 and remove one cursor if you passed both.                                                           |
 
 ## Next steps
 
-- [Customers](/docs/concepts/customers) filters customers by external ID, email, or balance.
-- [Events](/docs/concepts/events) filters events by type and target object.
-- [API reference](/docs/api) documents filters across all list endpoints.
+- [Find customers by account ID, email or credit](/docs/concepts/customers#lookup-and-updates).
+- [Find events for one invoice](/docs/concepts/events#querying-events).
+- [Look up the filters for another resource](/docs/api).

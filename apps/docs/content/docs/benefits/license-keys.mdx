@@ -1,19 +1,17 @@
 ---
 title: "License Keys"
-description: "Issue a software license key on purchase, test it from a desktop application or CLI, and manage activations and usage."
+description: "Desktop license keys, device activations, usage limits and expiry."
 ---
 
-A `LICENSE_KEYS` benefit issues one license key per grant. Your software sends the key to the public `/license_keys/validate` route, which tests the key and can record a device activation.
+A license key connects an installation of your software to a customer's purchase. For a desktop app sold with three activations, the same key can activate a laptop and two workstations.
 
 ## What the customer gets
 
-- A key such as `ACME-7KQ2MX-R4TB9H-WN3PZC`: the prefix followed by three groups of six characters.
-- An optional cap on device activations, a cap on usage units, and an expiry date.
-- A key that stays usable while the grant is live. Revoking the grant revokes the key.
-
-Key generation skips `I`, `L`, `O`, `0`, and `1` so typed keys are hard to misread.
+Each grant issues one key. The [benefits portal](/docs/api/benefits#retrieve-a-benefit-portal) shows a masked copy such as `ACME-7KQ2MX-••••••-••••••`. Your application needs a signed-in account page where the owner can copy the full key.
 
 ## Create the benefit
+
+Use the [billing server](/docs/manual-setup#create-billing) and replace the [product ID](/docs/catalog) with your desktop app's ID. This license allows three active devices for 365 days from the grant date.
 
 ```ts title="scripts/license.ts"
 import { billing } from "../src/billing";
@@ -35,86 +33,80 @@ await billing.products.benefits.attach({
 });
 ```
 
-| Property            | Type      | Default | Rules                                                              |
-| ------------------- | --------- | ------- | ------------------------------------------------------------------ |
-| `prefix`            | `string`  | `SENLY` | 1 to 20 uppercase letters or digits.                               |
-| `limit_activations` | `integer` | none    | Positive integer. Maximum devices that can activate one key.       |
-| `limit_usage`       | `integer` | none    | Positive integer. Maximum usage units each key allows.             |
-| `expires_days`      | `integer` | none    | Positive integer. Days from the first grant until the key expires. |
+| Optional property   | Default   | What it controls                                                          |
+| ------------------- | --------- | ------------------------------------------------------------------------- |
+| `prefix`            | `SENLY`   | 1 to 20 uppercase letters or digits before three groups of six characters |
+| `limit_activations` | Unlimited | Maximum number of active device labels                                    |
+| `limit_usage`       | Unlimited | Maximum usage units recorded against the key                              |
+| `expires_days`      | No expiry | Days from issue until the key expires                                     |
 
-All properties are optional. Passing `properties: {}` issues keys with the `SENLY` prefix and no limits. Updating properties later affects only keys issued after the change.
+Use positive integers for limits and days. Editing the benefit changes the settings for newly issued keys.
 
 ## Grant and revoke
 
-| Event                                | Result                                                                           |
-| ------------------------------------ | -------------------------------------------------------------------------------- |
-| Grant                                | Senly issues one new key with status `GRANTED`.                                  |
-| Subscription renews                  | The same key remains active. Renewal does not extend `expires_at`.               |
-| Revoke                               | The key turns `REVOKED`. `/license_keys/validate` returns `LICENSE_KEY_REVOKED`. |
-| The same grant turns `GRANTED` again | The revoked key returns to `GRANTED`, and its expiry restarts from now.          |
+A new key starts as `GRANTED`. Renewals keep the same key and expiry. When the grant ends, validation returns `LICENSE_KEY_REVOKED`. Restoring that grant can reactivate its key and restart the expiry period.
 
 ## Show the key to the customer
 
-The customer state and [Customer Portal](/docs/customer-portal) expose only `display_key`, a masked form such as `ACME-7KQ2MX-••••••-••••••`. Fetch the full key on your server with `billing.licenseKeys.list()` or `billing.licenseKeys.retrieve()`. Show it only to the signed-in owner.
+Read the billing customer ID from the authenticated session. Use the key ID selected from `license_keys` on the `acme-desktop-license` benefit. The server checks that selection against the customer's current grant before retrieving the full key.
 
 ```ts title="src/routes/license.ts"
+import { check } from "@senlys/core";
 import { billing } from "../billing";
 
-export async function licenseKeyFor(customerId: string) {
-	const { data } = await billing.licenseKeys.list({
-		customer_id: customerId,
-		status: "GRANTED",
-	});
-	return data[0]?.key ?? null;
+export async function licenseKeyFor(customerId: string, keyId: string) {
+	const state = await billing.customers.state({ id: customerId });
+	const { benefit } = check(state, "acme-desktop-license");
+	if (benefit?.type !== "LICENSE_KEYS") return null;
+	const selected = benefit.license_keys.find((entry) => entry.id === keyId);
+	if (selected?.status !== "GRANTED") return null;
+
+	const license = await billing.licenseKeys.retrieve({ id: selected.id });
+	return license.status === "GRANTED" && license.customer_id === customerId
+		? license.key
+		: null;
 }
 ```
 
+For a test purchase, verify that the owner can retrieve the selected key and that another customer gets `null`. Keep full keys out of logs and shared caches.
+
 ## Validate a key
 
-`POST /license_keys/validate` is public, so your desktop application or CLI can call it without a server key. The default mount path is `/api/billing`.
+Your desktop client can call the public [validation endpoint](/docs/api/license-keys#validate-a-license-key). For a local test, replace the placeholder with a test key and adjust the URL to match your billing server.
 
 ```bash title="Terminal"
-curl -X POST https://acme.com/api/billing/license_keys/validate \
+curl -X POST http://localhost:3000/api/billing/license_keys/validate \
   -H "content-type: application/json" \
-  -d '{ "key": "ACME-7KQ2MX-R4TB9H-WN3PZC", "activation_label": "maya-laptop", "increment_usage": 1 }'
+  -d '{"key":"replace-with-test-key","activation_label":"maya-laptop"}'
 ```
 
-| Field              | Type      | Required | Meaning                                                               |
-| ------------------ | --------- | -------- | --------------------------------------------------------------------- |
-| `key`              | `string`  | Yes      | The full key, 1 to 255 characters.                                    |
-| `activation_label` | `string`  | No       | Names a device. Repeating the same label returns the same activation. |
-| `increment_usage`  | `integer` | No       | Units to add to the key's usage. Defaults to `0`.                     |
+Check `valid` in the response body. A successful request returns `valid: true` and `code: "VALID"`. The `license_key` object contains the masked key, status, usage, limits and expiry. If you supply a label, `activation` contains the device record.
 
-A usable key returns `valid: true`, `code: "VALID"`, `display_key`, `status`, `usage`, `limit_usage`, `limit_activations`, `expires_at`, and the activation record when you send a label. The response never includes the full key.
+| Field              | What to send                                                                                               |
+| ------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `key`              | Required. The full key, up to 255 characters.                                                              |
+| `activation_label` | A stable device ID, 1 to 255 characters. Omit to check the key without registering a device.               |
+| `increment_usage`  | A nonnegative whole number, default `0`. Each successful increment spends units, even with the same label. |
 
-An unusable key returns `200` with `valid: false` and one of these codes:
-
-| Code                      | Meaning                                            |
-| ------------------------- | -------------------------------------------------- |
-| `LICENSE_KEY_INVALID`     | No key matches.                                    |
-| `LICENSE_KEY_REVOKED`     | The key or its grant was revoked.                  |
-| `LICENSE_KEY_DISABLED`    | The key was disabled through the API.              |
-| `LICENSE_KEY_EXPIRED`     | `expires_at` passed.                               |
-| `LICENSE_KEY_USAGE_LIMIT` | `increment_usage` pushes usage past `limit_usage`. |
-
-A new label past `limit_activations` returns `409` `LICENSE_KEY_ACTIVATION_LIMIT`. The route allows 1,000 requests per minute per client IP by default.
+Repeat the sample request and compare `activation.id`. The same label keeps its slot. With three distinct labels active, a fourth returns `409 LICENSE_KEY_ACTIVATION_LIMIT`.
 
 ## Manage keys
 
-| Call                                                                             | Effect                                                                       |
-| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `billing.licenseKeys.update({ id, status: "DISABLED" })`                         | Blocks key tests until you set the key back to `GRANTED`.                    |
-| `billing.licenseKeys.update({ id, limit_activations, limit_usage, expires_at })` | Changes one key's limits. Pass `null` to remove a limit.                     |
-| `billing.licenseKeys.reissue({ id })`                                            | Revokes the key and issues a new one on the same grant with the same limits. |
-| `billing.licenseKeys.listActivations({ id })`                                    | Lists the key's activations.                                                 |
-| `billing.licenseKeys.deactivateActivation({ id, activationId })`                 | Frees one device slot.                                                       |
+On the server, use [`billing.licenseKeys`](/docs/api/license-keys) with the key's ID.
 
-- Setting `status: "REVOKED"` is permanent for that key. Later updates and reissues return `409` `LICENSE_KEY_REVOKED_IMMUTABLE`.
-- Every status change sends `license_key.updated`.
+| Operation                                                    | Result                                                         |
+| ------------------------------------------------------------ | -------------------------------------------------------------- |
+| `update({ id, status: "DISABLED" })`                         | Suspend validation until you set the status back to `GRANTED`. |
+| `update({ id, limit_activations, limit_usage, expires_at })` | Change this key's limits or pass `null` to remove a limit.     |
+| `listActivations({ id })`                                    | Find the activation ID for a device.                           |
+| `deactivateActivation({ id, activationId })`                 | Free a slot before registering a replacement device.           |
+| `reissue({ id })`                                            | Revoke the old key and issue a replacement on the same grant.  |
 
-Senly seals keys with `SENLY_SECRET`. Do not rotate `SENLY_SECRET` unless you plan to reissue keys. Rotating that secret stops existing keys from passing `/license_keys/validate`.
+Manual revocation prevents further updates and reissues for that key. Keep `SENLY_SECRET` stable, since the server uses it to look up and recover existing keys.
 
 ## Errors and limits
+
+An invalid key can return HTTP `200` with `valid: false`. Inspect `code` for `LICENSE_KEY_INVALID`, `LICENSE_KEY_REVOKED`, `LICENSE_KEY_DISABLED`, `LICENSE_KEY_EXPIRED` or `LICENSE_KEY_USAGE_LIMIT`. The usage error means the requested increment exceeds the remaining units.
 
 | Code                                    | Status | Meaning                                     |
 | --------------------------------------- | ------ | ------------------------------------------- |
@@ -126,6 +118,4 @@ Senly seals keys with `SENLY_SECRET`. Do not rotate `SENLY_SECRET` unless you pl
 
 ## Next steps
 
-- [Customer Portal](/docs/customer-portal): show masked keys to buyers.
-- [File Downloads](/docs/benefits/file-downloads): ship an installer alongside the key.
-- [Benefits](/docs/benefits): how grants follow purchases.
+Attach an [installer download](/docs/benefits/file-downloads) to the same product or [list keys](/docs/api/license-keys#list-license-keys) for a customer's support request.

@@ -201,27 +201,27 @@ const FLOW_NODES = [
 	{
 		label: "Price",
 		prefix: "price_",
-		role: "Amount & cadence",
+		role: "Amount and billing interval",
 	},
 	{
 		label: "Checkout",
 		prefix: "cs_",
-		role: "Buyer payment flow",
+		role: "Items and payment options",
 	},
 	{
-		label: "Payment Intent",
+		label: "Payment intent",
 		prefix: "pi_",
 		role: "Collection attempt",
 	},
 	{
 		label: "Invoice",
-		prefix: "inv_",
-		role: "Bill & receipt",
+		prefix: "in_",
+		role: "Charges and amount due",
 	},
 	{
-		label: "Entitlement",
-		prefix: "ent_",
-		role: "Feature access",
+		label: "Benefit grant",
+		prefix: "bgr_",
+		role: "Customer access",
 	},
 ] as const;
 
@@ -229,11 +229,9 @@ export function ArchitectureFlow() {
 	return (
 		<figure className="not-prose my-6 overflow-hidden rounded-xl border border-fd-border bg-fd-card">
 			<figcaption className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-fd-border px-4 py-3 text-sm">
-				<span className="font-medium text-fd-foreground">
-					Billing object flow
-				</span>
+				<span className="font-medium text-fd-foreground">Billing records</span>
 				<span className="text-fd-muted-foreground">
-					Subscription (sub_) renews into Invoice
+					Each subscription renewal creates an invoice
 				</span>
 			</figcaption>
 			<ol className="divide-y divide-fd-border">

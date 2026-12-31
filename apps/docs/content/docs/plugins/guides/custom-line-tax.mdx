@@ -1,15 +1,13 @@
 ---
 title: Custom line tax
-description: Replace Senly's built-in line-tax calculation with a single synchronous calculateLineTax plugin hook.
+description: "Net amounts and tax for inclusive prices, exclusive prices and credits."
 ---
 
-A plugin can replace the default VAT calculation of Senly by declaring `calculateLineTax` on `defineSenlyPlugin()`. Senly calls it inside the database transaction that prices invoice and checkout lines whenever a line has a tax subject and no fixed tax.
-
-For worked multi-levy and remote rate-refresh examples, read [Tax plugins](/docs/tax#tax-plugins).
+A line tax calculator splits a price into the amount before tax and the tax itself. Use a plugin when several levies need to appear as one tax amount on the line. For a single product rate, see [tax settings](/docs/tax).
 
 ## Contract
 
-`calculateLineTax` takes one input object (no `ctx`) and returns `{ amount, taxAmount }` synchronously:
+The billing server calls `calculateLineTax(input)` while it prices a checkout or invoice line with a tax subject and no fixed tax. It returns `{ amount, taxAmount }` synchronously in the line's currency.
 
 | Input field   | Type                         | Meaning                                                           |
 | ------------- | ---------------------------- | ----------------------------------------------------------------- |
@@ -21,18 +19,24 @@ For worked multi-levy and remote rate-refresh examples, read [Tax plugins](/docs
 | `customerId`  | `string \| undefined`        | Customer identifier when present.                                 |
 | `currency`    | `string`                     | ISO 4217 currency code of the line.                               |
 
+For a test rate of 10%, compare these two prices. All amounts are integer minor units in KES.
+
+| Pricing          | Input   | Net `amount` | `taxAmount` | Line total |
+| ---------------- | ------- | ------------ | ----------- | ---------- |
+| Exclusive        | 10,000  | 10,000       | 1,000       | 11,000     |
+| Inclusive        | 11,000  | 10,000       | 1,000       | 11,000     |
+| Inclusive credit | −11,000 | −10,000      | −1,000      | −11,000    |
+
+Register one calculator in the billing server's `plugins` array. The [multi-levy example](/docs/tax#tax-plugins) shows the import, calculation and registration.
+
 ## Rules enforced by Senly
 
-- `calculateLineTax` executes inside the pricing database transaction, so it must stay synchronous, pure, and local. Do not make network calls or database writes inside it. Pre-load external rates in `init(ctx)` and refresh them on an `.unref()` timer (read [Rates from a tax service](/docs/tax#rates-from-a-tax-service)).
-- At most one plugin per application can declare `calculateLineTax`. Registering a second plugin with `calculateLineTax` aborts `createSenly()` at startup. Combine every tax or levy into one plugin.
-- Senly tests strict line-tax invariants on every return value before writing the line. Any violation or thrown error fails the request with `500` `INVALID_LINE_TAX`:
-  - Both `amount` and `taxAmount` must be safe integers (`Number.isSafeInteger`).
-  - `taxAmount` must share the sign of `input.amount` (`Math.sign(taxAmount) * Math.sign(input.amount) >= 0`).
-  - `Math.abs(taxAmount)` must not exceed `Math.abs(input.amount)`.
-  - Either `amount === input.amount` (tax added on top) or `amount + taxAmount === input.amount` (tax included in the line amount) must hold.
+A second calculator stops startup. Keep the calculation local to the transaction and [load external tax rules](/docs/tax#rates-from-a-tax-service) before pricing begins.
+
+For each result, check that both values are safe integers. Nonzero tax must have the input's sign and cannot exceed the input's absolute value. Exclusive prices preserve the input in `amount`, while inclusive prices require `amount + taxAmount` to equal the input.
+
+A thrown error or an invalid result fails the request with `500 INVALID_LINE_TAX` before the line is written.
 
 ## Related pages
 
-- [Tax plugins](/docs/tax#tax-plugins): Multi-levy calculation and cached external rate examples.
-- [Build a plugin](/docs/plugins/build-a-plugin): Submit paid or finalized invoices to an external system after commit and store `external_references`.
-- [Reference](/docs/plugins/reference): Full plugin field and startup validation tables.
+See [plugin tests](/docs/plugins/best-practices/rules#testing-a-plugin) for rounding and credit cases and the [plugin reference](/docs/plugins/reference#plugin-fields) for registration.
