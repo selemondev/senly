@@ -1,15 +1,20 @@
 import type { EmailBrand } from "@senly/email";
 import * as z from "zod";
 
+import {
+	resolveWriter,
+	type WriterName,
+	type WriterData,
+} from "../notifications/writers";
 import type { EmailJobData } from "../types/queues.interface";
 import type { EmailContent } from "./brand";
 
 export type EmailType = EmailJobData["type"];
 
-export type EmailData<TType extends EmailType> = Extract<
-	EmailJobData,
-	{ type: TType }
->["data"];
+export type EmailData<TType extends EmailType | WriterName> =
+	TType extends WriterName
+		? WriterData<TType>
+		: Extract<EmailJobData, { type: TType }>["data"];
 
 export interface EmailWriterContext {
 	customerId: string;
@@ -20,13 +25,14 @@ export interface EmailWriterContext {
 }
 
 /** Returns the subject, HTML and text of one email type from the same data as the default text. */
-export type EmailWriter<TType extends EmailType> = (
+export type EmailWriter<TType extends EmailType | WriterName> = (
 	data: EmailData<TType>,
 	context: EmailWriterContext,
 ) => EmailContent | Promise<EmailContent>;
 
-/** Writers by email type; a type with no writer keeps the default text. */
-export type EmailWriters = { [TType in EmailType]?: EmailWriter<TType> };
+export type EmailWriters<Name extends WriterName = WriterName> = {
+	[TType in Name | EmailType]?: EmailWriter<TType>;
+};
 
 export class EmailWriterOutputError extends Error {}
 
@@ -40,14 +46,7 @@ export const writeEmailContent = async (
 	defaults: EmailContent,
 	brand?: EmailBrand,
 ): Promise<EmailContent> => {
-	// SAFETY: job is a discriminated union keyed by job.type, so writers[job.type] accepts job.data.
-	const writer = writers?.[job.type] as
-		| ((
-				data: EmailJobData["data"],
-				context: EmailWriterContext,
-		  ) => EmailContent | Promise<EmailContent>)
-		| undefined;
-	if (!writer) return defaults;
+	if (!writers) return defaults;
 	const context: EmailWriterContext = {
 		customerId: job.customer_id,
 		to: job.to,
@@ -57,7 +56,25 @@ export const writeEmailContent = async (
 	if (brand) {
 		context.brand = brand;
 	}
-	const written = await writer(job.data, context);
+	const result = await resolveWriter<EmailWriterContext, EmailContent>(
+		writers,
+		job,
+		context,
+	);
+	let written: EmailContent;
+	if (result.matched) {
+		written = result.value;
+	} else {
+		// SAFETY: job is a discriminated union keyed by job.type, so writers[job.type] accepts job.data.
+		const writer = writers[job.type] as
+			| ((
+					data: EmailJobData["data"],
+					context: EmailWriterContext,
+			  ) => EmailContent | Promise<EmailContent>)
+			| undefined;
+		if (!writer) return defaults;
+		written = await writer(job.data, context);
+	}
 	for (const field of FIELDS) {
 		if (!nonEmptyFieldSchema.safeParse(written?.[field]).success) {
 			throw new EmailWriterOutputError(

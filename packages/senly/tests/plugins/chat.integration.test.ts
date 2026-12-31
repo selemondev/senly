@@ -34,6 +34,8 @@ import {
 	createTestClockApp,
 } from "@/test-support/test-clock-harness";
 
+import { createMeteringKit } from "../metering/kit";
+
 describe.skipIf(testClockUnavailable() !== null)(
 	"Chat plugins with PostgreSQL and Redis",
 	() => {
@@ -45,12 +47,24 @@ describe.skipIf(testClockUnavailable() !== null)(
 			priceId: string;
 		let sdk: { telegram: TelegramClient; whatsapp: WhatsAppClient };
 		const sent: WhatsAppSendPayload[] = [],
+			usageMessages: string[] = [],
 			dms: string[] = [],
 			revoked: string[] = [],
 			resume = Promise.withResolvers<void>();
 		let started = false;
+		let usageAttempts = 0;
 		const waClient: WhatsAppCloudClient = {
 			async sendMessage({ payload }) {
+				if (
+					payload.template?.name === "usage_threshold" &&
+					++usageAttempts === 1
+				)
+					throw new WhatsAppProviderApiError("Rate limited", {
+						status: 400,
+						failureCode: "130429",
+						retryable: true,
+						retryAfterMs: 10,
+					});
 				if (payload.template?.name === "outage")
 					throw new WhatsAppProviderApiError("simulated 503", {
 						retryable: true,
@@ -73,6 +87,7 @@ describe.skipIf(testClockUnavailable() !== null)(
 				return { inviteUrl: "https://example.test/invite" };
 			},
 			async sendMessage({ chatId, text }) {
+				if (chatId === "7621") usageMessages.push(text);
 				if (text.includes("Join here")) dms.push(chatId);
 				return { messageId: 1 };
 			},
@@ -106,6 +121,12 @@ describe.skipIf(testClockUnavailable() !== null)(
 			const plugins = [
 				whatsapp({
 					client: waClient,
+					notifications: {
+						usageAlertThresholdReached: {
+							name: "usage_threshold",
+							language: "en",
+						},
+					},
 					checkout: { resolveCatalogPrice: async () => priceId },
 				}),
 				telegram({ client: tgClient }),
@@ -303,6 +324,18 @@ select 'wad_'||n,'pagination','254712345678','text','{}','page'||n,now()::timest
 				),
 			);
 		};
+		const postWhatsAppText = (
+			from: string,
+			id: string,
+			body: string,
+			timestamp?: string | null,
+		) => {
+			const message: JsonObject = { from, id, type: "text", text: { body } };
+			if (timestamp !== undefined) message.timestamp = timestamp;
+			return post("whatsapp", {
+				entry: [{ changes: [{ value: { messages: [message] } }] }],
+			});
+		};
 		test("Telegram retries failed events and deduplicates completed updates", async () => {
 			const events = tg.pluginContext.events,
 				emit = events.emit;
@@ -346,6 +379,21 @@ select 'wad_'||n,'pagination','254712345678','text','{}','page'||n,now()::timest
 					expect(
 						(await core.findCustomerById(customer.id))?.default_payment_method,
 					).toBe(method.id);
+					if (platform === "telegram")
+						await ts.upsertTelegramCustomerLink(
+							adapter,
+							{
+								customerId: customer.id,
+								telegramUserId: "998",
+								phoneNumber: fallback,
+							},
+							new Date(),
+						);
+					else
+						await sdk.whatsapp.links.link({
+							customerId: customer.id,
+							phoneNumber: fallback,
+						});
 					const input = {
 						phoneNumber: requested,
 						items: [{ priceId }],
@@ -360,6 +408,22 @@ select 'wad_'||n,'pagination','254712345678','text','{}','page'||n,now()::timest
 							: sdk.whatsapp.checkout.promptPayment(input);
 					const { invoiceId } = await prompt();
 					expect((await prompt()).invoiceId).toBe(invoiceId);
+					if (platform === "telegram")
+						expect(
+							await sdk.telegram.links.findByCustomer({
+								customerId: customer.id,
+							}),
+						).toMatchObject({
+							telegramUserId: "998",
+							phoneNumber: fallback,
+						});
+					else
+						expect(
+							await sdk.whatsapp.links.retrieve({ customerId: customer.id }),
+						).toMatchObject({
+							phoneNumber: fallback,
+							optedIn: true,
+						});
 					expect(
 						(await core.findInvoiceById(invoiceId))?.collection_method,
 					).toBe("SEND_INVOICE");
@@ -406,6 +470,62 @@ select 'wad_'||n,'pagination','254712345678','text','{}','page'||n,now()::timest
 			});
 			expect(link.sessionWindowOpen).toBe(false);
 			expect(link.optedIn).toBe(false);
+		});
+		test("a different customer must opt in on a reassigned WhatsApp number", async () => {
+			const phoneNumber = "254712345948";
+			await ws.upsertCustomerLink(adapter, {
+				customerId: "cus_former",
+				normalizedPhone: phoneNumber,
+				lastInboundAt: new Date(),
+			});
+			const input = { customerId: "cus_current", phoneNumber };
+			expect(await sdk.whatsapp.links.link(input)).toMatchObject({
+				...input,
+				optedIn: false,
+				sessionWindowOpen: false,
+				lastInboundAt: null,
+			});
+			expect((await sdk.whatsapp.links.link(input)).optedIn).toBe(false);
+			const seconds = Math.floor(Date.now() / 1000);
+			const link = () => sdk.whatsapp.links.retrieve({ phoneNumber });
+			for (const timestamp of [
+				String(seconds - 60),
+				undefined,
+				null,
+				String(seconds + 600),
+			]) {
+				const response = await postWhatsAppText(
+					phoneNumber,
+					`stale-${timestamp}`,
+					"START",
+					timestamp,
+				);
+				expect(response.status).toBe(200);
+				expect(await link()).toMatchObject({
+					optedIn: false,
+					lastInboundAt: null,
+				});
+			}
+			await postWhatsAppText(
+				phoneNumber,
+				"current-consent",
+				"START",
+				String(seconds),
+			);
+			expect(await link()).toMatchObject({
+				optedIn: true,
+				sessionWindowOpen: true,
+			});
+			await postWhatsAppText(
+				phoneNumber,
+				"delayed-opt-out",
+				"STOP",
+				String(seconds - 60),
+			);
+			expect((await link()).optedIn).toBe(false);
+			expect((await sdk.whatsapp.links.optIn({ phoneNumber })).optedIn).toBe(
+				true,
+			);
 		});
 		test("replacement Telegram user needs to share their own phone", async () => {
 			await ts.upsertTelegramCustomerLink(
@@ -489,6 +609,60 @@ select 'wad_'||n,'pagination','254712345678','text','{}','page'||n,now()::timest
 				"joined",
 			);
 		});
+		test("one threshold reaches both customer links and only the throttled channel retries", async () => {
+			const externalId = "usage-chat";
+			const to = "254712345901";
+			const customer = await created("/customers", {
+				first_name: "Amina",
+				email: "usage-chat@example.test",
+				phone_number: "+" + to,
+				external_id: externalId,
+			});
+			await sdk.whatsapp.links.link({
+				customerId: customer.id,
+				phoneNumber: to,
+			});
+			await ts.upsertTelegramCustomerLink(
+				adapter,
+				{
+					customerId: customer.id,
+					telegramUserId: "7621",
+				},
+				new Date(),
+			);
+			const meter = await createMeteringKit(db).seedMeter();
+			const alert = await app.request("POST", "/usage_alerts", {
+				customer_id: customer.id,
+				meter_id: meter.id,
+				limit: 10,
+				thresholds: [{ type: "PERCENT", value: 80 }],
+				channels: ["telegram", "whatsapp"],
+			});
+			expect(alert.status, JSON.stringify(alert.json)).toBe(201);
+			const event = await app.request("POST", "/meter_events", {
+				external_customer_id: externalId,
+				event_name: meter.event_name,
+				properties: { quantity: 8 },
+				idempotency_key: "usage-chat-8",
+			});
+			expect(event.status, JSON.stringify(event.json)).toBe(201);
+			const deliveries = await app.waitFor(
+				() => sdk.whatsapp.messages.listDeliveries({ customerId: customer.id }),
+				({ data }) => data[0]?.status === "sent" && usageMessages.length > 0,
+				15_000,
+			);
+			expect(usageMessages).toEqual([`${meter.name}: 8 of 10 units used.`]);
+			expect(usageAttempts).toBe(2);
+			expect(deliveries.data).toEqual([
+				expect.objectContaining({
+					toPhone: to,
+					templateName: "usage_threshold",
+					failureCode: null,
+					providerMessageId: expect.any(String),
+				}),
+			]);
+		}, 30_000);
+
 		test("worker blocks queued messages after opt-out and window expiry", async () => {
 			await wa.jobQueue!.pause();
 			const ids: string[] = [];
@@ -760,27 +934,12 @@ select 'wad_'||n,'pagination','254712345678','text','{}','page'||n,now()::timest
 			});
 			const now = Math.floor(Date.now() / 1000);
 			const receive = (id: string, age: number | null) =>
-				post("whatsapp", {
-					entry: [
-						{
-							changes: [
-								{
-									value: {
-										messages: [
-											{
-												from: to,
-												id,
-												timestamp: age === null ? null : String(now - age),
-												type: "text",
-												text: { body: "hello" },
-											},
-										],
-									},
-								},
-							],
-						},
-					],
-				});
+				postWhatsAppText(
+					to,
+					id,
+					"hello",
+					age === null ? null : String(now - age),
+				);
 			expect((await receive("invalid", null)).status).toBe(200);
 			expect(
 				(await ws.findLinkByPhone(adapter, to, new Date()))?.lastInboundAt,

@@ -30,7 +30,9 @@ const KNOWN_OPTIONS = {
 	webhooks: true,
 	retention: true,
 	email: true,
+	sms: true,
 	emailWriters: true,
+	smsWriters: true,
 	storage: true,
 	discounts: true,
 	tax: true,
@@ -53,6 +55,7 @@ const MERCHANT_BUILT_OPTIONS: Partial<Record<keyof SenlyOptions, true>> = {
 	redis: true,
 	queueConnection: true,
 	email: true,
+	sms: true,
 	storage: true,
 	plugins: true,
 };

@@ -8,7 +8,9 @@ import type {
 	SenlyInvoiceHookEvent,
 	SenlyPluginContext,
 	SenlyRefundHookEvent,
+	SenlyUsageAlertNotification,
 } from "@/core/plugins/types";
+import { RetryUsageAlert } from "@/core/plugins/usage-alert-retry";
 import {
 	computeMetaHubSignature,
 	createWhatsAppCloudClient,
@@ -309,6 +311,14 @@ describe("whatsapp plugin", () => {
 				notifications: { invoicePaid: { name: "", language: "en" } },
 			}),
 		).toThrow();
+		expect(whatsapp().usageAlert).toBeUndefined();
+		expect(() =>
+			whatsapp({
+				notifications: {
+					usageAlertThresholdReached: { name: "usage", language: " " },
+				},
+			}),
+		).toThrow();
 
 		delete process.env.WHATSAPP_ACCESS_TOKEN;
 		expect(() => loadWhatsAppEnvCredentials()).toThrow(/WHATSAPP_ACCESS_TOKEN/);
@@ -403,6 +413,213 @@ describe("whatsapp plugin", () => {
 			status: 429,
 			retryable: true,
 		});
+	});
+
+	const usageFixture = () => {
+		const { ctx, emittedEvents } = createMockPluginContext(
+			createInMemoryAdapter(),
+		);
+		const request = vi.fn<typeof fetch>();
+		const plugin = whatsapp({
+			notifications: {
+				usageAlertThresholdReached: { name: "usage", language: "en" },
+			},
+			client: createWhatsAppCloudClient({ fetchImpl: request }),
+		});
+		const { links, messages } = plugin.endpoints(ctx);
+		const event = partialFake<SenlyUsageAlertNotification>({
+			customerId: "cus_alert",
+			idempotencyKey: "usage-1",
+			finalAttempt: false,
+			text: "API\n calls: 8 of 10 units used.",
+			signal: new AbortController().signal,
+		});
+		const send = (finalAttempt = false) =>
+			plugin.usageAlert!({ ...event, finalAttempt }, ctx);
+		const cancel = () => plugin.usageAlertCancelled(event.idempotencyKey, ctx);
+		const link = (phoneNumber: string) =>
+			links.link({
+				body: { customerId: event.customerId, phoneNumber },
+				context: callContext,
+			});
+		const history = async () =>
+			(
+				await messages.listDeliveries({
+					query: { customerId: event.customerId },
+					context: callContext,
+				})
+			).data;
+		return {
+			request,
+			send,
+			cancel,
+			link,
+			links,
+			event,
+			history,
+			emittedEvents,
+			ctx,
+		};
+	};
+
+	it("retries a WhatsApp usage alert once per rate rejection and reuses its delivery record", async () => {
+		const { request, send, link, links, event, history, emittedEvents, ctx } =
+			usageFixture();
+		const phoneNumber = "+254712345678";
+		request
+			.mockResolvedValueOnce(
+				Response.json(
+					{ error: { code: 131056 } },
+					{
+						status: 400,
+						headers: { "Retry-After": "12" },
+					},
+				),
+			)
+			.mockResolvedValueOnce(
+				Response.json({ messages: [{ id: "wamid.usage" }] }),
+			);
+		await send();
+		await link(phoneNumber);
+		await links.optOut({ body: { phoneNumber }, context: callContext });
+		await send();
+		expect(request).not.toHaveBeenCalled();
+		expect(await history()).toEqual([]);
+		await links.optIn({ body: { phoneNumber }, context: callContext });
+		vi.spyOn(ctx.adapter, "findOne").mockRejectedValueOnce(
+			new Error("Read unavailable"),
+		);
+		await expect(send()).rejects.toBeInstanceOf(RetryUsageAlert);
+		expect(request).not.toHaveBeenCalled();
+		const rejected = send();
+		await expect(rejected).rejects.toBeInstanceOf(RetryUsageAlert);
+		await expect(rejected).rejects.toMatchObject({ retryAfterMs: 12_000 });
+		const [waiting] = await history();
+		expect(waiting).toMatchObject({ status: "queued", failureCode: null });
+		expect(emittedEvents.map((event) => event.name)).not.toContain(
+			"whatsapp.message.failed",
+		);
+		await Promise.all([send(), send()]);
+		await send();
+		expect(request).toHaveBeenCalledTimes(2);
+		const retry = request.mock.calls[1]?.[1];
+		expect(retry?.signal).toBe(event.signal);
+		expect(retry?.redirect).toBe("error");
+		expect(JSON.parse(String(retry?.body))).toEqual({
+			messaging_product: "whatsapp",
+			recipient_type: "individual",
+			to: "254712345678",
+			type: "template",
+			template: {
+				name: "usage",
+				language: { code: "en" },
+				components: [
+					{
+						type: "body",
+						parameters: [
+							{ type: "text", text: "API calls: 8 of 10 units used." },
+						],
+					},
+				],
+			},
+		});
+		expect(await history()).toEqual([
+			expect.objectContaining({
+				id: waiting!.id,
+				status: "sent",
+				failureCode: null,
+				providerMessageId: "wamid.usage",
+			}),
+		]);
+	});
+
+	it("reports an exhausted usage alert once and never retries a terminal delivery", async () => {
+		const { request, send, link, history, emittedEvents } = usageFixture();
+		request
+			.mockResolvedValueOnce(new Response(null, { status: 429 }))
+			.mockResolvedValueOnce(new Response(null, { status: 429 }));
+		await link("0712345678");
+		await expect(send()).rejects.toBeInstanceOf(RetryUsageAlert);
+		await expect(send(true)).rejects.toBeInstanceOf(RetryUsageAlert);
+		await send();
+		expect(request).toHaveBeenCalledTimes(2);
+		expect(await history()).toMatchObject([
+			{ status: "failed", failureCode: "WHATSAPP_RATE_LIMITED" },
+		]);
+		expect(emittedEvents).toMatchObject([
+			{
+				name: "whatsapp.message.failed",
+				data: { failureCode: "WHATSAPP_RATE_LIMITED" },
+			},
+		]);
+	});
+
+	for (const reason of ["opt-out", "cancellation"] as const)
+		it(`closes a pending usage alert after ${reason} without sending again`, async () => {
+			const { request, send, cancel, link, links, history, emittedEvents } =
+				usageFixture();
+			const phoneNumber = "0712345678";
+			request.mockResolvedValueOnce(new Response(null, { status: 429 }));
+			await link(phoneNumber);
+			await expect(send()).rejects.toBeInstanceOf(RetryUsageAlert);
+			if (reason === "opt-out") {
+				await links.optOut({ body: { phoneNumber }, context: callContext });
+				await send();
+			}
+			await cancel();
+			await cancel();
+			expect(await history()).toMatchObject([
+				{
+					status: "failed",
+					failureCode:
+						reason === "opt-out"
+							? "WHATSAPP_CUSTOMER_OPTED_OUT"
+							: "WHATSAPP_USAGE_ALERT_CANCELLED",
+				},
+			]);
+			expect(
+				emittedEvents.filter(
+					(event) => event.name === "whatsapp.message.failed",
+				),
+			).toHaveLength(1);
+			expect(request).toHaveBeenCalledTimes(1);
+		});
+
+	it("keeps a rejected usage alert from following a customer to another phone", async () => {
+		const { request, send, link, links, history } = usageFixture();
+		request.mockResolvedValueOnce(new Response(null, { status: 429 }));
+		await link("0712345678");
+		await expect(send()).rejects.toBeInstanceOf(RetryUsageAlert);
+		const phoneNumber = "0712345679";
+		await link(phoneNumber);
+		await links.optIn({ body: { phoneNumber }, context: callContext });
+		await send();
+		expect(request).toHaveBeenCalledTimes(1);
+		expect(await history()).toEqual([
+			expect.objectContaining({
+				status: "failed",
+				failureCode: "WHATSAPP_LINK_NOT_FOUND",
+				toPhone: "254712345678",
+			}),
+		]);
+	});
+
+	it("reports an unconfirmed WhatsApp usage alert without repeating the submission", async () => {
+		const { request, send, link, history, emittedEvents } = usageFixture();
+		request.mockRejectedValueOnce(new TypeError("connection lost"));
+		await link("0712345678");
+		await expect(send()).rejects.toBeInstanceOf(WhatsAppProviderApiError);
+		await send();
+		expect(request).toHaveBeenCalledTimes(1);
+		expect(await history()).toEqual([
+			expect.objectContaining({
+				status: "failed",
+				failureCode: "WHATSAPP_SEND_ERROR",
+			}),
+		]);
+		expect(emittedEvents).toEqual([
+			expect.objectContaining({ name: "whatsapp.message.failed" }),
+		]);
 	});
 
 	it("enforces 24h window, opt-out, webhook verification, dedup, signed pay buttons, and catalog orders", async () => {
@@ -818,6 +1035,60 @@ describe("whatsapp plugin", () => {
 		expect(enqueuedJobs[enqueuedJobs.length - 1]?.name).toBe(
 			WHATSAPP_JOB_SEND_OUTBOUND,
 		);
+	});
+
+	it("billing hooks cannot transfer WhatsApp consent or restore an opt-out", async () => {
+		const { ctx, enqueuedJobs } = createMockPluginContext(
+			createInMemoryAdapter(),
+		);
+		const plugin = whatsapp({
+			notifications: { invoiceVoided: { name: "voided", language: "en" } },
+		});
+		const { links } = plugin.endpoints(ctx);
+		const phoneNumber = "254712345678";
+		const notify = (id: string, invoiceId: string) =>
+			plugin.hooks.onInvoiceVoided(
+				partialFake<SenlyInvoiceHookEvent>({
+					invoiceId,
+					invoice: { id: invoiceId },
+					customer: { id, phone_number: phoneNumber },
+				}),
+				ctx,
+			);
+		await notify("cus_first", "inv_1");
+		await notify("cus_other", "inv_2");
+		expect(
+			await links.retrieve({ query: { phoneNumber }, context: callContext }),
+		).toMatchObject({
+			customerId: "cus_first",
+			optedIn: true,
+		});
+		await links.optOut({ body: { phoneNumber }, context: callContext });
+		await notify("cus_first", "inv_3");
+		await notify("cus_other", "inv_4");
+		expect(enqueuedJobs).toHaveLength(1);
+		expect(
+			await links.retrieve({ query: { phoneNumber }, context: callContext }),
+		).toMatchObject({
+			customerId: "cus_first",
+			optedIn: false,
+		});
+	});
+
+	it("concurrent WhatsApp relinks cannot replace the winning customer twice", async () => {
+		const { link, links } = usageFixture();
+		const phoneNumber = "254712345678";
+		await link(phoneNumber);
+		const results = await Promise.allSettled(
+			["cus_left", "cus_right"].map((customerId) =>
+				links.link({ body: { customerId, phoneNumber }, context: callContext }),
+			),
+		);
+		const winners = results.filter((result) => result.status === "fulfilled");
+		expect(winners).toHaveLength(1);
+		expect(
+			await links.retrieve({ query: { phoneNumber }, context: callContext }),
+		).toEqual(winners[0]!.value);
 	});
 
 	it("supports sendButtons, link retrieval/unlink, checkout toggle, custom catalog resolver, and all lifecycle hooks", async () => {

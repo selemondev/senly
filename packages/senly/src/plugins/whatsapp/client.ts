@@ -1,5 +1,8 @@
 import * as z from "zod";
 
+import { realClock } from "@/core/context/clock";
+import { parseRetryAfter } from "@/core/utils/retry-after";
+
 import type {
 	CreateWhatsAppCloudClientConfig,
 	WhatsAppCloudClient,
@@ -7,14 +10,9 @@ import type {
 } from "./types";
 
 const DEFAULT_GRAPH_API_BASE = "https://graph.facebook.com";
-const META_RETRYABLE_ERROR_CODES = new Set([
-	"4",
-	"17",
-	"80007",
-	"130429",
-	"131048",
-	"131056",
-]);
+const META_RATE_LIMIT_CODES = new Set(["4", "17", "80007", "130429", "131056"]);
+const isRateLimit = (status: number, code: string) =>
+	(status === 429 && code !== "131048") || META_RATE_LIMIT_CODES.has(code);
 
 const metaSuccessSchema = z.object({
 	messages: z
@@ -40,16 +38,27 @@ export class WhatsAppProviderApiError extends Error {
 	readonly status: number;
 	readonly failureCode: string;
 	readonly retryable: boolean;
+	readonly retryAfterMs?: number;
 
 	constructor(
 		message: string,
-		input: { status: number; failureCode: string; retryable: boolean },
+		input: {
+			status: number;
+			failureCode: string;
+			retryable: boolean;
+			retryAfterMs?: number;
+		},
 	) {
 		super(message);
 		this.name = "WhatsAppProviderApiError";
 		this.status = input.status;
 		this.failureCode = input.failureCode;
 		this.retryable = input.retryable;
+		this.retryAfterMs = input.retryAfterMs;
+	}
+
+	get rateLimited() {
+		return isRateLimit(this.status, this.failureCode);
 	}
 }
 
@@ -65,7 +74,13 @@ export const createWhatsAppCloudClient = (
 	const fetchImpl = config.fetchImpl ?? defaultFetch;
 
 	return {
-		async sendMessage({ accessToken, phoneNumberId, apiVersion, payload }) {
+		async sendMessage({
+			accessToken,
+			phoneNumberId,
+			apiVersion,
+			payload,
+			signal,
+		}) {
 			const url = `${apiBase}/${encodeURIComponent(apiVersion)}/${encodeURIComponent(phoneNumberId)}/messages`;
 			let response: Awaited<ReturnType<WhatsAppFetch>>;
 			try {
@@ -76,12 +91,12 @@ export const createWhatsAppCloudClient = (
 						"Content-Type": "application/json",
 					},
 					body: JSON.stringify(payload),
+					redirect: "error",
+					signal,
 				});
-			} catch (error) {
+			} catch {
 				throw new WhatsAppProviderApiError(
-					error instanceof Error
-						? error.message
-						: "Meta WhatsApp Cloud API network error",
+					"Meta WhatsApp Cloud API network error",
 					{
 						status: 503,
 						failureCode: "NETWORK_ERROR",
@@ -103,9 +118,9 @@ export const createWhatsAppCloudClient = (
 				const failureCode =
 					metaCode !== undefined ? String(metaCode) : `HTTP_${response.status}`;
 				const retryable =
-					response.status === 429 ||
 					response.status >= 500 ||
-					META_RETRYABLE_ERROR_CODES.has(failureCode);
+					failureCode === "131048" ||
+					isRateLimit(response.status, failureCode);
 				throw new WhatsAppProviderApiError(
 					metaMessage ??
 						`Meta WhatsApp Cloud API returned HTTP ${response.status}`,
@@ -113,6 +128,11 @@ export const createWhatsAppCloudClient = (
 						status: response.status,
 						failureCode,
 						retryable,
+						retryAfterMs:
+							parseRetryAfter(
+								response.headers.get("retry-after"),
+								realClock.now(),
+							) ?? undefined,
 					},
 				);
 			}

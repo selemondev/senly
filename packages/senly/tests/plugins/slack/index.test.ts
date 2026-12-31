@@ -1,9 +1,16 @@
 import type { JobsOptions } from "bullmq";
 import { describe, expect, it } from "vitest";
 
-import type { SenlyPluginContext } from "@/core/plugins";
+import type {
+	SenlyPluginContext,
+	SenlyUsageAlertNotification,
+} from "@/core/plugins";
 import { slack } from "@/core/plugins/slack";
 import type { SlackClient } from "@/core/plugins/slack/types";
+import {
+	RetryUsageAlert,
+	retryUsageAlert,
+} from "@/core/plugins/usage-alert-retry";
 import type { DBTransactionAdapter } from "@/core/types/db/adapter";
 import { type Fake, partialFake } from "@/test-support/partial-fake";
 import { createStagedTransaction } from "@/test-support/staged-transaction";
@@ -146,6 +153,83 @@ const slackBenefit = (props: { channel_id?: string }) => ({
 	slug: "slack",
 	name: "Community Slack",
 	properties: props,
+});
+
+describe("Slack usage alerts", () => {
+	const alertFor = (signal: AbortSignal) =>
+		partialFake<SenlyUsageAlertNotification>({
+			customerId: CUSTOMER_ID,
+			idempotencyKey: "alert-1",
+			signal,
+			text: "8 of 10 units used.",
+		});
+
+	it("requires both a customer resolver and a client that supports direct messages", () => {
+		expect(slack({ botToken: "xoxb" }).usageAlert).toBeUndefined();
+		expect(
+			slack({
+				botToken: "xoxb",
+				resolveUserId: () => "U01234567",
+				client: makeFakeClient().client,
+			}).usageAlert,
+		).toBeUndefined();
+	});
+
+	it("skips channel IDs, missing users and canceled lookups before calling a custom client", async () => {
+		const recipients: string[] = [];
+		const { client } = makeFakeClient({
+			async sendDirectMessage({ userId }) {
+				recipients.push(userId);
+			},
+		});
+		const controller = new AbortController();
+		let target: string | null | Promise<string | null> = null;
+		const deliver = slack({
+			botToken: "xoxb",
+			client,
+			resolveUserId: ({ customerId }) =>
+				customerId === CUSTOMER_ID ? target : null,
+		}).usageAlert;
+		if (!deliver) throw new Error("Missing Slack delivery");
+		const event = alertFor(controller.signal);
+		await deliver(event);
+		target = "C01234567";
+		await deliver(event);
+		target = "W12345678";
+		await deliver(event);
+		const lookup = Promise.withResolvers<string>();
+		target = lookup.promise;
+		const pending = deliver(event);
+		controller.abort();
+		lookup.resolve("U01234567");
+		await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+		expect(recipients).toEqual(["W12345678"]);
+	});
+
+	it("retries a failed recipient lookup with any requested delay and leaves uncertain sends alone", async () => {
+		const uncertain = new Error("Lost the response to a direct message");
+		const { client } = makeFakeClient({
+			async sendDirectMessage() {
+				throw uncertain;
+			},
+		});
+		let failure: Error | undefined = new Error("Resolver unavailable");
+		const deliver = slack({
+			botToken: "xoxb",
+			client,
+			resolveUserId() {
+				if (failure) throw failure;
+				return "U01234567";
+			},
+		}).usageAlert;
+		if (!deliver) throw new Error("Missing Slack delivery");
+		const event = alertFor(new AbortController().signal);
+		await expect(deliver(event)).rejects.toBeInstanceOf(RetryUsageAlert);
+		failure = retryUsageAlert(2_500);
+		await expect(deliver(event)).rejects.toMatchObject({ retryAfterMs: 2_500 });
+		failure = undefined;
+		await expect(deliver(event)).rejects.toBe(uncertain);
+	});
 });
 
 describe("slack onBenefitGranted hook", () => {

@@ -1,5 +1,8 @@
+import { createHash } from "node:crypto";
+
 import { SenlyError } from "@senly/errors";
 import { createLogContext, type LogFieldInput } from "@senly/logger";
+import { E164_PHONE_PATTERN } from "@senly/shared";
 import type { EndpointOptions, StrictEndpoint } from "better-call";
 import type { Job, Queue, Worker } from "bullmq";
 import * as z from "zod";
@@ -18,7 +21,7 @@ import {
 	isUnrecoverableError,
 	unrecoverableError,
 } from "../queue/bullmq";
-import { enqueueEmail } from "../queue/queues/jobs";
+import { enqueueEmail, enqueueSms } from "../queue/queues/jobs";
 import { failFastConnection } from "../queue/queues/queue.config";
 import { RateLimitStore } from "../redis/store";
 import { setReportingValue } from "../reporting/reporting-values";
@@ -44,6 +47,7 @@ import type {
 	SenlyPluginSchema,
 	SenlyWrappedEndpointTree,
 } from "./types";
+import { deliverUsageAlert, USAGE_ALERT_JOB } from "./usage-alerts";
 
 const endpointScopeSchema = z.object({
 	scope: z.enum(["http", "server", "rpc"]),
@@ -547,6 +551,22 @@ const buildPluginContext = <Options extends SenlyOptions>(
 				return enqueueEmail(ctx.internalQueues, data);
 			},
 		},
+		sms: {
+			async enqueue(data, { idempotencyKey }) {
+				if (!ctx.internalQueues?.sms) return null;
+				if (!E164_PHONE_PATTERN.test(data.to))
+					throw new SenlyError("Use an E.164 recipient number for SMS.");
+				const key = z.string().trim().min(1).parse(idempotencyKey);
+				const id = createHash("sha256")
+					.update(JSON.stringify([plugin.id, key]))
+					.digest("hex");
+				return enqueueSms(
+					ctx.internalQueues,
+					{ ...data, source: "plugin" },
+					"sms-plugin-" + id,
+				);
+			},
+		},
 		invoices: {
 			setExternalReference(invoiceId, reference) {
 				return setInvoiceExternalReference(
@@ -613,6 +633,14 @@ export const linkPlugins = <Options extends SenlyOptions>(
 	const publicHttpPostPathsByPlugin = new Map<string, Set<string>>();
 
 	for (const entry of evaluated) {
+		if (
+			entry.node.plugin.usageAlert &&
+			Object.hasOwn(entry.jobDefinitions, USAGE_ALERT_JOB)
+		) {
+			diagnostics.push(
+				`[${entry.node.plugin.id}] Job '${USAGE_ALERT_JOB}' is reserved for usage alerts.`,
+			);
+		}
 		if (!entry.endpointTree) continue;
 
 		const routed = filterPluginEndpoints(entry.endpointTree, "router");
@@ -687,7 +715,11 @@ export const linkPlugins = <Options extends SenlyOptions>(
 		let jobQueue: Queue | undefined;
 		let startJobWorker: (() => Worker) | undefined;
 
-		if (Object.keys(entry.jobDefinitions).length > 0) {
+		const alertHandlers = plugin.usageAlert && {
+			send: plugin.usageAlert,
+			cancel: plugin.usageAlertCancelled,
+		};
+		if (alertHandlers || Object.keys(entry.jobDefinitions).length > 0) {
 			if (!ctx.queueConnection) {
 				pluginContext.logger.warn(
 					"Plugin declares jobs but no queue connection is available; jobs are disabled.",
@@ -711,7 +743,15 @@ export const linkPlugins = <Options extends SenlyOptions>(
 				startJobWorker = () => {
 					const worker = new Worker(
 						queueName,
-						async (job) => {
+						async (job, token) => {
+							if (alertHandlers && job.name === USAGE_ALERT_JOB) {
+								return deliverUsageAlert(
+									pluginContext,
+									alertHandlers,
+									job,
+									token,
+								);
+							}
 							const definition = entry.jobDefinitions[job.name];
 
 							if (!definition) {

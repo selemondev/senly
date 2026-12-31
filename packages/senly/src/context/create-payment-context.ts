@@ -42,6 +42,7 @@ import { createRuntimeEvents } from "../runtime/events";
 import { logStartupWarning } from "../runtime/instance";
 import { isIntakeRun } from "../runtime/intake";
 import { createServiceAppLogger } from "../runtime/logging";
+import { cancellationSms } from "../sms/billing";
 import { resolveFinalizationGraceMs } from "../subscriptions/finalization-grace";
 import { resolveDunningConfig } from "../subscriptions/retry-policy";
 import type { PaymentContext } from "../types/context";
@@ -401,6 +402,15 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 								});
 							}),
 						);
+					}
+					if (
+						ctx.options.smsWriters &&
+						(created.type === EventsEnum.SUBSCRIPTION_CANCELED ||
+							created.type === EventsEnum.SUBSCRIPTION_UPDATED)
+					) {
+						await queueAfterTransactionHook(async () => {
+							await cancellationSms(ctx, created);
+						});
 					}
 					return created;
 				};

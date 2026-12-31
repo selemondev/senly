@@ -25,6 +25,7 @@ import type {
 	DbSubscriptionItem,
 	DbUsageAlert,
 } from "@/core/types/db/schema/db";
+import { effectiveThresholds } from "@/core/usage-alerts/thresholds";
 import type { Metadata } from "@/core/utils/metadata";
 
 import { createCursorPager } from "./pagination";
@@ -109,17 +110,13 @@ const thresholdUnits = (
 		? threshold.value
 		: Math.ceil(((limit ?? 0) * threshold.value) / 100);
 
-const effectiveThresholds = (alert: DbUsageAlert): UsageAlertThreshold[] => {
+const sortedThresholds = (alert: DbUsageAlert): UsageAlertThreshold[] => {
 	// SAFETY: thresholds is written only from usageAlertCreateSchema output.
-	const configured = alert.thresholds as UsageAlertThreshold[];
-	const thresholds =
-		alert.stop_at_limit &&
-		!configured.some(
-			(threshold) => threshold.type === "PERCENT" && threshold.value === 100,
-		)
-			? [...configured, { type: "PERCENT" as const, value: 100 }]
-			: [...configured];
-	return thresholds.sort(
+	const thresholds = alert.thresholds as UsageAlertThreshold[];
+	return effectiveThresholds({
+		thresholds,
+		stop_at_limit: alert.stop_at_limit,
+	}).toSorted(
 		(a, b) =>
 			thresholdUnits(a, alert.usage_limit) -
 			thresholdUnits(b, alert.usage_limit),
@@ -436,7 +433,7 @@ export const createUsageAlertMethods = (deps: UsageAlertMethodDeps) => {
 		legacy_period_start: calendar
 			? unix(new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1)))
 			: unix(period.start),
-		reached: effectiveThresholds(alert).filter(
+		reached: sortedThresholds(alert).filter(
 			(threshold) => usage >= thresholdUnits(threshold, alert.usage_limit),
 		),
 		blocked:

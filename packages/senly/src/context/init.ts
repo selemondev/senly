@@ -56,6 +56,7 @@ import {
 	type RunningSenly,
 } from "../runtime/instance";
 import { isIntakeRun, logIntakeStart } from "../runtime/intake";
+import { connectSms } from "../sms/sender";
 import { recordCoreBoot } from "../telemetry/boot";
 import { createTracing } from "../tracing";
 import type { PaymentContext } from "../types/context";
@@ -312,6 +313,7 @@ const startSenly = async <Options extends SenlyOptions>(
 				prefix: "senly",
 				testClocks: options.testClocks === true,
 				email: options.email !== undefined,
+				sms: options.sms !== undefined,
 			},
 			options.queues,
 		);
@@ -320,6 +322,14 @@ const startSenly = async <Options extends SenlyOptions>(
 		running.own(async () => {
 			await Promise.allSettled(Object.values(internalQueues).map(closeQueue));
 		});
+		if (options.sms && internalQueues.sms) {
+			ctx.smsSender = await connectSms(
+				options.sms,
+				ctx.baseURL,
+				internalQueues.sms,
+				redisConnection.prefixKey("sms"),
+			);
+		}
 		if (!internalQueues.email) {
 			logStartupWarning(
 				ctx.logger,

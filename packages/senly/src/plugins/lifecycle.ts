@@ -7,12 +7,14 @@ import {
 
 import { queueAfterTransactionHook } from "@/core/context";
 import { realClock } from "@/core/context/clock";
+import { USAGE_ALERT_HOOK } from "@/core/notifications/usage-alert";
 import type { EventResponse, InvoiceResponse } from "@/core/schemas";
 import type {
 	InternalAdapter,
 	PluginHookDeliveryRecord,
 } from "@/core/types/context";
 
+import { usesEventDelivery } from "./collect";
 import type { ResolvedSenlyPlugin } from "./link";
 import {
 	DEFAULT_PLUGIN_HOOK_TIMEOUT_MS,
@@ -20,6 +22,11 @@ import {
 	runPluginLifecycleHook,
 } from "./run";
 import type { SenlyAnyPlugin } from "./types";
+import {
+	enqueueUsageAlerts,
+	recordUsageAlerts,
+	usageAlertChannels,
+} from "./usage-alerts";
 
 type HookName = keyof NonNullable<SenlyAnyPlugin["hooks"]>;
 type HookEvent<Name extends HookName> = Parameters<
@@ -197,20 +204,16 @@ const hookedPlugins = (
 	plugins: readonly ResolvedSenlyPlugin[] | undefined,
 	name: HookName,
 ): ResolvedSenlyPlugin[] =>
-	(plugins ?? []).filter((entry) => {
-		if (name === "onBenefitGranted" || name === "onBenefitRevoked") {
-			return (
-				entry.plugin.benefitHookDelivery === "event" &&
-				entry.plugin.hooks?.[name]
-			);
-		}
-		return entry.plugin.hooks?.[name];
-	});
+	(plugins ?? []).filter(
+		({ plugin }) => plugin.hooks?.[name] && usesEventDelivery(plugin, name),
+	);
 
 export const pluginsHandleEvent = (
 	plugins: readonly ResolvedSenlyPlugin[] | undefined,
 	event: LifecycleEvent,
 ): boolean => {
+	if (event.type === EventsEnum.METER_THRESHOLD_REACHED)
+		return plugins?.some(({ plugin }) => !!plugin.usageAlert) ?? false;
 	const notification = lifecycleNotificationForEvent(event);
 	return (
 		notification !== null &&
@@ -321,6 +324,8 @@ export const queuePluginLifecycleHookForEvent = async (
 	store: LifecycleStore,
 	event: LifecycleEvent & Pick<EventResponse, "id">,
 ): Promise<void> => {
+	if (event.type === EventsEnum.METER_THRESHOLD_REACHED)
+		return recordUsageAlerts(plugins, store, event);
 	const notification = lifecycleNotificationForEvent(event);
 	if (!notification) return;
 	const hooked = hookedPlugins(plugins, notification.name);
@@ -382,7 +387,9 @@ const replayEvent = async (
 export const replayPluginHookDeliveries = async (
 	plugins: readonly ResolvedSenlyPlugin[] | undefined,
 	store: LifecycleStore,
+	usageAlertsBefore?: Date,
 ): Promise<number> => {
+	const channels = usageAlertChannels(plugins);
 	const staleBefore = new Date(
 		realClock.now().getTime() - hookLeaseMs(plugins),
 	);
@@ -392,14 +399,23 @@ export const replayPluginHookDeliveries = async (
 		const page = await store.listPendingPluginHookDeliveries({
 			after,
 			limit: REPLAY_PAGE_SIZE,
+			usageAlertsBefore,
 		});
+		const alerts: PluginHookDeliveryRecord[] = [];
 		const byEvent = new Map<string, PluginHookDeliveryRecord[]>();
 		for (const delivery of page) {
 			if (delivery.claimed_at && delivery.claimed_at >= staleBefore) continue;
-			byEvent.set(delivery.event_id, [
-				...(byEvent.get(delivery.event_id) ?? []),
-				delivery,
-			]);
+			if (delivery.hook === USAGE_ALERT_HOOK) {
+				alerts.push(delivery);
+				continue;
+			}
+			const group = byEvent.get(delivery.event_id);
+			if (group) group.push(delivery);
+			else byEvent.set(delivery.event_id, [delivery]);
+		}
+		if (alerts.length) {
+			await enqueueUsageAlerts(channels, store, alerts);
+			replayed += alerts.length;
 		}
 		for (const [eventId, deliveries] of byEvent) {
 			await replayEvent(plugins, store, eventId, deliveries);
@@ -416,20 +432,37 @@ export const startPluginHookReplay = (
 	store: LifecycleStore,
 ): (() => void) => {
 	if (
-		!plugins?.some((entry) => Object.keys(entry.plugin.hooks ?? {}).length > 0)
+		!plugins?.some(
+			(entry) =>
+				entry.plugin.usageAlert ||
+				Object.keys(entry.plugin.hooks ?? {}).length > 0,
+		)
 	) {
 		return () => {};
 	}
-	const pass = async () => {
+	const recoverAlerts = usageAlertChannels(plugins).size > 0;
+	let stopped = false;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const pass = async (phase: "startup" | "expired" | "alerts") => {
 		try {
-			await replayPluginHookDeliveries(plugins, store);
+			const cutoff =
+				phase === "alerts"
+					? new Date(realClock.now().getTime() - LEASE_MARGIN_MS)
+					: undefined;
+			await replayPluginHookDeliveries(plugins, store, cutoff);
 		} catch (error) {
 			logFailure("lifecycle.replay", error, {});
 		}
+		if (stopped || (phase !== "startup" && !recoverAlerts)) return;
+		timer = setTimeout(
+			() => void pass(phase === "startup" ? "expired" : "alerts"),
+			phase === "startup" ? hookLeaseMs(plugins) : LEASE_MARGIN_MS,
+		);
+		timer.unref();
 	};
-	void pass();
-	// A hook claimed just before a crash stays leased for one timeout window, so a second pass picks it up.
-	const timer = setTimeout(() => void pass(), hookLeaseMs(plugins));
-	timer.unref();
-	return () => clearTimeout(timer);
+	void pass("startup");
+	return () => {
+		stopped = true;
+		clearTimeout(timer);
+	};
 };

@@ -1,5 +1,9 @@
 import * as z from "zod";
 
+import { realClock } from "@/core/context/clock";
+import { retryUsageAlert } from "@/core/plugins";
+import { parseRetryAfter } from "@/core/utils/retry-after";
+
 import { slackErrors } from "./errors";
 import type {
 	CreateSlackClientConfig,
@@ -9,6 +13,8 @@ import type {
 } from "./types";
 
 const DEFAULT_API_BASE = "https://slack.com/api";
+
+export const slackUserId = z.string().regex(/^[UW][A-Z0-9]+$/);
 
 const summarize = (detail: string): string =>
 	`slack api: ${detail.slice(0, 300)}`;
@@ -22,7 +28,7 @@ const slackEnvelopeSchema = z.object({
 
 export const createSlackClient = (
 	config: CreateSlackClientConfig = {},
-): SlackClient => {
+): Required<SlackClient> => {
 	const apiBase = config.apiBase ?? DEFAULT_API_BASE;
 	const doFetch: SlackFetch =
 		config.fetchImpl ?? ((url, init) => fetch(url, init));
@@ -70,5 +76,61 @@ export const createSlackClient = (
 		return { inviteId };
 	};
 
-	return { inviteToChannel };
+	const sendDirectMessage: Required<SlackClient>["sendDirectMessage"] = async ({
+		botToken,
+		userId,
+		text,
+		signal,
+	}) => {
+		signal.throwIfAborted();
+		if (!slackUserId.safeParse(userId).success) throw slackErrors.apiError();
+		const response = await doFetch(`${apiBase}/chat.postMessage`, {
+			method: "POST",
+			headers: {
+				Authorization: `Bearer ${botToken}`,
+				"Content-Type": "application/json",
+			},
+			signal,
+			redirect: "error",
+			body: JSON.stringify({
+				channel: userId,
+				text: text
+					.replaceAll("&", "&amp;")
+					.replaceAll("<", "&lt;")
+					.replaceAll(">", "&gt;"),
+				mrkdwn: false,
+				parse: "none",
+				unfurl_links: false,
+				unfurl_media: false,
+			}),
+		}).catch(() => {
+			throw slackErrors.apiError();
+		});
+		const rateLimited = () =>
+			retryUsageAlert(
+				parseRetryAfter(
+					response.headers?.get("retry-after") ?? null,
+					realClock.now(),
+				) ?? undefined,
+			);
+		if (!response.ok) {
+			await response.body?.cancel().catch(() => {});
+			if (response.status === 429) throw rateLimited();
+			throw slackErrors.apiError();
+		}
+		const result = slackEnvelopeSchema.safeParse(
+			await response.json().catch(() => null),
+		);
+		if (!result.success) throw slackErrors.apiError();
+		if (!result.data.ok) {
+			if (
+				result.data.error === "ratelimited" ||
+				result.data.error === "rate_limited"
+			)
+				throw rateLimited();
+			throw slackErrors.apiError();
+		}
+	};
+
+	return { inviteToChannel, sendDirectMessage };
 };

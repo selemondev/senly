@@ -115,7 +115,10 @@ export const createTestClockApp = async ({
 	providers,
 	baseURL = BASE_URL,
 	email = testClockEmail,
+	sms,
+	smsWriters,
 	plugins,
+	pluginHookTimeoutMs,
 	env,
 	database: sharedDatabase,
 }: {
@@ -123,7 +126,10 @@ export const createTestClockApp = async ({
 	providers?: SenlyOptions["providers"];
 	baseURL?: string;
 	plugins?: SenlyOptions["plugins"];
-	email?: SenlyOptions["email"];
+	pluginHookTimeoutMs?: number;
+	email?: SenlyOptions["email"] | null;
+	sms?: SenlyOptions["sms"];
+	smsWriters?: SenlyOptions["smsWriters"];
 	env?: Record<string, string | undefined>;
 	database?: TestDatabase;
 } = {}): Promise<TestClockApp> => {
@@ -174,8 +180,11 @@ export const createTestClockApp = async ({
 		database: binding === "pool" ? database.pool : () => database.adapter,
 		redis: ioRedisAdapter({ client }),
 		testClocks: true,
-		email,
+		email: email ?? undefined,
+		sms,
+		smsWriters,
 		plugins,
+		pluginHookTimeoutMs,
 	});
 	const context: PaymentContext = await senly.$context;
 

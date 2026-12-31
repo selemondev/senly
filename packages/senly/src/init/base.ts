@@ -66,6 +66,7 @@ import {
 	registerInstanceSecrets,
 } from "../runtime/logging";
 import { devApiAccess } from "../security/instance-key";
+import { isSmsCallback, validateSmsRegistration } from "../sms/sender";
 import { resolveFinalizationGraceMs } from "../subscriptions/finalization-grace";
 import { validateReminderLeadDays } from "../subscriptions/reminders";
 import { resolveDunningConfig } from "../subscriptions/retry-policy";
@@ -337,6 +338,7 @@ export const initSenly = <Options extends SenlyOptions>(
 ): Payment<Options> => {
 	if (options) guardSenlyOptions(options);
 	assertSupportedApiVersion(options?.version);
+	if (options.sms !== undefined) validateSmsRegistration(options.sms);
 	const { timeoutMs, alertEmail, ed25519 } = options.webhooks ?? {};
 	if (
 		timeoutMs !== undefined &&
@@ -609,6 +611,11 @@ export const initSenly = <Options extends SenlyOptions>(
 					() => answerIntakeRequest(widenContext(ctx), boundedRequest),
 				);
 				if (notServing) return notServing;
+				if (
+					ctx.smsSender?.handler &&
+					isSmsCallback(boundedRequest, ctx.baseURL)
+				)
+					return ctx.smsSender.handler(boundedRequest);
 				if (ctx.options.email?.verifyWebhook) {
 					const response = await answerEmailWebhook(
 						ctx.options,

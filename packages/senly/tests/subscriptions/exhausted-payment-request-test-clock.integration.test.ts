@@ -39,12 +39,32 @@ describe.skipIf(skip !== null)(
 		let app: TestClockApp;
 		let refusePrompts = false;
 		let refused = 0;
+		const messages: string[] = [];
 
 		beforeAll(async () => {
-			app = await createClockBillingApp(undefined, () => {
-				if (refusePrompts) refused += 1;
-				return refusePrompts;
-			});
+			app = await createClockBillingApp(
+				undefined,
+				() => {
+					if (refusePrompts) refused += 1;
+					return refusePrompts;
+				},
+				{
+					smsWriters: {
+						invoicePaymentFailed(_, { defaults }) {
+							return defaults.text;
+						},
+						invoicePaymentRetryUpcoming(_, { defaults }) {
+							return defaults.text;
+						},
+					},
+					sms: {
+						async send({ text }) {
+							messages.push(text);
+							return { type: "accepted" };
+						},
+					},
+				},
+			);
 		}, 120_000);
 
 		afterAll(async () => {
@@ -151,6 +171,12 @@ describe.skipIf(skip !== null)(
 				(invoice) => invoice.last_failure_code !== null,
 			);
 			expect(refused).toBeGreaterThan(0);
+			await app.waitFor(
+				async () => messages.slice(),
+				(texts) =>
+					texts.some((text) => text.startsWith("Payment failed for invoice ")),
+				5000,
+			);
 			const refusedBefore = refused;
 			const retryAt = new Date(RENEWED_AT.getTime() + HOUR_MS);
 			expect(failed).toMatchObject({
@@ -170,6 +196,20 @@ describe.skipIf(skip !== null)(
 					invoice.next_payment_attempt !== null &&
 					invoice.next_payment_attempt.getTime() > retryAt.getTime(),
 			);
+			await app.waitFor(
+				async () => messages.slice(),
+				(texts) => texts.some((text) => text.includes("is unpaid.")),
+				5000,
+			);
+			expect(messages).toHaveLength(2);
+			expect(
+				await app.context.internalQueues?.sms?.getJobs([
+					"completed",
+					"waiting",
+					"active",
+					"failed",
+				]),
+			).toHaveLength(2);
 			expect(refused).toBe(refusedBefore);
 			expect(retried).toMatchObject({
 				status: InvoiceStatus.OPEN,

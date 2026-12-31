@@ -18,6 +18,7 @@ export const QUEUE_IDS = {
 	QUEUE_INVOICE: "invoice-process",
 	QUEUE_SUBSCRIPTION: "subscription-process",
 	QUEUE_EMAIL: "email-delivery",
+	QUEUE_SMS: "sms-delivery",
 	QUEUE_TEST_CLOCK: "test-clock-advance",
 	QUEUE_CALLBACK_INTAKE: "callback-intake",
 } as const;
@@ -54,6 +55,10 @@ export const DEFAULT_WORKER_OPTIONS: Record<
 		limiter: { max: 20, duration: 1000 },
 	},
 	email: {
+		concurrency: 10,
+		limiter: { max: 100, duration: 1000 },
+	},
+	sms: {
 		concurrency: 10,
 		limiter: { max: 100, duration: 1000 },
 	},
@@ -135,6 +140,11 @@ export const DEFAULT_QUEUE_JOB_OPTIONS: Record<
 		jitter: 0.5,
 	},
 	email: {
+		attempts: 4,
+		backoffDelay: 30_000,
+		jitter: 0.5,
+	},
+	sms: {
 		attempts: 4,
 		backoffDelay: 30_000,
 		jitter: 0.5,

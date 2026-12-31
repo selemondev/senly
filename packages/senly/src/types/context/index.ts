@@ -246,6 +246,7 @@ import type { Metadata } from "@/core/utils/metadata";
 import type { ProviderRegistry } from "../../payments/provider-registry";
 import type { X402Facilitator } from "../../payments/x402/facilitator";
 import type { NetworkDirectory } from "../../providers/types";
+import type { SmsSender } from "../../sms/sender";
 import type { DBAdapter, DBTransactionAdapter } from "../db/adapter";
 import type { SenlyDBSchema } from "../db/db.interface";
 import type { DbCustomer, DbMeter, DbSubscriptionItem } from "../db/schema/db";
@@ -962,6 +963,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	ensureInvoiceNumberSequence(): Promise<void>;
 	createCustomer(customer: CustomerCreate): Promise<CustomerResponse>;
 	findCustomerById(customer_id: string): Promise<CustomerResponse | null>;
+	findCustomerContactById(
+		customer_id: string,
+	): Promise<Pick<CustomerResponse, "email" | "phone_number"> | null>;
 	findCustomersByEmail(email: string): Promise<CustomerResponse[]>;
 	findCustomerByExternalId(
 		external_id: string,
@@ -1164,6 +1168,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	}): Promise<EventResponse>;
 	findEventById(event_id: string): Promise<EventResponse | null>;
 	findEventByIdempotencyKey(key: string): Promise<EventResponse | null>;
+	findEventObjectIdsByIdempotencyKeys(
+		keys: readonly string[],
+	): Promise<Map<string, string | null>>;
 	updateEventDelivery(
 		event_id: string,
 		data: {
@@ -3226,6 +3233,14 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		hook: string,
 		owner: string,
 	): Promise<PluginHookDeliveryRecord | null>;
+	reserveUsageAlertDelivery(
+		id: string,
+		pluginId: string,
+	): Promise<string | null>;
+	settleUsageAlertDelivery(
+		id: string,
+		outcome: "complete" | "rejected" | { retryAt: Date | null },
+	): Promise<void>;
 	claimPluginHookDelivery(
 		delivery: Pick<
 			PluginHookDeliveryRecord,
@@ -3246,6 +3261,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	): Promise<void>;
 	failPluginHookDelivery(id: string, error: string): Promise<void>;
 	listPendingPluginHookDeliveries(page: {
+		usageAlertsBefore?: Date;
 		collectionBefore?: Date;
 		benefitsBefore?: Date;
 		after?: string;
@@ -3424,6 +3440,7 @@ export type PaymentContext<Options extends SenlyOptions = SenlyOptions> =
 		tables: SenlyDBSchema;
 		logger: PublicLogger;
 		internalQueues?: InternalQueues;
+		smsSender?: SmsSender;
 		paymentRegistry: ProviderRegistry;
 		readRefundChannels: (
 			receiptIds: readonly string[],

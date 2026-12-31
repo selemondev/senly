@@ -58,6 +58,7 @@ import {
 	signingSecrets,
 	WebhookSecretUnreadableError,
 } from "@/core/security/webhook-signing";
+import { writeSmsContent } from "@/core/sms/writers";
 import {
 	dunningPolicyOf,
 	recordInvoicePaymentFailure,
@@ -74,6 +75,7 @@ import type { DBAdapter } from "@/core/types/db/adapter";
 import type {
 	CallbackIntakeJobData,
 	EmailJobData,
+	NotificationJobData,
 	InternalQueues,
 	InvoiceJobData,
 	PaymentJobData,
@@ -163,6 +165,7 @@ import {
 	sweepDueRows,
 } from "./shared";
 import { shutdownWorker } from "./shutdown";
+import { deliverSms, type QueuedSms } from "./sms-submission";
 import {
 	enqueueDueSubscriptionReminders,
 	handleSubscriptionReminder,
@@ -219,6 +222,7 @@ export interface WorkerInstances {
 	invoice: Worker;
 	subscription: Worker;
 	email?: Worker;
+	sms?: Worker;
 	testClock?: Worker;
 	callbackIntake: Worker;
 }
@@ -1572,7 +1576,9 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		);
 	});
 
-	const dueDateTimeZone = async (email: EmailJobData): Promise<string> => {
+	const dueDateTimeZone = async (
+		email: NotificationJobData,
+	): Promise<string> => {
 		const invoiceId =
 			email.type === "invoice.reminder" ||
 			(email.type === "invoice.finalized" && email.data.due_date !== undefined)
@@ -1605,6 +1611,27 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		);
 	};
 
+	const sms = deps.context.smsSender;
+	const smsWorker = sms
+		? new BullWorker<QueuedSms>(
+				getQueueName("QUEUE_SMS", prefix),
+				traceJob(tracing, "sms", async (job: Job<QueuedSms>, token?: string) =>
+					deliverSms(deps.context, sms, job, token, async (data) => {
+						const timeZone = await dueDateTimeZone(data);
+						const resolved =
+							data.type === "invoice.paid"
+								? await resolveEmailJobPaymentLines(deps, data)
+								: data;
+						return writeSmsContent(
+							deps.context.options.smsWriters,
+							resolved,
+							timeZone,
+						);
+					}),
+				),
+				workerOpts(connection, "sms"),
+			)
+		: undefined;
 	const emailWorker = emailAdapter
 		? new BullWorker<QueuedEmail>(
 				getQueueName("QUEUE_EMAIL", prefix),
@@ -1753,6 +1780,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		subscription: subscriptionWorker,
 		callbackIntake: callbackIntakeWorker,
 	};
+	if (smsWorker) workers.sms = smsWorker;
 	if (emailWorker) {
 		workers.email = emailWorker;
 	}
@@ -1766,6 +1794,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		["subscription", workers.subscription],
 		["callbackIntake", workers.callbackIntake],
 		["email", workers.email],
+		["sms", workers.sms],
 		["testClock", workers.testClock],
 	];
 	for (const [name, worker] of workerEntries) {
@@ -1800,6 +1829,7 @@ export const shutdownWorkers = async (
 		workers.invoice,
 		workers.subscription,
 		...(workers.email ? [workers.email] : []),
+		...(workers.sms ? [workers.sms] : []),
 		...(workers.testClock ? [workers.testClock] : []),
 		workers.callbackIntake,
 	];

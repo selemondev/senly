@@ -49,6 +49,34 @@ describe("validatePluginGraph", () => {
 		).not.toThrow();
 	});
 
+	it("reserves email and SMS for native alerts", () => {
+		const usageAlert = () => {};
+		for (const id of ["email", "sms"]) {
+			const graph = collectPluginGraph([{ id, usageAlert }]);
+			expect(() => validatePluginGraph(graph, new Set())).toThrow();
+		}
+		const valid = collectPluginGraph([{ id: "email" }, { id: "sms" }]);
+		expect(() => validatePluginGraph(valid, new Set())).not.toThrow();
+	});
+
+	it("checks the storage limit only for plugin IDs recorded with deliveries", () => {
+		const id = "x".repeat(256);
+		const graph = collectPluginGraph([{ id, hooks: { onInvoicePaid() {} } }]);
+		expect(() => validatePluginGraph(graph, new Set())).toThrow(/255/);
+		const benefits = { onBenefitGranted() {}, onBenefitRevoked() {} };
+		const recorded = collectPluginGraph([
+			{ id, hooks: benefits, benefitHookDelivery: "event" },
+		]);
+		expect(() => validatePluginGraph(recorded, new Set())).toThrow(/255/);
+		const alerts = collectPluginGraph([{ id, usageAlert() {} }]);
+		expect(() => validatePluginGraph(alerts, new Set())).toThrow(/255/);
+		const valid = collectPluginGraph([
+			{ id, hooks: { ...benefits, onCustomerResolved() {} } },
+			{ id: "x".repeat(255), usageAlert() {} },
+		]);
+		expect(() => validatePluginGraph(valid, new Set())).not.toThrow();
+	});
+
 	it("reports every diagnostic at once", () => {
 		const graph = collectPluginGraph([
 			defineSenlyPlugin({

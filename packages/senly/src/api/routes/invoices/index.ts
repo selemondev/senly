@@ -67,6 +67,7 @@ import {
 	type FinalizedDraftInvoice,
 	finalizeDraftInvoiceInTransaction,
 } from "@/core/invoices/finalize-invoice";
+import { enqueueInvoiceFinalizedEmail } from "@/core/invoices/finalized-email";
 import { requireInvoicePaymentAmount } from "@/core/invoices/partial-payments";
 import { requireInvoiceEmailDelivery } from "@/core/invoices/resend-email";
 import {
@@ -288,6 +289,15 @@ const runFinalizedDraftEffects = async (
 					},
 				}),
 			});
+			const queues = ctx.context.internalQueues;
+			if (queues?.sms)
+				await enqueueInvoiceFinalizedEmail(
+					ctx.context,
+					ctx.context.internalAdapter,
+					queues,
+					invoice,
+					"sms",
+				);
 		},
 	});
 };
@@ -374,7 +384,8 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 					summary: "Create an invoice",
 					tags: ["Invoices"],
 					description:
-						"Create an invoice in DRAFT status. With `lines`, the same request adds its line items; with `finalize: true` it also finalizes the invoice, and with `send: true` it emails the open invoice to the customer. A request with `lines`, `finalize` or `send` needs an Idempotency-Key and runs in one transaction: a refusal at any step creates nothing. A retry with the same Idempotency-Key and body returns the first invoice; the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
+						"Create a draft or set `finalize: true` to issue a numbered invoice. Include an idempotency key when you supply `lines` or finalize the invoice. " +
+						"If the email queue fails after the invoice is saved, the request returns 503 SERVICE_UNAVAILABLE. Retry with the same key and input to queue the email for that invoice. Changing the input under that key returns 422 IDEMPOTENCY_KEY_REUSE.",
 					parameters: [idempotencyKeyParameter(false)],
 					requestBodyExample: {
 						customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
@@ -431,7 +442,7 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 						),
 						"409": errorResponseOpenApi(
 							409,
-							"A request with this Idempotency-Key is in progress, expired or lost its lock, or `send: true` met an invoice the customer balance already paid",
+							"The idempotency key is in use, expired or lost its lock, or the customer balance covered the full bill with `send: true`",
 							[
 								"IDEMPOTENCY_IN_PROGRESS",
 								"IDEMPOTENCY_OWNERSHIP_LOST",

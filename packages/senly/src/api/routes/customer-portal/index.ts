@@ -130,7 +130,7 @@ export const createCustomerPortalSession = (rateLimiter: RateLimiters) =>
 					summary: "Create a customer portal session",
 					tags: [TAG],
 					description:
-						"Create a portal session for one customer. The response carries the signed token and the portal page URL; the token is shown only here. The session expires after expires_in seconds (default 3600, from 300 to 86400).",
+						"Create a billing link for one customer and redirect them to `url`. Only the creation response includes the signed `token` and `url`. The link lasts one hour by default, and `expires_in` accepts 300 to 86,400 seconds.",
 					responses: {
 						"201": {
 							description: "Portal session created",
@@ -199,7 +199,7 @@ export const revokeAllCustomerPortalSessions = (rateLimiter: RateLimiters) =>
 					summary: "Revoke every live portal session of a customer",
 					tags: [TAG],
 					description:
-						"End every portal session of one customer that has not expired or been revoked; each token answers 401 from then on. The response counts the sessions revoked.",
+						"Pass `customer_id` to close all active billing links for that customer. The `revoked` count excludes expired links and links you already revoked. Benefits links stay active.",
 					responses: {
 						"200": {
 							description: "Live portal sessions revoked",
@@ -258,7 +258,7 @@ export const revokeCustomerPortalSession = (rateLimiter: RateLimiters) =>
 					summary: "Revoke a customer portal session",
 					tags: [TAG],
 					description:
-						"End a portal session before it expires; its token answers 401 from then on. Revoking a revoked session returns it unchanged.",
+						"Pass the session `id` to close a single billing link. Requests with a revoked or expired link return 401 CUSTOMER_PORTAL_SESSION_EXPIRED. Repeating the call returns the original revocation time.",
 					responses: {
 						"200": {
 							description: "Portal session revoked",

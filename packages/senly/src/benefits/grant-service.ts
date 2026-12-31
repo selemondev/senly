@@ -22,6 +22,7 @@ import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { dispatchPluginLifecycleHook } from "@/core/plugins/runtime";
 import { enqueueEmail } from "@/core/queue/queues/jobs";
 import type { BenefitGrantResponse, BenefitResponse } from "@/core/schemas";
+import { billingSmsEnabled, enqueueBillingSms } from "@/core/sms/billing";
 import { ENTITLED_SUBSCRIPTION_STATUSES } from "@/core/subscriptions/lifecycle";
 import type { PaymentContext } from "@/core/types/context";
 
@@ -349,15 +350,17 @@ const fireBenefitGrantedHook = async (
 };
 
 // Best effort: email delivery must never fail the grant.
-const enqueueBenefitsReadyEmail = async (
+const enqueueBenefitsReady = async (
 	ctx: GrantContext,
 	customerId: string,
+	grantId: string,
 ): Promise<void> => {
 	const queues = ctx.internalQueues;
-	if (!queues?.email || !ctx.secret || !ctx.baseURL) return;
+	const sms = billingSmsEnabled(ctx, "benefitsReady");
+	if (!queues || (!queues.email && !sms) || !ctx.secret || !ctx.baseURL) return;
 
 	const customer = await ctx.internalAdapter.findCustomerById(customerId);
-	if (!customer?.email) return;
+	if (!customer || (!customer.email && !(sms && customer.phone_number))) return;
 
 	const { url: portalLink } = await issueBenefitPortalLink(
 		ctx,
@@ -365,12 +368,15 @@ const enqueueBenefitsReadyEmail = async (
 		BENEFIT_PORTAL_EMAIL_LINK_TTL_SECONDS,
 	);
 
-	await enqueueEmail(queues, {
-		type: "benefits.ready",
-		to: customer.email,
+	const notice = {
+		type: "benefits.ready" as const,
 		customer_id: customerId,
 		data: { portal_link: portalLink },
-	});
+	};
+	await Promise.all([
+		customer.email && enqueueEmail(queues, { ...notice, to: customer.email }),
+		sms && enqueueBillingSms(ctx, notice, grantId, customer),
+	]);
 };
 
 // Each grant runs in its own transaction so one failing benefit does not roll back the others.
@@ -397,7 +403,7 @@ const grantBenefits = async (
 		: await ctx.internalAdapter.findBenefitsForProducts(input.productIds ?? []);
 	if (benefits.length === 0) return;
 
-	let grantedSomethingNew = false;
+	let firstGrantId: string | undefined;
 
 	for (const benefit of benefits) {
 		const pending = await findOrCreatePendingGrant(ctx, benefit, input);
@@ -496,7 +502,7 @@ const grantBenefits = async (
 			);
 
 			if (result) {
-				grantedSomethingNew = true;
+				firstGrantId ??= result.id;
 				await queueAfterTransactionHook(() =>
 					fireBenefitGrantedHook(ctx, benefit, result),
 				);
@@ -531,10 +537,11 @@ const grantBenefits = async (
 		}
 	}
 
-	if (grantedSomethingNew && !input.manual) {
+	if (firstGrantId && !input.manual) {
+		const grantId = firstGrantId;
 		await queueAfterTransactionHook(async () => {
 			try {
-				await enqueueBenefitsReadyEmail(ctx, input.customerId);
+				await enqueueBenefitsReady(ctx, input.customerId, grantId);
 			} catch {
 				// Email is best-effort.
 			}

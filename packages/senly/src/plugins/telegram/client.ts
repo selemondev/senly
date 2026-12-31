@@ -1,5 +1,8 @@
 import * as z from "zod";
 
+import { realClock } from "@/core/context/clock";
+import { parseRetryAfter } from "@/core/utils/retry-after";
+
 import type {
 	TelegramBotClient,
 	TelegramBotUser,
@@ -18,6 +21,7 @@ interface CreateInviteLinkPayload {
 interface SendMessagePayload {
 	chat_id: string;
 	text: string;
+	link_preview_options?: { is_disabled: true };
 	reply_markup?: TelegramInlineKeyboardMarkup;
 }
 
@@ -32,6 +36,7 @@ export class TelegramBotApiError extends Error {
 	readonly status: number;
 	readonly errorCode: number | null;
 	readonly retryable: boolean;
+	readonly retryAfterMs?: number;
 
 	constructor(
 		message: string,
@@ -39,6 +44,7 @@ export class TelegramBotApiError extends Error {
 			status: number;
 			errorCode: number | null;
 			retryable: boolean;
+			retryAfterMs?: number;
 		},
 	) {
 		super(message);
@@ -46,6 +52,7 @@ export class TelegramBotApiError extends Error {
 		this.status = details.status;
 		this.errorCode = details.errorCode;
 		this.retryable = details.retryable;
+		this.retryAfterMs = details.retryAfterMs;
 	}
 }
 
@@ -54,6 +61,10 @@ const telegramEnvelopeSchema = z.object({
 	result: z.unknown().optional(),
 	error_code: z.number().int().optional(),
 	description: z.string().optional(),
+	parameters: z
+		.object({ retry_after: z.int().nonnegative() })
+		.optional()
+		.catch(undefined),
 });
 
 const botUserSchema = z.object({
@@ -104,6 +115,7 @@ export const createTelegramBotClient = (
 		method: string,
 		body: TelegramApiParams,
 		resultSchema: z.ZodType<T>,
+		signal?: AbortSignal,
 	): Promise<T> => {
 		const url = `${TELEGRAM_API_BASE}/bot${encodeURIComponent(botToken)}/${method}`;
 		let response: Response;
@@ -112,14 +124,15 @@ export const createTelegramBotClient = (
 				method: "POST",
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify(body),
+				redirect: "error",
+				signal,
 			});
-		} catch (error) {
-			throw new TelegramBotApiError(
-				error instanceof Error
-					? error.message
-					: "Telegram Bot API network error",
-				{ status: 503, errorCode: null, retryable: true },
-			);
+		} catch {
+			throw new TelegramBotApiError("Telegram Bot API network error", {
+				status: 503,
+				errorCode: null,
+				retryable: true,
+			});
 		}
 
 		const rawJson = await response.json().catch(() => null);
@@ -132,10 +145,16 @@ export const createTelegramBotClient = (
 			const description =
 				(envelope.success ? envelope.data.description : undefined) ??
 				`Telegram Bot API ${method} failed with HTTP ${response.status}`;
+			const retryAfter = envelope.data?.parameters?.retry_after;
 			throw new TelegramBotApiError(description, {
 				status: response.status,
 				errorCode,
 				retryable: isRetryableTelegramError(response.status, errorCode),
+				retryAfterMs:
+					parseRetryAfter(
+						retryAfter?.toString() ?? response.headers.get("retry-after"),
+						realClock.now(),
+					) ?? undefined,
 			});
 		}
 
@@ -224,7 +243,14 @@ export const createTelegramBotClient = (
 			);
 		},
 
-		sendMessage: async ({ botToken, chatId, text, replyMarkup }) => {
+		sendMessage: async ({
+			botToken,
+			chatId,
+			text,
+			replyMarkup,
+			signal,
+			disableLinkPreview,
+		}) => {
 			const payload: SendMessagePayload = {
 				chat_id: chatId,
 				text,
@@ -232,11 +258,14 @@ export const createTelegramBotClient = (
 			if (replyMarkup) {
 				payload.reply_markup = replyMarkup;
 			}
+			if (disableLinkPreview)
+				payload.link_preview_options = { is_disabled: true };
 			const result = await callApi(
 				botToken,
 				"sendMessage",
 				payload,
 				sentMessageSchema,
+				signal,
 			);
 			return { messageId: result.message_id };
 		},

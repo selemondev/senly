@@ -8,6 +8,7 @@ import { createSenlyEndpoint } from "@/core/init";
 import {
 	defineSenlyJob,
 	defineSenlyPlugin,
+	retryUsageAlert,
 	type SenlyPluginContext,
 } from "@/core/plugins";
 import {
@@ -16,6 +17,7 @@ import {
 	normalizeChatPhoneNumber,
 	payExistingInvoiceForPhone,
 } from "@/core/plugins/chat-checkout";
+import { resolveUsageAlertRecipient } from "@/core/plugins/usage-alert-retry";
 import { unrecoverableError } from "@/core/queue/bullmq";
 import {
 	type PublishedCurrency as Currency,
@@ -41,6 +43,7 @@ import { whatsappEvents } from "./events";
 import { whatsappTables } from "./schema";
 import {
 	applyDeliveryStatusWebhook,
+	autoLinkCustomer,
 	createOrGetDelivery,
 	deleteLinkByCustomerId,
 	findDeliveryById,
@@ -52,8 +55,10 @@ import {
 	markDeliverySent,
 	recordInboundEventOnce,
 	setLinkOptInStatus,
+	type StoredWhatsAppDelivery,
 	toPublicDelivery,
 	touchLinkInbound,
+	transitionUsageRetry,
 	upsertCustomerLink,
 } from "./store";
 import {
@@ -357,6 +362,8 @@ const resolveCatalogPriceId = async (
 
 export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 	const resolvedOptions = resolveWhatsAppOptions(options);
+	const usageTemplate =
+		resolvedOptions.notifications.usageAlertThresholdReached;
 	const cloudClient: WhatsAppCloudClient =
 		options.client ?? createWhatsAppCloudClient();
 
@@ -368,6 +375,13 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 			cachedCredentials = loadWhatsAppEnvCredentials();
 		}
 		return cachedCredentials;
+	};
+
+	const consentKeyword = (kind: WhatsAppInboundKind, text: string | null) => {
+		if (kind !== "text" || !text) return;
+		const keyword = text.trim().toUpperCase();
+		if (resolvedOptions.optOutKeywords.includes(keyword)) return "opt-out";
+		if (resolvedOptions.optInKeywords.includes(keyword)) return "opt-in";
 	};
 
 	const enqueueDelivery = async (
@@ -409,18 +423,18 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 
 	const failDelivery = async (
 		jobCtx: SenlyPluginContext,
-		delivery: WhatsAppDelivery,
+		target: WhatsAppDelivery | { pendingUsageKey: string },
 		failureCode: string,
 		message: string,
 	) => {
-		const failed = await markDeliveryFailed(
+		const delivery = await markDeliveryFailed(
 			jobCtx.adapter,
-			delivery.id,
+			target,
 			failureCode,
 			message,
 			now(),
 		);
-		if (!failed) return;
+		if (!delivery) return;
 		await publishChatEvent(
 			jobCtx,
 			whatsappEvents.messageFailed.name,
@@ -437,6 +451,58 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 			},
 		);
 	};
+
+	const submitDelivery = async (
+		ctx: SenlyPluginContext,
+		delivery: StoredWhatsAppDelivery,
+		signal?: AbortSignal,
+	) => {
+		const link = await findLinkByPhone(ctx.adapter, delivery.toPhone, now());
+		if (
+			delivery.customerId &&
+			(link?.customerId !== delivery.customerId ||
+				link.waId !== delivery.payload.to)
+		) {
+			return failDelivery(
+				ctx,
+				delivery,
+				"WHATSAPP_LINK_NOT_FOUND",
+				"Recipient link changed before delivery",
+			);
+		}
+		if (link && !link.optedIn) {
+			return failDelivery(
+				ctx,
+				delivery,
+				"WHATSAPP_CUSTOMER_OPTED_OUT",
+				"Recipient opted out before delivery",
+			);
+		}
+		if (delivery.messageKind !== "template" && !link?.sessionWindowOpen) {
+			return failDelivery(
+				ctx,
+				delivery,
+				"WHATSAPP_SESSION_WINDOW_CLOSED",
+				"Messaging window closed before delivery",
+			);
+		}
+		const creds = getCredentials();
+		signal?.throwIfAborted();
+		const sent = await cloudClient.sendMessage({
+			accessToken: creds.accessToken,
+			phoneNumberId: creds.phoneNumberId,
+			apiVersion: creds.apiVersion,
+			payload: delivery.payload,
+			...(signal && { signal }),
+		});
+		await markDeliverySent(
+			ctx.adapter,
+			delivery.id,
+			sent.providerMessageId,
+			now(),
+		);
+	};
+
 	const resolveHookTarget = async (
 		ctx: SenlyPluginContext,
 		customer: { id: string; phone_number?: string | null } | null,
@@ -452,13 +518,12 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 		}
 		const normalized = normalizeChatPhoneNumber(customer.phone_number);
 		if (!normalized) return null;
-		const byPhone = await findLinkByPhone(ctx.adapter, normalized, at);
-		if (byPhone && !byPhone.optedIn) return null;
-		return upsertCustomerLink(
+		const link = await autoLinkCustomer(
 			ctx.adapter,
 			{ customerId: customer.id, normalizedPhone: normalized },
 			at,
 		);
+		return link?.optedIn ? link : null;
 	};
 
 	const runPromptPayment = async (
@@ -498,7 +563,7 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 		});
 
 		if (!existingLink) {
-			await upsertCustomerLink(
+			await autoLinkCustomer(
 				ctx.adapter,
 				{ customerId: result.customerId, normalizedPhone },
 				now(),
@@ -618,6 +683,120 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 		init: () => {
 			getCredentials();
 		},
+
+		usageAlertCancelled: (idempotencyKey, ctx) =>
+			failDelivery(
+				ctx,
+				{ pendingUsageKey: `wa:usage:${idempotencyKey}` },
+				"WHATSAPP_USAGE_ALERT_CANCELLED",
+				"This usage alert no longer applies.",
+			),
+
+		usageAlert: usageTemplate
+			? async (
+					{ customerId, text, signal, idempotencyKey, finalAttempt },
+					ctx,
+				) => {
+					const pendingUsageKey = `wa:usage:${idempotencyKey}`;
+					let link: WhatsAppCustomerLink | null;
+					try {
+						link = await resolveUsageAlertRecipient(signal, () =>
+							findLinkByCustomerId(ctx.adapter, customerId, now()),
+						);
+					} catch (error) {
+						if (finalAttempt)
+							await failDelivery(
+								ctx,
+								{ pendingUsageKey },
+								"WHATSAPP_LOOKUP_FAILED",
+								"Could not confirm the recipient.",
+							);
+						throw error;
+					}
+					if (
+						!link ||
+						link.customerId !== customerId ||
+						normalizeChatPhoneNumber(link.phoneNumber) !== link.waId
+					)
+						return failDelivery(
+							ctx,
+							{ pendingUsageKey },
+							"WHATSAPP_LINK_NOT_FOUND",
+							"Recipient link changed before delivery",
+						);
+					if (!link.optedIn)
+						return failDelivery(
+							ctx,
+							{ pendingUsageKey },
+							"WHATSAPP_CUSTOMER_OPTED_OUT",
+							"Recipient opted out before delivery",
+						);
+					const { delivery, created } = await createOrGetDelivery(
+						ctx.adapter,
+						{
+							customerId,
+							toPhone: link.phoneNumber,
+							messageKind: "template",
+							templateName: usageTemplate.name,
+							payload: buildTemplatePayload({
+								toWaId: link.waId,
+								template: usageTemplate.name,
+								language: usageTemplate.language,
+								bodyParameters: [text.replace(/\s+/g, " ").trim()],
+							}),
+							idempotencyKey: pendingUsageKey,
+						},
+						now(),
+					);
+					if (
+						!created &&
+						(delivery.customerId !== customerId ||
+							delivery.status !== "queued" ||
+							!(await transitionUsageRetry(
+								ctx.adapter,
+								delivery.id,
+								"claim",
+								now(),
+							)))
+					)
+						return;
+					try {
+						await submitDelivery(ctx, delivery, signal);
+					} catch (error) {
+						if (
+							error instanceof WhatsAppProviderApiError &&
+							error.rateLimited &&
+							error.retryable
+						) {
+							if (finalAttempt) {
+								await failDelivery(
+									ctx,
+									delivery,
+									"WHATSAPP_RATE_LIMITED",
+									"WhatsApp rejected the message due to rate limits.",
+								);
+							} else if (
+								!(await transitionUsageRetry(
+									ctx.adapter,
+									delivery.id,
+									"defer",
+									now(),
+								))
+							) {
+								return;
+							}
+							throw retryUsageAlert(error.retryAfterMs);
+						}
+						await failDelivery(
+							ctx,
+							delivery,
+							"WHATSAPP_SEND_ERROR",
+							"WhatsApp delivery could not be confirmed.",
+						);
+						throw error;
+					}
+				}
+			: undefined,
 
 		hooks: {
 			onInvoiceFinalized: async ({ invoiceId, invoice, customer }, ctx) => {
@@ -751,50 +930,8 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 					const delivery = await findDeliveryById(jobCtx.adapter, deliveryId);
 					if (!delivery || delivery.status !== "queued") return;
 
-					const at = now();
-					const link = await findLinkByPhone(
-						jobCtx.adapter,
-						delivery.toPhone,
-						at,
-					);
-					if (delivery.customerId && link?.customerId !== delivery.customerId) {
-						return failDelivery(
-							jobCtx,
-							delivery,
-							"WHATSAPP_LINK_NOT_FOUND",
-							"Recipient link changed before delivery",
-						);
-					}
-					if (link && !link.optedIn) {
-						return failDelivery(
-							jobCtx,
-							delivery,
-							"WHATSAPP_CUSTOMER_OPTED_OUT",
-							"Recipient opted out before delivery",
-						);
-					}
-					if (delivery.messageKind !== "template" && !link?.sessionWindowOpen) {
-						return failDelivery(
-							jobCtx,
-							delivery,
-							"WHATSAPP_SESSION_WINDOW_CLOSED",
-							"Messaging window closed before delivery",
-						);
-					}
-					const creds = getCredentials();
 					try {
-						const sent = await cloudClient.sendMessage({
-							accessToken: creds.accessToken,
-							phoneNumberId: creds.phoneNumberId,
-							apiVersion: creds.apiVersion,
-							payload: delivery.payload,
-						});
-						await markDeliverySent(
-							jobCtx.adapter,
-							delivery.id,
-							sent.providerMessageId,
-							now(),
-						);
+						await submitDelivery(jobCtx, delivery);
 					} catch (error) {
 						if (error instanceof WhatsAppProviderApiError && !error.retryable) {
 							await failDelivery(
@@ -1257,42 +1394,27 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 
 											const normalizedPhone =
 												normalizeChatPhoneNumber(msg.from) ?? msg.from;
-											let link = await touchLinkInbound(
-												ctx.adapter,
-												msg.from,
-												at,
-												msg.timestamp,
-											);
+											const consent = consentKeyword(kind, text);
+											const receive = (waId: string) =>
+												touchLinkInbound(
+													ctx.adapter,
+													waId,
+													at,
+													msg.timestamp,
+													consent,
+												);
+											let link = await receive(msg.from);
 											if (!link) {
 												const existingByPhone = await findLinkByPhone(
 													ctx.adapter,
 													normalizedPhone,
 													at,
 												);
-												if (existingByPhone) {
-													link = await touchLinkInbound(
-														ctx.adapter,
-														existingByPhone.waId,
-														at,
-														msg.timestamp,
-													);
-												}
+												if (existingByPhone)
+													link = await receive(existingByPhone.waId);
 											}
 
-											const upperText = text?.trim().toUpperCase();
-											if (
-												kind === "text" &&
-												upperText &&
-												resolvedOptions.optOutKeywords.includes(upperText)
-											) {
-												if (link) {
-													link = await setLinkOptInStatus(
-														ctx.adapter,
-														link.phoneNumber,
-														false,
-														at,
-													);
-												}
+											if (consent === "opt-out") {
 												await ctx.events.emit(
 													whatsappEvents.customerOptedOut.name,
 													{
@@ -1305,19 +1427,6 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 														objectId: link?.id ?? msg.from,
 														idempotencyKey: `wa:optout:${msg.id}`,
 													},
-												);
-											} else if (
-												kind === "text" &&
-												upperText &&
-												resolvedOptions.optInKeywords.includes(upperText) &&
-												link &&
-												!link.optedIn
-											) {
-												link = await setLinkOptInStatus(
-													ctx.adapter,
-													link.phoneNumber,
-													true,
-													at,
 												);
 											}
 
