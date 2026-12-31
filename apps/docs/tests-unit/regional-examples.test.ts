@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { listApiVersions } from "@senly/core/openapi";
 import { expect, it } from "vitest";
+import { z } from "zod";
 
 import { localizeExample, renderExample } from "../scripts/regional-examples";
 import {
@@ -55,7 +56,9 @@ it("routes the current API version through Cloudflare before serving static asse
 	const config = Bun.JSONC.parse(
 		readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"),
 	);
-	const patterns: string[] = config.assets.run_worker_first;
+	const { run_worker_first: patterns } = z
+		.object({ assets: z.object({ run_worker_first: z.array(z.string()) }) })
+		.parse(config).assets;
 	for (const path of exampleRoutes().keys()) {
 		expect(
 			patterns.some((pattern) => path.startsWith(pattern.replace(/\*$/, ""))),

@@ -1,12 +1,12 @@
 import {
 	buildOpenApiDocument,
 	type OpenApiDocument,
+	type OpenApiRouter,
 	readVersionedSchema,
 	toOpenApiPathTemplate,
 } from "@senly/core/openapi";
 import { z } from "zod";
 
-import type * as ApiRouter from "../../../packages/senly/dist/api/index";
 import { exampleVersion } from "../src/lib/regional-examples";
 import { operationDescription } from "./api-descriptions";
 import { requestExample } from "./api-examples";
@@ -2215,7 +2215,7 @@ export const buildApiReference = async (
 		"../../../packages/senly/src/api/index.ts",
 		import.meta.url,
 	);
-	const { getRouterEndpoints }: typeof ApiRouter = await import(router.href);
+	const { getRouterEndpoints }: OpenApiRouter = await import(router.href);
 	const routes = new Map<string, { name: string; bodyValidator?: z.ZodType }>();
 	const metadata = z.object({
 		senly: z.object({ bodySchemaName: z.string().optional() }).optional(),
