@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 
 import nock from "nock";
 import { afterAll, afterEach, test, vi } from "vitest";
@@ -128,6 +129,7 @@ test("Termii never confirms malformed, contradictory or incomplete acknowledgeme
 });
 
 test("a delivery lookup sends the exact message ID and ignores unrelated records", async () => {
+	const signal = new AbortController().signal;
 	const lookup = connect().getDelivery!;
 	for (const [status, expected] of [
 		["Delivered", "delivered"],
@@ -157,6 +159,7 @@ test("a delivery lookup sends the exact message ID and ignores unrelated records
 		nock(host).get(inbox).query(query).reply(200, response);
 		await assert.rejects(lookup(id, signal), /Termii did not confirm/);
 	}
+	assert.equal(getEventListeners(signal, "abort").length, 0);
 });
 
 test("lookup failures protect credentials and distinguish cancellation from a missing record", async () => {

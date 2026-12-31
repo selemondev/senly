@@ -90,7 +90,6 @@ test("recipient errors are distinct from authentication, rate limits and uncerta
 			reason,
 		});
 	}
-	const listeners = getEventListeners(signal, "abort").length;
 	nock(host).post(path).reply(401, "secret");
 	assert.deepEqual(await transport.send(message, signal), {
 		type: "rejected",
@@ -121,7 +120,7 @@ test("recipient errors are distinct from authentication, rate limits and uncerta
 			type: "unknown",
 		});
 	}
-	assert.ok(getEventListeners(signal, "abort").length <= listeners);
+	assert.equal(getEventListeners(signal, "abort").length, 0);
 });
 
 test("cancellation before dispatch is safe and interruption after dispatch is uncertain", async () => {

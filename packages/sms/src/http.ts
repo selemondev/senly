@@ -55,6 +55,18 @@ export async function rateLimit(
 	};
 }
 
+export function providerRequest(
+	url: string | URL,
+	signal: AbortSignal,
+	init: Pick<RequestInit, "method" | "headers" | "body">,
+) {
+	return fetch(url, {
+		...init,
+		signal: AbortSignal.any([signal]),
+		redirect: "error",
+	});
+}
+
 export function httpSender(
 	url: string,
 	encode: (message: SmsMessage) => {
@@ -72,11 +84,9 @@ export function httpSender(
 			return { type: "rejected", reason: "invalid_message" };
 		let response: Response;
 		try {
-			response = await fetch(url, {
+			response = await providerRequest(url, signal, {
 				method: "POST",
 				...encode(message),
-				signal,
-				redirect: "error",
 			});
 		} catch (error) {
 			if (!signal.aborted && connectionFailure.safeParse(error).success)
