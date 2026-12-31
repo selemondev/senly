@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { SmsDelivery, SmsSendResult, SmsTransport } from "../contract.js";
-import { rateLimit, readText } from "../http.js";
+import { providerRequest, rateLimit, readText } from "../http.js";
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,256}$/);
 const route = z
@@ -119,10 +119,8 @@ export function lookup(
 		url.searchParams.set("message_id", providerMessageId);
 		try {
 			signal.throwIfAborted();
-			const response = await fetch(url, {
+			const response = await providerRequest(url, signal, {
 				headers: { Accept: "application/json" },
-				signal,
-				redirect: "error",
 			});
 			if (!response.ok) {
 				void response.body?.cancel().catch(() => {});
