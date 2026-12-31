@@ -1,6 +1,6 @@
 {
   "name": "@senly/nuxt",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Senly billing for Nuxt with server routes, checkout and customer portal pages.",
   "license": "MIT",
   "repository": {

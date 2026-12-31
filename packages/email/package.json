@@ -1,6 +1,6 @@
 {
   "name": "@senly/email",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Provider-neutral transactional email contracts and adapter helpers for Senly.",
   "keywords": [
     "adapter",
