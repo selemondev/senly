@@ -1,0 +1,126 @@
+{
+  "name": "@senly/sms",
+  "version": "0.2.1",
+  "description": "SMS routing, delivery and provider adapters for Senly.",
+  "keywords": [
+    "adapter",
+    "africas-talking",
+    "senly",
+    "sms",
+    "termii",
+    "twilio",
+    "typescript"
+  ],
+  "bugs": {
+    "url": "https://github.com/selemondev/senly/issues"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Selemon Brahanu ( selemondev )"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/selemondev/senly.git",
+    "directory": "packages/sms"
+  },
+  "files": [
+    "dist",
+    "src",
+    "LICENSE"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "dev-source": {
+        "types": "./src/index.ts",
+        "default": "./dist/index.js"
+      },
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./africas-talking": {
+      "dev-source": {
+        "types": "./src/africas-talking/index.ts",
+        "default": "./dist/africas-talking/index.js"
+      },
+      "types": "./dist/africas-talking/index.d.ts",
+      "import": "./dist/africas-talking/index.js",
+      "default": "./dist/africas-talking/index.js"
+    },
+    "./termii": {
+      "dev-source": {
+        "types": "./src/termii/index.ts",
+        "default": "./dist/termii/index.js"
+      },
+      "types": "./dist/termii/index.d.ts",
+      "import": "./dist/termii/index.js",
+      "default": "./dist/termii/index.js"
+    },
+    "./twilio": {
+      "dev-source": {
+        "types": "./src/twilio/index.ts",
+        "default": "./dist/twilio/index.js"
+      },
+      "types": "./dist/twilio/index.d.ts",
+      "import": "./dist/twilio/index.js",
+      "default": "./dist/twilio/index.js"
+    },
+    "./package.json": "./package.json",
+    "./sqlite": {
+      "dev-source": {
+        "types": "./src/sqlite.ts",
+        "default": "./dist/sqlite.js"
+      },
+      "types": "./dist/sqlite.d.ts",
+      "import": "./dist/sqlite.js",
+      "default": "./dist/sqlite.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc --project tsconfig.build.json",
+    "lint": "oxlint .",
+    "check:fast": "bun check --no-script --incremental --project tsconfig.json",
+    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
+    "test": "vitest run tests/*.test.mts",
+    "check": "bun run lint && bun run check-types && bun run test",
+    "pack:dry-run": "bun pm pack --dry-run",
+    "publish:dry-run": "bun publish --dry-run",
+    "prepublishOnly": "bun run check",
+    "prepack": "bun run build"
+  },
+  "dependencies": {
+    "@senly/provider": "workspace:*",
+    "@senly/shared": "workspace:*",
+    "@senly/std-env": "workspace:*",
+    "libphonenumber-js": "1.13.19",
+    "uuidv7": "^1.2.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "nock": "15.0.7",
+    "tsx": "4.23.18",
+    "twilio": "6.4.1",
+    "typescript": "7.0.2",
+    "vitest": "^5.1.0"
+  },
+  "peerDependencies": {
+    "twilio": "^6.4.1"
+  },
+  "peerDependenciesMeta": {
+    "twilio": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

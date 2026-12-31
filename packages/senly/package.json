@@ -146,6 +146,7 @@
     "@senly/redis": "workspace:*",
     "@senly/schema": "workspace:*",
     "@senly/shared": "workspace:*",
+    "@senly/sms": "workspace:*",
     "@senly/std-env": "workspace:*",
     "@senly/telemetry": "workspace:*",
     "@senly/webhooks": "workspace:*",

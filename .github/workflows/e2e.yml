@@ -18,6 +18,7 @@ on:
       - "packages/schema/**"
       - "packages/senly/**"
       - "packages/shared/**"
+      - "packages/sms/**"
       - "packages/std-env/**"
       - "packages/studio/**"
       - "packages/svelte/**"

@@ -571,6 +571,10 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
 
+      - name: Test SMS providers and storage
+        if: matrix.runtime == 'node'
+        run: bun run --cwd packages/sms test
+
       - name: Run the built CLI
         run: ${{ matrix.runtime }} packages/cli/scripts/smoke.mjs
 
