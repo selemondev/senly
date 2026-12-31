@@ -1,6 +1,6 @@
 {
   "name": "@senly/sms",
-  "version": "0.2.1",
+  "version": "0.4.0",
   "description": "SMS routing, delivery and provider adapters for Senly.",
   "keywords": [
     "adapter",

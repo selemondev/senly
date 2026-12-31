@@ -1,6 +1,6 @@
 {
   "name": "@senly/sandbox",
-  "version": "0.2.1",
+  "version": "0.4.0",
   "description": "Senly Sandbox simulates local Daraja mobile payments, USDC transfers on EVM and Solana and USDT transfers on Tron.",
   "keywords": [
     "daraja",
