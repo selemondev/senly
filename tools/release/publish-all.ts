@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { $ } from "bun";
 
@@ -101,15 +102,27 @@ export const publicationState = (
 	return "verified";
 };
 
-const publishedOnNpm = async (entry: PublishEntry, distTag: string) => {
-	const response = await fetch(
-		`${registry}/${entry.name.replace("/", "%2f")}`,
-		{
+export const publishedOnNpm = async (
+	entry: PublishEntry,
+	distTag: string,
+	request: (url: string, init: RequestInit) => Promise<Response> = fetch,
+) => {
+	const name = entry.name.replace("/", "%2f");
+	const get = (path: string) =>
+		request(`${registry}/${path}`, {
 			signal: AbortSignal.timeout(15_000),
 			redirect: "error",
 			headers: { "cache-control": "no-cache" },
-		},
-	);
+		});
+	const response = await get(name);
+	if (response.status === 404) {
+		const tags = await get(`-/package/${name}/dist-tags`);
+		if (
+			tags.ok &&
+			isDeepStrictEqual(await tags.json(), { latest: "0.0.0-stage" })
+		)
+			return false;
+	}
 	if (!response.ok)
 		throw new Error(`npm returned ${response.status} for ${entry.name}`);
 	return publicationState(entry, distTag, await response.json()) === "verified";

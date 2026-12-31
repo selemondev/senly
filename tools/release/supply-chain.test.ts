@@ -23,6 +23,7 @@ import { senlyDependencies } from "./check-published-deps.ts";
 import { publicScope, type WorkspacePackage } from "./packages.ts";
 import {
 	publicationState,
+	publishedOnNpm,
 	publishingTarget,
 	verifiedEntries,
 } from "./publish-all.ts";
@@ -348,6 +349,36 @@ describe("trusted npm releases", () => {
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
+	});
+
+	it("allows the first publish only when npm confirms the staged placeholder", async () => {
+		const entry = {
+			name: "@senlys/provider",
+			version: "0.3.0",
+			file: "senlys-provider-0.3.0.tgz",
+			integrity: "sha512-expected",
+		};
+		const lookup = (tags: Response) =>
+			publishedOnNpm(entry, "latest", async (url) => {
+				if (
+					url ===
+					"https://registry.npmjs.org/-/package/@senlys%2fprovider/dist-tags"
+				)
+					return tags;
+				return Response.json({ error: "Not found" }, { status: 404 });
+			});
+		await expect(
+			lookup(Response.json({ latest: "0.0.0-stage" })),
+		).resolves.toBe(false);
+		await expect(lookup(new Response(null, { status: 404 }))).rejects.toThrow(
+			/404/,
+		);
+		await expect(lookup(Response.json({ latest: "0.4.0" }))).rejects.toThrow(
+			/404/,
+		);
+		await expect(
+			lookup(Response.json({ latest: "0.0.0-stage", next: "0.4.0-beta.1" })),
+		).rejects.toThrow(/404/);
 	});
 
 	it("only accepts an existing version with matching integrity and provenance", () => {
