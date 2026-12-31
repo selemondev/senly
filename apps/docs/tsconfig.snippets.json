@@ -47,6 +47,13 @@
       "@senlys/email/sendgrid-adapter": [
         "../../packages/email/dist/sendgrid-adapter/index.d.ts"
       ],
+      "@senlys/sms": ["../../packages/sms/dist/index.d.ts"],
+      "@senlys/sms/africas-talking": [
+        "../../packages/sms/dist/africas-talking/index.d.ts"
+      ],
+      "@senlys/sms/sqlite": ["../../packages/sms/dist/sqlite.d.ts"],
+      "@senlys/sms/termii": ["../../packages/sms/dist/termii/index.d.ts"],
+      "@senlys/sms/twilio": ["../../packages/sms/dist/twilio/index.d.ts"],
       "@senlys/ingestion": ["../../packages/ingestion/dist/index.d.ts"],
       "@senlys/ingestion/mqtt": ["../../packages/ingestion/dist/mqtt.d.ts"],
       "@senlys/ingestion/s3": [

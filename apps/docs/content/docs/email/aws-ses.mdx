@@ -1,65 +1,114 @@
 ---
 title: "AWS SES"
-description: "Send Senly billing, invoice, dunning, and benefit emails through Amazon SES v2."
+description: "Send billing emails through Amazon SES and test delivery with its mailbox simulator."
 ---
 
-Use `@senlys/email/aws-ses-adapter` to send customer billing emails through Amazon Simple Email Service (SES v2). If you omit `credentials`, the adapter uses the AWS SDK default credential chain (IAM role, shared profile, or environment variables).
+Amazon Simple Email Service (SES) is an email delivery service on AWS. SES verifies senders separately in each AWS Region, so your billing application needs to use the Region where you verified its address or domain.
 
 ## Install
 
-```bash tab="npm" tab-group="senly-pm"
+The adapter uses the SES v2 API. Install the AWS client for that API with `@senlys/email`.
+
+```bash tab="npm" tab-group="senly-pm" title="Terminal"
 npm install @senlys/email @aws-sdk/client-sesv2
 ```
 
-```bash tab="pnpm"
+```bash tab="pnpm" title="Terminal"
 pnpm add @senlys/email @aws-sdk/client-sesv2
 ```
 
-```bash tab="yarn"
+```bash tab="yarn" title="Terminal"
 yarn add @senlys/email @aws-sdk/client-sesv2
 ```
 
-```bash tab="bun"
+```bash tab="bun" title="Terminal"
 bun add @senlys/email @aws-sdk/client-sesv2
 ```
 
 ## Configure
 
-Set `AWS_REGION` and optionally `AWS_SES_CONFIGURATION_SET` in your environment, then pass `awsSesAdapter()` to `createSenly()`:
+In the SES console, select your Region and [verify an identity](https://docs.aws.amazon.com/ses/latest/dg/verify-addresses-and-domains.html), an email address or domain you control. Set `EMAIL_FROM` to the verified address or an address on that domain.
 
-```ts title="src/billing.ts"
-import { createSenly } from "@senlys/core";
+```bash title=".env"
+AWS_REGION=eu-west-1
+EMAIL_FROM="Acme Billing <billing@acme.example>"
+```
+
+Give the application permission to call `ses:SendEmail` for that identity. The example leaves out `credentials` so the AWS SDK can use the application’s IAM role, your local AWS profile or environment credentials.
+
+`awsSesAdapter(options)` returns an email adapter. If you use an SES configuration set to track deliveries, bounces or complaints, set `AWS_SES_CONFIGURATION_SET` to its name.
+
+```ts title="src/email.ts"
 import { awsSesAdapter } from "@senlys/email/aws-ses-adapter";
 
-export const billing = createSenly({
-	version: "2026-12-27",
-	database: pool,
-	redis: ioRedisAdapter({ client: redis }),
-	email: awsSesAdapter({
-		region: process.env.AWS_REGION ?? "eu-west-1",
-		from: "Acme Billing <billing@acme.example>",
-		configurationSetName: process.env.AWS_SES_CONFIGURATION_SET,
-		brand: {
-			name: "Acme",
-			logoUrl: "https://acme.example/logo.png",
-			supportEmail: "support@acme.example",
-		},
-	}),
+export const email = awsSesAdapter({
+	region: process.env.AWS_REGION!,
+	configurationSetName: process.env.AWS_SES_CONFIGURATION_SET,
+	from: process.env.EMAIL_FROM!,
+	brand: { name: "Acme" },
 });
 ```
 
+## Test with the Mailbox Simulator
+
+The [SES mailbox simulator](https://docs.aws.amazon.com/ses/latest/dg/send-an-email-from-console.html) accepts test messages even in the SES sandbox. Use its success address to test the adapter without contacting a customer.
+
+```ts title="src/test-email.ts"
+import { email } from "./email.ts";
+
+const result = await email.send({
+	to: "success@simulator.amazonses.com",
+	subject: "Receipt for invoice INV-1086",
+	text: "Payment received for invoice INV-1086.",
+	html: "<p>Payment received for invoice INV-1086.</p>",
+});
+
+console.log(result.provider, result.id, result.accepted);
+```
+
+With Node.js 24 or later and `"type": "module"` in `package.json`, run the script from the project root.
+
+```bash title="Terminal"
+node --env-file=.env src/test-email.ts
+```
+
+A successful request prints `aws-ses`, the SES message ID and the simulator address. If SES reports an unverified identity, compare `AWS_REGION` and `EMAIL_FROM` with the identity in the SES console.
+
+In the [SES sandbox](https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html), you can send to verified recipients and simulator addresses. Request production access in your sending Region before emailing other customers.
+
+## Connect to Billing
+
+Add `email` to your existing `createSenly` configuration. The example imports the [database and Redis connections](/docs/manual-setup#configure-the-database) from `src/db.ts`. Set `baseURL` to the public HTTPS address for payment links.
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+
+import { pool, redis } from "./db.ts";
+import { email } from "./email.ts";
+
+export const billing = createSenly({
+	version: "2026-12-27",
+	baseURL: "https://billing.acme.example",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	email,
+});
+```
+
+If the [email worker](/docs/email#connect-your-sender) runs separately, configure it with the same sender, credentials and `SENLY_SECRET` as the server.
+
 ## Options
 
-| Option                 | Required | Meaning                                                                            |
-| ---------------------- | -------- | ---------------------------------------------------------------------------------- |
-| `region`               | Yes      | AWS region for your registered SES identity (for example, `eu-west-1`).            |
-| `credentials`          | No       | Explicit `{ accessKeyId, secretAccessKey, sessionToken? }`. Omit to use IAM roles. |
-| `configurationSetName` | No       | SES configuration set name for bounce and complaint tracking.                      |
-| `from`                 | Yes      | Registered SES sender identity.                                                    |
-| `replyTo`              | No       | Reply-to address. Defaults to `brand.supportEmail` when set.                       |
-| `brand`                | No       | `{ name, logoUrl?, supportEmail? }` header added to the top of customer emails.    |
+| Option                 | Required | Meaning                                                                                                                          |
+| ---------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `region`               | Required | AWS Region where you verified the sender                                                                                         |
+| `credentials`          | Optional | `accessKeyId`, `secretAccessKey` and, for temporary credentials, `sessionToken`. Omit to use the SDK’s default credential chain. |
+| `configurationSetName` | Optional | Configuration set to apply to this email                                                                                         |
+| `from`                 | Required | Sender address, optionally with a display name                                                                                   |
+| `replyTo`              | Optional | Reply address, defaults to `brand.supportEmail` when present                                                                     |
+| `brand`                | Optional | Billing email header with `name`, an optional HTTPS `logoUrl` and optional `supportEmail`                                        |
 
-## Next steps
+## Next Steps
 
-- [Email overview](/docs/email): Review automated email triggers, `emailWriters`, and custom adapters.
-- [Failed payments & dunning](/docs/subscriptions/dunning): Configure failed-payment notification emails.
+[Customize the receipt](/docs/email#customize-email-copy) or [choose when to send failed payment reminders](/docs/subscriptions/dunning).

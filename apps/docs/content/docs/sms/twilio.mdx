@@ -1,0 +1,92 @@
+---
+title: "Twilio"
+description: "Send SMS receipts from a Twilio number and receive delivery updates on your server."
+---
+
+Twilio is an SMS provider that can send payment receipts from a number on your account. If a customer reports a missing receipt, you can check whether Twilio confirmed delivery or reported a failure.
+
+## Install the Packages [#1-install-the-packages]
+
+The adapter in `@senlys/sms` uses Twilio’s Node.js library to send texts and check delivery. Install both packages in a project running Node.js 24 or later.
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/sms twilio@^6.4.1
+```
+
+```bash tab="pnpm"
+pnpm add @senlys/sms twilio@^6.4.1
+```
+
+```bash tab="yarn"
+yarn add @senlys/sms twilio@^6.4.1
+```
+
+```bash tab="bun"
+bun add @senlys/sms twilio@^6.4.1
+```
+
+## Choose a Sender [#2-choose-a-sender]
+
+The sender is the number customers see above the receipt. In the Twilio Console, [choose a number that can send SMS](https://www.twilio.com/docs/messaging/quickstart) and copy the Account SID and Auth Token for that account.
+
+Set the three values below on your billing server and the SMS worker, the background process that sends queued texts. For `SMS_FROM`, use your Twilio number in E.164 format, with a plus sign followed by the country code and number without spaces.
+
+```bash title=".env"
+TWILIO_ACCOUNT_SID=ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+TWILIO_AUTH_TOKEN=your_twilio_auth_token
+SMS_FROM=+14155550100
+```
+
+`twilio(options)` returns an `SmsAdapter` that reads the Account SID and Auth Token from the environment. Your application supplies the sender by passing `SMS_FROM` as `from`.
+
+<include meta='twoslash title="src/sms/twilio.ts"'>
+	../../../snippets/sms/twilio.ts
+</include>
+
+If you send texts from several numbers, a [Messaging Service](https://www.twilio.com/docs/messaging/services) groups them under one identifier. To let Twilio choose a sender from the group, pass the identifier as `messagingServiceSid` and omit `from`.
+
+## Enable Payment Receipts
+
+Add `sms` and `smsWriters` to your existing `createSenly` configuration. The `sms` option selects Twilio, and the `invoicePaid` writer returns the standard receipt (`defaults.text`) when a customer pays an invoice.
+
+The example uses the [database and Redis connections](/docs/manual-setup#configure-the-database) in `src/db.ts`. Replace `https://billing.acme.example` with the public HTTPS address where Twilio can reach your server.
+
+<include meta='twoslash title="src/sms/billing.ts"'>
+	../../../snippets/sms/twilio-billing.ts
+</include>
+
+## Receive Delivery Updates [#3-receive-delivery-updates]
+
+Twilio posts delivery updates to a callback URL, an address the adapter builds from `baseURL` and includes with each text. Use the path for the client that sent the receipt.
+
+| Client                                                                 | Default callback path            | Handler                    |
+| ---------------------------------------------------------------------- | -------------------------------- | -------------------------- |
+| [Senly billing](/docs/manual-setup#mount-the-handler)                  | `/api/billing/sms/twilio/status` | `billing.handler(request)` |
+| [Standalone SMS client](/docs/sms/standalone#receive-delivery-updates) | `/sms/twilio/status`             | `sms.handler(request)`     |
+
+Forward the original `POST` request to the matching handler and return its response. The handler needs the public URL, query string, `X-Twilio-Signature` header and unread body to verify the signature and match the update to a send attempt.
+
+## Check a Receipt
+
+Twilio can charge for the text even when you pay a test invoice. Set the test customer’s `phone_number` to a number you control in E.164 format, then pay the invoice and find the receipt in the Twilio Console.
+
+An `accepted` result means Twilio received the request. Check the later [delivery update](https://www.twilio.com/docs/messaging/guides/track-outbound-message-status) for `delivered`, `undelivered` or `failed`.
+
+## Adapter Options
+
+Supply `from`, `messagingServiceSid` or both. If you supply both, choose a sender that belongs to the service.
+
+| Option                | Type                                        | Meaning                                                                                                                                                            |
+| --------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `from`                | String                                      | Sender for this message                                                                                                                                            |
+| `messagingServiceSid` | String                                      | Messaging Service identifier beginning with `MG`                                                                                                                   |
+| `validityPeriod`      | Integer                                     | [Maximum time in Twilio’s queue](https://www.twilio.com/docs/messaging/api/message-resource), from 1 to 36,000 seconds. Twilio defaults to 36,000 seconds.         |
+| `smartEncoding`       | Boolean                                     | Set `true` to let Twilio [replace characters such as curly quotes](https://www.twilio.com/docs/glossary/what-sms-character-limit). Omit to keep Twilio’s settings. |
+| `countries`           | Nonempty list of uppercase two-letter codes | Use `["US", "CA"]` for US and Canadian numbers, or omit to match all destinations.                                                                                 |
+| `key`                 | String                                      | Account name in the callback URL. Omit to use the default account.                                                                                                 |
+
+## Use More Than One Account
+
+Give each Twilio account a distinct `key`. For example, `key: "west-2"` selects `TWILIO_WEST_2_ACCOUNT_SID` and `TWILIO_WEST_2_AUTH_TOKEN`.
+
+For this account, the billing callback path is `/api/billing/sms/twilio/west-2/status`. Keep that path available until Twilio finishes sending updates for the account.

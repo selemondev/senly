@@ -1,15 +1,15 @@
 ---
 title: "Nodemailer"
-description: "Send Senly billing emails over SMTP with Nodemailer."
+description: "Preview a billing email in Mailtrap, then connect your production mail server."
 ---
 
-`@senlys/email/nodemailer-adapter` sends customer emails over any SMTP server with [Nodemailer](https://nodemailer.com).
+[Nodemailer](https://nodemailer.com) is a Node.js library that sends email through a mail server using SMTP, the protocol for transferring email. If you already have SMTP credentials, you can use the same adapter for your billing emails.
 
-This guide requires Node.js 24 or later, a [Mailtrap Email Sandbox](https://docs.mailtrap.io/email-sandbox/setup/sandbox-smtp-integration) inbox, and a Senly setup with database and Redis adapters ([Configuration](/docs/configuration)).
+For a first test, Mailtrap’s sandbox captures messages in a private inbox. You can inspect an invoice there without emailing a customer.
 
 ## Install
 
-Install `@senlys/email` and `nodemailer`.
+Use Node.js 24 or later for the TypeScript test below. Install Nodemailer and the Senly email adapters in your billing project.
 
 ```bash tab="npm" tab-group="senly-pm" title="Terminal"
 npm install @senlys/email nodemailer
@@ -29,11 +29,9 @@ bun add @senlys/email nodemailer
 
 ## Configure
 
-### 1. Set Up Mailtrap Sandbox
+### Set Up Mailtrap Sandbox [#1-set-up-mailtrap-sandbox]
 
-Open the [Mailtrap Email Sandbox](https://docs.mailtrap.io/email-sandbox/setup/sandbox-smtp-integration) inbox. Select **Integration > SMTP** and copy the username and password.
-
-Add the SMTP credentials and sender address to `.env`.
+Open a [Mailtrap Email Sandbox inbox](https://docs.mailtrap.io/email-sandbox/setup/sandbox-smtp-integration) and select the SMTP integration. Copy the username and password for that inbox into `.env`, keeping the sandbox host below.
 
 ```bash title=".env"
 SMTP_HOST=sandbox.smtp.mailtrap.io
@@ -43,9 +41,9 @@ SMTP_PASS=mailtrap-sandbox-password
 EMAIL_FROM="Acme Billing <billing@acme.example>"
 ```
 
-### 2. Create the SMTP Adapter
+### Create the SMTP Adapter [#2-create-the-smtp-adapter]
 
-Create `src/email.ts` to read SMTP credentials from `process.env`. Pass `brand` directly to `nodemailerAdapter`. Replace the sample `brand` details for production.
+`nodemailerAdapter(options)` returns an email adapter. The `auth` credentials identify the SMTP account, while `from` sets the sender that appears in the message.
 
 ```ts title="src/email.ts"
 import { nodemailerAdapter } from "@senlys/email/nodemailer-adapter";
@@ -66,9 +64,9 @@ export const email = nodemailerAdapter({
 });
 ```
 
-### 3. Send a Test Email
+### Send a Test Email [#3-send-a-test-email]
 
-Create `src/test-email.ts` to send a sample invoice email to a fake recipient. The host guard stops the script if `SMTP_HOST` is not `sandbox.smtp.mailtrap.io`.
+The script checks `SMTP_HOST` before sending. If the host points to a production server, the script stops before it calls `email.send`.
 
 ```ts title="src/test-email.ts"
 import { email } from "./email.ts";
@@ -89,7 +87,7 @@ const result = await email.send({
 console.log(result);
 ```
 
-Add the `test:email` script to `package.json` for Node.js 24 ESM.
+In a Node.js project that uses ES modules, add `test:email` to the existing `scripts` object in `package.json`.
 
 ```json title="package.json"
 {
@@ -100,7 +98,7 @@ Add the `test:email` script to `package.json` for Node.js 24 ESM.
 }
 ```
 
-When `.env` sets `SMTP_HOST=sandbox.smtp.mailtrap.io`, run the script.
+Run the test from the project root.
 
 ```bash tab="npm" tab-group="senly-pm" title="Terminal"
 npm run test:email
@@ -118,28 +116,33 @@ yarn test:email
 bun run test:email
 ```
 
-The command prints `id`, `provider: "nodemailer"`, and `accepted: ["customer@example.test"]`. The message appears in the Mailtrap Email Sandbox inbox.
+Check the output for `provider: "nodemailer"`, the message ID and `accepted: ["customer@example.test"]`. Open the sandbox inbox and look for **Invoice INV-0001 is ready**. If the inbox is empty, check that the username and password belong to the inbox you opened.
 
-### 4. Wire Into Senly
+### Connect to Billing [#4-wire-into-senly]
 
-Import `email` into `src/billing.ts` and pass it to `createSenly()`.
+If you already use `createSenly`, add `email` to your existing configuration. The example below uses the [database and Redis connections](/docs/manual-setup#configure-the-database) in `src/db.ts`. Replace `baseURL` with the public HTTPS address customers use to open payment links.
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senlys/core";
 import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+
+import { pool, redis } from "./db.ts";
 import { email } from "./email.ts";
 
 export const billing = createSenly({
 	version: "2026-12-27",
+	baseURL: "https://billing.acme.example",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	email,
 });
 ```
 
-## Production SMTP providers
+The worker sends queued billing emails through this adapter. To check a payment link and the branded header, send an open invoice to a test customer while the worker still uses the sandbox credentials.
 
-Before production, verify the sender domain with the chosen provider and replace `EMAIL_FROM` with a real verified sender address. The `.example` placeholder cannot be verified. Replace `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, and `SMTP_PASS` in the deployment environment. Application code does not change.
+## Production SMTP Providers
+
+Verify your sender with the provider, then replace `EMAIL_FROM` and the four `SMTP_` variables on the server and worker. Use a real address on your verified domain in place of `billing@acme.example`. Keep the sandbox test script pointed at Mailtrap.
 
 | Provider                                                                                                       | `SMTP_HOST`                                           | `SMTP_PORT` | `SMTP_USER`                                | `SMTP_PASS`                                                   |
 | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ----------- | ------------------------------------------ | ------------------------------------------------------------- |
@@ -150,19 +153,20 @@ Before production, verify the sender domain with the chosen provider and replace
 | [MailerSend](https://www.mailersend.com/help/getting-started)                                                  | `smtp.mailersend.net`                                 | `587`       | MailerSend SMTP username                   | MailerSend SMTP password                                      |
 | [AWS SES](https://docs.aws.amazon.com/ses/latest/dg/smtp-credentials.html)                                     | `email-smtp.us-east-1.amazonaws.com` (example region) | `587`       | Region-specific SMTP username              | Region-specific SMTP password (distinct from AWS access keys) |
 
+If the connection drops before the server confirms acceptance, check its delivery log before resending. The adapter does not pass Senly’s duplicate prevention key over SMTP.
+
 ## Options
 
-| Option    | Required | Meaning                                                                                                       |
-| --------- | -------- | ------------------------------------------------------------------------------------------------------------- |
-| `host`    | Yes      | SMTP server hostname.                                                                                         |
-| `port`    | Yes      | SMTP port (`1` to `65535`, typically `465` for implicit TLS or `587` for STARTTLS).                           |
-| `secure`  | No       | Enables implicit TLS. Defaults to `true` on port `465` and `false` on other ports with STARTTLS when offered. |
-| `auth`    | Yes      | `{ user, pass }` SMTP credentials. Both `user` and `pass` are required.                                       |
-| `from`    | Yes      | Sender address.                                                                                               |
-| `replyTo` | No       | Reply-to address. Defaults to `brand.supportEmail` when set.                                                  |
-| `brand`   | No       | `{ name, logoUrl?, supportEmail? }` header added to the top of customer emails.                               |
+| Option    | Required | Meaning                                                                                                                                                                                   |
+| --------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `host`    | Required | SMTP server hostname                                                                                                                                                                      |
+| `port`    | Required | Integer from 1 to 65535                                                                                                                                                                   |
+| `auth`    | Required | SMTP username (`user`) and password (`pass`)                                                                                                                                              |
+| `secure`  | Optional | Defaults to `true` on port 465 for TLS from the start. On other ports, Nodemailer defaults to `false` and [upgrades to TLS](https://nodemailer.com/smtp) when the server offers STARTTLS. |
+| `from`    | Required | Sender address, optionally with a display name                                                                                                                                            |
+| `replyTo` | Optional | Reply address, defaults to `brand.supportEmail` when present                                                                                                                              |
+| `brand`   | Optional | Billing email header with `name`, an optional HTTPS `logoUrl` and optional `supportEmail`                                                                                                 |
 
-## Next steps
+## Next Steps
 
-- [Email overview](/docs/email) covers automated email triggers, `emailWriters`, and custom adapters.
-- [Failed payments & dunning](/docs/subscriptions/dunning) covers failed-payment notification emails.
+[Customize the receipt](/docs/email#customize-email-copy) or [choose when to send failed payment reminders](/docs/subscriptions/dunning).
