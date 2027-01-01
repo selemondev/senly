@@ -16,6 +16,7 @@ concurrency:
 
 env:
   HUSKY: "0"
+  CHECKOUT_CSP_TEST: apps/docs/tests-unit/checkout-csp.test.ts
 
 jobs:
   workflow-security:
@@ -259,6 +260,7 @@ jobs:
             args+=(--path-ignore-patterns="$pattern")
           done <<< "$ignored"
           args+=(--path-ignore-patterns="$SUBSCRIPTION_STRESS_TEST")
+          args+=(--path-ignore-patterns="$CHECKOUT_CSP_TEST")
           if [ "$EVENT" = push ] && [ "$REF" = refs/heads/dev ]; then
             args+=(--update-timings)
           fi
@@ -284,7 +286,7 @@ jobs:
       package-artifact: packages-dist
 
   test-frameworks:
-    name: Test CLI capture, Vue and Svelte
+    name: Test checkout CSP, CLI capture, Vue and Svelte
     needs: build-packages
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -304,6 +306,11 @@ jobs:
         with:
           name: packages-dist
           path: packages
+
+      - name: Test checkout under a strict content security policy
+        run: |
+          browser=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)
+          CHROMIUM_PATH="$browser" bun test "./$CHECKOUT_CSP_TEST"
 
       - name: Test CLI capture
         run: bun run test:cli-capture
