@@ -1,18 +1,18 @@
 ---
 title: Glossary
-description: Reference every Senly object ID prefix and core billing, payment, security, and operations term.
+description: Billing terms and object ID prefixes for payments, subscriptions and customer access.
 ---
 
 <DocsHero
 	eyebrow="Reference"
 	headline="Billing and Senly terminology"
-	summary="Exact definitions and object ID prefixes used across the Senly API, SDK, webhooks, and Studio."
+	summary="Use an ID prefix to identify the record in a log or webhook. For example, an invoice starts with in_ and a payment intent starts with pi_."
 	pills={["Object prefixes", "Billing terms"]}
 />
 
 ## Object ID prefixes
 
-Every Senly record uses a typed prefix so IDs stay readable in logs, URLs, and database queries.
+Match the letters before the first underscore to the object in the table. Each guide shows what you can do with that record.
 
 | Prefix   | Object                       | Guide                                                    |
 | -------- | ---------------------------- | -------------------------------------------------------- |
@@ -43,6 +43,7 @@ Every Senly record uses a typed prefix so IDs stay readable in logs, URLs, and d
 | `eov_`   | Entitlement Override         | [Entitlements & Seats](/docs/entitlements)               |
 | `mtr_`   | Meter                        | [Usage-Based Billing](/docs/metering)                    |
 | `uev_`   | Usage Event                  | [Usage-Based Billing](/docs/metering)                    |
+| `mbur_`  | Usage Record                 | [Usage-Based Billing](/docs/metering)                    |
 | `ua_`    | Usage Alert                  | [Usage Alerts & Caps](/docs/usage-limits)                |
 | `we_`    | Webhook Endpoint             | [Webhooks](/docs/webhooks)                               |
 | `whd_`   | Webhook Delivery             | [Webhooks](/docs/webhooks)                               |
@@ -65,15 +66,15 @@ Every Senly record uses a typed prefix so IDs stay readable in logs, URLs, and d
 
 ### Minor unit
 
-The smallest integer unit of a currency, such as cents. For example, `150000` in `KES` equals KES 1,500.00, and `2500` in `USD` equals USD 25.00 (covering 25.00 USDC or 25.00 USDT at 1:1). Senly stores every money amount as a minor-unit integer paired with its three-letter ISO currency code. Senly never uses floating-point numbers for money and never converts between currencies in core. See [Money & Currencies](/docs/concepts/money).
+A minor unit is the smallest unit Senly records for a currency. For example, `150000` with `KES` means KES 1,500.00 and `2500` with `USD` means USD 25.00. Senly records USDC and USDT as USD at 1:1 and keeps amounts in [different currencies](/docs/concepts/money) separate.
 
 ### Invoice
 
-The formal billing record (`in_...`, numbered `INV-000001` by default) of line items, taxes, discounts, and payments owed or settled by a customer. Senly generates a PDF and a public payment link (`/pay/:token`) for each finalized invoice. See [Invoices](/docs/invoices).
+An [invoice](/docs/invoices) lists the charges, discounts, tax and amount due for one customer. The ID (`in_…`) identifies the record in your application. The customer sees the invoice number, such as `INV-000001`, on the PDF.
 
 ### Collection method
 
-How Senly collects payment for an invoice or subscription. Senly always uses `SEND_INVOICE`, which emails a `/pay/:token` payment link to the customer instead of pushing an automatic charge. Omit `days_until_due` to bill on receipt (`due_date: null`), or set `days_until_due` to give explicit due-date payment terms. See [Invoices](/docs/invoices).
+The collection method determines how a customer pays an invoice. Senly uses `SEND_INVOICE`. The customer opens a payment link and starts the payment. For an [invoice](/docs/invoices) due on receipt, omit `days_until_due`. To give the customer a deadline, set the number of days they have to pay.
 
 ### Partial payment
 
@@ -85,29 +86,29 @@ An immutable accounting record (`cn_...`, numbered `CN-000001`) that reduces a f
 
 ### Customer balance
 
-Per-currency store credit (`cbt_...`) that Senly applies automatically to future finalized invoices before collecting payment. Overpayments, credit notes, goodwill credits, and paid proration credits fund the customer balance. Unpaid invoice adjustments reduce the original unpaid invoice and never create spendable credit for unrelated invoices. See [Customer Credits & Balance](/docs/customer-balance).
+A [customer balance](/docs/customer-balance) holds credit for future invoices in the same currency. Overpayments, credit notes and manual adjustments can add credit. Each transaction has its own `cbt_` ID. Reducing an unpaid charge does not give the customer credit to spend on another invoice.
 
 ### Discount stacking
 
-The rule that decides how many discounts apply to one checkout session or subscription and how they combine. `discounts.maxStacked` sets the limit from `1` to `10`. With `stacking: "add"`, Senly applies each discount one after another to the remaining amount. With `stacking: "largest"`, Senly applies only the single discount that removes the largest amount. See [Discounts & Promo Codes](/docs/catalog/promotion-codes).
+[Discount stacking](/docs/catalog/promotion-codes) determines how several discounts affect the same order. Set `discounts.maxStacked` to allow between 1 and 10 discounts. The `"add"` option applies each discount to the remaining amount, while `"largest"` applies only the biggest reduction.
 
 ### VAT basis
 
-The accounting rule (`tax.vatBasis`) that sets when VAT counts as owed. Under `"cash"`, VAT counts as owed when the customer pays. Under `"accrual"`, VAT counts as owed when the invoice finalizes. Each invoice locks the active basis at finalization, so changing `tax.vatBasis` affects only future invoices. See [Tax & VAT](/docs/tax).
+The [VAT basis](/docs/tax) determines when Senly records value added tax. Set `tax.vatBasis` to `"cash"` to record VAT on payment or `"accrual"` to record it at invoice finalization. Each finalized invoice keeps its original basis.
 
 ## Subscriptions and usage
 
 ### Billing cycle anchor
 
-The reference timestamp (`billing_cycle_anchor`) and IANA time zone (`billing_time_zone`) that set monthly and yearly renewal dates. Short months clamp to their last calendar day and snap back on longer months without drifting future renewals. See [Billing Cycles & Time Zones](/docs/subscriptions/billing-periods).
+A [billing cycle anchor](/docs/subscriptions/billing-periods) sets the reference date for renewals in the subscription’s time zone. A monthly plan anchored on January 31 renews on the last day of February and again on March 31.
 
 ### Dunning
 
-Automated payment reminders for unpaid due-on-receipt renewals and overdue dated invoices. Dunning emails `/pay/:token` payment links on a configurable schedule (`[1, 3, 5, 7]` days by default) inside local sending hours (`retryHours`) and shifts insufficient-funds reminders toward `paydayWindow`. Dunning never sends automatic M-PESA STK prompts. When the schedule finishes without payment, Senly applies `endAction` (`UNPAID`, `CANCEL`, or `PAST_DUE`). See [Failed Payments & Dunning](/docs/subscriptions/dunning).
+[Dunning](/docs/subscriptions/dunning) is a series of payment reminders for an unpaid invoice. For a renewal due on receipt, `retryDelaysDays` sets the time between reminders. Invoices with a due date use `invoiceReminders` instead. The `endAction` setting determines what happens to the subscription if the customer still owes money.
 
 ### Proration
 
-The proportional charge or credit calculated when a customer upgrades, downgrades, or cancels a subscription before the billing period ends. Senly calculates proration from the unused fraction of the current period. Credits are capped by what was actually billed and paid on the subscription. See [Subscriptions](/docs/subscriptions).
+The proportional charge or credit calculated when a customer upgrades, downgrades, or cancels a subscription before the billing period ends. Senly calculates proration from the unused fraction of the current period. Credits are capped by what the customer paid on the subscription. See [Subscriptions](/docs/subscriptions).
 
 ### Subscription schedule
 
@@ -115,7 +116,7 @@ An ordered list (`ss_...`) of up to 10 phases that update the prices, quantities
 
 ### Meter
 
-A usage aggregator (`mtr_...`) that matches incoming customer usage events (`uev_...`) by `event_name` and optional filters. A meter totals events per billing cycle with `COUNT`, `SUM`, `MAX`, `MIN`, `AVG`, `UNIQUE_COUNT`, `LAST_DURING_PERIOD`, or `LAST_EVER`. See [Usage-Based Billing](/docs/metering).
+A [meter](/docs/metering) measures how much of a service a customer uses. It selects events by `event_name` and optional filters. For example, `COUNT` counts API calls and `SUM` adds up bytes reported by uploads. Other methods include `MAX`, `MIN`, `AVG`, `UNIQUE_COUNT`, `LAST_DURING_PERIOD` and `LAST_EVER`.
 
 ### Finalization grace
 
@@ -133,7 +134,7 @@ The active access rights a customer holds right now, computed from live benefit 
 
 ### Checkout session
 
-A short-lived payment flow (`cs_...`) created on your server with line items, mode (`PAYMENT` or `SUBSCRIPTION`), and redirect URLs. Redirect buyers to `session.url` to collect payment. See [Checkout Sessions](/docs/checkout).
+A [checkout session](/docs/checkout) records the prices and quantities for one purchase (`PAYMENT`) or plan (`SUBSCRIPTION`). Include `checkout.base_url` when you create the session to get a link you can send to the buyer.
 
 ### Payment intent
 
@@ -149,7 +150,7 @@ A customer-initiated M-PESA mobile push request sent to a phone number after the
 
 ### Payout
 
-An outbound B2C disbursement (`po_...`) sent from your disbursement account to a customer phone number. `payouts` in `createSenly` controls provider fee booking, per-currency single limits (`maxAmount`), rolling 24-hour limits (`dailyLimit`), and custom `authorize` checks. See [Payouts](/docs/payments/payouts).
+A [payout](/docs/payments/payouts) sends money from a business account to a recipient’s phone number. The `payouts` options set provider fees, the maximum amount per payout and the limit over 24 hours for each currency.
 
 ### Recorded refund
 
@@ -163,7 +164,7 @@ A review gate (`oap_...`) that holds sensitive operations in `awaiting_approval`
 
 ### Idempotency key
 
-A unique client string (`idempotencyKey` or the `Idempotency-Key` header) that makes retried write requests safe to run twice. Retrying with the same key returns the original response instead of creating duplicate charges, invoices, or refunds. Reusing a key with a different request body returns `422` `IDEMPOTENCY_KEY_REUSE`. See [Idempotency](/docs/concepts/idempotency).
+An [idempotency key](/docs/concepts/idempotency) identifies one request across retries. Pass `idempotencyKey` to the server SDK or `Idempotency-Key` on HTTP routes that accept it. If the first request succeeded, a retry with the same input and key returns the saved response. Changing the input while reusing the key returns `422 IDEMPOTENCY_KEY_REUSE`.
 
 ### Rate limit
 

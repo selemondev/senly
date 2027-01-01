@@ -3,7 +3,7 @@ title: Kbd
 description: Displays a keyboard key or shortcut badge inside buttons, menus, and tooltips.
 ---
 
-`Kbd` styles a native `<kbd>` element as a subtle keycap with `--senly-muted`, `--senly-border`, and `--senly-font-mono`.
+Use `Kbd` to display the keys for a shortcut next to its action. The example shows ⌘ K next to **Search invoices**. Register the shortcut separately in your app.
 
 <ComponentPreview name="kbd" />
 
@@ -17,7 +17,7 @@ description: Displays a keyboard key or shortcut badge inside buttons, menus, an
 </CodeBlockTabsList>
 <CodeBlockTab value="react">
 
-```tsx
+```tsx title="src/QuickSearchButton.tsx"
 import { Button } from "@senlys/ui/react/button";
 import { Kbd } from "@senlys/ui/react/kbd";
 
@@ -34,7 +34,7 @@ export function QuickSearchButton() {
 </CodeBlockTab>
 <CodeBlockTab value="vue">
 
-```vue
+```vue title="src/components/QuickSearchButton.vue"
 <script setup lang="ts">
 import { Button } from "@senlys/ui/vue/button";
 import { Kbd } from "@senlys/ui/vue/kbd";
@@ -48,7 +48,7 @@ import { Kbd } from "@senlys/ui/vue/kbd";
 </CodeBlockTab>
 <CodeBlockTab value="svelte">
 
-```svelte
+```svelte title="src/lib/QuickSearchButton.svelte"
 <script lang="ts">
 import { Button } from "@senlys/ui/svelte/button";
 import { Kbd } from "@senlys/ui/svelte/kbd";

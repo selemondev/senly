@@ -1,6 +1,6 @@
 ---
 title: "init"
-description: "Set up Senly billing, API routes, checkout and portal pages, environment files, and coding agent rules in a new or existing application."
+description: "Set up Senly billing in a new or existing application."
 ---
 
 `init` detects your framework, package manager, TypeScript configuration, database driver, Redis, and coding agents. It lets you review planned changes before writing any files. In an existing app, you can also preview full file diffs before writing.
@@ -103,11 +103,11 @@ Initial database migrations run only when all of these conditions hold:
 - Dependency installation succeeded without deferral. If you passed `--no-install`, every required non-runtime package (`@senlys/core`, `@senlys/schema`, and adapter packages) must already resolve from `node_modules`.
 - Migration is approved by `--yes`, by confirming the migration prompt, or by entering `DATABASE_URL` during a new-application prompt.
 
-If `@senlys/core` is already listed in `package.json` but missing from `node_modules` (for example after an interrupted or deferred install), running `init` interactively offers `Resume installation` to keep project files intact and finish installing, `Review setup from the start`, or `Cancel`.
+If installation stops after adding `@senlys/core` to `package.json` but before it reaches `node_modules`, run **`init`** again interactively. Choose **Resume installation** to finish installing without rewriting project files. The other options are **Review setup from the start** and **Cancel**.
 
 If a target file contains custom code, `init` keeps it untouched, marks it for manual edit, and prints the snippet to add. When you run `init` again, it applies only the missing pieces.
 
-With `--yes`, `init` applies detected values and defaults to PostgreSQL and `ioredis`. It keeps detected or saved coding agents unless you pass `--agent ""` to skip all coding agents. It runs the initial database migration when `DATABASE_URL` is set and required packages are available.
+With `--yes`, **`init`** uses the detected settings and defaults to PostgreSQL and `ioredis`. To skip detected or saved coding agents, pass `--agent ""`. The first migration runs when `DATABASE_URL` is set and the required packages are available, unless you pass `--no-migrate`.
 
 ## Non-interactive execution and exit codes
 

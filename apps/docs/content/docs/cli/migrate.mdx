@@ -1,6 +1,6 @@
 ---
 title: "migrate"
-description: "Inspect your live database and apply the schema changes declared in your billing file."
+description: "Review and apply database schema changes."
 ---
 
 The `migrate` command connects to your database using your billing file configuration. It compares the live tables against `billing.$schema` and applies only the statements needed to update the database.
@@ -67,7 +67,7 @@ Effects digest  1a2b3c4d5e6f7a8b
 Dry run. Nothing was changed.
 ```
 
-Each migration records Senly managed tables and owners in `senly_tables`. On PostgreSQL, enum value additions apply first and remaining statements execute inside one transaction. On MySQL, each statement commits individually. If a migration stops early, invoke `migrate` again to apply the remaining changes against the live database.
+Each migration records the tables Senly manages and their owners in `senly_tables`. PostgreSQL applies new enum values first, then runs the remaining statements in one transaction. MySQL commits each statement separately. If a migration stops early, invoke `migrate` again to apply the remaining changes against the live database.
 
 ## Destructive changes and confirmations
 
@@ -94,7 +94,7 @@ yarn dlx @senlys/cli migrate --database app --yes --effects-digest 1a2b3c4d5e6f7
 bunx @senlys/cli migrate --database app --yes --effects-digest 1a2b3c4d5e6f7a8b
 ```
 
-If `--effects-digest` does not match the current migration plan, `migrate` exits `1` (`effects_changed`) and makes no changes. If you pass the wrong database name, `migrate` exits `2` (`invalid_arguments`). See [Use the CLI in CI](/docs/cli/ci).
+If `--effects-digest` does not match the current migration plan, `migrate` exits `1` (`effects_changed`) and makes no changes. An incorrect database name returns `invalid_arguments` and exit code `2`. See [Use the CLI in CI](/docs/cli/ci).
 
 ## Refusal rules and error codes
 

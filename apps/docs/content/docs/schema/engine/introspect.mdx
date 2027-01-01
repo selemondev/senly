@@ -1,19 +1,14 @@
 ---
 title: "introspect"
-description: "Load tables, columns, indexes, constraints, triggers, and enums from a live PostgreSQL or MySQL database with introspect()."
+description: "Inspect existing tables, columns, indexes and constraints."
 ---
 
-`introspect()` inspects the live schema on the connection's current PostgreSQL schema (`current_schema()`) or MySQL database (`database()`) through your query callback. Senly Schema never opens or manages connections directly.
+To plan a migration, first read the table definitions that already exist. `introspect()` uses your query function to inspect the current PostgreSQL schema or MySQL database and returns a snapshot called `LiveSchema`.
 
 ## Signature
 
 ```ts title="Signature"
-import type { LiveSchema } from "@senlys/schema/engine";
-// ---cut---
-type QueryFn = (
-	sql: string,
-	params?: unknown[],
-) => Promise<{ rows: Record<string, unknown>[] }>;
+import type { LiveSchema, QueryFn } from "@senlys/schema/engine";
 
 declare function introspect(input: {
 	dialect: "postgres" | "mysql";
@@ -33,7 +28,7 @@ declare function introspect(input: {
 
 ## Usage with pg and mysql2
 
-On PostgreSQL, pass a `pg` `Pool` or `Client` query wrapper. On MySQL, wrap `mysql2/promise` so `query()` returns `{ rows }`.
+Set `DATABASE_URL` to the database you want to inspect. The `query` callback receives SQL and optional parameters and returns a promise for `{ rows }`. A `pg` query already returns that shape. With `mysql2`, take the first item from the result and return it as `rows`.
 
 ```ts title="scripts/introspect-pg.ts"
 import { introspect } from "@senlys/schema/engine";
@@ -49,20 +44,20 @@ export const live = await introspect({
 
 ```ts title="scripts/introspect-mysql.ts"
 import { introspect } from "@senlys/schema/engine";
-import { createPool } from "mysql2/promise";
+import { createPool, type RowDataPacket } from "mysql2/promise";
 
 const pool = createPool({ uri: process.env.DATABASE_URL });
 
 export const live = await introspect({
 	dialect: "mysql",
 	query: async (sql, params) => {
-		const [rows] = await pool.query(sql, params);
-		return {
-			rows: Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [],
-		};
+		const [rows] = await pool.query<RowDataPacket[]>(sql, params);
+		return { rows };
 	},
 });
 ```
+
+Read `live.schema` to confirm which database or schema the driver selected. Pass `live` to [`diffSchema()`](/docs/schema/engine/diff-schema) to compare the tables with your definitions.
 
 ## Dialect details
 

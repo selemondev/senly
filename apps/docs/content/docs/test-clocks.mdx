@@ -453,7 +453,7 @@ Record usage with `billing.meterEvents.create`, then advance past the end of the
 
 ### Threshold invoicing
 
-On a KES subscription, set `billing_thresholds: { amount_gte: 100000 }`. Once unbilled usage after credits reaches KES 1,000, check for an `OPEN` invoice with reason `THRESHOLD`. The renewal should bill only subsequent usage.
+On a KES subscription, set `billing_thresholds: { amount_gte: 100000 }`. Once unbilled usage after credits reaches KES 1,000, check for an `OPEN` invoice with reason `THRESHOLD`. At renewal, check that the invoice covers only subsequent usage.
 
 ### Seats
 

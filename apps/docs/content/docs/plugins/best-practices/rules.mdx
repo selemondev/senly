@@ -7,13 +7,13 @@ A plugin can run the same work twice if a server stops between sending a request
 
 ## Hooks
 
-A lifecycle hook runs after a billing change commits. If the hook fails, the customer still has a paid invoice. Keep the hook short and queue a job for work that needs retries.
+Senly calls a lifecycle hook after it saves a billing change. If the hook fails, the customer still has a paid invoice. Keep the hook short and queue a job for work that needs retries.
 
 | What happened                                     | What happens next                                                                                                                                                                   |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The server stopped before an event hook finished. | A normal server can reclaim a pending delivery after its lease expires. A lease is the time reserved for one worker to finish.                                                      |
 | The hook threw or exceeded `pluginHookTimeoutMs`. | Senly logs the error and marks an event delivery as failed. Failed deliveries stay available for inspection and do not retry automatically. A timed out operation can still finish. |
-| A plugin called `ctx.lifecycle.customerResolved`. | The hook runs directly after the transaction, without a saved delivery to replay.                                                                                                   |
+| A plugin called `ctx.lifecycle.customerResolved`. | Senly calls the hook after the transaction and saves no delivery to replay.                                                                                                         |
 
 [Benefit hooks](/docs/plugins/guides/grant-access-with-benefits) run directly by default. Choose `benefitHookDelivery: "event"` to record grant and revocation deliveries.
 
@@ -45,7 +45,7 @@ For a temporary service failure, throw from the job handler so the worker can re
 
 ## Endpoints and middlewares
 
-Expose only the methods that need HTTP access. A public callback needs its own signature check, while application code can call a server endpoint through the registry. HTTP middleware only runs on matching HTTP requests. Put checks shared with SDK callers in the handler.
+Expose only the methods that need HTTP access. A public callback needs its own signature check, while application code can call a server endpoint through the registry. HTTP middleware checks only matching HTTP requests. Put checks shared with SDK callers in the handler.
 
 The [endpoint example](/docs/plugins/guides/api-endpoints) verifies the original body before it queues work.
 

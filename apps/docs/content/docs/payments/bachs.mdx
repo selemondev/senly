@@ -22,7 +22,7 @@ Senly checks which payment methods your Bachs account accepts for the order curr
 
 ## Set up Bachs
 
-To run the NGN 1,000 test payment, create or open a Bachs sandbox account and [install the provider package](/docs/payments#install-the-package) on your billing server before configuring the provider.
+Create or open a Bachs sandbox account for the NGN 1,000 test payment. On your billing server, [install the provider package](/docs/payments#install-the-package).
 
 <Steps>
 <Step>
@@ -65,9 +65,9 @@ Subscribe to `checkout.completed` and `checkout.expired` for checkout updates, a
 
 ### Test a Payment
 
-Create a [checkout session](/docs/checkout#creating-a-checkout-session) for a one-time NGN 1,000 price, then open its checkout URL and select **Bachs** to see **Card** and **Bank transfer** on the Bachs page. If bank transfer is missing, verify that your Bachs account accepts NGN bank transfers and that the price is at least NGN 100.
+Create a [checkout session](/docs/checkout#creating-a-checkout-session) for a one-time NGN 1,000 price. Open its URL and select **Bachs**. The Bachs page lists **Card** and **Bank transfer** if your account accepts both. For bank transfers, check that your account accepts NGN transfers and the price is at least NGN 100.
 
-Pay with a card and open the order in [Studio](/docs/studio/payments) to confirm that the checkout session shows `COMPLETE` and the receipt lists `card` once Senly verifies the payment. Then open the payment intent and look under **Provider references** to locate the records in Bachs. The Bachs `payment_id` appears as Provider transaction ID for the transaction, and `checkout_id` appears as Provider reference for the checkout session.
+Pay with a test card. Once Senly verifies the payment, the [checkout session](/docs/studio/payments) shows `COMPLETE` and the receipt lists `card`. To match the payment to Bachs, use the two fields under **Provider references** on the payment intent. **Provider transaction ID** corresponds to `payment_id` and **Provider reference** to `checkout_id`.
 
 </Step>
 </Steps>

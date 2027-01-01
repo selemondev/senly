@@ -1,13 +1,13 @@
 ---
 title: "Query your tables with Kysely or Drizzle"
-description: "Use @senlys/schema physical and property row types to query tables with Kysely or Drizzle ORM."
+description: "Typed database queries with Kysely, Drizzle and SQL drivers."
 ---
 
-Senly Schema defines your schema and generates DDL without bundling an ORM or query runtime. It exports `InferPhysicalSelect`, `InferPhysicalInsert`, `InferSelect`, and `InferInsert` so you can type queries in Kysely, Drizzle, `pg`, or `mysql2` directly.
+Choose a row type that matches the names your query returns. A SQL result with `customer_id` needs `InferPhysicalSelect`. If your query maps that column to `customerId`, use `InferSelect`.
 
 ## Kysely (physical column names)
 
-Kysely table interfaces map directly to physical SQL column names. Use `InferPhysicalSelect` (or `ColumnType` wrappers for generated keys) to build your Kysely `Database` interface from Senly Schema tables.
+TypeScript types do not convert query results. By default, `pg` returns a 64-bit integer as a string. The example keeps the driver’s string type for `amount` in Kysely. Convert it to `bigint` before using it in an `InvoiceRow`.
 
 ```ts title="src/db/kysely.ts"
 import {
@@ -31,11 +31,8 @@ type PhysicalInvoice = InferPhysicalSelect<typeof invoices>;
 type NewPhysicalInvoice = InferPhysicalInsert<typeof invoices>;
 
 export interface Database {
-	invoices: {
-		id: string;
-		customer_id: string;
-		amount: bigint;
-		currency: string;
+	invoices: Omit<PhysicalInvoice, "amount" | "created_at"> & {
+		amount: string;
 		created_at: ColumnType<Date, Date | undefined, never>;
 	};
 }

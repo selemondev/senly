@@ -1,32 +1,32 @@
 ---
 title: "Senly UI"
-description: "54 accessible UI components for React, Vue, and Svelte 5, styled with plain CSS and CSS custom properties."
+description: "Buttons, forms, tables and navigation for React, Vue and Svelte."
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
 
-Senly UI is a component library of 54 accessible UI primitives for React, Vue, and Svelte 5. Every component shares the same CSS stylesheet, design tokens, and class structure across all three frameworks.
+Senly UI is a library of 54 components for React, Vue and Svelte 5. Use them to build your own forms and navigation with the same theme as checkout and the customer portal.
 
 ## Why Senly UI
 
-Most applications already use a UI library, often shadcn/ui. You do not need to replace it to use Senly. Senly UI serves teams that want one shared component layer across their application and billing screens.
+You can add individual controls alongside an existing UI library. For example, keep your current layout and use a Senly button for the action that saves a billing address.
 
 | Advantage                        | Details                                                                                                                                                                                                                            |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Matches Senly billing components | Checkout, pricing tables, portals, invoices, and charts share `--senly-*` tokens, fonts, radii, and shadows. Override `--senly-color-primary` or `--senly-radius-control` once to update your application and billing UI together. |
 | One package for three frameworks | shadcn/ui targets React, while Vue and Svelte rely on separate community ports. Senly UI ships React (`@base-ui/react`), Vue (`reka-ui`), and Svelte 5 (`bits-ui`) from one package with shared CSS and tokens.                    |
 | No Tailwind CSS required         | Senly UI ships plain CSS wrapped in `:where(...)` for zero specificity. It works in applications with Tailwind, CSS Modules, or plain stylesheets and receives fixes through package updates.                                      |
-| Consistent interactive states    | Controls share keyboard behavior and `axe-core` accessibility tests across all three frameworks. The `pending` state shows a spinner, blocks repeat clicks, and keeps focus on the button.                                         |
+| Consistent interactive states    | The `pending` state shows a spinner, blocks repeat clicks, and keeps focus on the button.                                                                                                                                          |
 
 ## How it works
 
-| Feature               | Behavior                                                                                                                                         |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| One package           | Import from `@senlys/ui/react/<name>`, `@senlys/ui/vue/<name>`, or `@senlys/ui/svelte/<name>`.                                                   |
-| Subpath imports only  | Import only the components you use. Each entry point loads its own stylesheet automatically.                                                     |
-| No Tailwind required  | Components use plain CSS with `--senly-*` custom properties. Selectors sit inside `:where(...)` so your CSS or Tailwind classes override them.   |
-| Accessible by default | React builds on `@base-ui/react`, Vue on `reka-ui`, and Svelte 5 on `bits-ui`. Tests cover keyboard navigation, focus, and ARIA with `axe-core`. |
-| Light and dark themes | Load `@senlys/ui/tokens.css` once to get light mode on `:root` and dark mode on `.dark` or `[data-senly-theme="dark"]`.                          |
+| Feature               | Behavior                                                                                                                                                                    |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| One package           | Import from `@senlys/ui/react/<name>`, `@senlys/ui/vue/<name>`, or `@senlys/ui/svelte/<name>`.                                                                              |
+| Subpath imports only  | Import only the components you use. Each entry point loads its own stylesheet automatically.                                                                                |
+| No Tailwind required  | Components use plain CSS with `--senly-*` custom properties. Selectors sit inside `:where(...)` so your CSS or Tailwind classes override them.                              |
+| Accessible by default | React builds on `@base-ui/react`, Vue on `reka-ui`, and Svelte 5 on `bits-ui`. Use [the keyboard guide](/docs/senly-ui/guides/accessibility) to check focus and navigation. |
+| Light and dark themes | Load `@senlys/ui/tokens.css` once to get light mode on `:root` and dark mode on `.dark` or `[data-senly-theme="dark"]`.                                                     |
 
 ## Quick example
 

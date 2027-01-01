@@ -1,13 +1,13 @@
 ---
 title: "Use with PostgreSQL"
-description: "Compile @senlys/schema tables for PostgreSQL, execute session settings, and apply DDL and triggers with pg."
+description: "Create a PostgreSQL table and protect its rows with triggers."
 ---
 
-Senly Schema targets PostgreSQL with native `uuid`, `jsonb`, `boolean`, `timestamp(6) with time zone`, `CREATE TYPE ... AS ENUM`, partial unique indexes (`WHERE`), and PL/pgSQL mutation-guard functions.
+The example creates an append-only table in PostgreSQL. An application can insert new events, but the database rejects attempts to change or delete existing events. Install [pg](/docs/database/postgresql) and set `DATABASE_URL` to an empty test database.
 
 ## Required session settings
 
-Every DDL and migration script emitted by `generateSQL()` and `diffSchema()` starts with three session settings:
+The SQL from `generateSQL()` starts with three settings that apply to the current connection.
 
 ```sql title="session.sql"
 set standard_conforming_strings = on;
@@ -15,11 +15,11 @@ set timezone = 'UTC';
 set datestyle = 'ISO, YMD';
 ```
 
-Execute `plan.session` before `plan.statements` on the same client connection. That order makes timestamps, string literals, and date formatting match the compiled schema.
+For an existing database, [plan a migration](/docs/schema/guides/migrations). If the plan contains changes, execute `plan.session` before `plan.statements` on the same connection.
 
 ## Apply DDL and guard triggers with pg
 
-Use a single `PoolClient` or wrap the batch in a transaction when you apply statements. That keeps session settings active for every statement.
+Use one client for the entire transaction. Apply the table definitions before the triggers that protect the table.
 
 ```ts title="scripts/apply-postgres.ts"
 import { column, defineTable, immutable } from "@senlys/schema";
@@ -59,6 +59,7 @@ try {
 	throw error;
 } finally {
 	client.release();
+	await pool.end();
 }
 ```
 

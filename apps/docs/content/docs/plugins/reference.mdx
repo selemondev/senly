@@ -116,7 +116,7 @@ Import the [built-in plugin factories](/docs/plugins#built-in-plugins) from `@se
 
 ## Startup phases and validation
 
-In normal mode, `createSenly` collects plugins, validates their names and definitions, then links endpoints and job queues. It runs each `init` in registration order before starting workers. Intake mode skips plugin initialization.
+In normal mode, `createSenly` collects plugins, validates their names and definitions, then links endpoints and job queues. It calls each `init` in registration order before starting workers. Intake mode skips plugin initialization.
 
 If initialization fails, `billing.$context` rejects, startup closes the plugin queues and workers, and HTTP requests return `500 STARTUP_FAILED`.
 

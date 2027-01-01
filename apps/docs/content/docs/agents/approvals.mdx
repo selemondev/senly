@@ -1,17 +1,17 @@
 ---
 title: "Approve or reject orders"
-description: "Record human approvals or reject an agent order before Senly creates a checkout session."
+description: "Human approvals, rejections and review deadlines for agent orders."
 ---
 
 <DocsHero
 	eyebrow="Approvals"
 	headline="Review agent orders before money moves"
-	summary="Every agent order waits for human approval before checkout starts. Your application authenticates the reviewer and records the decision through `billing.agents.orders`."
+	summary="Your application authenticates each reviewer. Senly records their decision and allows checkout once enough reviewers approve the order."
 />
 
 ## Approve an order
 
-Call `billing.agents.orders.approve()` with `approved_by_type: "human"` and the reviewer ID:
+After a reviewer accepts the quote total and currency, pass their ID and the order ID to `billing.agents.orders.approve()`. Use the authenticated account as the source of `approved_by_id`.
 
 ```ts title="src/approve-order.ts"
 import { billing } from "./billing";
@@ -60,7 +60,7 @@ You can reject an order while its status is `REQUIRES_APPROVAL` or `APPROVED`, b
 
 ## Approval window expiry
 
-When Senly creates an order, it sets `approval_expires_at` using `approval_window_minutes` from the policy (up to 7 days).
+The approval window starts when Senly creates the order. The policy sets its length in `approval_window_minutes` (up to 7 days). The deadline applies while the order is `REQUIRES_APPROVAL` or `APPROVED`.
 
 - If you call `approve()`, `reject()`, `cancel()`, or `createCheckoutSession()` after `approval_expires_at`, Senly moves the order to `EXPIRED` and throws `409` `AGENT_ORDER_APPROVAL_EXPIRED`.
 - A background sweep also moves overdue orders to `EXPIRED` and emits `agent_order.updated`.

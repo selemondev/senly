@@ -1,9 +1,9 @@
 ---
 title: "dev"
-description: Start local EVM and Solana test chains in the foreground, mint test tokens, and settle local payment attempts.
+description: "Test USDC payments on local EVM and Solana networks."
 ---
 
-The `dev` command starts local blockchain nodes for offline testing without Docker, external faucets, or public testnets. It launches `anvil` (from Foundry) and `solana-test-validator` (from the Agave CLI) from binaries on `PATH`. It then deploys 6-decimal test USDC contracts and funds deterministic buyer accounts.
+Use **`dev`** to test transfers with local USDC and funded buyer accounts. Install `anvil` from Foundry for EVM or `solana-test-validator` from the Agave CLI for Solana. Put the programs for the networks you need on your `PATH`.
 
 ## Start local chains
 
@@ -23,7 +23,7 @@ yarn dlx @senlys/cli dev
 bunx @senlys/cli dev
 ```
 
-If `PATH` contains only `anvil` or only `solana-test-validator`, `dev` prints the install link for the missing tool and starts the available chain. If `PATH` contains neither binary, `dev` prints both install links and exits with code `1` (`command_not_found`).
+With one program available, the CLI starts that chain and prints an installation link for the other. If neither is available, it prints both links and exits with code `1` (`command_not_found`).
 
 | Flag                   | Value             | Description                                                |
 | ---------------------- | ----------------- | ---------------------------------------------------------- |

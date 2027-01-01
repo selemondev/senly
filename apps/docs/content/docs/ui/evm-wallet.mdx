@@ -1,6 +1,6 @@
 ---
 title: "Pay from an EVM wallet"
-description: "Let buyers approve ERC-20 stablecoin transfers from EVM browser or mobile wallets inside Checkout."
+description: "Stablecoin payments from browser and mobile wallets."
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
@@ -8,7 +8,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="EVM wallets"
 	headline="Approve ERC-20 transfers from browser and mobile wallets"
-	summary="Pass `evmWallets` to `Checkout` to support EIP-6963 browser extensions, existing wagmi providers, and WalletConnect mobile wallets. Buyers connect and approve the ERC-20 transfer in one step."
+	summary="A buyer can connect a wallet to checkout and approve a stablecoin transfer on an EVM network. The wallet displays the transaction for the buyer to review before sending it."
 />
 
 ## Install peer dependencies
@@ -33,7 +33,7 @@ bun add viem @walletconnect/universal-provider
 
 ## Configure `evmWallets`
 
-Import `evmWallets` and `walletConnect` from your framework `/wallets/*` subpaths and pass them to `Checkout`:
+Start with a [checkout client](/docs/ui/checkout#quick-start) for a session that offers an EVM payment method. To offer mobile connections, set `SENLY_WALLETCONNECT_PROJECT_ID` on your server. The example passes the configured adapter in the `wallets` array.
 
 <CodeBlockTabs groupId="senly-fw" persist defaultValue="react">
 <CodeBlockTabsList>
@@ -124,7 +124,7 @@ const wallets = [
 ## Chain switching and transfer flow
 
 1. When the buyer selects a wallet, `Checkout` calls `eth_requestAccounts` and reads the active chain.
-2. If the wallet uses another chain, `evmWallets` calls `wallet_switchEthereumChain`. If the wallet lacks that chain, it calls `wallet_addEthereumChain` or reports `network_switch_unavailable`.
+2. If the wallet uses another chain, `evmWallets` calls `wallet_switchEthereumChain`. For a chain the wallet does not recognize, the adapter calls `wallet_addEthereumChain` or reports `network_switch_unavailable`.
 3. `evmWallets` encodes the ERC-20 `transfer(address,uint256)` call for the attempt recipient, token contract, and minor-unit amount, then submits `eth_sendTransaction`.
 4. Senly requests transfer approval only and never asks the wallet to sign a personal or typed-data message.
 

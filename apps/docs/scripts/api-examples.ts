@@ -1,9 +1,13 @@
 import type { JsonValue } from "./api-reference";
 
+export const checkoutBaseURL = "https://shop.example.com";
+
 const item = {
 	price_id: "price_0198d6b2-4c1e-7a3f-9b2d-6e8f1a2c3d4e",
 	quantity: 1,
 };
+const checkoutDiscount = { code: "WELCOME10", percent_off: 10 };
+const switchCurrency = "KES";
 const phases = [{ items: [item] }];
 const tiers = [
 	{ up_to: 100, unit_amount: 20 },
@@ -55,10 +59,14 @@ const bodies = new Map<string, JsonValue>(
 			slug: "priority-support",
 		},
 		"benefits.update": { name: "Weekend support" },
-		"checkout.sessions.switchCurrencyByPublicToken": { currency: "KES" },
-		"checkout.sessions.applyDiscountByPublicToken": { code: "WELCOME10" },
+		"checkout.sessions.switchCurrencyByPublicToken": {
+			currency: switchCurrency,
+		},
+		"checkout.sessions.applyDiscountByPublicToken": {
+			code: checkoutDiscount.code,
+		},
 		"customers.update": { first_name: "Elena", last_name: "Brooks" },
-		"discounts.create": { code: "WELCOME10", percent_off: 10 },
+		"discounts.create": checkoutDiscount,
 		"discounts.update": { active: false },
 		"invoiceItems.update": { quantity: 2 },
 		"invoices.update": { days_until_due: 14 },
@@ -123,6 +131,12 @@ const bodies = new Map<string, JsonValue>(
 	}),
 );
 
+export function isExampleObject(
+	value: JsonValue | undefined,
+): value is Record<string, JsonValue> {
+	return value instanceof Object && !Array.isArray(value);
+}
+
 export function requestExample(
 	method: string,
 	sample: JsonValue | undefined,
@@ -130,7 +144,7 @@ export function requestExample(
 	const body = bodies.get(method);
 	if (body !== undefined) return body;
 	if (method.endsWith(".reporting.set")) return reporting;
-	if (!(sample instanceof Object) || Array.isArray(sample)) return sample;
+	if (!isExampleObject(sample)) return sample;
 	switch (method) {
 		case "agents.orders.createCheckoutSession":
 			return {
@@ -145,13 +159,18 @@ export function requestExample(
 				limits: [{ currency: "KES", max_amount: 150000 }],
 			};
 		case "checkout.sessions.create":
-			return { ...sample, customer_email: "elena@acme.test" };
+			return {
+				...sample,
+				customer_email: "elena@acme.test",
+				allow_promotion_codes: true,
+				checkout: { base_url: checkoutBaseURL },
+			};
 		case "creditNotes.create":
 			return { ...sample, amount: 1200 };
 		case "customers.limitUsage.change":
 			return { ...sample, add: 1 };
 		case "paymentLinks.create":
-			return { ...sample, checkout: { base_url: "https://shop.example.com" } };
+			return { ...sample, checkout: { base_url: checkoutBaseURL } };
 		case "paymentReceipts.reassignCredit":
 			return {
 				...sample,
@@ -177,4 +196,79 @@ export function requestExample(
 		default:
 			return sample;
 	}
+}
+
+function fillExampleFields(
+	sample: Record<string, JsonValue>,
+	fields: Record<string, JsonValue>,
+) {
+	for (const [key, value] of Object.entries(fields)) {
+		if (key in sample) sample[key] = value;
+	}
+}
+
+export function checkoutExample(
+	sample: Record<string, JsonValue>,
+	method?: string,
+): JsonValue {
+	const session = sample.object === "checkout_session";
+	const link = sample.object === "payment_link";
+	if (!session && !link && sample.object !== "payment_options") return sample;
+	const switched = method === "checkout.sessions.switchCurrencyByPublicToken";
+	const discounted = method === "checkout.sessions.applyDiscountByPublicToken";
+	const subtotal = switched ? 150000 : 1200;
+	const reduction = discounted
+		? (subtotal * checkoutDiscount.percent_off) / 100
+		: 0;
+	const discount = {
+		...checkoutDiscount,
+		type: "PERCENTAGE",
+		name: null,
+		amount_off: null,
+	};
+	fillExampleFields(sample, {
+		trial_period_days: null,
+		ends_at: null,
+		purchase_limit: null,
+		test_clock_id: null,
+		subscription_id: null,
+		discount_code_id: null,
+		discount_id: null,
+		completed_at: null,
+		expires_at: 1795686400,
+		amount_subtotal: subtotal,
+		amount_discount: reduction,
+		amount_tax: 0,
+		amount_total: subtotal - reduction,
+		discounts: discounted ? [{ ...discount, amount: reduction }] : [],
+		discount: discounted ? discount : null,
+		payment: null,
+	});
+	if (session && "mode" in sample) {
+		fillExampleFields(sample, { payment_link_id: null });
+		if (method === "checkout.sessions.expire")
+			fillExampleFields(sample, { status: "EXPIRED" });
+		if (switched) {
+			fillExampleFields(sample, {
+				currency: switchCurrency,
+				alternate_currencies: [sample.currency ?? "USD"],
+			});
+		}
+	}
+	if (Array.isArray(sample.line_items)) {
+		for (const line of sample.line_items) {
+			if (!isExampleObject(line)) continue;
+			fillExampleFields(line, {
+				price_id: item.price_id,
+				description: "Workshop ticket",
+				amount: subtotal,
+				unit_amount: subtotal,
+				discount_amount: reduction,
+				tax_amount: 0,
+				billing_interval: null,
+				billing_interval_count: null,
+			});
+		}
+	}
+	return sample;
 }

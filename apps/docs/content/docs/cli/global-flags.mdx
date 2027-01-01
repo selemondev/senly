@@ -1,6 +1,6 @@
 ---
 title: "Global flags"
-description: Shared CLI flags accepted by every command, billing file discovery rules, and non-interactive terminal behavior.
+description: "Shared CLI options, billing file locations and unattended runs."
 ---
 
 Every Senly CLI command accepts a shared set of global flags. Pass them before or after the command name.
@@ -43,7 +43,7 @@ Testing every `.ts` candidate before any `.js` candidate gives `lib/billing.ts` 
 
 These paths match the files that [`senly init`](/docs/cli/init) creates, so most repositories do not need `--config`. The billing file must export a `createSenly(...)` instance as `billing`, `default`, or a named export on the module.
 
-When no billing file exists, the CLI exits with `1` and `config_not_found`. When the file throws while loading or exports no `createSenly(...)` instance, the CLI exits with `1` and `invalid_config`.
+For commands that require a billing file, a missing file returns `config_not_found`. A file that fails to load or lacks a `createSenly(...)` export returns `invalid_config`. Both errors use exit code `1`.
 
 ## Non-interactive mode
 

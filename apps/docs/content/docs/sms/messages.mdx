@@ -7,7 +7,7 @@ A billing message tells a customer about an event such as a failed payment. Usag
 
 ## Choose Billing Messages
 
-A message writer is a function that receives billing details and returns the text to send. Each entry in `smsWriters` enables texts for one billing event. These choices leave your [email settings](/docs/email) unchanged.
+A message writer is a function that receives billing details and returns the text to send. Add an entry to `smsWriters` for each billing event that needs a text message. These choices leave your [email settings](/docs/email) unchanged.
 
 Acme uses the standard text (`defaults.text`) for receipts and trial reminders. When a payment fails, its writer includes the invoice number and asks the customer to check their payment method.
 

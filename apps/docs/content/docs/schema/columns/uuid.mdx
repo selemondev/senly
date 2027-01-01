@@ -1,6 +1,6 @@
 ---
 title: "uuid"
-description: "Store canonical lowercase UUID strings across PostgreSQL and MySQL with column.uuid()."
+description: "UUID formats, defaults and primary keys."
 ---
 
 `column.uuid()` stores a 36-character UUID string. PostgreSQL uses its native `uuid` type. MySQL uses `varchar(36)` with `ascii_bin` collation and a portable domain `CHECK` constraint that enforces lowercase canonical UUID formatting.
@@ -8,13 +8,13 @@ description: "Store canonical lowercase UUID strings across PostgreSQL and MySQL
 ## Signature
 
 ```ts title="Signature"
-import type { ColumnBuilder } from "@senlys/schema";
+import type { ColumnBuilder, ColumnOptions } from "@senlys/schema";
 // ---cut---
 declare function uuid(
 	name: string,
 	options?: {
 		generated?: { kind: "uuidv7" };
-		metadata?: Record<string, unknown>;
+		metadata?: ColumnOptions["metadata"];
 	},
 ): ColumnBuilder;
 ```

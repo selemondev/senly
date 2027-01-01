@@ -312,7 +312,7 @@ Each refund offset debits `pending` credits for that payment intent first (`pend
 
 ## Payouts, fees, retries, and callbacks
 
-With the seller's KES 760 available, request a KES 760 sandbox payout. The KES 15 fee leaves KES 745 for the seller. For the courier, a KES 50 payout would leave only KES 35 after the fee, below the KES 50 recipient minimum.
+With the seller's KES 760 available, request a KES 760 sandbox payout. The KES 15 fee leaves KES 745 for the seller. For the courier, a KES 50 payout leaves only KES 35 after the fee, below the KES 50 recipient minimum.
 
 ```ts title="src/payouts.ts"
 // @filename: billing-splits.ts

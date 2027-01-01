@@ -1,14 +1,14 @@
 ---
 title: Basic Usage
-description: "Implement the five everyday billing operations in TypeScript: catalog setup, checkout, subscriptions, entitlements, and webhooks."
+description: "Products, checkout, subscriptions, entitlements and webhooks in TypeScript."
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
 
 <DocsHero
 	eyebrow="Basic usage"
-	headline="Five billing operations for everyday workflows"
-	summary="After you install and migrate Senly, most integrations use five operations: products and prices, checkout sessions, subscriptions, entitlements, and webhooks."
+	headline="Sell a monthly subscription"
+	summary="Create a monthly plan, send a customer to checkout and decide which features they can use after payment."
 	pills={[
 		"Typed server SDK",
 		"React, Vue & Svelte UI",
@@ -21,11 +21,11 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 	secondaryLabel="Core concepts"
 />
 
-The billing examples use `billing` from `src/billing.ts`, which [CLI setup](/docs/cli/init) generates. The webhook receiver operates on its own.
+Start with the `billing` instance from [setup](/docs/cli/init). The examples import it from `src/billing.ts`. If another service receives your webhooks, install the webhook package in that service.
 
 ## 1. Create a product, price, and customer
 
-Define your catalog once, store `price.id` in your application configuration, and map each buyer with `external_id`. Every amount is an integer in minor units paired with an ISO currency code. The monthly Pro plan costs USD 15.00 or EUR 14.00, stored as `1500` and `1400` respectively.
+Create the Pro plan once and offer two monthly prices, USD 15.00 and EUR 14.00. Enter each amount in [minor units](/docs/concepts/money). The customer’s `external_id` links Elena’s billing record to user `user_42` in your application.
 
 ```ts title="scripts/seed-catalog.ts"
 import { billing } from "../src/billing";
@@ -52,15 +52,17 @@ const customer = await billing.customers.create({
 	email: "elena@example.com",
 	external_id: "user_42",
 });
+
+console.log(customer.id, monthlyPrice.id);
 ```
 
-See [Products & Prices](/docs/catalog) for one-time, tiered, and metered pricing options.
+Save `customer.id` with the user record and `monthlyPrice.id` with your [catalog](/docs/catalog). You need both IDs for checkout.
 
 ## 2. Start a checkout session
 
 ### Server: create the session and redirect
 
-Create a checkout session on your server and redirect the buyer to `session.url`. Pass an `idempotencyKey` so duplicate requests return the same session.
+Call `startCheckout` on your server with the two IDs and a new `attemptId`. If the request times out, reuse the same ID to retrieve the original session. Redirect Elena to the URL the function returns.
 
 <include meta='twoslash title="src/checkout.ts"'>
 	../../snippets/checkout.ts
@@ -68,7 +70,7 @@ Create a checkout session on your server and redirect the buyer to `session.url`
 
 ### Client: render the checkout page
 
-Mount `<Checkout />` from `@senlys/react`, `@senlys/vue`, or `@senlys/svelte` on your `/checkout/[token]` route:
+Set `SENLY_URL` to the origin that serves your checkout page. At `/checkout/[token]`, use the token to [create a checkout client](/docs/ui/checkout) for React, Vue or Svelte. This React page uses the client to show the selected price and available payment methods.
 
 ```tsx title="src/checkout-page.tsx"
 import { Checkout, type CheckoutClient } from "@senlys/react";
@@ -82,12 +84,11 @@ See [Checkout Sessions](/docs/checkout) and [UI components](/docs/ui) for stylin
 
 ## 3. Manage subscriptions
 
-Upgrade, downgrade, or cancel subscriptions directly from server code:
+After checkout, use the subscription ID from the customer’s record. To upgrade the plan, supply the new price ID and invoice the prorated difference.
 
 ```ts title="src/subscriptions.ts"
 import { billing } from "./billing";
 
-// Upgrade to a higher tier and charge the prorated difference now
 await billing.subscriptions.update({
 	id: "sub_01923f3a-7c2e-7000-8000-000000000010",
 	items: [
@@ -95,8 +96,13 @@ await billing.subscriptions.update({
 	],
 	proration_behavior: "ALWAYS_INVOICE",
 });
+```
 
-// Cancel at the end of the current paid period
+To end the subscription after the current billing period, call `cancel`.
+
+```ts title="src/cancel.ts"
+import { billing } from "./billing";
+
 await billing.subscriptions.cancel({
 	id: "sub_01923f3a-7c2e-7000-8000-000000000010",
 });
@@ -108,14 +114,17 @@ See [Subscriptions](/docs/subscriptions) for trials, billing cycles, and prorati
 
 ### Server: enforce feature flags, limits, and usage caps
 
-Fetch the live customer state and pass it to `limit()` or `checkUsage()` from `@senlys/core`:
+Before creating a project, read the customer’s current [entitlements](/docs/entitlements). This example assumes the plan includes a `projects` limit and an `api-calls` [usage cap](/docs/usage-limits). Replace both keys with the ones you configured.
 
 ```ts title="src/routes/projects.ts"
 import { checkUsage, limit } from "@senlys/core";
 
 import { billing } from "../billing";
 
-export async function createProject(customerId: string, existingCount: number) {
+export async function checkProjectAccess(
+	customerId: string,
+	existingCount: number,
+) {
 	const state = await billing.customers.state({ id: customerId });
 
 	const projects = limit(state, "projects");

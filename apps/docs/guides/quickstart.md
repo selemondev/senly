@@ -1,6 +1,8 @@
 # Verify a Senly webhook locally
 
-Get approval for the installation and the example file first. In an empty directory or an existing application, use Node.js 24+ and the project's package manager. This standalone receiver needs no database, Redis, provider account or server. It checks a signed request and rejects the same signature on a changed payload.
+This example verifies a signed invoice event and rejects the same signature after one extra space changes the payload. You can run it locally without a billing server, database, Redis instance or provider account.
+
+Get approval before installing the package or creating the file. Use Node.js 24 or later and the project’s package manager in an empty directory or an existing application.
 
 | Manager | Install one published package                           |
 | ------- | ------------------------------------------------------- |
@@ -37,7 +39,7 @@ assert.equal((await receive(body + " ")).ok, false);
 console.log("Verified");
 ```
 
-Run `node verify.mjs`. The program prints `Verified` after both checks pass. For a real receiver, use the endpoint secret from the server environment, verify the original request before parsing and persist delivery IDs. See [webhook handling](https://senly.dev/docs/{{api}}/webhooks.md).
+Run **`node verify.mjs`** and look for `Verified` after both checks pass. For a real receiver, use the endpoint secret from the server environment, verify the original request before parsing and persist delivery IDs. See [webhook handling](https://senly.dev/docs/{{api}}/webhooks.md).
 
 ## Start a billing server
 
@@ -53,4 +55,4 @@ For full billing, use a separate local PostgreSQL database and Redis instance. K
 1. For an existing app, omit `trial --framework node` and run the preview at its root. Check the proposed dependencies, routes, environment files and coding agent settings. After explicit approval, repeat without `--dry-run` and keep `--no-migrate`. For a noninteractive run, add `--yes` only when the team approves the proposed defaults. Decline tunnels and leave provider credentials unset.
 2. In the app directory, confirm that the installed core supports the date and `src/billing.ts` pins `{{api}}`. Set `DATABASE_URL` and `REDIS_URL` for the isolated services. Keep the generated local secret private.
 3. Use the same CLI prefix from the table with `migrate --dry-run` in place of `init` and its arguments. After reviewing the SQL and obtaining approval, run `migrate`. See [migration options](https://senly.dev/docs/{{api}}/cli/migrate.md).
-4. Start the app in an isolated development environment. For the [generated Node server](https://senly.dev/docs/{{api}}/frameworks/node.md), request `GET http://127.0.0.1:3000/api/billing/ready` and check for HTTP 200. For another framework, use its server address. Stop the server after the check. Readiness checks infrastructure. Use the [sandbox](https://senly.dev/sandbox.md) to test simulated provider behavior.
+4. Start the app in an isolated development environment. For the [generated Node server](https://senly.dev/docs/{{api}}/frameworks/node.md), request `GET http://127.0.0.1:3000/api/billing/ready` and check for HTTP 200. For another framework, use its server address. Stop the server after the check. A successful response confirms that the billing server is ready. To test provider behavior, use the [sandbox](https://senly.dev/sandbox.md).

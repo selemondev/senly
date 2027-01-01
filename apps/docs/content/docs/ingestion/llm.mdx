@@ -169,7 +169,7 @@ A failed call can still report billable usage. If the provider supplies no usabl
 }
 ```
 
-The 58 input tokens already include the eight cached tokens. When a model also reports `reasoning_tokens`, those units are part of the output. Adding either count again would overstate usage. A provider that reports only a total can leave individual counts absent.
+The 58 input tokens already include the eight cached tokens. When a model also reports `reasoning_tokens`, those units are part of the output. Adding either count again overstates usage. A provider that reports only a total can leave individual counts absent.
 
 ## Recommended meter setups
 

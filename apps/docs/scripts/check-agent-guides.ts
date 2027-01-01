@@ -86,6 +86,10 @@ for (const version of versions) {
 			page.startsWith("# ") && page.includes(`(/${path.slice(0, -3)})`),
 			`Incomplete export for ${path}`,
 		);
+		assert(
+			!page.includes("[](/studio/shots/"),
+			`Missing Studio screenshot description in ${path}`,
+		);
 		pages.push(page);
 	}
 	assert.equal(

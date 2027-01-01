@@ -188,12 +188,12 @@ For a payment or refund error such as `insufficient_funds`, follow the `url` in 
 
 For a failed webhook replay, check the endpoint and the age of the payload before retrying.
 
-| Code                                 | Status | Meaning                                                                  | Fix                                                                                                      |
-| ------------------------------------ | ------ | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| `WEBHOOK_ENDPOINT_SECRET_UNREADABLE` | `409`  | The endpoint secret cannot decrypt with the current `SENLY_SECRET`.      | Rotate the secret with `POST /webhook-endpoints/:id/rotate_secret`.                                      |
-| `INVALID_WEBHOOK_SECRET`             | `400`  | `secret` is not `whsec_` followed by base64 of 24 to 64 bytes.           | Pass a valid `whsec_...` secret, omit `secret`, or pass `secret: "generate"` on create.                  |
-| `WEBHOOK_ENDPOINT_DISABLED`          | `409`  | A replay targets a disabled endpoint.                                    | Reactivate the endpoint with `PUT /webhook-endpoints/:id` (`is_active: true`), then replay the delivery. |
-| `WEBHOOK_DELIVERY_PAYLOAD_REDACTED`  | `409`  | Senly removed the delivery payload after `retention.webhookPayloadDays`. | Fetch the current resource with `GET` using the delivery's `object_type` and `object_id`.                |
+| Code                                 | Status | Meaning                                                                  | Fix                                                                                     |
+| ------------------------------------ | ------ | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| `WEBHOOK_ENDPOINT_SECRET_UNREADABLE` | `409`  | The endpoint secret cannot decrypt with the current `SENLY_SECRET`.      | Call `billing.webhooks.rotateSecret` with the endpoint ID and a new idempotency key.    |
+| `INVALID_WEBHOOK_SECRET`             | `400`  | `secret` is not `whsec_` followed by base64 of 24 to 64 bytes.           | Pass a valid `whsec_...` secret, omit `secret`, or pass `secret: "generate"` on create. |
+| `WEBHOOK_ENDPOINT_DISABLED`          | `409`  | A replay targets a disabled endpoint.                                    | Set `is_active: true` with `billing.webhooks.update`, then replay the delivery.         |
+| `WEBHOOK_DELIVERY_PAYLOAD_REDACTED`  | `409`  | Senly removed the delivery payload after `retention.webhookPayloadDays`. | Use the server SDK to retrieve the record identified by `object_type` and `object_id`.  |
 
 If the database schema is behind the app, use the server log to identify the missing table or column.
 

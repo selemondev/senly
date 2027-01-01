@@ -1,9 +1,9 @@
 ---
 title: "and, or and not"
-description: "Combine and negate boolean expressions in CHECK constraints and partial unique predicates with and(), or(), and not()."
+description: "Combine conditions in a check constraint or partial index."
 ---
 
-`and()`, `or()`, and `not()` combine boolean expressions into compound `CHECK` constraints and partial `unique().where(...)` predicates.
+Use `and()` when all conditions must hold, `or()` when any one is enough and `not()` to reverse a condition. For example, a canceled subscription needs an end date, and the active subscription index excludes canceled rows.
 
 ## Signatures
 
@@ -41,7 +41,7 @@ export const subscriptions = defineTable(
 	(table) => [
 		check(
 			"subscriptions_ended_consistency",
-			or(not(table.canceled), table.endedAt.isNotNull()),
+			or(not(table.canceled.eq(true)), table.endedAt.isNotNull()),
 		),
 		unique("subscriptions_active_customer_plan_key")
 			.on(table.customerId, table.planCode)

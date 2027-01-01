@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Install Senly, mount billing routes in your framework, simulate a payment locally, and inspect records in Studio.
+description: Getting started with Senly and local payment testing.
 ---
 
 import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
@@ -10,8 +10,8 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 <DocsHero
 	eyebrow="Quickstart"
-	headline="Self-hosted billing working locally in minutes"
-	summary="Scaffold your billing configuration and database tables with the CLI, mount /api/billing in your framework, simulate a full checkout and invoice cycle, and inspect every record in Studio. You need no payment provider account locally."
+	headline="Test a subscription payment locally"
+	summary="Simulate an M-PESA payment and see the first paid invoice and the next renewal in Studio. You can complete this test without a payment provider account."
 	ctaHref="/docs/manual-setup"
 	ctaLabel="Manual setup"
 	secondaryHref="/docs/basic-usage"
@@ -20,7 +20,7 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 ## Requirements
 
-Before you start, install these dependencies:
+Use a development database and Redis instance for this test.
 
 | Requirement | Supported options      |
 | ----------- | ---------------------- |
@@ -30,7 +30,7 @@ Before you start, install these dependencies:
 
 ## Pick your framework
 
-Senly mounts on 15 TypeScript frameworks and runtimes. Select your stack to inspect the exact `billing.ts`, route handler, and checkout code:
+Select your framework to see where to put the billing configuration, public route and server code that starts checkout.
 
 <FrameworkPicker />
 
@@ -41,9 +41,9 @@ Every `createSenly` call requires an [API version](/docs/configuration#app). The
 <Steps>
 <Step>
 
-### Scaffold Senly in your project
+### Scaffold Senly in Your Project
 
-Run `init` from your project root or an empty folder:
+Run the setup command from your project root or an empty folder. If you start in an empty folder, follow the prompts to create the application first.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli init
@@ -61,12 +61,14 @@ yarn dlx @senlys/cli init
 bunx @senlys/cli init
 ```
 
-`init` detects your framework, package manager, database, and Redis client. It previews every file before writing and sets up four items:
+Review the files the CLI proposes for your framework, database and Redis client. In a typical project, setup adds the following items.
 
 - `src/billing.ts` with [Test Clocks](/docs/test-clocks) active only in development
 - Your framework route that mounts `/api/billing`
 - `.env` with a generated `SENLY_SECRET` and `SENLY_URL`
-- Database tables through [`migrate`](/docs/cli/migrate)
+- Billing tables if you supply a database URL and apply the migration
+
+If you skipped the migration, set `DATABASE_URL` and [create the billing tables](/docs/cli/migrate) before starting the server. Use the file path that the CLI printed wherever this guide shows `src/billing.ts`.
 
 For local M-PESA payments, add the provider package and leave the provider credentials blank.
 
@@ -91,11 +93,11 @@ bun add @senlys/provider
 
 ### Configure Local Email
 
-The M-PESA simulator runs on test clocks in development. A renewal with an amount due also needs an email adapter. If the app already sends billing emails, keep the existing adapter.
+A [test clock](/docs/test-clocks) lets you advance the subscription to its next renewal. When the renewal invoice has an amount due, Senly needs an email adapter. The local adapter below accepts the renewal message without sending it.
 
 Edit `src/billing.ts` and keep the settings generated for your app. The example below uses PostgreSQL and `ioredis` on a local server without a proxy.
 
-Register `simulator(daraja())` in development. The local email adapter below accepts messages without sending them.
+In development, register `simulator(daraja())` to simulate the phone payment. If you already have a test email adapter, keep it.
 
 ```ts twoslash title="src/billing.ts"
 import { createSenly, type SenlyOptions } from "@senlys/core";
@@ -131,12 +133,12 @@ export const billing = createSenly({
 });
 ```
 
-In development, this local adapter accepts the renewal message without sending email. To deliver real email, configure a provider in the [Email guide](/docs/email).
+To deliver email to an inbox, [configure an email provider](/docs/email).
 
 </Step>
 <Step>
 
-### Start your dev server
+### Start Your Dev Server
 
 Start your dev server with `NODE_ENV=development` to switch on `testClocks` in the generated `src/billing.ts` config. If the dev server is already running, restart it.
 
@@ -159,7 +161,7 @@ NODE_ENV=development bun run dev
 </Step>
 <Step>
 
-### Trigger a simulated payment
+### Trigger a Simulated Payment
 
 In a second terminal, simulate M-PESA `invoice.paid` with `NODE_ENV=development` and `254708000001` from the [sandbox test phone numbers](/docs/sandbox#test-phone-numbers). Senly sends no real phone prompt.
 
@@ -179,7 +181,7 @@ NODE_ENV=development yarn dlx @senlys/cli trigger invoice.paid --network mpesa -
 NODE_ENV=development bunx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
 ```
 
-This command pays the first invoice (`PAID`), emits `invoice.paid`, and advances the test clock past renewal. The renewal invoice is `OPEN` awaiting payment. Webhook delivery depends on your configuration. If the command exits with `timeout`, check the [timeout troubleshooting steps](/docs/cli/troubleshooting#timeout).
+This command pays the first invoice (`PAID`), emits `invoice.paid`, and advances the test clock past renewal. The renewal invoice stays `OPEN` until the customer pays it. Senly also sends the event to any [webhook endpoint](/docs/webhooks#endpoint-registration) that subscribes to `invoice.paid`. If the command exits with `timeout`, follow the [troubleshooting steps](/docs/cli/troubleshooting#timeout).
 
 <Accordions>
 <Accordion title="Sample trigger output">
@@ -204,9 +206,11 @@ This command pays the first invoice (`PAID`), emits `invoice.paid`, and advances
 </Step>
 <Step>
 
-### Create a checkout session
+### Create a Checkout Session
 
-Call `billing.checkout.sessions.create()` from your server code and redirect the customer to `session.url`. See [Products & Prices](/docs/catalog) to configure your own product and price IDs.
+To start a subscription from your application, call `startCheckout` on your server. Pass the customer ID, a [recurring price ID](/docs/catalog) and a unique ID for this attempt. Redirect the buyer to the returned URL.
+
+The example uses `SENLY_URL` as the origin of your [checkout page](/docs/ui/checkout). If your framework does not generate that page, add it at `/checkout/<token>` before following the link.
 
 <include meta='twoslash title="src/checkout.ts"'>
 	../../snippets/checkout.ts
@@ -215,7 +219,7 @@ Call `billing.checkout.sessions.create()` from your server code and redirect the
 </Step>
 <Step>
 
-### Check health and open Studio
+### Check Health and Open Studio
 
 Run `doctor` to inspect your database, Redis, secrets, schema, and routes. Launch [Studio](/docs/studio) to inspect customers, subscriptions, and invoices visually:
 

@@ -1,18 +1,20 @@
 ---
 title: "Test clocks"
-description: "Create test clocks, attach customers, advance billing time in steps or to custom timestamps, and inspect renewal and dunning timelines in Studio."
+description: "Simulate trials, renewals and payment retries in Studio."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-The Test clocks view (`G` then `K`) moves billing time forward for isolated test customers. Multi-month renewals, trial endings, and dunning retries finish in seconds.
+A test clock sets the billing date for a group of test customers. In Test clocks (`G` then `K`), you can advance to the end of a trial and inspect the first invoice while other customers stay on real time.
 
 ## Turn on test clocks
 
-Test clocks require `testClocks: true` in `createSenly` and `NODE_ENV` set to `development`:
+Set `NODE_ENV=development` and enable test clocks on the instance that Studio loads. This example uses the database pool and Redis client from [manual setup](/docs/manual-setup). To simulate payments, also configure the [test provider and email adapter](/docs/test-clocks#turn-on-test-clocks).
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+import { pool, redis } from "./db";
 
 export const billing = createSenly({
 	version: "2026-12-27",
@@ -27,7 +29,21 @@ If `testClocks` is disabled on the instance, Studio reports `test_clocks_disable
 
 ## Create a clock and inspect state
 
-Click Create test clock in Test clocks to set a name and starting `frozenTime`. Each row in the list shows three details:
+In Test clocks, select Create test clock. Enter `Trial renewal` in Name and set Start time to the beginning of the trial. After you create the clock, look for `Trial renewal` with status `READY`. Its clock time stays at the start time until you advance it.
+
+<a
+	href="/studio/shots/clock-create.png"
+	className="mx-auto block w-fit max-w-full"
+>
+	<img
+		src="/studio/shots/clock-create.png"
+		alt="Create test clock with the name Trial renewal and a starting date and time."
+		width={416}
+		height={302}
+		loading="lazy"
+		className="h-auto max-w-full rounded-lg border bg-white"
+	/>
+</a>
 
 | Field                 | Meaning                                                                               |
 | --------------------- | ------------------------------------------------------------------------------------- |
@@ -35,15 +51,13 @@ Click Create test clock in Test clocks to set a name and starting `frozenTime`. 
 | Clock time and Offset | Current `frozenTime` and how far ahead or behind real time the clock sits.            |
 | Next event            | The next scheduled renewal, trial end, or dunning attempt for customers on the clock. |
 
-Open a clock to inspect its attached Customers, Subscriptions, upcoming events, advance history, and emitted Events.
+When you [create a test customer](/docs/test-clocks#create-a-clock-and-a-customer), pass the clock ID as `test_clock_id`. You cannot move an existing customer to a different clock. The clock’s detail page lists its customers, subscriptions, upcoming events and previous advances.
 
 ## Advance billing time
 
-On a clock detail page, use the Advance card to move `frozenTime` forward:
+The **Advance** card offers preset steps and a date and time picker. During an advance, the clock shows `ADVANCING` and rejects another advance with `test_clock_advancing`.
 
-- Click a quick step button, or select a specific date and time with the picker.
-- While the background advance executes, the clock switches to `ADVANCING` and blocks concurrent advances with `test_clock_advancing`.
-- When the advance finishes, the clock returns to `READY` and displays new invoices, payment intents, and events in the timeline.
+When the clock returns to `READY`, check the timeline for invoices, payment intents and events from the period you just simulated.
 
 <Callout type="info">
 	Studio disables clock advancement when launched with `--read-only`. Restart

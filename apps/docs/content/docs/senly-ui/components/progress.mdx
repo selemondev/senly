@@ -3,7 +3,7 @@ title: Progress
 description: Linear progress bar for quotas, uploads, and multi-step workflows.
 ---
 
-`Progress` displays completion along a horizontal track. It uses `--senly-muted` for the track and `--senly-primary` for the indicator fill.
+Use `Progress` to show how much of a quota a customer has used. The track uses `--senly-color-muted` and the filled portion uses `--senly-color-primary`.
 
 <ComponentPlayground name="progress" />
 
@@ -17,7 +17,7 @@ description: Linear progress bar for quotas, uploads, and multi-step workflows.
 </CodeBlockTabsList>
 <CodeBlockTab value="react">
 
-```tsx
+```tsx title="src/QuotaUsage.tsx"
 import { Field, FieldDescription, FieldLabel } from "@senlys/ui/react/field";
 import { Progress } from "@senlys/ui/react/progress";
 
@@ -37,7 +37,7 @@ export function QuotaUsage() {
 </CodeBlockTab>
 <CodeBlockTab value="vue">
 
-```vue
+```vue title="src/components/QuotaUsage.vue"
 <script setup lang="ts">
 import { Field, FieldDescription, FieldLabel } from "@senlys/ui/vue/field";
 import { Progress } from "@senlys/ui/vue/progress";
@@ -55,7 +55,7 @@ import { Progress } from "@senlys/ui/vue/progress";
 </CodeBlockTab>
 <CodeBlockTab value="svelte">
 
-```svelte
+```svelte title="src/lib/QuotaUsage.svelte"
 <script lang="ts">
 import { Field, FieldDescription, FieldLabel } from "@senlys/ui/svelte/field";
 import { Progress } from "@senlys/ui/svelte/progress";

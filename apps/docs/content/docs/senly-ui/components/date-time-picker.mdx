@@ -23,7 +23,7 @@ import { Callout } from "fumadocs-ui/components/callout";
 </CodeBlockTabsList>
 <CodeBlockTab value="react">
 
-```tsx
+```tsx title="src/ScheduledPayoutField.tsx"
 import { useState } from "react";
 import { DateTimePicker } from "@senlys/ui/react/date-time-picker";
 import { Field, FieldLabel } from "@senlys/ui/react/field";
@@ -48,7 +48,7 @@ export function ScheduledPayoutField() {
 </CodeBlockTab>
 <CodeBlockTab value="vue">
 
-```vue
+```vue title="src/components/ScheduledPayoutField.vue"
 <script setup lang="ts">
 import { ref } from "vue";
 import { DateTimePicker } from "@senlys/ui/vue/date-time-picker";
@@ -68,7 +68,7 @@ const scheduledAt = ref("2026-06-01T09:00");
 </CodeBlockTab>
 <CodeBlockTab value="svelte">
 
-```svelte
+```svelte title="src/lib/ScheduledPayoutField.svelte"
 <script lang="ts">
 import { DateTimePicker } from "@senlys/ui/svelte/date-time-picker";
 import { Field, FieldLabel } from "@senlys/ui/svelte/field";

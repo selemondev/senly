@@ -6,7 +6,6 @@ import { AnimatePresence, motion } from "motion/react";
 import { useId, useState } from "react";
 
 import type { Example } from "../../lib/regional-examples";
-import { useExampleCurrency } from "./example-currency";
 
 const EASE_OUT = [0.22, 1, 0.36, 1] as const;
 
@@ -218,9 +217,11 @@ function CapMeter({
 	);
 }
 
-export function AgentOrderDemo() {
-	const currency = useExampleCurrency();
-	const local = currency === "USD" ? "EUR" : currency;
+export function AgentOrderDemo({
+	local = "KES",
+}: {
+	local?: Exclude<Example["currency"], "USD">;
+}) {
 	const items = catalogItems(local);
 	const [identityActive, setIdentityActive] = useState(true);
 	const [localAllowed, setLocalAllowed] = useState(true);

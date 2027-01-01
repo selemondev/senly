@@ -9,7 +9,7 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 During checkout, a customer selects **M-PESA** and enters their phone number to receive a prompt, then approves the payment request with their M-PESA PIN. If you issue invoices, customers can also [pay through Paybill](#paybill) by entering the invoice number as the payment reference.
 
-Phone prompts accept whole shillings from KES 1 to KES 250,000, and before you configure a Daraja sandbox account you can run through checkout with the [local simulator](/docs/test-clocks).
+Phone prompts accept whole shillings from KES 1 to KES 250,000. To try checkout before setting up a Daraja sandbox account, use the [local simulator](/docs/test-clocks).
 
 ## Set up Daraja
 
@@ -20,7 +20,7 @@ To handle incoming M-PESA callbacks from Daraja, [install the provider package](
 
 ### Set the Phone Prompt Callback
 
-Register `daraja()` inside `providers` so **M-PESA** appears as an option at checkout, and assign `baseURL` to your public HTTPS address or, when running locally, to your [HTTPS tunnel](/docs/plugins/built-in/cloudflare-tunnel) address. Because Senly includes the callback URL inside every phone prompt request, you can test prompts right away without registering Paybill URLs.
+Register `daraja()` in `providers` to offer **M-PESA** at checkout. Set `baseURL` to your public HTTPS address or, for local development, your [HTTPS tunnel](/docs/plugins/built-in/cloudflare-tunnel) address. Each phone prompt request includes its callback URL, so you can test prompts without registering Paybill URLs.
 
 <include meta='twoslash title="src/billing.ts"'>
 	../../../snippets/daraja-checkout.ts
@@ -41,7 +41,7 @@ Assign these variables on your billing server using the consumer key and secret 
 | `DARAJA_PASS_KEY`              | The passkey for that short code               |
 | `DARAJA_CALLBACK_TOKEN_SECRET` | A private random value you generate for Senly |
 
-Senly defaults to Paybill, so if your short code belongs to a till, set `DARAJA_TRANSACTION_TYPE=till` and place your 5 to 10 digit till number in `DARAJA_TILL_NUMBER` before starting the server.
+Senly defaults to Paybill. If the short code belongs to a till, set `DARAJA_TRANSACTION_TYPE=till` and enter the 5 to 10 digits of your till number in `DARAJA_TILL_NUMBER` before starting the server.
 
 </Step>
 <Step>
@@ -52,7 +52,7 @@ Create a [checkout session](/docs/checkout#creating-a-checkout-session) for KES 
 
 After Daraja accepts the prompt, it returns a `CheckoutRequestID` that you can use to trace the request while waiting for the callback. Once Senly verifies the payment, it records the M-PESA receipt number as the transaction ID and updates the checkout session to `COMPLETE`.
 
-If the checkout session remains `OPEN`, inspect the payment intent in [Studio](/docs/studio/payments) and open the **Callbacks** section to check for incoming deliveries. When no callback arrives, confirm that the address configured in `baseURL` still reaches your server, especially after you restart a tunnel.
+If the session stays `OPEN`, check for a callback that matches the `CheckoutRequestID`. When no callback arrives, confirm that `baseURL` still reaches your server, especially after a tunnel restart.
 
 </Step>
 </Steps>
@@ -61,14 +61,14 @@ If the checkout session remains `OPEN`, inspect the payment intent in [Studio](/
 
 Customers can also settle an open invoice by entering your Paybill number alongside the invoice number as the payment reference. This flow requires a Paybill account because till accounts cannot receive Paybill callbacks from Daraja.
 
-If your account has access to Pull Transactions, add both settings shown below and [register the Paybill URLs](/docs/cli/paybill) so Senly can verify each confirmation against the records in Daraja.
+If your account has access to Pull Transactions, add both settings below and [register the Paybill URLs](/docs/cli/paybill). Senly can then compare each confirmation with the corresponding Daraja record.
 
 ```bash title=".env"
 DARAJA_C2B_ENABLED=true
 DARAJA_C2B_VERIFICATION=pull
 ```
 
-Keep your queue workers running so Senly scans for missed receipts every 10 minutes, overlapping each previous scan by 15 minutes to recover receipts from just under 48 hours of history. If you turn on only `DARAJA_C2B_ENABLED`, Senly holds incoming confirmations for review until you verify them.
+Keep the queue workers active. They scan for missed receipts every 10 minutes, with a 15-minute overlap between scans. The recovery window covers just under 48 hours. If you set only `DARAJA_C2B_ENABLED`, Senly holds incoming confirmations for review until you verify them.
 
 When a KES 1,000 invoice permits partial payments, for example, a verified KES 400 payment leaves KES 600 remaining and the following KES 600 payment closes the invoice. Senly counts each receipt only once and holds any overpayment or unclear reference for review.
 

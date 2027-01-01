@@ -23,7 +23,7 @@ import { Callout } from "fumadocs-ui/components/callout";
 </CodeBlockTabsList>
 <CodeBlockTab value="react">
 
-```tsx
+```tsx title="src/DueDateField.tsx"
 import { useState } from "react";
 import { DatePicker } from "@senlys/ui/react/date-picker";
 import { Field, FieldLabel } from "@senlys/ui/react/field";
@@ -48,7 +48,7 @@ export function DueDateField() {
 </CodeBlockTab>
 <CodeBlockTab value="vue">
 
-```vue
+```vue title="src/components/DueDateField.vue"
 <script setup lang="ts">
 import { ref } from "vue";
 import { DatePicker } from "@senlys/ui/vue/date-picker";
@@ -72,7 +72,7 @@ const dueDate = ref<Date | undefined>();
 </CodeBlockTab>
 <CodeBlockTab value="svelte">
 
-```svelte
+```svelte title="src/lib/DueDateField.svelte"
 <script lang="ts">
 import { DatePicker } from "@senlys/ui/svelte/date-picker";
 import { Field, FieldLabel } from "@senlys/ui/svelte/field";

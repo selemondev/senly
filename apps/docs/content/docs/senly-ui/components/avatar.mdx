@@ -17,7 +17,7 @@ description: Displays a user or workspace image with an automatic text fallback.
 </CodeBlockTabsList>
 <CodeBlockTab value="react">
 
-```tsx
+```tsx title="src/CustomerAvatar.tsx"
 import { Avatar, AvatarFallback, AvatarImage } from "@senlys/ui/react/avatar";
 
 export function CustomerAvatar() {
@@ -36,7 +36,7 @@ export function CustomerAvatar() {
 </CodeBlockTab>
 <CodeBlockTab value="vue">
 
-```vue
+```vue title="src/components/CustomerAvatar.vue"
 <script setup lang="ts">
 import { Avatar, AvatarFallback, AvatarImage } from "@senlys/ui/vue/avatar";
 </script>
@@ -55,7 +55,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@senlys/ui/vue/avatar";
 </CodeBlockTab>
 <CodeBlockTab value="svelte">
 
-```svelte
+```svelte title="src/lib/CustomerAvatar.svelte"
 <script lang="ts">
 import {
 	Avatar,
@@ -102,11 +102,11 @@ import {
 
 ## Exports
 
-| Export           | Role                                                                          |
-| ---------------- | ----------------------------------------------------------------------------- |
-| `Avatar`         | Circular container sized with `--senly-radius-full` and muted surface tokens. |
-| `AvatarImage`    | Image element that tracks load state and hides itself on error.               |
-| `AvatarFallback` | Displays while the image loads or when no valid `src` exists.                 |
+| Export           | Role                                                            |
+| ---------------- | --------------------------------------------------------------- |
+| `Avatar`         | Circular container with a `--senly-color-muted` background.     |
+| `AvatarImage`    | Image element that tracks load state and hides itself on error. |
+| `AvatarFallback` | Displays while the image loads or when no valid `src` exists.   |
 
 ## Accessibility
 

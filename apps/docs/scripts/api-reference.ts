@@ -9,7 +9,12 @@ import { z } from "zod";
 
 import { exampleVersion } from "../src/lib/regional-examples";
 import { operationDescription } from "./api-descriptions";
-import { requestExample } from "./api-examples";
+import {
+	checkoutBaseURL,
+	checkoutExample,
+	isExampleObject,
+	requestExample,
+} from "./api-examples";
 
 export interface ApiReferenceFile {
 	path: string;
@@ -38,6 +43,7 @@ interface OpenApiSchema {
 	enum?: JsonValue[];
 	example?: JsonValue;
 	default?: JsonValue;
+	allOf?: OpenApiSchema[];
 	anyOf?: OpenApiSchema[];
 	oneOf?: OpenApiSchema[];
 	items?: OpenApiSchema;
@@ -406,6 +412,22 @@ const resolveSchema = (
 	if (refName !== null) {
 		return resolveSchema(components.schemas[refName], components, depth + 1);
 	}
+	if (schema.allOf) {
+		const properties: Record<string, OpenApiSchema> = {};
+		const required = new Set(schema.required);
+		for (const part of schema.allOf) {
+			const resolved = resolveSchema(part, components, depth + 1);
+			if (!resolved?.properties) return schema;
+			Object.assign(properties, resolved.properties);
+			for (const field of resolved.required ?? []) required.add(field);
+		}
+		return {
+			...schema,
+			type: "object",
+			properties: { ...properties, ...schema.properties },
+			required: [...required],
+		};
+	}
 	return schema;
 };
 
@@ -532,31 +554,31 @@ const OBJECT_ID_PREFIXES = {
 	agent_identity: "agi",
 	agent_order: "ago",
 	agent_quote: "agq",
-	audit_log: "aud",
+	audit_log: "al",
 	benefit: "ben",
-	benefit_fulfillment: "bfu",
-	benefit_grant: "bg",
+	benefit_fulfillment: "bfl",
+	benefit_grant: "bgr",
 	checkout_session: "cs",
 	credit_note: "cn",
 	customer: "cus",
 	customer_balance_transaction: "cbt",
 	customer_portal_session: "cps",
-	discount: "disc",
-	entitlement_override: "eo",
+	discount: "di",
+	entitlement_override: "eov",
 	event: "evt",
 	invoice: "in",
-	invoice_item: "ii",
+	invoice_item: "il",
 	ledger_entry: "le",
-	ledger_finding: "lf",
+	ledger_finding: "lfd",
 	license_key: "lk",
 	log: "log",
 	meter: "mtr",
-	operator_approval: "oa",
-	payment_attempt: "pa",
+	operator_approval: "oap",
+	payment_attempt: "pat",
 	payment_intent: "pi",
 	payment_link: "plink",
 	payment_method: "pm",
-	payment_receipt: "pr",
+	payment_receipt: "rcpt",
 	payout: "po",
 	price: "price",
 	price_tier: "pt",
@@ -564,12 +586,12 @@ const OBJECT_ID_PREFIXES = {
 	refund: "ref",
 	subscription: "sub",
 	subscription_item: "si",
-	subscription_schedule: "sub_sched",
+	subscription_schedule: "ss",
 	subscription_seat: "seat",
 	test_clock: "clock",
 	transaction: "txn",
 	usage_alert: "ua",
-	usage_record: "ur",
+	usage_record: "mbur",
 	webhook_delivery: "whd",
 	webhook_endpoint: "we",
 	x402_payment: "x402",
@@ -610,6 +632,20 @@ const sampleStringForField = (
 	if (format === "email" || key.includes("email")) return "elena@acme.test";
 	if (format === "date-time" || key === "timestamp")
 		return `${version}T09:00:00Z`;
+	if (objectHint === "checkout_session" || objectHint === "payment_link") {
+		const session = objectHint === "checkout_session";
+		const token = session
+			? "cs_pub_9Vk2sQ7pXn4TzL8mCbR1dHwYqF3jN0aE"
+			: "plink_pub_Qx7mN2pV9kLr4TzB8cWd1HsYf3jA0eGu";
+		const path = `/${session ? "checkout" : "buy"}/${token}`;
+		if (key === "public_token" || key === "token") return token;
+		if (key === "path") return path;
+		if (key === "url") return checkoutBaseURL + path;
+		if (key === "success_url")
+			return session ? "/billing/success" : "/checkout/success";
+		if (key === "cancel_url")
+			return session ? "/billing/cancel" : "/checkout/cancel";
+	}
 	if (format === "uri" || key.includes("url"))
 		return "https://hooks.example.com/senly";
 	if (key === "api_version") return version;
@@ -692,6 +728,7 @@ const synthesizeExample = (
 	onlyRequired = false,
 	maxFields = 24,
 	objectHint?: string,
+	method?: string,
 ): JsonValue | undefined => {
 	const resolved = resolveSchema(schema, components, depth);
 	if (!resolved || depth > 4) return undefined;
@@ -728,6 +765,7 @@ const synthesizeExample = (
 			onlyRequired,
 			maxFields,
 			objectHint,
+			method,
 		);
 	}
 
@@ -740,6 +778,7 @@ const synthesizeExample = (
 			onlyRequired,
 			maxFields,
 			objectHint,
+			method,
 		);
 	}
 
@@ -796,9 +835,20 @@ const synthesizeExample = (
 		const picked = onlyRequired
 			? entries.filter(([k]) => required.has(k))
 			: entries;
-		const limit = onlyRequired ? Math.min(maxFields, 8) : maxFields;
+		const completeCheckout =
+			(depth === 0 && detectedObject === "checkout_session") ||
+			detectedObject === "checkout_session_line_item";
+		const limit = onlyRequired
+			? Math.min(maxFields, 8)
+			: completeCheckout
+				? picked.length
+				: maxFields;
 		const finalEntries =
-			picked.length > 0 ? picked.slice(0, limit) : entries.slice(0, 6);
+			picked.length > 0
+				? picked.filter(
+						([key], index) => index < limit || key.startsWith("has_more_"),
+					)
+				: entries.slice(0, 6);
 		const obj: Record<string, JsonValue> = {};
 		for (const [k, prop] of finalEntries) {
 			const childHint =
@@ -814,7 +864,10 @@ const synthesizeExample = (
 			);
 			if (val !== undefined) obj[k] = val;
 		}
-		return obj;
+		if (detectedObject === "event" && isStringValue(obj.timestamp)) {
+			obj.created_at = Date.parse(obj.timestamp) / 1000;
+		}
+		return checkoutExample(obj, method);
 	}
 
 	return undefined;
@@ -873,7 +926,7 @@ const extractSchemaProperties = (
 
 	for (const [name, prop] of Object.entries(resolved.properties)) {
 		const fullName = prefix ? `${prefix}.${name}` : name;
-		const propRef = schemaRefName(prop);
+		const propRef = schemaRefName(prop) ?? schemaRefName(prop.allOf?.[0]);
 		const propResolved = unwrapNonNullBranch(prop, components);
 		const nullable = isSchemaNullable(prop, components);
 		const linked =
@@ -904,6 +957,19 @@ const extractSchemaProperties = (
 			description: desc,
 		});
 
+		if (linked && prop.allOf) {
+			for (const part of prop.allOf) {
+				if (!part.properties) continue;
+				rows.push(
+					...extractSchemaProperties(part, components, {
+						prefix: fullName,
+						depth: depth + 1,
+						maxDepth,
+						stopAtLinkedSchemas,
+					}),
+				);
+			}
+		}
 		if (linked || depth >= maxDepth) continue;
 		if (propRef !== null && visitedRefs.has(propRef)) continue;
 
@@ -1463,7 +1529,16 @@ const renderEndpointSection = (
 			}
 		}
 
-		const sampleRes = synthesizeExample(schema, components, "", 0, false, 24);
+		const sampleRes = synthesizeExample(
+			schema,
+			components,
+			"",
+			0,
+			false,
+			24,
+			undefined,
+			entry.routeName,
+		);
 		if (sampleRes !== undefined) {
 			parts.push(
 				"",
@@ -1594,6 +1669,90 @@ const renderTagPage = (
 	].join("\n");
 };
 
+const eventDescriptions = new Map<string, string>([
+	[
+		"checkout_session.completed",
+		"The buyer completed checkout after payment settled or with nothing due.",
+	],
+	[
+		"checkout_session.expired",
+		"The session closed before the buyer completed checkout.",
+	],
+	[
+		"checkout_session.updated",
+		"The buyer applied a promotion code or changed the session currency.",
+	],
+	["discount.max_uses_reached", "The discount reached its redemption limit."],
+	["discount.redeemed", "Senly recorded a use of the discount."],
+	["operator_approval.created", "An action needs approval from an operator."],
+	["operator_approval.approved", "An operator approved the requested action."],
+	["operator_approval.canceled", "An operator canceled the approval request."],
+	["benefit_grant.granted", "The customer gained access to the benefit."],
+	["invoice.vat_relief_recorded", "Senly recorded VAT relief on the invoice."],
+	["invoice.paid", "The invoice balance reached zero."],
+	[
+		"invoice.payment_reminder",
+		"A payment reminder is due for an unpaid invoice.",
+	],
+	["invoice.payment_failed", "A payment attempt for the invoice failed."],
+	["invoice.payment_succeeded", "A payment toward the invoice succeeded."],
+	[
+		"invoice.payment_retry_upcoming",
+		"The next scheduled payment retry is approaching.",
+	],
+	["invoice.upcoming", "A subscription renewal is approaching."],
+	[
+		"invoice.marked_uncollectible",
+		"Senly marked the unpaid invoice as uncollectible.",
+	],
+	[
+		"subscription.trial_will_end",
+		"The subscription is approaching the end of its trial.",
+	],
+	["payment_receipt.credited", "The payment increased the customer’s balance."],
+	[
+		"payment_receipt.unmatched",
+		"Senly received a payment without a matching payment attempt.",
+	],
+	[
+		"payment_receipt.needs_review",
+		"An operator needs to review the payment before Senly can apply it.",
+	],
+	[
+		"payment_intent.requires_reconciliation",
+		"The payment needs review before Senly can confirm its outcome.",
+	],
+	[
+		"benefit_grant.manual_revocation_required",
+		"An operator needs to remove the customer’s access.",
+	],
+	[
+		"webhook_endpoint.delivery_failing",
+		"Repeated deliveries to the endpoint failed.",
+	],
+	["webhook_endpoint.test", "Senly sent a test event to the endpoint."],
+	["customer.state_changed", "The customer’s billing or access state changed."],
+	[
+		"meter.threshold_reached",
+		"Usage on the meter reached a configured threshold.",
+	],
+	["ledger.finding_detected", "A ledger check found an inconsistency."],
+	["provider.account_changed", "The provider account changed."],
+	["provider.network_recovered", "The payment network recovered."],
+	[
+		"provider.network_unhealthy",
+		"The payment network failed its health check.",
+	],
+	[
+		"x402_payment.delivery_lost",
+		"The transfer failed after the server delivered the paid response.",
+	],
+	[
+		"x402_payment.undelivered",
+		"The transfer settled without a record of delivery for the paid response.",
+	],
+]);
+
 const humanizeEventDescription = (
 	eventName: string,
 	summary: string,
@@ -1601,12 +1760,18 @@ const humanizeEventDescription = (
 	if (summary && summary.trim() !== eventName) {
 		return summary;
 	}
+	const description = eventDescriptions.get(eventName);
+	if (description) return description;
 	const [rawResource = "resource", rawAction = "updated"] =
 		eventName.split(".");
 	const resource = rawResource.replaceAll("_", " ");
 	const action = rawAction.replaceAll("_", " ");
-	const article = /^[aeiou]/i.test(resource) ? "an" : "a";
-	return `Emitted when ${article} ${resource} event occurs (${action}).`;
+	if (action === "review required") return `The ${resource} needs review.`;
+	if (action === "processing" || action === "advancing" || action === "ready")
+		return `The ${resource} is ${action}.`;
+	if (action === "succeeded" || action === "failed" || action === "expired")
+		return `The ${resource} ${action}.`;
+	return `The ${resource} was ${action}.`;
 };
 
 const ENVELOPE_DESCRIPTIONS = {
@@ -1732,6 +1897,41 @@ const WEBHOOK_EVENT_DOMAINS = [
 	},
 ] as const;
 
+const snapshotStatuses = new Map<string, string>([
+	["benefit_fulfillment.delivered", "DELIVERED"],
+	["benefit_grant.failed", "FAILED"],
+	["checkout_session.completed", "COMPLETE"],
+	["payment_receipt.credited", "credited"],
+	["x402_payment.delivery_lost", "DELIVERY_LOST"],
+]);
+
+const snapshotFields = (sample: JsonValue, event: string, prefix: string) => {
+	if (!isExampleObject(sample)) return sample;
+	const data = sample.data;
+	if (!isExampleObject(data)) return sample;
+	const resource = data.object === prefix ? data : data[prefix];
+	if (!isExampleObject(resource)) return sample;
+	const status = snapshotStatuses.get(event) ?? resource.status;
+	const fields = Object.fromEntries(
+		Object.entries(resource).filter(
+			([key]) =>
+				[
+					"id",
+					"object",
+					"currency",
+					"customer_id",
+					"status",
+					"frozen_time",
+				].includes(key) || key.startsWith("has_more_"),
+		),
+	);
+	const excerpt = { ...fields, status };
+	return {
+		...sample,
+		data: resource === data ? excerpt : { [prefix]: excerpt },
+	};
+};
+
 const renderWebhookDomainPage = (
 	domain: (typeof WEBHOOK_EVENT_DOMAINS)[number],
 	domainGroups: Array<[string, WebhookEntry[]]>,
@@ -1756,7 +1956,7 @@ const renderWebhookDomainPage = (
 				? Object.keys(resolvedData.properties)
 						.map((k) => `\`${k}\``)
 						.join(", ")
-				: "—";
+				: "None";
 			const desc = escapeMdxText(
 				humanizeEventDescription(entry.event, entry.summary),
 			);
@@ -1766,7 +1966,10 @@ const renderWebhookDomainPage = (
 		}
 		sections.push("");
 
-		const sampleEvent = groupEntries[0];
+		const sampleEvent =
+			groupEntries.find((entry) => snapshotStatuses.has(entry.event)) ??
+			groupEntries.find((entry) => entry.event === `${prefix}.created`) ??
+			groupEntries[0];
 		if (sampleEvent?.envelopeSchema) {
 			const sampleJson = synthesizeExample(
 				sampleEvent.envelopeSchema,
@@ -1780,10 +1983,14 @@ const renderWebhookDomainPage = (
 			if (sampleJson !== undefined) {
 				sections.push(
 					`<details>`,
-					`<summary>Example snapshot payload (\`${sampleEvent.event}\`)</summary>`,
+					`<summary>Example snapshot fields (\`${sampleEvent.event}\`)</summary>`,
 					"",
 					"```json",
-					JSON.stringify(sampleJson, null, 2),
+					JSON.stringify(
+						snapshotFields(sampleJson, sampleEvent.event, prefix),
+						null,
+						2,
+					),
 					"```",
 					"",
 					`</details>`,
@@ -2003,7 +2210,7 @@ const renderWebhookEventFiles = (
 	const indexContent = [
 		"---",
 		`title: "Webhook Events"`,
-		`description: ${JSON.stringify(`Catalog of all ${entries.length} webhook events, delivery headers, snapshot vs thin envelopes, and payload schemas emitted by Senly.`)}`,
+		`description: ${JSON.stringify(`Delivery headers, snapshot and thin payloads, and fields for ${entries.length} webhook events.`)}`,
 		"---",
 		"",
 		"A webhook delivers a billing event to your server in a signed HTTP request. For example, `invoice.paid` tells your application that an invoice is paid.",

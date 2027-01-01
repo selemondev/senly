@@ -1,9 +1,9 @@
 ---
 title: "defineSchema"
-description: "Compile tables and plugins into an immutable SchemaIR using the defineSchema() alias."
+description: "Typed schemas for tables and plugin extensions."
 ---
 
-`defineSchema()` is a direct alias for [`buildSchema()`](/docs/schema/engine/build-schema). It accepts the same input object, executes the same compilation steps, and returns the same frozen `SchemaIR`.
+Use `defineSchema()` to export a compiled schema alongside `defineTable()` and `definePlugin()` declarations. It calls [`buildSchema()`](/docs/schema/engine/build-schema) and preserves the types of tables and plugin extensions.
 
 ## Signature
 
@@ -19,7 +19,7 @@ import type {
 // ---cut---
 declare function defineSchema<
 	TTables extends Record<string, TableBuilder | TableIR>,
-	TPlugins extends readonly SchemaPlugin[],
+	const TPlugins extends readonly SchemaPlugin[],
 >(
 	input: BuildSchemaInput<TTables, TPlugins>,
 ): SchemaIR<ComposePlugins<TTables, TPlugins>>;
@@ -27,7 +27,7 @@ declare function defineSchema<
 
 ## Usage
 
-Use `defineSchema()` when you want schema module exports to match the `defineTable()` and `definePlugin()` naming convention.
+The exported `schema` contains the `projects` table and can go directly to [`generateSQL()`](/docs/schema/engine/generate-sql).
 
 ```ts title="src/schema.ts"
 import { column, defineTable } from "@senlys/schema";

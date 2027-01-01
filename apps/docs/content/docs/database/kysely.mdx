@@ -1,16 +1,18 @@
 ---
 title: "Kysely"
-description: "Connect Senly to PostgreSQL using an existing Kysely instance or PostgresDialect."
+description: "Integrate Senly with Kysely on PostgreSQL."
 ---
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
 An application that already queries PostgreSQL through Kysely can pass that Kysely instance or dialect directly to `createSenly()`. Senly supports Kysely on PostgreSQL only.
 
+The example uses an existing [billing server](/docs/manual-setup) with [ioredis](/docs/redis/ioredis). Set `DATABASE_URL` to the database that will hold the billing tables.
+
 <Steps>
 <Step>
 
-### Install packages
+### Install Packages
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install kysely pg
@@ -33,7 +35,7 @@ bun add kysely pg
 
 ### Configure Kysely
 
-Pass your Kysely instance as `db`:
+Use your application’s existing `Database` type from `src/schema.ts`. Pass the Kysely instance as `database.db` with `type: "postgres"`.
 
 ```ts title="src/db.ts"
 // @filename: schema.ts
@@ -97,7 +99,7 @@ const config: Partial<import("@senlys/core").SenlyOptions> = {
 </Step>
 <Step>
 
-### Apply migrations
+### Apply Migrations
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli migrate
@@ -115,7 +117,7 @@ yarn dlx @senlys/cli migrate
 bunx @senlys/cli migrate
 ```
 
-The CLI loads the Kysely configuration from your billing file in either `{ db, type }` or `{ dialect, type }` form.
+The CLI reads either `{ db, type }` or `{ dialect, type }` from your billing file. When no changes remain, the migration command prints `Database is up to date`.
 
 </Step>
 </Steps>

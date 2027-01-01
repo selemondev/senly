@@ -1,9 +1,9 @@
 ---
 title: "Payments"
-description: "Inspect payment intents, transactions, payment methods, checkout sessions, receipts, payouts, and agent payments in Studio."
+description: "Checkout sessions, payment attempts, receipts and payouts in Studio."
 ---
 
-Studio groups every payment object under the API section of the sidebar. You can trace money movement from checkout start to settlement, reconciliation, or payout. Studio displays every amount in integer minor units formatted in its recorded ISO currency, with no cross-currency conversion.
+A payment intent records how much you expect to collect. To investigate a missing payment, compare its attempts with the receipts from the provider. Studio displays each amount in its original currency.
 
 ## Payment intents, transactions, and methods
 
@@ -15,14 +15,41 @@ Studio groups every payment object under the API section of the sidebar. You can
 
 ## Checkout sessions and payment links
 
-Open Checkout (`G` then `O`) to switch between Checkout sessions (`/checkout-sessions`), Payment links (`/payment-links`), and Promotion codes (`/promotion-codes`).
+In Checkout (`G` then `O`), select Payment links to see how many sessions each link has started. Sessions lists individual checkouts, and Promotion codes lists codes buyers can enter.
+
+<a
+	href="/studio/shots/checkout-tabs.png"
+	className="mx-auto block w-fit max-w-full"
+>
+	<img
+		src="/studio/shots/checkout-tabs.png"
+		alt="Checkout with Payment links selected between Sessions and Promotion codes."
+		width={332}
+		height={40}
+		loading="lazy"
+		className="h-auto max-w-full rounded-lg border bg-white"
+	/>
+</a>
 
 - Create checkout sessions from Studio for testing, copy hosted checkout URLs, and monitor session expiration or completion.
 - Inspect payment links, line items, and completed sessions.
 
 ## Unmatched receipts and resolution
 
-The Receipts view (`G` then `V`) shows incoming provider payment receipts and how they matched payment attempts. When a receipt does not match automatically, open its detail page. Review candidate attempts (with shortfall and timestamp deltas) and submit a resolution:
+In Receipts (`G` then `V`), open an unmatched transfer. For example, receipt `SLX1XQ4DJQ` shows KES 1,200.00 received through M-PESA. Unmatched means Senly could not link the transfer to a payment attempt.
+
+<a href="/studio/shots/receipt.png" className="mx-auto block w-fit max-w-full">
+	<img
+		src="/studio/shots/receipt.png"
+		alt="Receipt SLX1XQ4DJQ shows Unmatched for a KES 1,200.00 M-PESA transfer."
+		width={604}
+		height={57}
+		loading="lazy"
+		className="h-auto max-w-full rounded-lg border bg-white"
+	/>
+</a>
+
+Compare the sender, amount and time with the suggested attempts before you decide how to resolve the receipt.
 
 | Resolution               | Behavior                                                           |
 | ------------------------ | ------------------------------------------------------------------ |

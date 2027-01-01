@@ -1,5 +1,7 @@
 # Test without moving money
 
+The Senly sandbox simulates Daraja, USDC on EVM and Solana, and USDT on Tron. This first check requests the local EVM chain ID without connecting to a blockchain.
+
 Ask before installing packages, writing a file or starting an experiment. Use a disposable directory with Node.js 24+ and no live environment files. Keep wallets, provider keys, cloud accounts, tunnels and production services out of the process. Allow dependency installation only as approved. Block external network access during the test.
 
 | Manager | Install the local simulator                            |
@@ -9,7 +11,7 @@ Ask before installing packages, writing a file or starting an experiment. Use a 
 | Yarn    | `yarn add --exact @senlys/sandbox@{{version}}`         |
 | Bun     | `bun add --exact @senlys/sandbox@{{version}}`          |
 
-Save `sandbox.mjs` and run `node sandbox.mjs`. The request goes directly to the in-memory handler. The delivery function intercepts callbacks instead of sending HTTP requests.
+Save this example as `sandbox.mjs`. It sends the request to the in-memory handler and uses a local function to accept callbacks.
 
 ```js title="sandbox.mjs"
 import assert from "node:assert/strict";
@@ -41,13 +43,13 @@ try {
 }
 ```
 
-Expect `0x7a69`, the local chain ID 31337. This checks the simulator only. No transaction reaches a blockchain.
+Run **`node sandbox.mjs`** and look for `0x7a69`, the local chain ID 31337 in hexadecimal.
 
 ## Exercise the application
 
 For [HTTP simulation](https://senly.dev/docs/{{api}}/sandbox.md), bind the sandbox to loopback and route all provider URLs, RPC clients and callback targets to isolated local services. The default callback sender makes real requests. Never accept a public callback URL or fall back to a remote network. Use synthetic customers, a local email sink, fresh test SQL and Redis, and `SENLY_TELEMETRY=0`.
 
-The sandbox simulates Daraja, USDC on EVM and Solana, and USDT on Tron. For Daraja, use `254708000001` for success, `254708000004` for cancellation and `254708000010` for duplicate delivery. Check that the duplicate produces one settlement and the cancellation grants no access. Inspect the callback log and wait for `callbacksSettled()` before asserting delivery.
+For Daraja, use `254708000001` for success, `254708000004` for cancellation and `254708000010` for duplicate delivery. Check that the duplicate produces one settlement and the cancellation grants no access. Wait for `callbacksSettled()` before checking the callback log for delivery.
 
 For billing time changes, use [test clocks](https://senly.dev/docs/{{api}}/test-clocks.md) only in development. Follow the installed version's setup. A local test does not verify live account eligibility, fees or network finality. Close the sandbox and application, stop isolated services and follow the approved cleanup plan.
 

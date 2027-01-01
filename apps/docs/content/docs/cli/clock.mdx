@@ -1,6 +1,6 @@
 ---
 title: "clocks"
-description: Create, inspect, advance, and simulate payment outcomes on Senly test clocks from the terminal.
+description: "Test renewals and payment outcomes on a simulated billing timeline."
 ---
 
 The `clocks` command (shorthand alias `clock`) manages [test clocks](/docs/test-clocks) on an active dev server. Use it to test trials, renewals, dunning retries, and simulated payment failures without waiting in real time.
@@ -54,7 +54,7 @@ Sample output:
   Status  READY
 ```
 
-Inspect a clock's current frozen time, status (`READY`, `ADVANCING`, or `FAILED`), and queued outcomes. Pass `--wait` (default `false`) and `--timeout <DURATION>` (default `2m`) to wait until an advancing clock finishes. Pass `--no-wait` to disable waiting:
+Inspect a clock's current frozen time, status (`READY`, `ADVANCING`, or `FAILED`), and queued outcomes. By default the command returns immediately. To wait for an advance to finish, add `--wait`. Use `--timeout <DURATION>` to change the two-minute limit or `--no-wait` to disable waiting.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli clocks inspect clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70

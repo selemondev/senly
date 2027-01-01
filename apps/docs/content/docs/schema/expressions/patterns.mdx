@@ -1,9 +1,9 @@
 ---
 title: "like and matches"
-description: "Match string patterns across PostgreSQL and MySQL with like() and the portable subset of matches()."
+description: "Text patterns for PostgreSQL and MySQL."
 ---
 
-Senly Schema provides `like()` for SQL `LIKE` patterns and `matches()` for a strict subset of regular expressions that compiles on both PostgreSQL and MySQL. You can call both as standalone functions or as methods on `string` and `text` column references.
+Use `like()` for a prefix such as `/hooks/`. To require exactly three uppercase letters in a currency code, use `matches()` with a regular expression that both databases support.
 
 ## Signatures
 

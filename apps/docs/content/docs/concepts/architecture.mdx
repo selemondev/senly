@@ -54,6 +54,7 @@ export async function openCheckout(
 			line_items: [{ price_id: priceId, quantity: 1 }],
 			success_url: "/orders/status",
 			cancel_url: "/cart",
+			checkout: { base_url: "https://shop.example.com" },
 		},
 		{ idempotencyKey: "checkout-" + attemptId },
 	);
@@ -61,7 +62,7 @@ export async function openCheckout(
 }
 ```
 
-Use a one-time price and save `sessionId` with the order. A retry during an active request can return `409 IDEMPOTENCY_IN_PROGRESS`. If the input changes, the same key can return `422 IDEMPOTENCY_KEY_REUSE`. Give a new checkout attempt its own ID.
+Use a one-time price and replace `https://shop.example.com` with the site that serves your checkout page. Without `checkout`, the session URL is `null`. Save `sessionId` with the order. A retry during an active request can return `409 IDEMPOTENCY_IN_PROGRESS`. If the input changes, the same key can return `422 IDEMPOTENCY_KEY_REUSE`. Give a new checkout attempt its own ID.
 
 Other operations take keys in different places. For example, [meter events](/docs/concepts/idempotency#keys-in-the-request-body) carry `idempotency_key` in the event itself.
 

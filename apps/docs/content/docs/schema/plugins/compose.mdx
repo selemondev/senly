@@ -1,9 +1,9 @@
 ---
 title: "Compose plugins"
-description: "Pass plugins to buildSchema or defineSchema to order dependencies, merge extensions, and infer composed row types."
+description: "Plugin dependencies and combined row types."
 ---
 
-Pass your application tables and an ordered `plugins` tuple to `buildSchema` or `defineSchema`. The compiler builds the complete schema graph and infers composed TypeScript types.
+When a plugin extends a table, pass the plugin and table to `defineSchema` or `buildSchema` together. In this example, the activity plugin adds a timestamp to the member record. The inferred `Member` type includes that timestamp.
 
 ## Compiling tables and plugins
 
@@ -59,12 +59,12 @@ export type DirectCompose = ComposePlugins<
 
 ## Compilation order
 
-`buildSchema` executes four deterministic phases when it composes plugins:
+The compiler uses `dependsOn` to put each plugin after its dependencies.
 
-1. Inspect and sort plugins. The compiler tests identifier rules and duplicate names, then sorts plugins topologically with `dependsOn`.
-2. Register application tables. The compiler registers `tables` with owner `app`.
-3. Register plugin tables. The compiler calls each plugin's `tables` callback in dependency order and registers tables with owner `plugin:<name>`.
-4. Apply plugin extensions. The compiler calls each plugin's `extend` callback in dependency order and merges new columns and constraints onto existing tables. It then resolves foreign keys and inspects the complete graph.
+1. Check plugin names and reject duplicates.
+2. Register application tables with owner `app`.
+3. Call each plugin’s `tables` function in dependency order and register its tables with owner `plugin:<name>`.
+4. Apply each plugin’s `extend` function in dependency order, then resolve foreign keys against the combined tables.
 
 ## Removing a plugin safely
 

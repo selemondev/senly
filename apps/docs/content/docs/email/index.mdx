@@ -45,7 +45,7 @@ export const billing = createSenly({
 });
 ```
 
-The email worker sends queued messages in the background. If it runs separately, give it the same adapter, provider credentials, sender and `SENLY_SECRET` as the billing server. A missing setting produces a startup error that names the adapter and field.
+The email worker sends queued messages in the background. If you deploy it separately, give it the same adapter, provider credentials, sender and `SENLY_SECRET` as the billing server. A missing setting produces a startup error that names the adapter and field.
 
 ### Handle a Send Timeout [#what-happens-if-a-send-times-out]
 

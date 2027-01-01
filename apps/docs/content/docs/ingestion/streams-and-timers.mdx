@@ -63,7 +63,7 @@ export async function download(
 }
 ```
 
-For a 2,048-byte test file, check for `bytes: 2048` after the batch arrives. The measurement covers bytes read through the stream. It can’t confirm that a remote customer received the file.
+For a 2,048-byte test file, check for `bytes: 2048` after the batch arrives. The measurement covers bytes read through the stream. It cannot confirm that a remote customer received the file.
 
 An error on the source propagates to the returned stream. If the source fails before the final flush, it produces no usage event. Totals above 2,147,483,647 units split across multiple events, so sum the property to recover the full quantity.
 

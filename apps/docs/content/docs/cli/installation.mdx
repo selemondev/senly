@@ -1,6 +1,6 @@
 ---
 title: "Installation"
-description: Invoke the Senly CLI on demand, install it locally or globally, select a JavaScript runtime, configure shell completions, and manage telemetry.
+description: "CLI installation, runtime options, shell completions and telemetry."
 ---
 
 The Senly CLI supports Node.js 24 or later and Bun. Invoke `@senlys/cli` on demand with a package manager runner, add it to a repository as a dev dependency, or install it globally.
@@ -134,7 +134,7 @@ Completions register for the `senly` binary when `@senlys/cli` is installed loca
 
 ## Telemetry
 
-The CLI sends anonymous command usage events by default. Each event records the command name, flags, framework, database, Redis client, package manager, runtime, exit outcome, and duration. The CLI never collects customer or payment records.
+By default, the CLI sends anonymous usage events. Each event includes the command name, flags, framework, database, Redis client, package manager, runtime, exit outcome and duration. Customer and payment records stay out of these events.
 
 Inspect status or toggle telemetry for the current machine with `telemetry status`, `telemetry enable`, or `telemetry disable`. You can also override it with `SENLY_TELEMETRY=0` or `DO_NOT_TRACK=1`:
 

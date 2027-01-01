@@ -155,7 +155,7 @@ A **series** is the reading history for one strategy, event name, customer and d
 
 #### Redis setup
 
-Use a dedicated standalone Redis primary with persistence enabled, no eviction and no expiry on checkpoint data. Keep backups and protect acknowledged writes during failover. Ingestion can’t detect a rollback of the entire store to an older consistent state.
+Use a dedicated standalone Redis primary with persistence enabled, no eviction and no expiry on checkpoint data. Keep backups and protect acknowledged writes during failover. Ingestion cannot detect a rollback of the entire store to an older consistent state.
 
 Install the Redis client alongside the ingestion package.
 
@@ -181,7 +181,7 @@ bun add ioredis
 	../../../snippets/provision-ingestion.ts
 </include>
 
-Save the printed `INGESTION_STORE_ID` outside Redis. Keep it for every restart. If the reply is lost or the catalog is damaged, investigate before proceeding. Reinitializing the store can’t restore previous readings.
+Save the printed `INGESTION_STORE_ID` outside Redis. Keep it for every restart. If the reply is lost or the catalog is damaged, investigate before proceeding. Reinitializing the store cannot restore previous readings.
 
 **Connect the worker.** The shared module below opens the existing store with its saved ID. The hardware and MQTT examples import `ingestion` from this file.
 
@@ -228,13 +228,13 @@ Preserve each generated revision and checkpoint value exactly. A durable custom 
 
 Check `status` after `await client.record(value, options)`. A checkpoint and a billing write can complete at different times.
 
-| Status      | What to do                                                                                                                                                                                      |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `persisted` | A durable store saved the checkpoint. Retain the source until billing accepts the event.                                                                                                        |
-| `buffered`  | The reading was accepted. Keep the original without submitting it again. `INTERVAL` means it’s accumulating, `MEMORY` means durability is unconfirmed and `STORE_FAILED` means the save failed. |
-| `retry`     | The reading was refused before the checkpoint changed. Retry in order after `QUEUE_FULL`, `SERIES_BUSY` or a failed store read.                                                                 |
-| `rejected`  | Check the value, timestamp and counter settings. For `INVALID_CHECKPOINT` or `CLOSED`, repair the store or reopen the client first.                                                             |
-| `conflict`  | The writer lost ownership or found a conflicting checkpoint. Stop it and replay unsaved readings on the active writer.                                                                          |
+| Status      | What to do                                                                                                                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `persisted` | A durable store saved the checkpoint. Retain the source until billing accepts the event.                                                                                                         |
+| `buffered`  | The reading was accepted. Keep the original without submitting it again. `INTERVAL` means it is accumulating, `MEMORY` means durability is unconfirmed and `STORE_FAILED` means the save failed. |
+| `retry`     | The reading was refused before the checkpoint changed. Retry in order after `QUEUE_FULL`, `SERIES_BUSY` or a failed store read.                                                                  |
+| `rejected`  | Check the value, timestamp and counter settings. For `INVALID_CHECKPOINT` or `CLOSED`, repair the store or reopen the client first.                                                              |
+| `conflict`  | The writer lost ownership or found a conflicting checkpoint. Stop it and replay unsaved readings on the active writer.                                                                           |
 
 ## Error handling
 

@@ -1,9 +1,9 @@
 ---
 title: "Exit codes"
-description: Process exit codes returned by the Senly CLI and how error classes map to them.
+description: "CLI results for shell scripts and CI jobs."
 ---
 
-Every Senly CLI command exits with a deterministic status code. Shell scripts and CI pipelines can distinguish usage mistakes, operational failures, and signal interruptions.
+Use the exit code to decide whether a job can continue. For example, a failed diagnostic stops **`doctor`** with code `1`, while a warning alone leaves the exit code at `0`.
 
 ## Exit code table
 

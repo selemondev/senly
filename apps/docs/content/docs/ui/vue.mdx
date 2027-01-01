@@ -1,6 +1,6 @@
 ---
 title: "Vue"
-description: "Install and configure @senlys/vue billing components in Vue 3.5+ and Nuxt applications."
+description: "Checkout and billing components for Vue."
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
@@ -8,7 +8,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="Vue"
 	headline="Use Senly billing components in Vue 3.5+ and Nuxt"
-	summary="`@senlys/vue` exports all 17 billing components built on `reka-ui` and `xstate`. They render the same DOM structure and CSS as the React and Svelte packages."
+	summary="A Vue checkout page receives the session token as a prop. When the buyer selects Continue on the receipt, the page opens the dashboard."
 />
 
 ## Install and load styles
@@ -39,7 +39,7 @@ import "@senlys/vue/styles.css";
 
 ## Checkout client lifecycle
 
-Store the client in `shallowRef` instead of deep `ref` so Vue does not proxy store internals. When the `token` prop changes, recreate and destroy the client. Call `destroy()` in `onBeforeUnmount`:
+Read the token from the [checkout session URL](/docs/checkout). Store the client in a `shallowRef`. When the token changes, destroy the previous client before you create its replacement. Call `destroy()` again on the current client in `onBeforeUnmount`.
 
 <include meta='title="src/components/Checkout.vue"'>
 	../../../snippets/ui/vue/Checkout.vue

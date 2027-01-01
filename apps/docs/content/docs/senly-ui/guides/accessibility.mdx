@@ -1,9 +1,9 @@
 ---
 title: Accessibility
-description: Keyboard navigation, focus management, contrast tokens, and ARIA practices in Senly UI.
+description: "Keyboard navigation, visible focus and accessible form labels."
 ---
 
-Senly UI builds every interactive component on headless primitives: `@base-ui/react` for React, `reka-ui` for Vue, and `bits-ui` for Svelte 5. These primitives give every framework consistent focus trapping, roving tabindex, Escape-key dismissal, and ARIA attributes.
+When you combine controls on a page, use the keyboard to complete the same task as a pointer user. For example, open a dialog, move between fields, then dismiss it and check that focus returns to its trigger.
 
 ## Keyboard patterns
 
@@ -17,9 +17,9 @@ Senly UI builds every interactive component on headless primitives: `@base-ui/re
 
 ## Focus visibility
 
-Every interactive control renders a high-contrast focus ring on `:focus-visible` with `--senly-ring`. Mouse clicks do not trigger a permanent ring, while keyboard navigation always shows focus.
+Press `Tab` to move between controls. Check that you can identify the focused control on both light and dark backgrounds.
 
-If you customize `--senly-ring` or `--senly-surface`, keep at least a 3:1 non-text contrast ratio between the focus ring and the adjacent surface.
+If you customize `--senly-color-ring` or `--senly-color-background`, keep at least a 3:1 non-text contrast ratio between the focus ring and the adjacent surface.
 
 ## Reduced motion
 
@@ -31,5 +31,5 @@ Animations in `Dialog`, `Sheet`, `Drawer`, `Popover`, `Tooltip`, `Accordion`, `C
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | Label icon-only buttons | If a `Button`, `Toggle`, or `CopyButton` contains only an icon, pass an `aria-label`.                                                      |
 | Pair inputs with labels | Connect every `Input`, `Textarea`, `Select`, `Checkbox`, `Switch`, and `DateTimePicker` to a `FieldLabel` or `aria-label`.                 |
-| Keep headings ordered   | Use `DialogTitle`, `SheetTitle`, `AlertTitle`, and `CardTitle` instead of styled text. Screen readers then navigate by heading and region. |
-| Announce async updates  | Use `Toast` for brief confirmations and `Alert` for inline errors that must stay visible until resolved.                                   |
+| Keep headings ordered   | Use heading elements in order. If a title renders as a `div`, add the appropriate heading inside it.                                       |
+| Announce async updates  | Use [toasts](/docs/senly-ui/components/toast) for brief confirmations and `Alert` for inline errors that must stay visible until resolved. |

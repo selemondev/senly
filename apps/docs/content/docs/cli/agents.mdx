@@ -1,6 +1,6 @@
 ---
 title: "agents"
-description: Add, list, update, and remove Senly billing rules and skills for coding agents.
+description: "Billing instructions and SDK usage rules for coding agents."
 ---
 
 The `agents` command configures AI coding agents with Senly billing rules. Those rules instruct agents to call the SDK from server code and avoid direct database writes to Senly tables. They also instruct agents to run `migrate` after schema edits and inspect changes with `doctor`.
@@ -14,7 +14,7 @@ The `agents` command configures AI coding agents with Senly billing rules. Those
 | `agents remove` | `rm`  | Remove Senly marker blocks and skill files from the project.  |
 | `agents run`    |       | Hand a billing task directly to a coding agent.               |
 
-Read [`agents run`](/docs/cli/ai) to hand a billing task to a coding agent. You can also run the standalone `senly ai` shortcut. Read [Coding agents](/docs/cli/coding-agents) for environment file guardrails that `senly init` writes. Every subcommand accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
+To assign a billing task, use [`agents run`](/docs/cli/ai) or its shortcut **`ai`**. See [Coding agents](/docs/cli/coding-agents) for the rules that protect environment files. Every subcommand accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
 
 ## Supported agents
 

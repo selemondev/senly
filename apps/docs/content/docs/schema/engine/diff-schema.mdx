@@ -1,21 +1,17 @@
 ---
 title: "diffSchema"
-description: "Compare a compiled schema against a LiveSchema to plan ordered DDL statements and safe migration refusals with diffSchema()."
+description: "Proposed database changes, blocked operations and migration options."
 ---
 
-`diffSchema()` compares your compiled `SchemaIR` against a `LiveSchema` returned by [`introspect()`](/docs/schema/engine/introspect). It produces a `MigrationPlan` with ordered statements, session settings, and refusals that block unsafe or ambiguous changes.
+A migration plan lists the SQL needed to bring an existing database in line with your table definitions. Pass your compiled schema and the database snapshot from [`introspect()`](/docs/schema/engine/introspect) to `diffSchema()`. It returns the plan without changing the database.
 
 ## Signature
 
 ```ts title="Signature"
-import type {
-	LiveSchema,
-	MigrationPlan,
-	SchemaInput,
-} from "@senlys/schema/engine";
+import type { LiveSchema, MigrationPlan } from "@senlys/schema/engine";
 // ---cut---
 declare function diffSchema(input: {
-	schema: SchemaInput;
+	schema: unknown;
 	live: LiveSchema;
 	dialect: "postgres" | "mysql";
 	acceptDataLoss?: boolean;
@@ -34,6 +30,8 @@ declare function diffSchema(input: {
 
 ## Usage
 
+Set `DATABASE_URL` to a PostgreSQL database. This example prints the changes for a `projects` table and any refusals that need your attention.
+
 ```ts title="scripts/plan-migration.ts"
 import { column, defineTable } from "@senlys/schema";
 import { buildSchema, diffSchema, introspect } from "@senlys/schema/engine";
@@ -49,28 +47,23 @@ const schema = buildSchema({
 	},
 });
 
-const live = await introspect({
-	dialect: "postgres",
-	query: (sql, params) => pool.query(sql, params),
-});
+try {
+	const live = await introspect({
+		dialect: "postgres",
+		query: (sql, params) => pool.query(sql, params),
+	});
+	const plan = diffSchema({ dialect: "postgres", schema, live });
 
-const plan = diffSchema({
-	dialect: "postgres",
-	schema,
-	live,
-	acceptDataLoss: false,
-});
-
-if (plan.refusals.length > 0) {
 	for (const refusal of plan.refusals) {
 		console.error(refusal.table, refusal.column ?? "", refusal.reason);
 	}
-	process.exit(1);
+	for (const statement of plan.statements) console.log(statement.sql);
+} finally {
+	await pool.end();
 }
-
-for (const setting of plan.session) await pool.query(setting);
-for (const statement of plan.statements) await pool.query(statement.sql);
 ```
+
+If the plan contains any refusals, resolve them before you [apply the migration](/docs/schema/guides/migrations). When you apply a plan, keep the session settings and SQL statements on one connection.
 
 ## Refusals and `acceptDataLoss`
 

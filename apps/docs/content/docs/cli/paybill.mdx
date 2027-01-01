@@ -1,9 +1,9 @@
 ---
 title: "paybill"
-description: "Register M-PESA paybill validation and confirmation URLs from the Senly CLI."
+description: "M-PESA Paybill validation and confirmation callbacks."
 ---
 
-The `paybill register-urls` command registers M-PESA C2B validation and confirmation callback URLs for the business short code set in your billing file and environment.
+When a customer pays a bill using your M-PESA business short code, Daraja can ask your application to validate the payment and send confirmation afterward. Use **`paybill register-urls`** to register the two callback addresses for that short code.
 
 ## Prerequisites
 

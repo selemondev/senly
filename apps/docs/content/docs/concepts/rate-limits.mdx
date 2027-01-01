@@ -87,7 +87,7 @@ The handler checks `Origin` first, then `Referer` when the origin is missing. A 
 
 ## Errors
 
-A `429 RATE_LIMIT_EXCEEDED` response identifies the exhausted category in `error.context`. In this example, the client should wait 12 seconds before retrying the create request.
+A `429 RATE_LIMIT_EXCEEDED` response identifies the exhausted category in `error.context`. In this example, wait 12 seconds before retrying the create request.
 
 ```json title="Rate limit response excerpt"
 {

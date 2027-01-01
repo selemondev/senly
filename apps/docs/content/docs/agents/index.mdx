@@ -1,12 +1,12 @@
 ---
 title: "Agent Orders & Policies"
-description: "Let an AI agent buy on a customer's behalf within per-currency spend caps and human approval."
+description: "Agent purchases, spending limits and order approvals."
 ---
 
 <DocsHero
 	eyebrow="Agentic commerce"
-	headline="Let AI agents purchase within per-currency caps and human approval"
-	summary="An AI agent buys through four records: an identity, a policy, a quote, and an order. Policies cap what an agent can spend in each currency, and every order waits for human approval before payment."
+	headline="Review purchases that agents make for customers"
+	summary="A buying agent prepares an order for a customer. You choose the payment providers and set a limit for each currency. A human reviewer must approve the order before checkout."
 />
 
 <Callout type="info">
@@ -16,22 +16,22 @@ description: "Let an AI agent buy on a customer's behalf within per-currency spe
 
 ## Try the flow
 
-Pick an item below to test policy caps, missing-currency refusals, identity revocation, human approval, and webhook events:
+Choose an item and compare its price with the limit for its currency. Try a purchase above the limit, then approve an eligible order and inspect the events.
 
-<AgentOrderDemo />
+<AgentOrderDemo local="KES" />
 
 ## Two agent payment models
 
 Senly supports supervised agent orders for catalog purchases and x402 paid routes for pay-per-request HTTP endpoints. Both require an `ACTIVE` agent identity and an active authorization policy.
 
-| Model                               | Best for                                       | Approval flow                                   | Pricing and currencies                                                    |
-| ----------------------------------- | ---------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------- |
-| [Agent orders](/docs/agents/orders) | Subscriptions, invoices, and catalog purchases | Requires human approval before checkout         | Fixed `unit_amount` prices in any supported currency                      |
-| [x402 paid routes](/docs/x402)      | Pay-per-call API endpoints                     | Pre-authorized by policy limits on each request | One-off, tax-free `USD` prices from `0.01 USDC/USDT` to `10.00 USDC/USDT` |
+| Model                               | Best for                             | Approval flow                                   | Pricing and currencies                                    |
+| ----------------------------------- | ------------------------------------ | ----------------------------------------------- | --------------------------------------------------------- |
+| [Agent orders](/docs/agents/orders) | One-time purchases and subscriptions | Requires human approval before checkout         | Fixed `unit_amount` prices in any supported currency      |
+| [x402 paid routes](/docs/x402)      | Pay-per-call API endpoints           | Pre-authorized by policy limits on each request | One-time, tax-free prices from 0.01 to 10.00 USDC on Base |
 
 ## Flow
 
-1. Create an agent identity (`agi_...`) for each agent.
+1. Register each buying agent with its own identity (`agi_...`).
 2. Create an authorization policy (`agp_...`) with spend caps for that identity.
 3. The agent creates a quote (`agq_...`) that prices the line items.
 4. The agent turns the quote into an order (`ago_...`) that waits for approval.
@@ -40,8 +40,13 @@ Senly supports supervised agent orders for catalog purchases and x402 paid route
 
 ## Identities and policies
 
+Use the `billing` instance from [setup](/docs/cli/init) on your server. Set `AGENT_PAYMENT_PROVIDER` to the ID of a payment provider you configured for KES purchases. The policy also allows `EVM` for [x402 requests](/docs/x402) in USD.
+
 ```ts title="scripts/agent.ts"
 import { billing } from "../src/billing";
+
+const provider = process.env.AGENT_PAYMENT_PROVIDER;
+if (!provider) throw new Error("Set AGENT_PAYMENT_PROVIDER");
 
 const agent = await billing.agents.identities.create({
 	name: "Shopping assistant",
@@ -51,6 +56,7 @@ const agent = await billing.agents.identities.create({
 const policy = await billing.agents.policies.create({
 	agent_identity_id: agent.id,
 	name: "Default limits",
+	allowed_providers: [provider, "EVM"],
 	limits: [
 		{ currency: "KES", max_amount: 500000 }, // KES 5,000.00
 		{ currency: "USD", max_amount: 4000 }, // 40.00 USD (covers USDC and USDT at 1:1)
@@ -60,22 +66,33 @@ const policy = await billing.agents.policies.create({
 });
 ```
 
-| Policy field              | Default            | Meaning                                                                                                                                   |
-| ------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `limits`                  | Required           | One `{ currency, max_amount }` per currency, in minor units (`USD` covers `USDC` and `USDT` at 1:1). A currency with no entry is refused. |
-| `allowed_providers`       | Configured methods | Payment providers the agent can use.                                                                                                      |
-| `required_approvals`      | `1`                | Human approvals an order needs, `1` to `10`.                                                                                              |
-| `approval_window_minutes` | `1440`             | Minutes an order waits for approval, `1` to `10,080`.                                                                                     |
-| `active`                  | `true`             | An inactive policy refuses new quotes, orders, and payments.                                                                              |
+| Policy field              | Default               | Meaning                                                                                                                                   |
+| ------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `limits`                  | Required              | One `{ currency, max_amount }` per currency, in minor units (`USD` covers `USDC` and `USDT` at 1:1). A currency with no entry is refused. |
+| `allowed_providers`       | One eligible provider | If you omit this field, Senly must find exactly one eligible provider that sends payment prompts.                                         |
+| `required_approvals`      | `1`                   | Human approvals an order needs, `1` to `10`.                                                                                              |
+| `approval_window_minutes` | `1440`                | Minutes an order waits for approval, `1` to `10,080`.                                                                                     |
+| `active`                  | `true`                | An inactive policy refuses new quotes, orders, and payments.                                                                              |
 
 Each cap applies to one order in one currency. Senly never sums or converts caps across currencies. To stop an agent, update its identity to `status: "REVOKED"`.
 
 ## Quotes and orders
 
+Continue in the same script with an existing customer and a [one-time price](/docs/catalog) in KES. Replace both IDs with your own. The total with tax must fit the KES 5,000.00 limit.
+
 ```ts title="scripts/agent.ts"
+declare const agent: Awaited<
+	ReturnType<typeof billing.agents.identities.create>
+>;
+declare const policy: Awaited<
+	ReturnType<typeof billing.agents.policies.create>
+>;
+declare const provider: string;
+// ---cut---
 const quote = await billing.agents.quotes.create({
 	agent_identity_id: agent.id,
 	authorization_policy_id: policy.id,
+	provider,
 	customer_id: "cus_0198d6b2-4c1e-7a3f-9b2d-6e8f1a2c3d4e",
 	line_items: [
 		{ price_id: "price_0198d6b2-4c1e-7a3f-9b2d-6e8f1a2c3d4e", quantity: 1 },
@@ -92,28 +109,25 @@ const order = await billing.agents.orders.create({ quote_id: quote.id });
 
 ## Approve or reject
 
-Your application authenticates the reviewer before calling these methods, and Senly records who acted.
+Authenticate the reviewer in your application and use their ID for the decision. To continue to checkout, approve the order from the previous step. If the reviewer declines, [reject the order](/docs/agents/approvals#reject-an-order) and stop here.
 
-```ts title="src/review.ts"
-await billing.agents.orders.approve({
+```ts title="scripts/agent.ts"
+declare const order: Awaited<ReturnType<typeof billing.agents.orders.create>>;
+// ---cut---
+const reviewed = await billing.agents.orders.approve({
 	id: order.id,
 	approved_by_type: "human",
 	approved_by_id: "ops@acme.example",
 });
-
-await billing.agents.orders.reject({
-	id: order.id,
-	rejected_by_type: "human",
-	rejected_by_id: "ops@acme.example",
-	reason: "Over the monthly budget.",
-});
 ```
 
-Each approver counts once. When the count reaches `required_approvals`, the order moves to `APPROVED`. Call `billing.agents.orders.listApprovals({ id })` to list the recorded approvals.
+Each reviewer counts once. With this policy, one approval sets `reviewed.status` to `APPROVED`. If your policy requires more reviewers, wait for that status and use `billing.agents.orders.listApprovals({ id: order.id })` to see who approved the order.
 
 ## Pay an approved order
 
-```ts title="src/agent-checkout.ts"
+Use a [saved payment method](/docs/payments/methods) that belongs to the customer and matches the provider on the order. Replace the example payment method ID before you run this step.
+
+```ts title="scripts/agent.ts"
 declare const order: Awaited<ReturnType<typeof billing.agents.orders.create>>;
 // ---cut---
 const { checkout_session } = await billing.agents.orders.createCheckoutSession({
@@ -124,7 +138,7 @@ const { checkout_session } = await billing.agents.orders.createCheckoutSession({
 });
 ```
 
-`success_url` and `cancel_url` are relative paths in your application starting with `/`. Senly evaluates the policy again when creating checkout. The order moves to `CHECKOUT_CREATED`, then to `COMPLETED` when payment settles. Call `billing.agents.orders.cancel({ id })` to cancel an order before payment settles.
+`success_url` and `cancel_url` are relative paths in your application starting with `/`. Senly evaluates the policy again when creating checkout. The order moves to `CHECKOUT_CREATED`, then to `COMPLETED` when payment settles. To stop an approved order before payment starts, see [Cancel an order](/docs/agents/orders#retrieve-list-and-cancel-orders).
 
 ## Common errors
 

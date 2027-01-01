@@ -1,9 +1,9 @@
 ---
 title: "generate"
-description: "Write pending Senly database schema changes to a SQL migration file instead of applying them directly."
+description: "SQL migrations for teams that review or apply schema changes separately."
 ---
 
-The `generate` command plans the exact SQL statements that `migrate` applies and writes them to a timestamped `.sql` file. Use `generate` when your team applies database migrations through an external tool or SQL review workflow.
+Use **`generate`** to save the proposed SQL in a timestamped file for review. This leaves the database unchanged. Check `migration.steps` for any data changes that require [migrate](/docs/cli/migrate).
 
 ## Usage
 

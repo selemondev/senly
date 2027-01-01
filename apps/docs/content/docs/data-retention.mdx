@@ -25,7 +25,7 @@ export const billing = createSenly({
 });
 ```
 
-After the hourly job runs, look for `retention.purge` in the [logs](/docs/logging-and-errors#log-records). A finished delivery older than 14 days and younger than 90 days should still have a row with `payload_redacted_at` set.
+After the hourly job runs, look for `retention.purge` in the [logs](/docs/logging-and-errors#log-records). For a finished delivery between 14 and 90 days old, look for a row with `payload_redacted_at` set.
 
 ## Options
 
@@ -54,7 +54,7 @@ The job measures age from the row’s creation time, except for payer addresses.
 | Plugin hooks     | Only failed hook deliveries with status `FAILED` qualify for deletion.                                                                                                                        |
 | Payer addresses  | The clock starts when the payment attempt, receipt or refund reaches a final status. The job removes wallet addresses from the record and provider metadata, leaving phone numbers unchanged. |
 
-If a replay returns `409 WEBHOOK_DELIVERY_PAYLOAD_REDACTED`, use the event’s `object_type` and `object_id` to retrieve the current resource. Its state may have changed since the original event.
+If a replay returns `409 WEBHOOK_DELIVERY_PAYLOAD_REDACTED`, use the event’s `object_type` and `object_id` to retrieve the current resource. The current state can differ from the original event.
 
 ## Webhook endpoint auto-disable
 

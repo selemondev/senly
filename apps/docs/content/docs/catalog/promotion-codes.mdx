@@ -1,24 +1,53 @@
 ---
 title: Discounts & Promo Codes
-description: Apply discount codes at checkout with eligibility rules, redemption tracking, and rate limiting.
+description: Discount eligibility, promotion codes and redemption limits at checkout.
 ---
 
-A discount (`di_...`) defines a `PERCENTAGE` or `FIXED_AMOUNT` reduction with a duration (`ONCE`, `REPEATING`, or `FOREVER`) and eligibility rules. A promotion code is the string a buyer enters at checkout (such as `SAVE10`) to apply that discount before paying. Discounts can share one code or generate batches of up to 1,000 child codes (`dc_...`) with `POST /discounts/:id/codes`.
+A discount sets the amount a buyer saves and who qualifies. To claim the discount at checkout, the buyer enters a promotion code. For example, `SAVE10` takes 10% off a KES 3,000 order and leaves KES 2,700 to pay before tax.
 
-Mobile money and stablecoin checkouts can stay open, switch currencies, or expire before settling. Senly inspects applied codes again when payment starts and records redemptions only when the session completes. Abandoned or expired sessions never burn limited uses, and fixed-amount reductions stay currency-native with no currency conversion.
+## Create a discount
 
-Fixed amounts (`amount_off`), minimums (`minimum_amount`), and caps (`maximum_discount_amount`) are minor-unit integers paired with an ISO 4217 currency code. Use `currency` and optional `currency_options`, where `USD` covers `USDC` and `USDT` at 1:1. Percentage discounts (`percent_off`) accept `0.01` to `100` with at most two decimals.
+Use the `billing` instance from [setup](/docs/cli/init) on your server. This example creates one code that any customer can use once across the catalog.
+
+```ts title="scripts/discount.ts"
+import { billing } from "../src/billing";
+
+const discount = await billing.discounts.create(
+	{
+		code: "SAVE10",
+		name: "Save 10%",
+		percent_off: 10,
+		applies_to_all_products: true,
+		applies_to_all_prices: true,
+		max_uses_per_customer: 1,
+	},
+	{ idempotencyKey: "spring-sale-save10" },
+);
+
+console.log(discount.id, discount.code);
+```
+
+Keep the returned `di_` ID if you want to apply the discount yourself. To give buyers separate codes for the same discount, call [`billing.discounts.createCodes`](/docs/api/discounts#create-a-batch-of-discount-codes) with that ID and a `count` of up to 1,000. Each generated code allows one use by default.
+
+| Setting                                     | When to use it                                                                                                                                                             |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `percent_off`                               | For a percentage discount (`PERCENTAGE`), enter a value from `0.01` to `100` with up to two decimal places.                                                                |
+| `amount_off`                                | For a fixed discount (`FIXED_AMOUNT`), supply the amount in [minor units](/docs/concepts/money) and its `currency`. Omit `percent_off`.                                    |
+| `minimum_amount`, `maximum_discount_amount` | Set a minimum purchase or a cap on the discount in minor units. Use `currency_options` for amounts in other currencies.                                                    |
+| `duration`                                  | For subscriptions, apply the discount to one invoice (`ONCE`, the default), a number of months (`REPEATING` with `duration_in_months`) or all future invoices (`FOREVER`). |
 
 ## Redemption flow
 
-1. Create a discount (`di_...`) with a `code` (and optional child `discount_code` rows). Set `allow_promotion_codes: true` on a [Checkout Session](/docs/checkout) or [Payment Link](/docs/payment-links), or pre-apply `discounts: [{ discount_id }]`.
-2. While the session status is `OPEN`, the checkout page posts the buyer code to `POST /checkout/sessions/public/{token}/discount`. Senly enforces rate limits, discount availability (`available`, not `inactive`, `deleted`, `not_started`, `expired`, or `used_up`), restrictions, currency configuration, and `minimum_amount`. Senly then updates totals and emits `checkout_session.updated`.
-3. When the buyer submits payment (`POST /checkout/sessions/public/{token}/pay`), Senly tests the applied discount again and charges the discounted `amount_total`.
-4. Senly records a redemption row only when the session reaches `COMPLETE`. This emits `discount.redeemed`, and it emits `discount.max_uses_reached` when the cap is hit. Canceled, abandoned, or `EXPIRED` sessions never consume a redemption.
+1. To let the buyer enter `SAVE10`, set `allow_promotion_codes: true` when you create the [checkout session](/docs/checkout) or [payment link](/docs/payment-links).
+2. While the session is `OPEN`, Senly checks the code against the [eligibility rules](#eligibility-and-limits). If the order qualifies, Senly updates the total and emits `checkout_session.updated`.
+3. When the buyer submits payment, Senly checks the discount again before charging `amount_total`.
+4. For a one-time purchase, Senly records the redemption when the session reaches `COMPLETE`. For a subscription, Senly records the discount on the first invoice. A trial reserves a use until billing starts or the hold ends.
+
+To apply the discount without asking the buyer for a code, pass `discounts: [{ discount_id: discount.id }]` when you create the session.
 
 ## Applying a code at checkout
 
-When `allow_promotion_codes: true` is set, the checkout UI renders a promo code input and submits it to `POST /checkout/sessions/public/{token}/discount`:
+The [Checkout component](/docs/ui/checkout) submits the code for the buyer. To test the same request locally, replace the sample token with `session.public_token` from an open checkout that allows promotion codes.
 
 ```bash title="Terminal"
 curl -X POST http://localhost:3000/api/billing/checkout/sessions/public/cs_pub_9Vk2sQ7pXn4TzL8mCbR1dHwYqF3jN0aE/discount \
@@ -26,7 +55,7 @@ curl -X POST http://localhost:3000/api/billing/checkout/sessions/public/cs_pub_9
   -d '{ "code": "SAVE10" }'
 ```
 
-The response returns the updated public session with `amount_discount`, `amount_total`, `discounts`, and `discount`. For example, `30000` off `300000` in `KES` is KES 300.00 off KES 3,000.00. On a `USD` session priced for `USDC` or `USDT` at 1:1, `240` off `2400` is 2.40 USDC off 24.00 USDC:
+Check `amount_discount` and `amount_total` in the response. For the KES order, `SAVE10` deducts KES 300.00. On a separate USD 24.00 order, the same code deducts USD 2.40. The response below shows selected fields for the KES order with no tax.
 
 ```json title="Response"
 {
@@ -46,9 +75,9 @@ The response returns the updated public session with `amount_discount`, `amount_
 }
 ```
 
-- The session must be `OPEN`. By default (`discounts.maxStacked: 1`), entering a new code replaces any applied code. When `discounts.maxStacked` is above `1` (up to `10`), more codes join the stack under `discounts.stacking` (`"add"` or `"largest"`). Exceeding the limit returns `422` `DISCOUNT_STACK_LIMIT_EXCEEDED`.
-- Preset discounts (`discounts: [{ discount_id }]`) follow the same completion-only redemption rule as buyer-entered codes.
-- Standalone invoice lines created or updated with `discount_id` enforce the same eligibility rules, per-customer and global usage caps, `minimum_amount`, customer restrictions, and product/price restrictions. Adding, changing, deleting, or voiding discounted draft lines keeps redemptions synchronized atomically.
+The `discounts` array lists each reduction. By default, a new code replaces the previous one. To accept several codes, set `discounts.maxStacked` to a value from `2` to `10` and choose how to [combine discounts](/docs/configuration#stacking-discounts). An extra code beyond that limit returns `422 DISCOUNT_STACK_LIMIT_EXCEEDED`.
+
+For a standalone [invoice](/docs/invoices), pass `discount_id` on the invoice line. The same eligibility rules and redemption limits apply. Senly adjusts the redemption count when you change or remove a discounted draft line or void the invoice.
 
 ## Eligibility and limits
 
@@ -66,7 +95,7 @@ The response returns the updated public session with `amount_discount`, `amount_
 
 ## Rate limiting and enumeration protection
 
-Unknown codes and ineligible codes return the exact same `422` `DISCOUNT_NOT_APPLICABLE` response so callers cannot probe valid codes. Three rolling 10-minute (`600` seconds) limits also apply automatically:
+An unknown code and a code the buyer cannot use both return `422 DISCOUNT_NOT_APPLICABLE`. By default, Senly counts attempts over the last 10 minutes.
 
 | Scope                 | Limit                                                    |
 | --------------------- | -------------------------------------------------------- |
@@ -74,11 +103,17 @@ Unknown codes and ineligible codes return the exact same `422` `DISCOUNT_NOT_APP
 | Per client IP address | `15` failed attempts across all sessions.                |
 | Per payment link      | `50` failed attempts across all sessions opened from it. |
 
-Set `rateLimit.promotionCodeFailures` in `createSenly()` to override the per-IP and per-link failure caps:
+To change the limits per address and per link, add `promotionCodeFailures` to the `rateLimit` options in your [billing configuration](/docs/configuration#rate-limits-and-promotion-code-guesses). The limit of 10 attempts per session stays the same.
 
 ```ts title="src/billing.ts"
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+import { pool, redis } from "./db";
+
 export const billing = createSenly({
 	version: "2026-12-27",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
 	rateLimit: {
 		promotionCodeFailures: { perClient: 30, perPaymentLink: 200 },
 	},

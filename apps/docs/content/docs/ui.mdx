@@ -1,6 +1,6 @@
 ---
 title: UI components
-description: Set up and embed Senly billing screens in React, Vue, and Svelte.
+description: "Billing screens for React, Vue and Svelte."
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
@@ -9,7 +9,7 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 <DocsHero
 	eyebrow="Billing UI"
 	headline="Billing screens for React, Vue, and Svelte"
-	summary="Checkout, pricing tables, customer portals, invoices, and usage charts with shared markup and CSS across all three frameworks, wired to your own routes."
+	summary="Customers can compare plans, pay for an order and manage their subscriptions in your app. Your server creates checkout sessions and receives payment confirmations."
 	ctaHref="/ui"
 	ctaLabel="Open live UI demos"
 />
@@ -19,7 +19,7 @@ When a customer chooses the monthly Pro plan, `PricingTable` passes the plan ID 
 <Steps>
 <Step>
 
-### Install the package
+### Install the Package
 
 <CodeBlockTabs groupId="senly-fw" persist defaultValue="react">
 <CodeBlockTabsList>
@@ -91,7 +91,7 @@ React requires `18.2.0` or later, Vue requires `3.5.0` or later, and Svelte requ
 </Step>
 <Step>
 
-### Import the styles
+### Import the Styles
 
 Import the stylesheet once at your application root. It loads the Senly UI design tokens and base styles used by every billing component.
 
@@ -117,6 +117,8 @@ Billing components import CSS files from JavaScript modules, so plain Node canno
 Vite SSR externalizes `node_modules` to Node by default. Add the billing package and `@senlys/ui` to `ssr.noExternal` so Vite bundles their CSS imports:
 
 ```ts title="vite.config.ts"
+import { defineConfig } from "vite";
+
 export default defineConfig({
 	ssr: { noExternal: ["@senlys/react", "@senlys/ui"] },
 });
@@ -126,9 +128,11 @@ See [Server rendering](/docs/ui/server-rendering) for Next.js, Nuxt, and SvelteK
 
 ## Checkout
 
-`Checkout` accepts a buyer client created with `createCheckoutClient({ apiURL, token })`. The client loads payment methods, currencies, and server-authoritative totals from public buyer routes. It submits payments with an idempotency key and polls attempt status until a receipt or failure appears. Fulfill orders from signed server webhooks rather than `onContinue` or `success_url`.
+When a customer opens a [checkout session](/docs/checkout), the URL contains a token for that order. Pass the token and the path to your billing API to `createCheckoutClient`. The client loads the available currencies, payment methods and totals, then tracks the payment until it succeeds or fails.
 
-When you pass `client`, `price`, `total`, `product`, and `merchant` are optional. `Checkout` shows a loading state until totals arrive from the server, renders only server totals, and ignores `price`, `total`, `items`, and `summary`. If you omit `product`, the heading defaults to the single line item's name or `"Order summary"` for multiple items. If totals fail to load, `Checkout` shows an error instead of an amount.
+With a `client`, `Checkout` displays the totals from your server. You can omit `price`, `total`, `product` and `merchant`. While the totals load, the customer sees a placeholder. A failed request displays an error message.
+
+Use the signed `checkout_session.completed` [webhook](/docs/webhooks) to fulfill the order. The `onContinue` callback and the redirect to `success_url` only tell you where the customer went.
 
 Pass `nonce` to `Checkout` or `AnimatedNumber` when serving checkout under `script-src 'self' 'nonce-...'` and a `style-src` policy without `'unsafe-inline'`. See [Content Security Policy](/docs/ui/content-security-policy) and [Hardening the checkout route](/docs/checkout#hardening-the-checkout-route).
 
@@ -219,13 +223,13 @@ See [Customer portal](/docs/ui/customer-portal) and [Portal sessions](/docs/ui/p
 
 ### Plan changes across frameworks
 
-The portal computes the drawer title, action label, and credit explanation from the current subscription, selected plan, and billing interval. The invoice drawer retains its own checkout title.
+The portal computes the drawer title, action label, and credit explanation from the current subscription, selected plan, and billing interval. When a customer pays an invoice, the drawer shows the invoice checkout title.
 
-Each framework component owns rendering, focus, events, and cleanup. Vue keeps its hold gesture for plan cancellation, while React and Svelte call the cancellation callback on click. If your application needs an extra confirmation step, place it inside that callback before submitting the cancellation.
+In React, Vue and Svelte, customers hold the cancellation button to confirm their choice. They can undo the action before the portal calls `onCancelSubscription`.
 
 ## Components
 
-All three packages export the same 17 components under matching names:
+The following components share the same names in React, Vue and Svelte.
 
 | Category                    | Component           | Purpose                                                                                 |
 | --------------------------- | ------------------- | --------------------------------------------------------------------------------------- |
@@ -234,7 +238,7 @@ All three packages export the same 17 components under matching names:
 | Checkout and plans          | `PrepaidCredits`    | Credit balance meter with preset and custom top-up amounts plus top-up history.         |
 | Checkout and plans          | Payment method logos | Exported icons for custom network selectors.                                            |
 | Customer portal and invoices | `CustomerPortal`    | Plan management, payment methods, invoices, and usage for one customer.                 |
-| Customer portal and invoices | `InvoiceList`       | Invoice table with status badges and pay actions for open and overdue bills.            |
+| Customer portal and invoices | `InvoiceList`       | Invoice table with status labels and a callback for the selected invoice.            |
 | Customer portal and invoices | `InvoiceDetail`     | Single invoice view with line items, totals, and amount due.                            |
 | Usage                       | `UsageMeters`       | Current usage against each plan limit with upgrade prompts near limits.                 |
 | Usage                       | `UsageChart`        | Time-series area or bar chart with selectable date ranges.                              |
@@ -271,7 +275,7 @@ Add `.dark` or `data-senly-theme="dark"` to an ancestor for dark mode. Popovers 
 	/>
 	<Card
 		title="Checkout"
-		description="Connect Checkout to server-authoritative totals, currency switching, and polling."
+		description="Payment methods, currencies and order totals at checkout."
 		href="/docs/ui/checkout"
 	/>
 	<Card

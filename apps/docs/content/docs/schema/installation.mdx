@@ -1,14 +1,14 @@
 ---
 title: "Installation"
-description: "Install @senlys/schema and configure its entry points in a TypeScript project."
+description: "Set up Senly Schema in a TypeScript project."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 import { Card, Cards } from "fumadocs-ui/components/card";
 
-Install `@senlys/schema` to define portable tables, constraints, plugins, and row types.
+Senly Schema turns TypeScript table definitions into SQL for PostgreSQL and MySQL. You can generate the SQL without a database driver. Install a driver when you need to inspect or change a database.
 
-## Install the package
+## Install the Package
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senlys/schema
@@ -30,7 +30,7 @@ If you only generate SQL during builds or migrations, install `@senlys/schema` a
 
 ## Package entry points
 
-Senly Schema splits schema authoring from compilation and DDL generation so application code never bundles compiler internals:
+Import table definitions and types from the main package. Use the engine in scripts that generate SQL or plan migrations.
 
 | Entry point             | Use in                                    | Exports                                                                                                                    |
 | ----------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
@@ -46,8 +46,9 @@ Both entry points emit pure ESM with `sideEffects: false` and zero Node.js built
 - A database driver (`pg`, `mysql2`, or Kysely) only when you call `introspect` or execute generated migration SQL.
 
 <Callout type="info">
-	If you already use `@senlys/core`, `@senlys/schema` is already included as a
-	dependency and exposed through `billing.$schema`.
+	If you only need Senly’s compiled billing tables, read `billing.$schema` from
+	your configured instance. For direct imports from `@senlys/schema`, add the
+	package to your project.
 </Callout>
 
 ## Next steps

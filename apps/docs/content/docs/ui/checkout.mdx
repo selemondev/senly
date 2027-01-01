@@ -1,6 +1,6 @@
 ---
 title: "Checkout"
-description: "Embed server-authoritative checkout forms with payment methods, currency switching, and live status polling."
+description: "Payment methods, currencies and totals at checkout."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
@@ -8,13 +8,15 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 
 <DocsHero
 	eyebrow="Checkout UI"
-	headline="Embed server-authoritative checkout forms"
-	summary="`Checkout` renders the payment form for a Checkout Session or an invoice pay link. With a `CheckoutClient`, it loads payment methods, currencies, and totals from your Senly server and polls attempt status until completion."
+	headline="Add a payment form to your checkout page"
+	summary="Customers can pay for an order or an open invoice in your app. Checkout shows the payment methods and total from your server, then displays the result of the payment."
 />
 
 ## Quick start
 
-Create a `CheckoutClient` with `createCheckoutClient({ apiURL, token })` and pass it to `Checkout`. When the route unmounts or the token changes, call `destroy()` to stop active requests and poll timers.
+Create a [checkout session](/docs/checkout) on your server. When the buyer opens `session.url`, read the token from `/checkout/:token`. Pass it to `createCheckoutClient` with the path to your billing API. These examples use the default path, `/api/billing`.
+
+When the page closes or the token changes, call `destroy()` to stop the old client’s requests and timers.
 
 <include meta='tab="react" tab-group="senly-fw" title="src/checkout-page.tsx"'>
 	../../../snippets/ui/react/checkout.tsx
@@ -37,12 +39,12 @@ Create a `CheckoutClient` with `createCheckoutClient({ apiURL, token })` and pas
 
 ## Server-authoritative totals
 
-When you pass `client`, `Checkout` ignores client-supplied pricing so tampered browser props cannot alter what a buyer sees or pays:
+With a `client`, `Checkout` takes the order total from the server.
 
 - `price`, `total`, `product`, and `merchant` become optional.
 - `Checkout` renders a loading skeleton while it loads session options (`loading`). Once `ready`, it displays only server totals and ignores `price`, `total`, `items`, `summary`, and `discount.amount`.
 - If you omit `product`, the heading defaults to the single line item name or `"Order summary"` for multiple items.
-- If the initial request fails (`error`), `Checkout` shows an error message instead of an amount.
+- A failed request (`error`) displays an error message and hides the amount.
 
 To attach thumbnails or icons to server line items without carrying prices, pass `lineItemImages` keyed by `price_id`.
 
@@ -61,11 +63,11 @@ To attach thumbnails or icons to server line items without carrying prices, pass
 
 Senly stores and charges amounts in integer minor units paired with their ISO currency code. It never converts currencies. When a session configures multiple currencies in `alternate_currencies`, `Checkout` renders a currency selector that calls `client.switchCurrency(currency)`.
 
-To update surrounding page copy when the active session currency changes, pass `onCurrencyChange`. To customize failure copy, pass `currencySwitchErrorMessage`.
+After a successful switch, `onCurrencyChange` receives the new currency code. Use it to update other prices on the page. If the switch fails, `currencySwitchErrorMessage` sets the message the buyer sees.
 
 ## Phone prompts
 
-While a mobile money payment waits on the buyer phone, `Checkout` shows three items:
+While the buyer approves a mobile money payment on their phone, the checkout page shows the remaining time and how to request another prompt.
 
 | Element    | Behavior                                                                                                                             |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -88,7 +90,7 @@ While a mobile money payment waits on the buyer phone, `Checkout` shows three it
 | `nonce`            | `string`                     | Cryptographic CSP nonce applied to SSR and runtime `<style>` tags.        |
 | `promptExpiresAt`  | `string`                     | Without `client`, the ISO 8601 time when the phone prompt countdown ends. |
 
-In Vue, `Checkout` emits `continue`, `pay`, and `update:*` events for controlled fields (`v-model:email`, `v-model:payment-method`, `v-model:network`, `v-model:discount-code`, `v-model:discount-open`). In React and Svelte, pass `onContinue`, `onPay`, and `on<Field>Change` callbacks.
+In Vue, `Checkout` emits `continue`, `pay`, and `update:*` events for controlled fields (`v-model:email`, `v-model:payment-method`, `v-model:network`, `v-model:discount-code`, `v-model:discount-open`). React and Svelte accept `onContinue`, `onPay` and `on<Field>Change` callbacks.
 
 ## Next steps
 

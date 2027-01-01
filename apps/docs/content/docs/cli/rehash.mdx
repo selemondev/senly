@@ -1,6 +1,6 @@
 ---
 title: "rehash"
-description: "Recompute stored payment method payer hashes after rotating your instance secret."
+description: "Refresh saved payment method identifiers after secret rotation."
 ---
 
 Every saved payment method stores a one-way hash of its payer identifier keyed by `SENLY_SECRET`. After you rotate `SENLY_SECRET`, wait until all application servers use the new secret, then run `rehash`.
