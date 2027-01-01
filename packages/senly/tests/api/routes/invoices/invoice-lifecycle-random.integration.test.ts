@@ -285,7 +285,11 @@ describe.skipIf(skip !== null)(
 				customers.push({ customer, methodId: method.id });
 			}
 
-			const usedEvents = new Map<string, string[]>();
+			type CallbackIntent = { id: string; amount: number };
+			const usedEvents = new Map<
+				string,
+				{ intent: CallbackIntent; ids: string[] }
+			>();
 			let eventSeq = 0;
 
 			const createDraft = async () => {
@@ -369,16 +373,17 @@ describe.skipIf(skip !== null)(
 			};
 
 			const callback = async (
-				intent: { id: string; amount: number },
+				intent: CallbackIntent,
 				outcome?: "ok" | "ko",
 			) => {
-				const previous = usedEvents.get(intent.id) ?? [];
+				const previous = usedEvents.get(intent.id)?.ids ?? [];
 				eventSeq += 1;
 				const finalEventId =
 					previous.length > 0 && random() < 0.25
 						? pick(previous)!
 						: `EVT_${intent.id}_${eventSeq}_${outcome ?? (random() < 0.65 ? "ok" : "ko")}`;
-				usedEvents.set(intent.id, [...previous, finalEventId]);
+				previous.push(finalEventId);
+				usedEvents.set(intent.id, { intent, ids: previous });
 				const success = finalEventId.endsWith("_ok");
 				await settleConfiguredPrompt(context, {
 					provider: "wallet",
@@ -478,7 +483,7 @@ describe.skipIf(skip !== null)(
 				for (const intent of inFlight) {
 					menu.push(["callback", 4, () => callback(intent)]);
 				}
-				for (const intent of linked) {
+				for (const { intent } of usedEvents.values()) {
 					menu.push(["callback", 0.3, () => callback(intent)]);
 				}
 				for (const intent of succeeded) {
