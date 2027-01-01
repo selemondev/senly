@@ -284,19 +284,20 @@ test("the API reference keeps long webhook names and their anchor links on scree
 	expect(overflow).toBeLessThanOrEqual(0);
 });
 
-test("the Docs menu opens the API reference", async ({
-	app,
-	screen,
-	browser,
-}) => {
-	await app.open("/");
-	await screen.getByRole("button", "Docs", { exact: true }).first().tap();
-	await screen
-		.getByRole("list", "Reference")
-		.getByRole("link", /^API reference\b/)
-		.tap();
-	await expect(browser).toHaveURL("/docs/api");
-});
+for (const [label, url] of [
+	["API reference", "/docs/api"],
+	["Provider API", "/docs/payments/provider-api"],
+] as const) {
+	test(`the Docs menu opens ${label}`, async ({ app, screen, browser }) => {
+		await app.open("/");
+		await screen.getByRole("button", "Docs", { exact: true }).first().tap();
+		await screen
+			.getByRole("list", "Reference")
+			.getByRole("link", new RegExp(`^${label}\\b`))
+			.tap();
+		await expect(browser).toHaveURL(url);
+	});
+}
 
 test("the mobile menu closes when a visitor jumps to Plugins", async ({
 	app,
@@ -340,12 +341,18 @@ test("Configure email opens the email overview and its provider guides", async (
 	).toBeVisible();
 });
 
-test("SMS notifications links to the Twilio guide", async ({
+test("the Integrations menu opens SMS providers and the Twilio guide", async ({
 	app,
 	screen,
 	browser,
 }) => {
-	await app.open("/docs/sms");
+	await app.open("/");
+	await screen.getByRole("button", "Integrations", { exact: true }).tap();
+	await screen
+		.getByRole("list", "Services")
+		.getByRole("link", /^SMS providers\b/)
+		.tap();
+	await expect(browser).toHaveURL("/docs/sms");
 	await screen.getByRole("table").getByRole("link", "Twilio").tap();
 	await expect(browser).toHaveURL("/docs/sms/twilio");
 	await expect(

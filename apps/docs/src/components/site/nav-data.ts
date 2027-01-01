@@ -15,8 +15,10 @@ import {
 	type LucideIcon,
 	Mail,
 	MemoryStick,
+	MessageSquareText,
 	PanelsTopLeft,
 	Plug,
+	PlugZap,
 	Puzzle,
 	ReceiptText,
 	RefreshCw,
@@ -190,6 +192,12 @@ export const NAV_MENUS: NavItem[] = [
 						url: "/docs/api",
 					},
 					{
+						icon: PlugZap,
+						text: "Provider API",
+						description: "Build a payment adapter",
+						url: "/docs/payments/provider-api",
+					},
+					{
 						icon: BookOpen,
 						text: "CLI reference",
 						description: "Check commands and flags",
@@ -241,6 +249,12 @@ export const NAV_MENUS: NavItem[] = [
 						text: "Email providers",
 						description: "Send invoices and reminders",
 						url: "/docs/email",
+					},
+					{
+						icon: MessageSquareText,
+						text: "SMS providers",
+						description: "Text receipts and reminders",
+						url: "/docs/sms",
 					},
 					{
 						icon: KeyRound,
