@@ -1,13 +1,27 @@
 ---
 title: "Benefits"
-description: "Create digital benefits, set type-specific properties, attach benefits to products, and inspect live customer grants in Studio."
+description: "Product benefits, customer grants and delivery status in Studio."
 ---
 
-The Benefits view (`G` then `N`) manages automated entitlements. You can attach benefits to products and track every grant issued to customers or subscriptions.
+A benefit is something a customer receives with a product, such as a license key or access to a repository. In Benefits (`G` then `N`), you can see which products include it and which customers received a grant.
 
 ## Create and configure benefits
 
-Click Create benefit and choose a supported benefit type:
+In Create benefit, choose the type that matches what the customer receives. For example, choose Custom for a service your team provides. Enter `Priority support` in Name and check that Slug reads `priority-support`. You cannot change the type or slug after saving.
+
+<a
+	href="/studio/shots/benefit-create.png"
+	className="mx-auto block w-fit max-w-full"
+>
+	<img
+		src="/studio/shots/benefit-create.png"
+		alt="Studio fills the slug priority-support from the benefit name Priority support."
+		width={416}
+		height={805}
+		loading="lazy"
+		className="h-auto max-w-full rounded-lg border bg-white"
+	/>
+</a>
 
 | Type                | Configuration                                                                                                                                               |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -21,11 +35,11 @@ Click Create benefit and choose a supported benefit type:
 | `SLACK_CONNECT`     | Enter the Slack channel ID.                                                                                                                                 |
 | `CUSTOM`            | Add an optional fulfillment note for your own code to process.                                                                                              |
 
-Set a unique lowercase `slug`, display `name`, optional description, and `metadata`. You cannot change `slug` after creation.
+Each benefit needs a unique lowercase slug. You can also add a description and metadata.
 
 ## Attach to products and toggle availability
 
-Open any benefit detail page to manage product links and availability:
+The benefit page lists the products that grant it and the actions available for each link.
 
 | Action                    | Behavior                                                                                                                                                       |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |

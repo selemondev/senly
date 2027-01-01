@@ -1,9 +1,11 @@
 ---
 title: "createSenly Options"
-description: "Configure Senly with createSenly: defaults, security, billing, dunning, payments, webhooks, retention, and observability."
+description: "Billing defaults, payment providers, request limits, notifications and data retention."
 ---
 
-Senly requires `version`, `database` and `redis`. Add [payment providers](/docs/payments) to accept payments.
+`createSenly` connects your server to the database and Redis and returns the `billing` instance you use throughout your application. Start with a supported API version and both connections. To accept payments, [register a provider](/docs/payments).
+
+This example uses PostgreSQL and ioredis. The examples that follow reuse the pool and Redis client as `pool` and `redis` from [manual setup](/docs/manual-setup#configure-the-database).
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senlys/core";
@@ -19,7 +21,7 @@ export const billing = createSenly({
 });
 ```
 
-Senly enforces three rules at startup:
+When you configure the server, check the API version, credentials and amounts.
 
 - Set `version` to `"2026-12-27"` for new integrations. The previous `"2026-11-26"` contract remains available. A missing or unsupported version stops startup.
 - Keep secrets out of the options object. Unknown keys, secret-like key names (`secret`, `*Key`, `*Token`, `*Password`), and URLs with `user:password@` fail startup with `SecretInOptionsError`. Load secrets from environment variables as shown in [Secrets](/docs/secrets).
@@ -27,7 +29,7 @@ Senly enforces three rules at startup:
 
 ## Default configuration
 
-With only `version`, `database`, and `redis`, Senly starts with these defaults:
+These defaults apply unless you override them in `createSenly`.
 
 | Area        | Built-in default                                                                                                                           |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -44,7 +46,7 @@ With only `version`, `database`, and `redis`, Senly starts with these defaults:
 
 ### Before production
 
-Set these four items explicitly before you deploy to production because they depend on your infrastructure:
+Before deployment, choose the settings that match your hosting and billing requirements.
 
 1. If your server sits behind a proxy, set `trustedIpHeaders`. If your server accepts direct connections without a proxy, set `trustSocketAddress: true`.
 2. Pass `email` to send payment links, receipts, dunning reminders, and webhook failure alerts.
@@ -77,7 +79,7 @@ export const billing = createSenly({
 });
 ```
 
-For callbacks that need manual setup, [provider status](/docs/cli/providers) lists the full URLs under `https://billing.acme.example/api/v2/billing/`. Test URLs include a `/scopes/` segment. Checkout links use `https://billing.acme.example`. Every log record sets `runtime.service` to `"Acme Cloud"`.
+For callbacks that need manual setup, [provider status](/docs/cli/providers) lists the full URLs under `https://billing.acme.example/api/v2/billing/`. Test URLs include a `/scopes/` segment. For a buyer-facing [checkout link](/docs/checkout#creating-a-checkout-session), set `checkout.base_url` on the session. Every log record sets `runtime.service` to `"Acme Cloud"`.
 
 ## Database and services
 
@@ -142,7 +144,7 @@ Completed webhook jobs expire after 1 hour and never exceed 2,000 entries. Faile
 
 Create the shared `email` adapter in `src/email.ts` by following the [Nodemailer SMTP guide](/docs/email/nodemailer).
 
-Pass `emailWriters` to replace the copy for specific email types. Every other email type keeps the default Senly template. Pass `storage` when products include `FILE_DOWNLOADS` benefits:
+To customize the receipt and keep the default templates for other emails, add an `invoice.paid` writer to `emailWriters`. The `storage` adapter in this example also lets you offer [file downloads](/docs/benefits/file-downloads).
 
 ```ts title="src/billing.ts"
 import { shared } from "@senlys/core";
@@ -188,7 +190,7 @@ Control [trusted IP headers](/docs/glossary#trusted-origin-and-trusted-ip-header
 
 ### Client IP source
 
-If you leave both `trustedIpHeaders` and `trustSocketAddress` unset, Senly logs a warning and places every caller in one shared rate-limit bucket. Pick the setup that matches your hosting:
+With rate limits enabled, a production server requires a source for the client IP address. Without one, startup fails in production. In development, Senly logs a warning and all clients share one counter per category. Choose the source that matches your hosting.
 
 ```ts title="src/billing.ts" tab="Behind a proxy (Cloudflare)"
 export const billing = createSenly({
@@ -226,11 +228,11 @@ export const billing = createSenly({
 });
 ```
 
-Browser requests from `app.acme.example` or any `*.acme.example` subdomain pass origin checks. Browser requests from other domains fail. Provider callbacks under `/providers/` bypass origin checks.
+The server accepts its own origin and the listed app and subdomain origins. Other browser origins fail the check. Provider callbacks under `/providers/` bypass this check.
 
 ### Rate limits and promotion-code guesses
 
-Default 60-second limits per IP are `read` 500, `create` 200, `update` 200, `delete` 100, and `validate` 1,000. Default 10-minute limits for invalid promotion codes are 15 per IP and 50 per payment link.
+The [default limits](#default-configuration) count HTTP requests by client address and category. This example allows 60 create requests per minute. It also lowers the 10-minute limit on failed promotion codes from 15 to 10 per client and from 50 to 30 per payment link.
 
 ```ts title="src/billing.ts"
 export const billing = createSenly({
@@ -249,21 +251,11 @@ export const billing = createSenly({
 });
 ```
 
-If a client submits 10 invalid coupon codes in 10 minutes, Senly returns `429`. Valid redemptions do not count toward the limit. Set `rateLimit: { enabled: false }` only when an upstream proxy or API gateway already enforces rate limits.
+After 10 failed attempts from one client in 10 minutes, the next attempt returns `429`. Valid codes count toward the separate [session limit](/docs/catalog/promotion-codes#rate-limiting-and-enumeration-protection). Set `rateLimit: { enabled: false }` only when an upstream proxy or API gateway already enforces rate limits.
 
 ## Billing
 
-Configure [billing cycle anchors](/docs/glossary#billing-cycle-anchor), [discount stacking](/docs/glossary#discount-stacking), [VAT basis](/docs/glossary#vat-basis), [finalization grace](/docs/glossary#finalization-grace), [partial payments](/docs/glossary#partial-payment), and [dunning](/docs/glossary#dunning).
-
-| Option            | Default                                                                | Related guide                                          |
-| ----------------- | ---------------------------------------------------------------------- | ------------------------------------------------------ |
-| `billingTimeZone` | `"Africa/Nairobi"`                                                     | [Billing periods](/docs/subscriptions/billing-periods) |
-| `discounts`       | `maxStacked: 1`, `"add"`                                               | [Discounts](/docs/catalog/promotion-codes)             |
-| `tax`             | Existing DB basis (`"accrual"` on fresh DB)                            | [Tax & VAT](/docs/tax)                                 |
-| `metering`        | `allowSharedMeterSubscriptions: false`, `finalizationGraceMinutes: 60` | [Metering](/docs/metering)                             |
-| `invoices`        | `INV-`, partial payments allowed, credit note email on                 | [Invoices](/docs/invoices)                             |
-| `subscriptions`   | `trialWillEndDays: 3`, `upcomingRenewalDays: 3`                        | [Trial reminders](/docs/subscriptions/trials)          |
-| `dunning`         | `[1, 3, 5, 7]`, `8-20`, payday `25-5`, `endAction: "UNPAID"`           | [Dunning](/docs/subscriptions/dunning)                 |
+The billing settings determine when a plan renews, how discounts and tax affect the invoice, and how long a customer has to pay.
 
 ### Billing time zone
 
@@ -308,7 +300,7 @@ export const billing = createSenly({
 });
 ```
 
-With `"add"`, 20% leaves KES 8,000.00, and KES 1,000.00 off brings the total to KES 7,000.00. With `"largest"`, only the bigger reduction (20%, or KES 2,000.00) applies, so the total is KES 8,000.00.
+With `"add"`, the percentage discount leaves KES 8,000.00 and the fixed discount reduces the total to KES 7,000.00. The `"largest"` setting applies only the 20% discount, leaving KES 8,000.00 to pay.
 
 ### VAT basis
 
@@ -375,7 +367,7 @@ Finalized invoices number `ACME-000001` and `ACME-000002`, and print your seller
 
 ### Subscription notices and dunning
 
-Senly invoices always use the `SEND_INVOICE` [collection method](/docs/glossary#collection-method). Mobile money renewals never send automatic [STK prompts](/docs/glossary#stk-prompt) to a customer phone. Instead, Senly emails `/pay/:token` links on your schedule:
+Senly uses `SEND_INVOICE` for [subscription renewals](/docs/subscriptions/dunning). Configure an [email adapter](/docs/email) to send the customer a payment link. For mobile money, the customer starts the phone prompt by pressing **Pay**. The two examples below show how to change the reminder schedule in your existing configuration.
 
 ```ts title="src/billing.ts" tab="Consumer mobile money"
 export const billing = createSenly({
@@ -401,7 +393,7 @@ export const billing = createSenly({
 });
 ```
 
-```ts title="src/billing.ts" tab="B2B Net-14 invoices"
+```ts title="src/billing.ts" tab="Invoices with a due date"
 export const billing = createSenly({
 	version: "2026-12-27",
 	database: pool,
@@ -421,9 +413,9 @@ export const billing = createSenly({
 });
 ```
 
-In the consumer setup, trial notices send 3 days early (`0.5` to `30` days allowed). Unpaid renewals send `/pay/:token` reminders across 16 days (`[1, 3, 5, 7]`) between `08:00` and `20:00`, shift toward days `25` to `5` after insufficient-funds failures, and revoke benefits (`"UNPAID"`) at day 16.
+For mobile money, the trial notice goes out three days before the trial ends. With `retryDelaysDays: [1, 3, 5, 7]`, the delays add up to 16 days. Reminders normally fall on days 1, 4 and 9 between 08:00 and 20:00. After an insufficient-funds failure, the schedule favors the 25th through the 5th when possible. If the invoice remains unpaid at the end of the schedule, `UNPAID` revokes access.
 
-In the B2B setup, dated invoices send reminders at `-3`, `0`, and `+5` days around the due date, mark uncollectible after 14 days, and keep the subscription `"PAST_DUE"` instead of revoking access (`"CANCEL"` cancels the subscription instead).
+For an invoice due on July 15, the second configuration schedules reminders for July 12, 15 and 20. On July 29, Senly marks an unpaid invoice `UNCOLLECTIBLE`. The subscription stays `PAST_DUE`. To end it instead, set `endAction` to `"CANCEL"`.
 
 ## Payments
 
@@ -504,7 +496,7 @@ export const billing = createSenly({
 });
 ```
 
-If `screenTransfer` returns `"clear"`, the [recorded refund](/docs/glossary#recorded-refund) proceeds. If it returns `"review"`, throws an error, or takes longer than 5 seconds, Senly holds the refund in `awaiting_approval` for [operator approval](/docs/glossary#operator-approval).
+If `screenTransfer` returns `"clear"`, the [recorded refund](/docs/glossary#recorded-refund) proceeds. A `"review"` result, an error or a delay of more than 5 seconds puts the refund in `awaiting_approval` for [operator approval](/docs/glossary#operator-approval).
 
 ## Webhooks and data
 

@@ -16,7 +16,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 
 In `createSenly()`, `mode: "live"` selects live payments. `NODE_ENV=production` controls runtime checks, so a production build can still use test payments.
 
-- [Register your payment providers](/docs/payments#switching-from-simulator-to-live-payments) with credentials for the merchant account that should receive the funds. Remove the simulator from the live configuration.
+- [Register your payment providers](/docs/payments#switching-from-simulator-to-live-payments) with credentials for the merchant account that receives the funds. Remove the simulator from the live configuration.
 - Set `NODE_ENV=production` and remove `testClocks: true`, which stops startup in production.
 - Set `baseURL` or `SENLY_URL` to the public HTTPS origin customers and providers can reach. Check that a generated payment link uses that host.
 - [Supply production secrets at startup](/docs/deploy-secrets), including the same `SENLY_SECRET` for every replica of this instance.
@@ -49,7 +49,7 @@ A customer can close the browser before the redirect to `success_url`. Use a [si
 
 1. In staging, call `verifyWebhookFromRequest(request, { secret })` from `@senlys/webhooks` with the original request and the endpoint’s `whsec_...` secret. Reject an invalid signature before changing the order.
 2. For an `invoice.paid` event that matches the order, save `event.id` and the order update in one transaction. If another service fulfills the order, save the work for that service in the same transaction.
-3. Deliver the same signed event twice. After the transaction commits, both deliveries should receive a `2xx` response and the order should have one fulfillment.
+3. Deliver the same signed event twice. After the transaction commits, confirm that both deliveries received a `2xx` response and the order has one fulfillment.
 4. Test [secret rotation](/docs/webhooks#secret-rotation) while both signatures are available, then confirm that the receiver accepts deliveries with the new secret alone.
 
 ## 5. Review the Production Report [#5-run-senly-doctor-against-production]
@@ -74,7 +74,7 @@ bunx @senlys/cli doctor --json
 
 Read `checks` before opening traffic. A failed check returns exit code `1` with `checks_failed`, while warnings can still return `0`. If a check was skipped, fix its missing prerequisite and run the report again.
 
-Confirm that the database schema is current, Redis is reachable and the configured providers have the expected callback URLs. Review [environment file findings](/docs/env-checks) separately, since a warning can still mean a private key could enter a Docker build.
+Confirm that the database schema is current, Redis is reachable and the configured providers have the expected callback URLs. Review [environment file findings](/docs/env-checks) separately, since a warning can still mean a Docker build can include a private key.
 
 ## Next steps
 

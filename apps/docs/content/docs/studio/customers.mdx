@@ -1,6 +1,6 @@
 ---
 title: "Customers"
-description: "Search, create, edit, and delete customers, manage per-currency credit balances, and inspect entitlements and billing history in Studio."
+description: "Customer profiles, credit balances, access and billing history in Studio."
 ---
 
 The Customers view (`G` then `C`) lets you search buyers and manage customer profiles and credit balances. You can trace every subscription, invoice, payment, and benefit grant tied to a customer.
@@ -9,7 +9,21 @@ The Customers view (`G` then `C`) lets you search buyers and manage customer pro
 
 In the customer list, search by name, email, phone number, or `external_id`. You can sort results and choose visible columns.
 
-Click Create customer to open the creation sheet with these fields:
+Select Create customer. For example, enter Alex Morgan and `alex@example.com`. Studio requires a first name and email address. After you save the profile, search for that email to find the customer.
+
+<a
+	href="/studio/shots/customer-create.png"
+	className="mx-auto block w-fit max-w-full"
+>
+	<img
+		src="/studio/shots/customer-create.png"
+		alt="Create customer with Alex Morgan and alex@example.com entered."
+		width={416}
+		height={652}
+		loading="lazy"
+		className="h-auto max-w-full rounded-lg border bg-white"
+	/>
+</a>
 
 | Field       | Requirement and format                                                                             |
 | ----------- | -------------------------------------------------------------------------------------------------- |
@@ -25,12 +39,23 @@ On any customer detail page, click Edit (`E`) to update fields or metadata. Stud
 
 ## Per-currency credit balances
 
-Senly records money in integer minor units paired with an ISO currency code. Senly never converts or sums across currencies. On a customer detail page, the Balance card lists each currency balance separately and tracks adjustments in a paged history table.
+The Balance card shows a separate balance and adjustment history for each currency. Senly records each amount in [minor units](/docs/concepts/money). Credit in one currency cannot cover a debit in another.
 
-To record a customer balance transaction, click Grant or debit:
+Choose Grant or debit on the Balance card. To add KES 500 to a KES 1,250 balance, pick Grant, select KES and enter `500` in Amount. After you select Grant balance, check that the balance is KES 1,750. A separate USD balance stays the same.
 
-1. Pick whether to grant (credit) or debit the customer balance.
-2. Select the ISO currency, enter the adjustment amount, and add an optional description.
+<a
+	href="/studio/shots/customer-balance.png"
+	className="mx-auto block w-fit max-w-full"
+>
+	<img
+		src="/studio/shots/customer-balance.png"
+		alt="Grant or debit with a KES 1,250 balance and a new KES 500 workshop credit."
+		width={416}
+		height={740}
+		loading="lazy"
+		className="h-auto max-w-full rounded-lg border bg-white"
+	/>
+</a>
 
 If you debit more than the available balance in that currency, the request fails with `customer_balance_insufficient`.
 
@@ -49,9 +74,9 @@ If the customer belongs to a [test clock](/docs/studio/test-clocks), the header 
 
 ## Delete a customer
 
-Open the action menu on the customer detail page and choose Delete customer. Type the customer confirmation target before deleting.
+The **Delete customer** action on the customer detail page asks you to type the confirmation text shown in the dialog.
 
-Studio refuses deletion if the customer holds a non-zero balance in any currency (`customer_has_balance`) or an open balance refund (`customer_has_balance_refund`). Debit every currency balance to zero and settle open refunds first.
+Studio refuses deletion if the customer holds a non-zero balance in any currency (`customer_has_balance`) or an open balance refund (`customer_has_balance_refund`). Resolve the outstanding credits and refunds before you retry deletion.
 
 ## Related
 

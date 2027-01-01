@@ -21,6 +21,7 @@ export async function buyCourse(customerId: string) {
 		{
 			mode: "PAYMENT",
 			customer_id: customerId,
+			checkout: { base_url: "https://shop.example.com" },
 			line_items: [{ price_id: COURSE_PRICE, quantity: 1 }],
 			success_url: "/library",
 			cancel_url: "/course",

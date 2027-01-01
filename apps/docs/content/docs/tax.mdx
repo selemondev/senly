@@ -84,7 +84,7 @@ Only `name` is required. Each `address` entry prints on a separate line, and `ta
 
 ## VAT bad-debt relief
 
-An unpaid accrual invoice can have VAT in the ledger even though the customer hasn’t paid. If your business records relief for that debt, `billing.invoices.vatBadDebtRelief` records the unpaid VAT share once per invoice.
+An unpaid accrual invoice can have VAT in the ledger even though the customer has not paid. If your business records relief for that debt, `billing.invoices.vatBadDebtRelief` records the unpaid VAT share once per invoice.
 
 Use the ID of an accrual invoice already marked `UNCOLLECTIBLE` with `billing.invoices.markUncollectible({ id })`. Include the person recording the relief (1 to 255 characters), a reason (1 to 2,000 characters) and an [idempotency key](/docs/concepts/idempotency).
 

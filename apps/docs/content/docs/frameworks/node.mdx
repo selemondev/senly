@@ -1,11 +1,11 @@
 ---
 title: "Node.js"
-description: "Mount Senly in a Node.js HTTP server with @hono/node-server and create checkout sessions."
+description: "Integrate Senly with Node.js for subscription checkout."
 ---
 
-Senly mounts in a plain `node:http` server with `@hono/node-server`. Your server handler forwards `/api/billing/` paths to `billing.handler` and calls the same `billing` instance for application routes.
+A Node.js HTTP server can serve your application and Senly on the same port. The `@hono/node-server` adapter lets you forward requests under `/api/billing` to Senly and create subscription checkout sessions at `POST /checkout`.
 
-## Install the packages
+## 1. Install the Packages [#install-the-packages]
 
 Run the CLI to install dependencies, generate the billing configuration and server entry, and populate `.env`. To skip framework detection, pass `--framework node`.
 
@@ -25,7 +25,7 @@ yarn dlx @senlys/cli init --framework node
 bunx @senlys/cli init --framework node
 ```
 
-To install manually instead, add the packages that the billing configuration and server adapter import:
+If you skip the CLI, install the packages that the billing configuration and server adapter import.
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis @hono/node-server
@@ -47,9 +47,9 @@ bun add @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis @hono/node-s
 bun add -d @types/pg
 ```
 
-By default, the CLI configures PostgreSQL and `ioredis`. To use `mysql2` instead of `pg`, pass `--dialect mysql`. To use `@upstash/redis` instead of `ioredis`, pass `--redis upstash`. See [CLI](/docs/cli/init) for all flags.
+These examples use PostgreSQL and `ioredis`. If you use MySQL or Upstash, add `--dialect mysql` or `--redis upstash` to the [setup command](/docs/cli/init) and keep the connections the CLI generates.
 
-## Create the billing instance
+## 2. Create the Billing Instance [#create-the-billing-instance]
 
 Create `src/billing.ts` to export the shared Senly instance for your server routes.
 
@@ -74,7 +74,7 @@ export const billing = createSenly({
 
 The CLI sets `appName` from the `name` field in `package.json` and places files in `src/` when that folder exists. `trustSocketAddress: true` loads the client IP from the `{ incoming }` socket that `getRequestListener` provides. If you deploy behind a reverse proxy, replace `trustSocketAddress` with `trustedIpHeaders`, such as `["x-real-ip"]`.
 
-## Mount the handler
+## 3. Mount the Handler [#mount-the-handler]
 
 Update `src/index.ts` to forward requests under `/api/billing/` to `billing.handler` before matching your own routes.
 
@@ -93,18 +93,18 @@ function app(request: Request, env: unknown) {
 createServer(getRequestListener(app)).listen(3000);
 ```
 
-`billing.handler` serves public browser and payment provider routes. These routes cover checkout pages, invoice pages, payment links, the customer portal, provider callbacks, and the `GET /api/billing/ready` readiness probe. See [Manual setup](/docs/manual-setup#mount-the-handler) for the complete route list. All other operations execute only from server code and return `404` over HTTP.
+The [public routes](/docs/manual-setup#mount-the-handler) serve checkout, invoices, payment links and the customer portal. Payment providers send callbacks to the same handler. Call server operations such as `billing.checkout.sessions.create()` directly in your application. A public HTTP request to create a session returns `404`.
 
-The CLI does not generate a checkout page for Node.js. Serve `/checkout/<token>` in your frontend application with the `Checkout` component from [Senly UI](/docs/ui#checkout). Set `checkout.base_url` so `session.url` points to that origin.
+The CLI does not generate a checkout page for Node.js. Serve `/checkout/<token>` in your frontend application with the [Checkout component](/docs/ui/checkout). Set `checkout.base_url` so `session.url` points to that origin.
 
-## Set the environment
+## 4. Set the Environment [#set-the-environment]
 
-`init` writes to `.env` (or `.env.local` if only that file exists) and generates `SENLY_SECRET` with `openssl rand -hex 32`.
+The CLI adds missing variables to `.env`, or to `.env.local` if only that file exists. Keep the generated `SENLY_SECRET`. For a new manual installation, set it to the output of **`openssl rand -hex 32`**.
 
 ```bash title=".env"
 DATABASE_URL=postgres://localhost:5432/app
 REDIS_URL=redis://localhost:6379
-SENLY_SECRET=
+SENLY_SECRET=<your-generated-secret>
 SENLY_URL=http://localhost:3000
 ```
 
@@ -118,9 +118,15 @@ Unlike full-stack frameworks, Node.js does not set `NODE_ENV` automatically. Pas
 | `test`                    | Disables test clocks. If `SENLY_URL` is unset, Senly derives the base URL from the incoming request.                                                                                  |
 | Any other value, or unset | Enforces production rules. Startup fails if `SENLY_URL` (or `baseURL`) is missing, or if you do not configure a client IP source.                                                     |
 
-After you set the environment variables, run [`senly migrate`](/docs/cli/migrate) to create the billing tables. If `DATABASE_URL` is present during `init`, the CLI applies migrations automatically.
+If you skipped migrations during setup, set `DATABASE_URL` and follow the [migration instructions](/docs/cli/migrate) to create the billing tables.
 
-## Call Senly from server code
+Start the application and request `GET /api/billing/ready`. A ready server returns HTTP `200` with `{"status":"ready"}`. If you get `503`, look up the returned reason in the [readiness guide](/docs/manual-setup#readiness-probe).
+
+## 5. Call Senly from Server Code [#call-senly-from-server-code]
+
+Use a test customer and a [recurring price](/docs/catalog) for this example. Before accepting public requests, get `customerId` from the signed-in user’s server session and check that the customer can buy `priceId`.
+
+The example uses `SENLY_URL` for both the billing server and the checkout page. If a separate frontend serves checkout, set `checkout.base_url` to that frontend’s origin. Without `checkout`, the session has no payment URL.
 
 Add a `POST /checkout` branch in your request handler to create a checkout session and return its URL.
 
@@ -138,6 +144,8 @@ async function app(request: Request, env: unknown) {
 		return billing.handler(request, env);
 	if (pathname === "/checkout" && request.method === "POST") {
 		const { customerId, priceId, attemptId } = await request.json();
+		const baseURL = process.env.SENLY_URL;
+		if (!baseURL) throw new Error("SENLY_URL is required");
 		const session = await billing.checkout.sessions.create(
 			{
 				mode: "SUBSCRIPTION",
@@ -145,6 +153,7 @@ async function app(request: Request, env: unknown) {
 				line_items: [{ price_id: priceId, quantity: 1 }],
 				success_url: "/welcome",
 				cancel_url: "/pricing",
+				checkout: { base_url: baseURL },
 			},
 			{ idempotencyKey: `checkout-${customerId}-${priceId}-${attemptId}` },
 		);
@@ -154,7 +163,7 @@ async function app(request: Request, env: unknown) {
 }
 ```
 
-In production, load `customerId` from the authenticated user session instead of the request body. Pass a unique `attemptId` for each checkout attempt so retries with the same `idempotencyKey` return the same session. Redirect the buyer to `session.url`.
+Redirect the buyer to the returned URL. The [checkout page](/docs/ui/checkout) at `/checkout/<token>` displays the selected plan and price. If you retry the same request, reuse `attemptId` to get the original session. Use a new ID when the buyer starts another checkout.
 
 ## Next steps
 

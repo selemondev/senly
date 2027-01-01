@@ -1,9 +1,9 @@
 ---
 title: "col and val"
-description: "Construct explicit column and literal value expression nodes with col() and val()."
+description: "Column names and literal values in reusable conditions."
 ---
 
-`col()` and `val()` create raw `ExpressionIR` leaf nodes for a column reference or scalar literal. Most table definitions pass `table.<column>` references and plain JavaScript primitives directly into helpers such as `eq()`. Those helpers convert operands automatically through `asExpression()`.
+If a reusable rule only has a SQL column name, `col()` turns the name into a column reference and `val()` supplies a fixed value. Inside a table definition, helpers such as `eq()` also accept a reference like `table.currency` and a string directly.
 
 ## Signatures
 
@@ -23,10 +23,10 @@ declare function val(
 
 ## When to use col and val
 
-Use `col()` and `val()` when you build reusable `check()` factories or serialized `TableIR` structures outside a `defineTable()` callback. Outside that callback, a typed `table` reference is not in scope.
+The following helper takes a constraint name and a column name. Applied to `available`, it allows zero and rejects negative balances.
 
 ```ts title="src/checks.ts"
-import { check, col, column, defineTable, eq, gte, val } from "@senlys/schema";
+import { check, col, column, defineTable, gte, val } from "@senlys/schema";
 
 const nonNegativeColumn = (constraintName: string, columnName: string) =>
 	check(constraintName, gte(col(columnName), val(0n)));
@@ -40,14 +40,13 @@ export const ledgerBalances = defineTable(
 	},
 	() => [
 		nonNegativeColumn("ledger_balances_available_non_negative", "available"),
-		check("ledger_balances_currency_set", eq(col("currency"), col("currency"))),
 	],
 );
 ```
 
 ## Validation notes
 
-- `col(name)` accepts the physical database column name (such as `"amount_due"`), not the TypeScript property key. If the physical column does not exist on the table, compilation fails with `unknown_expression_column`.
+- Pass the SQL column name to `col(name)`. A missing column fails compilation with `unknown_expression_column`.
 - If you pass a `table` argument that differs from the owning table, compilation fails with `cross_table_expression_reference`.
 - `val()` accepts only finite numbers, bigints, strings without NUL bytes or unpaired surrogates, booleans, and `null`. If you pass `NaN` or `Infinity`, compilation fails with `invalid_expression_value`.
 

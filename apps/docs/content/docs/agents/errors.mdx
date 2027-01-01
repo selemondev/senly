@@ -1,15 +1,17 @@
 ---
 title: "Errors and limits"
-description: "Reference for agent identity, policy, quote, order, and x402 error codes, HTTP statuses, and system limits."
+description: "Agent order and x402 errors, HTTP statuses and request limits."
 ---
 
 <DocsHero
 	eyebrow="Reference"
 	headline="Agent commerce and x402 error codes and limits"
-	summary="Senly returns machine-readable error codes, HTTP status codes, and retry guidance across all agent order and x402 endpoints."
+	summary="Use the error code to find the condition that stopped an order or payment. The limits below cover quotes, approvals and paid requests."
 />
 
 ## Identity and policy errors
+
+If Senly cannot choose a single eligible payment prompt provider, it returns `409` `PAYMENT_METHOD_INACTIVE`. Set `allowed_providers` on the policy and `provider` on the quote to choose explicitly.
 
 | Code                                     | Status | Cause                                                                                    |
 | ---------------------------------------- | ------ | ---------------------------------------------------------------------------------------- |
@@ -80,7 +82,7 @@ description: "Reference for agent identity, policy, quote, order, and x402 error
 | Approval window (`approval_window_minutes`)     | `1` to `10,080` minutes (default `1,440`)                               |
 | Rejection reason length                         | `1` to `1,000` characters                                               |
 | x402 price range (`USD`)                        | `USD 0.01` (`1` minor unit) to `USD 10.00` (`1,000` minor units)        |
-| x402 authorization validity window              | More than `5` seconds and at most `120` seconds remaining               |
+| x402 authorization validity window              | More than `20` seconds and at most `120` seconds remaining              |
 | x402 handler claim / settle claim               | `30` seconds (handler stops at least `20` seconds before `validBefore`) |
 | x402 route rate limit                           | `300` requests per minute per IP per route                              |
 | x402 payer rate limit                           | `60` paid requests per minute per payer address                         |

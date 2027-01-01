@@ -1,22 +1,22 @@
 ---
 title: "timestamp, timestamptz and date"
-description: "Store UTC timestamps and calendar dates consistently across PostgreSQL and MySQL."
+description: "Calendar dates and timestamps with or without a time zone."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-Senly Schema provides `column.timestamptz()`, `column.timestamp()`, and `column.date()`. Each builder emits microsecond precision on timestamps and adds portable range `CHECK` constraints. Both PostgreSQL and MySQL accept the exact same date range (`1000-01-01` through `9999-12-31`).
+Use `column.date()` for a billing date and `column.timestamptz()` for an exact time, such as the start of a subscription. If the value represents a local time without a time zone, choose `column.timestamp()`. The two timestamp types support microsecond precision.
 
 ## Signatures
 
 ```ts title="Signatures"
-import type { ColumnBuilder } from "@senlys/schema";
+import type { ColumnBuilder, ColumnOptions } from "@senlys/schema";
 // ---cut---
 declare function timestamptz(
 	name: string,
 	options?: {
 		onUpdate?: { kind: "runtime_now" };
-		metadata?: Record<string, unknown>;
+		metadata?: ColumnOptions["metadata"];
 	},
 ): ColumnBuilder;
 
@@ -24,14 +24,11 @@ declare function timestamp(
 	name: string,
 	options?: {
 		onUpdate?: { kind: "runtime_now" };
-		metadata?: Record<string, unknown>;
+		metadata?: ColumnOptions["metadata"];
 	},
 ): ColumnBuilder;
 
-declare function date(
-	name: string,
-	options?: { metadata?: Record<string, unknown> },
-): ColumnBuilder;
+declare function date(name: string, options?: ColumnOptions): ColumnBuilder;
 ```
 
 | Builder                | PostgreSQL type                  | MySQL type    | TypeScript type | Domain bounds                                                             |

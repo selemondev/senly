@@ -72,7 +72,7 @@ Both messages need a `user` field containing the customer’s external ID. If th
 	../../../snippets/ingestion-wifi.ts
 </include>
 
-Start the worker with a test customer whose `external_id` is `user_123`. Replace the sample end time with a recent timestamp, then publish this message twice to `hotspots/h1/sessions/s9/closed` without changing it. Check the `wifi.session` events for `user_123`. A single event should account for all 2,048 bytes.
+Start the worker with a test customer whose `external_id` is `user_123`. Replace the sample end time with a recent timestamp, then publish this message twice to `hotspots/h1/sessions/s9/closed` without changing it. Check the `wifi.session` events for `user_123`. Look for one event that accounts for all 2,048 bytes.
 
 ```json title="closed.json"
 { "user": "user_123", "bytes": 2048, "ended_at": "2026-12-01T10:02:00Z" }
@@ -124,11 +124,11 @@ MQTT quality of service (QoS) governs message delivery. Level 0 allows loss, lev
 
 If a device restarts its sequence at zero, include its boot ID in the reading ID. An absent `at` or a reader that returns `undefined` substitutes receipt time, which changes on replay.
 
-Earlier versions used the topic and payload as the default identity. To keep that behavior, import `mqttContentId` from `@senlys/ingestion/mqtt` and set `id: mqttContentId`. Use this only when identical bytes always mean the same reading. Two genuine pulses of `1` would count once, while a whitespace change in JSON would count twice.
+Earlier versions used the topic and payload as the default identity. To keep that behavior, import `mqttContentId` from `@senlys/ingestion/mqtt` and set `id: mqttContentId`. Use this only when identical bytes always mean the same reading. With this setting, two separate pulses of `1` count once, while two copies of the same JSON with different spacing count twice.
 
 ## Ordering, errors, and lifecycle
 
-The subscriber processes each topic in arrival order. Use one topic per counter or gauge series, and register all subscriptions before awaiting them so listeners are ready when a persistent session reconnects. Give each worker a distinct, stable `clientId` and use `clean: false` if the broker should retain its session.
+The subscriber processes each topic in arrival order. Use one topic per counter or gauge series, and register all subscriptions before awaiting them so listeners are ready when a persistent session reconnects. To keep a worker’s session on the broker, give the worker a unique, stable `clientId` and set `clean: false`.
 
 | Condition                            | What to check                                                                                                                                                                                                 |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

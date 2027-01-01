@@ -16,6 +16,18 @@ const descriptions = new Map<string, string[]>(
 			"The export includes the customer record, payer identifiers, transaction IDs and refund parties. Wallet addresses appear in full until anonymization or removal under the retention policy.",
 			"Meter credits include adjustments and remainders, and usage counters include their change history. Each export creates an audit log entry.",
 		],
+		"checkout.sessions.create": [
+			"Pass the line items and either an existing `customer_id` or a guest’s `customer_email`. Use `PAYMENT` for a one-time purchase and `SUBSCRIPTION` for recurring or metered prices.",
+			"To send the buyer to a checkout page, set `checkout.base_url` to the site that serves it. Without `checkout`, the response has `null` for both `url` and `public_token`. Reuse the same `idempotencyKey` if you retry the request.",
+		],
+		"paymentLinks.create": [
+			"Create a reusable link for a set of prices and quantities. Use one-time prices for a single purchase or recurring and metered prices with the same billing interval for a subscription.",
+			"Your purchase page opens at `checkout.base_url` followed by `checkout.link_path` (default `/buy`) and the public link token. Submit the buyer’s email from that page to open a checkout session.",
+		],
+		"paymentLinks.createSession": [
+			"Send the buyer’s email and optional name to start checkout. Each submission creates a separate guest customer, even if another record has the same email. For an existing account, call `billing.checkout.sessions.create` on your server with `customer_id`.",
+			"Redirect the buyer to the returned `url`. The session has its own `public_token` and identifies the original link in `payment_link_id`. When an unpaid session expires, Senly marks an unused guest record as deleted. Other sessions, a balance or independent billing activity keep the record active.",
+		],
 		"checkout.sessions.switchCurrencyByPublicToken": [
 			"Choose a currency from `alternate_currencies` while the session is open. A session allows four switches, and switching stops once a receipt exists or a phone prompt is pending.",
 			"Switching cancels the unpaid intent and creates a new one in `REQUIRES_CONFIRMATION`. It replaces transfers without a receipt and keeps their matching keys reserved.",

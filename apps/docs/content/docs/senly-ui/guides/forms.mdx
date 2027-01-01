@@ -1,9 +1,9 @@
 ---
 title: Forms
-description: Build accessible forms with validation using Field, Input, Select, Checkbox, and DatePicker.
+description: "Labels and validation for a billing contact form."
 ---
 
-Senly UI form controls are HTML-compatible inputs with consistent focus rings, error styling, and ARIA wiring. Pair them with `Field`, `FieldLabel`, `FieldDescription`, and `FieldError` so every control has a linked label, helper text, and error message.
+The billing contact form collects an email address and a receipt preference. Leave the address empty and select **Save billing contact** to see the error. This example only checks for an `@` sign locally. Validate the address on your server before you save either value.
 
 ## Structuring a form
 
@@ -17,7 +17,7 @@ Wrap each control in a `Field` and pass matching `id` and `htmlFor` (or `for` in
 </CodeBlockTabsList>
 <CodeBlockTab value="react">
 
-```tsx
+```tsx title="src/CustomerBillingForm.tsx"
 import { useState } from "react";
 import { Button } from "@senlys/ui/react/button";
 import {
@@ -92,7 +92,7 @@ export function CustomerBillingForm() {
 </CodeBlockTab>
 <CodeBlockTab value="vue">
 
-```vue
+```vue title="src/components/CustomerBillingForm.vue"
 <script setup lang="ts">
 import { ref } from "vue";
 import { Button } from "@senlys/ui/vue/button";
@@ -146,7 +146,7 @@ function handleSave() {
 				<FieldError v-if="error">{{ error }}</FieldError>
 			</Field>
 			<Field>
-				<Checkbox id="send-receipts" v-model:checked="sendReceipts" />
+				<Checkbox id="send-receipts" v-model="sendReceipts" />
 				<FieldLabel for="send-receipts">
 					Email a PDF receipt on every paid invoice
 				</FieldLabel>
@@ -162,7 +162,7 @@ function handleSave() {
 </CodeBlockTab>
 <CodeBlockTab value="svelte">
 
-```svelte
+```svelte title="src/lib/CustomerBillingForm.svelte"
 <script lang="ts">
 import { Button } from "@senlys/ui/svelte/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@senlys/ui/svelte/card";
@@ -240,4 +240,4 @@ function handleSave() {
 
 ## Working with form libraries
 
-All Senly UI inputs forward `name`, `value`, `defaultValue`, `onChange` or `onValueChange`, `onBlur`, and `ref`. You can bind them directly to native `<form>` submissions (`FormData`), React Hook Form, TanStack Form, VeeValidate, or Superforms without custom adapters.
+Match the binding to the control. For example, a React text input uses `value` and `onChange`, while a checkbox uses `checked` and `onCheckedChange`. If you submit a native form, give each field a `name` and read the submitted values from `FormData`.

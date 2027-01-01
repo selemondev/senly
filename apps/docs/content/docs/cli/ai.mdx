@@ -1,9 +1,9 @@
 ---
 title: "agents run"
-description: Hand a billing task to an installed coding agent with Senly context and inspect the result automatically.
+description: "Assign a billing task to a coding agent and review its changes."
 ---
 
-`senly agents run` and its standalone shortcut `senly ai` pass a billing task to an installed coding agent CLI. Both commands accept the same flags and have the same behavior. The CLI sends your billing configuration summary, Senly rules, and the Senly skill with your task. After the agent exits, the CLI prints a summary of the Git working tree, runs `doctor`, and runs an optional TypeScript check.
+Use **`agents run`** or its shortcut **`ai`** to send a task to an installed coding agent. The CLI includes a summary of your billing configuration and project rules. After the agent exits, review the file changes, billing diagnostics and available TypeScript results.
 
 ## Usage
 
@@ -43,7 +43,7 @@ yarn dlx @senlys/cli ai "add a Pro plan at 2000 USD minor units per month"
 bunx @senlys/cli ai "add a Pro plan at 2000 USD minor units per month"
 ```
 
-Both `agents run` and `ai` accept [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`. Both commands forward agent output to `stderr`. If you press `Ctrl+C`, the command exits with code `130`. Partial file edits can remain in your working tree. Review your working tree after an interrupted run.
+Both `agents run` and `ai` accept [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`. Agent output goes to `stderr`. If you interrupt a run with `Ctrl+C`, the CLI exits with code `130`. Review your working tree for partial edits.
 
 ## Flags
 
@@ -61,7 +61,7 @@ Both `agents run` and `ai` accept [global flags](/docs/cli/global-flags) such as
 | Gemini CLI     | `gemini`  | `gemini -p <prompt> --approval-mode auto_edit`     |
 | GitHub Copilot | `copilot` | `copilot -p <prompt> --allow-tool=write`           |
 
-Zed operates inside its editor and has no headless terminal binary. If you select `zed`, the command stops with exit `1` (`agent_no_cli`). If the chosen agent binary is missing from `PATH`, `agents run` prints its install command and exits with code `1` (`agent_not_installed`).
+Zed runs inside the editor. Selecting `zed` here returns `agent_no_cli` and exit code `1`. If the selected agent is missing from `PATH`, **`agents run`** prints its install command and exits with code `1` (`agent_not_installed`).
 
 ## Zero-secret isolation and `@senlys/mcp`
 

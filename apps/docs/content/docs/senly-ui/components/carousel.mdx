@@ -1,11 +1,11 @@
 ---
 title: Carousel
-description: Touch-friendly horizontal or vertical slide strip built on Embla Carousel.
+description: "Browse a sequence of slides horizontally or vertically."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-`Carousel` displays a scrollable sequence of cards or slides with previous/next controls, keyboard navigation, and optional imperative access to the Embla API.
+In a carousel, customers can compare plans one slide at a time. Drag the slides or use the previous and next buttons to move between plans. For custom navigation, `setApi` gives your app access to the Embla instance.
 
 <Callout type="info">
 	Install `embla-carousel` along with your framework adapter:
@@ -24,7 +24,7 @@ import { Callout } from "fumadocs-ui/components/callout";
 </CodeBlockTabsList>
 <CodeBlockTab value="react">
 
-```tsx
+```tsx title="src/PlanCarousel.tsx"
 import {
 	Card,
 	CardContent,
@@ -66,7 +66,7 @@ export function PlanCarousel() {
 </CodeBlockTab>
 <CodeBlockTab value="vue">
 
-```vue
+```vue title="src/components/PlanCarousel.vue"
 <script setup lang="ts">
 import { Card, CardContent, CardHeader, CardTitle } from "@senlys/ui/vue/card";
 import {
@@ -101,7 +101,7 @@ const plans = ["Starter", "Growth", "Scale"];
 </CodeBlockTab>
 <CodeBlockTab value="svelte">
 
-```svelte
+```svelte title="src/lib/PlanCarousel.svelte"
 <script lang="ts">
 import { Card, CardContent, CardHeader, CardTitle } from "@senlys/ui/svelte/card";
 import {

@@ -166,7 +166,7 @@ RETURNING inbox.event_id;
 
 A successful update returns the event ID. Repeat the query until it returns no rows. Other workers skip locked events, and invoices without a matching order stay pending. The query leaves other event types, including `webhook_endpoint.test`, for separate processing.
 
-For an external action such as shipping, save a shipment request in the same transaction. Have a worker send it with a stable [idempotency key](/docs/concepts/idempotency), such as `ship:<order-id>` for one shipment per order. If the provider can’t recognize a retry, check its records before resending.
+For an external action such as shipping, save a shipment request in the same transaction. Have a worker send it with a stable [idempotency key](/docs/concepts/idempotency), such as `ship:<order-id>` for one shipment per order. If the provider cannot recognize a retry, check its records before resending.
 
 ### Deduplicate deliveries with Redis
 
@@ -360,11 +360,11 @@ Each delay varies by up to 25% in either direction. On `429` or `5xx`, a `Retry-
 
 A failure can also affect other deliveries to the same endpoint.
 
-| Condition                                                | Effect                                                                                                                |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `429`, `502`, `503` or `504`                             | Pauses deliveries for `Retry-After` or 60 seconds by default. These responses don’t count toward automatic disabling. |
-| `410 Gone`                                               | Disables the endpoint with `disabled_reason: "gone"`.                                                                 |
-| At least 10 consecutive failures over at least 120 hours | Disables the endpoint with `disabled_reason: "failing"` under the default policy.                                     |
+| Condition                                                | Effect                                                                                                                 |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `429`, `502`, `503` or `504`                             | Pauses deliveries for `Retry-After` or 60 seconds by default. These responses do not count toward automatic disabling. |
+| `410 Gone`                                               | Disables the endpoint with `disabled_reason: "gone"`.                                                                  |
+| At least 10 consecutive failures over at least 120 hours | Disables the endpoint with `disabled_reason: "failing"` under the default policy.                                      |
 
 Automatic disabling fails queued deliveries and emits `webhook_endpoint.disabled`. After fixing the receiver, reactivate a disabled endpoint with `billing.webhooks.update({ id, is_active: true })`. Reactivation alone leaves missed deliveries unsent.
 
@@ -390,7 +390,7 @@ Use the [endpoint methods](/docs/api/webhook-endpoints) on your billing server. 
 
 ### Read-only operational fields
 
-The endpoint’s `id` starts with `we_` and its `object` is `"webhook_endpoint"`. Times below are Unix seconds, with `null` for dates that don’t apply.
+The endpoint’s `id` starts with `we_` and its `object` is `"webhook_endpoint"`. Times below are Unix seconds, with `null` for dates that do not apply.
 
 | Field                               | Meaning                                                                  |
 | ----------------------------------- | ------------------------------------------------------------------------ |

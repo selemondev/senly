@@ -1,6 +1,6 @@
 ---
 title: "Senly's tables"
-description: "Inspect billing.$schema, generate SQL for Senly's core and plugin tables, and manage the senly_tables ownership registry."
+description: "Senly billing tables, plugin extensions and table ownership."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
@@ -44,7 +44,7 @@ When you plan migrations with `diffSchema`, Senly Schema uses the `senly_tables`
 
 ## Generating registry statements manually
 
-`registrySQL(dialect, tables)` returns the `CREATE TABLE IF NOT EXISTS` and upsert statements for `senly_tables`. `diffSchema` emits these statements automatically with `kind: "registry"` in every migration plan:
+`registrySQL(dialect, tables)` returns the `CREATE TABLE IF NOT EXISTS` and upsert statements for `senly_tables`. `diffSchema` emits these statements automatically with `kind: "registry"` when the plan changes the schema or the recorded owner is out of date.
 
 ```ts title="scripts/registry.ts"
 import { REGISTRY_TABLE, ownerKey, registrySQL } from "@senlys/schema/engine";

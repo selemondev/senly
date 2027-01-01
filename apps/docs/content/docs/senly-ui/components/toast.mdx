@@ -1,9 +1,9 @@
 ---
 title: "Toast"
-description: "Non-blocking notification stack with imperative toast() helpers for success, error, warning, info, and promise states."
+description: "Show a brief confirmation, warning or error."
 ---
 
-Toast displays brief status messages in a stacked viewport. Mount `<Toaster />` once at your application root and call `toast()` from any client component.
+A toast shows the result of an action while the user stays on the page. Mount `<Toaster />` once at the root of your app. The code below previews a refund confirmation without issuing a refund.
 
 <ComponentPreview name="toast" />
 
@@ -26,12 +26,13 @@ export function RefundToastExample() {
 		<Toaster limit={3}>
 			<Button
 				onClick={() =>
-					toast.success("Refund queued", {
-						description: "The customer will receive confirmation shortly.",
+					toast.success({
+						title: "Refund queued",
+						description: "You can track the refund on the payment page.",
 					})
 				}
 			>
-				Issue refund
+				Preview confirmation
 			</Button>
 		</Toaster>
 	);
@@ -46,16 +47,17 @@ export function RefundToastExample() {
 import { Button } from "@senlys/ui/vue/button";
 import { Toaster, toast } from "@senlys/ui/vue/toast";
 
-function issueRefund() {
-	toast.success("Refund queued", {
-		description: "The customer will receive confirmation shortly.",
+function previewRefund() {
+	toast.success({
+		title: "Refund queued",
+		description: "You can track the refund on the payment page.",
 	});
 }
 </script>
 
 <template>
 	<Toaster :limit="3" />
-	<Button @click="issueRefund">Issue refund</Button>
+	<Button @click="previewRefund">Preview confirmation</Button>
 </template>
 ```
 
@@ -67,15 +69,16 @@ function issueRefund() {
 	import { Button } from "@senlys/ui/svelte/button";
 	import { Toaster, toast } from "@senlys/ui/svelte/toast";
 
-	function issueRefund() {
-		toast.success("Refund queued", {
-			description: "The customer will receive confirmation shortly.",
+	function previewRefund() {
+		toast.success({
+			title: "Refund queued",
+			description: "You can track the refund on the payment page.",
 		});
 	}
 </script>
 
 <Toaster limit={3} />
-<Button onclick={issueRefund}>Issue refund</Button>
+<Button onclick={previewRefund}>Preview confirmation</Button>
 ```
 
 </CodeBlockTab>
@@ -98,14 +101,19 @@ function issueRefund() {
 
 ## Toast helpers
 
-- `toast(title, options)`: Default notification.
-- `toast.success(title, options)`: Success status.
-- `toast.error(title, options)`: Error status.
-- `toast.warning(title, options)`: Warning status.
-- `toast.info(title, options)`: Informational status.
+Pass a single object with a required `title` and optional `description` and `action`. An action has a `label` and an `onClick` callback.
+
+| Helper                                                                                            | Result                                                                                           |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `toast(content)`                                                                                  | Shows a neutral message and returns its ID.                                                      |
+| `toast.success(content)`, `toast.error(content)`, `toast.warning(content)`, `toast.info(content)` | Shows the selected status and returns its ID.                                                    |
+| `toast.loading(content)`                                                                          | Shows a message that stays visible until you update or dismiss it.                               |
+| `toast.update(id, patch)`                                                                         | Changes the existing message.                                                                    |
+| `toast.dismiss(id)`                                                                               | Removes one message. Omit the ID to dismiss all messages.                                        |
+| `toast.promise(work, steps)`                                                                      | Shows `steps.loading` until the promise settles, then displays `steps.success` or `steps.error`. |
 
 ## Exports
 
-- `Toaster`: Root viewport container (`limit` controls visible stack size).
-- `toast`: Imperative helper function and typed status methods.
+- `Toaster`: Displays up to three messages by default. Set `limit` to change the number.
+- `toast`: Shows, updates and dismisses messages.
 - `TOAST_AVOID_ATTRIBUTE`: Attribute name for elements whose clicks do not dismiss toasts.

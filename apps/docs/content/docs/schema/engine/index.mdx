@@ -1,9 +1,9 @@
 ---
 title: "Overview"
-description: "Compile tables and plugins, emit PostgreSQL and MySQL DDL, inspect live databases, and plan safe migrations with @senlys/schema/engine."
+description: "Schema validation, SQL generation and migration planning."
 ---
 
-`@senlys/schema/engine` contains the compiler, SQL and trigger generators, database introspector, and migration planner. Authoring code imports builders from `@senlys/schema`. Build scripts, CLIs, and deployment tools import engine functions from `@senlys/schema/engine`.
+Use the schema engine when you need to create tables or change an existing database. Import your table definitions from the application and pass them to `buildSchema`. You can then generate SQL for a new database or compare the definitions with existing tables.
 
 ## Exports
 
@@ -41,7 +41,7 @@ const ddl = generateSQL({ dialect: "postgres", schema });
 const triggers = generateTriggers({ dialect: "postgres", schema });
 ```
 
-`buildSchema` registers its output in an internal weak cache. `generateSQL`, `generateTriggers`, and `diffSchema` skip redundant compilation passes when they receive a compiled `SchemaIR`.
+The `ddl.sql` array contains the statements to create `projects`. This table has no mutation guards, so `triggers.sql` contains only the header and session settings.
 
 ## Next steps
 

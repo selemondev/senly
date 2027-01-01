@@ -1,9 +1,9 @@
 ---
 title: "upgrade"
-description: "Rewrite application source files for breaking changes between two Senly versions."
+description: "Preview and apply source changes for a new Senly version."
 ---
 
-The `upgrade` command applies automated codemods for breaking changes between two Senly versions. It prints links to release migration guides and lists follow-up notices for manual updates.
+Use **`upgrade`** to preview which files a new Senly version affects. The CLI applies the changes it can automate and lists migration guides and remaining manual steps.
 
 Execute `upgrade` before installing the target `@senlys/core` version. By default, `upgrade` reads the installed `@senlys/core` version from `node_modules` as the starting version and uses the `@senlys/cli` version as the target version.
 

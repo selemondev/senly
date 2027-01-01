@@ -1,11 +1,11 @@
 ---
 title: "enum"
-description: "Declare fixed string enumerations enforced on both PostgreSQL and MySQL with column.enum() and column.enumOf()."
+description: "Allowed values for a column."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-Senly Schema provides `column.enum()` for inline string tuples and `column.enumOf()` for existing TypeScript enums or constant maps. PostgreSQL emits a named `CREATE TYPE ... AS ENUM` statement. MySQL emits an inline `enum(...)` column with a `CHECK` constraint so invalid values fail even if a session relaxes strict mode.
+An enum limits a column to a fixed set of values. For example, an order can have the status `pending`, `paid` or `canceled`. Use `column.enum()` to list the values in the table definition or `column.enumOf()` to reuse a TypeScript enum or constant object.
 
 ## Signatures
 

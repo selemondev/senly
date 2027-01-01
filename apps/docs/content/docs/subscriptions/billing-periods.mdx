@@ -73,7 +73,7 @@ To offer the short first period free, set `proration_behavior` to `shared.Prorat
 
 New subscriptions use the customer’s `time_zone`, then the server’s `billingTimeZone`, which defaults to `Africa/Nairobi`. Changing either setting leaves existing subscriptions on their original calendars.
 
-For subscriptions that should follow London time, add `billingTimeZone` to the [billing configuration](/docs/manual-setup#configure-the-database). The example uses the database and Redis clients from `db.ts`.
+To schedule renewals in London time, add `billingTimeZone` to the [billing configuration](/docs/manual-setup#configure-the-database). The example uses the database and Redis clients from `db.ts`.
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senlys/core";

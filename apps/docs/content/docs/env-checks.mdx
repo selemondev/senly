@@ -3,7 +3,7 @@ title: Env file checks
 description: "Environment file warnings, exposed credentials and decryption failures."
 ---
 
-The environment file check in [doctor](/docs/cli/doctor) identifies credentials that Git tracks, private keys that a build could copy and values the CLI cannot read. It inspects `.env*` files in the project root, so run it from each app directory in a monorepo.
+The environment file check in [doctor](/docs/cli/doctor) identifies credentials that Git tracks, private keys at risk of exposure in a build and values the CLI cannot read. It inspects `.env*` files in the project root, so run it from each app directory in a monorepo.
 
 ```bash title="Terminal" tab="npm" tab-group="senly-pm"
 npx @senlys/cli doctor --json
@@ -31,7 +31,7 @@ The CLI returns exit code `1` for a failed check. Review warnings even when the 
 | `env_keys_exposed`          | fail   | Git tracks a key file or lacks a rule to ignore it. Check its history, replace exposed keys and exclude the file.                                                             |
 | `private_key_in_env_file`   | fail   | Move the `DOTENV_PRIVATE_KEY*` entry out of the environment file into the secret manager.                                                                                     |
 | `no_key_source`             | fail   | The CLI has unresolved encrypted values and cannot load the project’s dotenvx package. [Run through dotenvx](/docs/encrypted-env#decrypt-with-dotenvx) with the matching key. |
-| `decryption_failed`         | fail   | The project’s dotenvx package could not resolve every value. Check that the private key matches the file.                                                                     |
+| `decryption_failed`         | fail   | The project’s dotenvx package failed to resolve one or more values. Check that the private key matches the file.                                                              |
 | `ciphertext_in_process_env` | fail   | Resolve `encrypted:` values and recognized `op://` or `bw://` references before starting the CLI.                                                                             |
 | `plaintext_tracked`         | warn   | Review other nonpublic values in tracked files outside `.env.example` and replace any exposed credentials.                                                                    |
 | `env_keys_in_workspace`     | warn   | A key file exists in the project even if Git ignores it. Move the key outside the workspace to limit local access.                                                            |

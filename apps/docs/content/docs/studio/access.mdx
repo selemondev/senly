@@ -1,11 +1,11 @@
 ---
 title: "Access tokens"
-description: "Learn how Studio pairing tokens, origin allowlists, read-only mode, and local audit logs protect your billing instance."
+description: "Browser pairing, read-only access and Studio activity logs."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-In development, every Studio launch generates a fresh pairing token so only your browser session can talk to the local connector. If you [deploy Studio to production](/docs/plugins/built-in/cloudflare-tunnel#deploy-studio-to-production), the owner signs in through Cloudflare Access.
+In development, a pairing link connects your browser to the process that runs Studio on your computer. Each launch generates a new token. Keep the link private, since anyone with the token and access to the connector can use it. If you [deploy Studio to production](/docs/plugins/built-in/cloudflare-tunnel#deploy-studio-to-production), the owner signs in through Cloudflare Access.
 
 ## How pairing works
 
@@ -39,13 +39,23 @@ In development, every API call from the browser to the connector must satisfy tw
 
 ## Re-pairing and forgetting a pairing
 
-If your browser loses its connection or shows an expired pairing screen, pair again:
+If Studio loses its connection, use the latest link from the terminal. In Pair with a local connector, paste the entire URL into Pairing link, including `#token=...&port=...`, then select Pair. Studio connects to the running instance.
 
-1. Open the Pair with a local connector view.
-2. Paste the full pairing link (with `#token=...&port=...`) into the Pairing link field.
-3. Click Pair.
+<a
+	href="/studio/shots/pairing-link.png"
+	className="mx-auto block w-fit max-w-full"
+>
+	<img
+		src="/studio/shots/pairing-link.png"
+		alt="The Pairing link field and Pair button in Studio."
+		width={520}
+		height={56}
+		loading="lazy"
+		className="h-auto max-w-full rounded-lg border bg-white"
+	/>
+</a>
 
-To connect to a different connector, click Forget pairing in the connection banner or confirmation dialog. That action clears the active pairing state from your browser.
+To use a different connector, choose Forget pairing in the connection banner or confirmation dialog. This clears the current pairing in your browser.
 
 ## Read-only mode
 

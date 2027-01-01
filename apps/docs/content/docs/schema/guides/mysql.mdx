@@ -1,15 +1,15 @@
 ---
 title: "Use with MySQL"
-description: "Compile @senlys/schema tables for MySQL 8+, configure required session modes, and apply DDL with mysql2."
+description: "Apply a MySQL migration with mysql2."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-Senly Schema targets MySQL 8+ (InnoDB with `row_format=DYNAMIC`, `utf8mb4`, and `utf8mb4_0900_bin` collation). When MySQL lacks a native PostgreSQL feature, the engine emits stored generated columns, `CHECK` constraints, or triggers to enforce identical rules.
+This example compares a `projects` table definition with your MySQL database and applies the changes on one connection. Install [mysql2](/docs/database/mysql) and point `DATABASE_URL` at a test database before you start.
 
 ## Required session settings
 
-Every MySQL DDL and migration plan starts with strict session settings:
+For a migration with changes, `plan.session` contains the settings below. Execute them on the connection that will apply the statements.
 
 ```sql title="session.sql"
 set names utf8mb4 collate utf8mb4_0900_bin;
@@ -27,7 +27,7 @@ When you apply schema changes from Node.js or Bun, use [`diffSchema()`](/docs/sc
 ```ts title="scripts/apply-mysql.ts"
 import { column, defineTable } from "@senlys/schema";
 import { buildSchema, diffSchema, introspect } from "@senlys/schema/engine";
-import { createPool } from "mysql2/promise";
+import { createPool, type RowDataPacket } from "mysql2/promise";
 
 const projects = defineTable("projects", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
@@ -40,10 +40,8 @@ const connection = await pool.getConnection();
 
 try {
 	const query = async (sql: string, params?: unknown[]) => {
-		const [rows] = await connection.query(sql, params);
-		return {
-			rows: Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [],
-		};
+		const [rows] = await connection.query<RowDataPacket[]>(sql, params);
+		return { rows };
 	};
 
 	const live = await introspect({ dialect: "mysql", query });
@@ -60,14 +58,16 @@ try {
 		await connection.query(statement.sql);
 } finally {
 	connection.release();
+	await pool.end();
 }
 ```
 
 <Callout type="warn">
-	Leave `decimalNumbers` unset and `resetOnRelease` disabled on `mysql2` pools.
-	`decimalNumbers` converts exact `DECIMAL` strings into lossy JavaScript
-	floats. `resetOnRelease` clears required session variables between queries.
+	Leave `decimalNumbers` unset. Converting an exact `DECIMAL` string to a
+	JavaScript number can lose precision.
 </Callout>
+
+After applying the plan, repeat the comparison with a fresh snapshot. A matching database returns `plan.upToDate: true`.
 
 ## MySQL emulation mechanisms
 

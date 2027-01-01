@@ -1,15 +1,17 @@
 ---
 title: "Pay an approved order"
-description: "Create a checkout session for an approved agent order, complete payment, and retry expired sessions."
+description: "Checkout and payment retries for approved orders."
 ---
 
 <DocsHero
 	eyebrow="Order checkout"
 	headline="Open checkout on an approved agent order"
-	summary="When an order reaches `APPROVED`, call `billing.agents.orders.createCheckoutSession()` to create a checkout session and payment intent for a saved payment method."
+	summary="An approved order lets the customer pay with a saved payment method. If checkout expires before payment, you can request another session once the previous payment is safe to replace."
 />
 
 ## Create a checkout session
+
+Once the order reaches `APPROVED`, pass its ID and a saved payment method for the same customer and provider. Replace the two return paths with routes in your application.
 
 ```ts title="src/pay-order.ts"
 import { billing } from "./billing";
@@ -44,7 +46,7 @@ Before creating the session, Senly evaluates every rule from quote and order cre
 
 ## Order completion and retries
 
-Creating the session moves the order to `CHECKOUT_CREATED` and sets `checkout_session_id`, `payment_intent_id`, and `invoice_id` for subscriptions.
+Send the customer to `checkout_session.url`. The order moves to `CHECKOUT_CREATED` and records the session and payment intent IDs. Subscription orders also record `invoice_id`. Wait for `COMPLETED` before you fulfill the order.
 
 | State                  | Behavior                                                                                                                                                                                                                                                                                                                                                         |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

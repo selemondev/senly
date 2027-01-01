@@ -1,9 +1,9 @@
 ---
 title: "Comparison operators"
-description: "Compare column values and literals portably with eq, ne, gt, gte, lt, and lte."
+description: "Equality and ordering conditions for column values."
 ---
 
-Senly Schema provides six binary comparison operators: `eq` (`=`), `ne` (`!=`), `gt` (`>`), `gte` (`>=`), `lt` (`<`), and `lte` (`<=`). You can call them as standalone functions or as methods on a `ColumnRef` inside `defineTable()`.
+Compare two columns or compare a column with a fixed value. For example, a discount can require a nonnegative minimum and a maximum above that minimum.
 
 ## Signatures
 
@@ -24,18 +24,17 @@ declare function lt(left: Operand, right: Operand): ExpressionIR;
 declare function lte(left: Operand, right: Operand): ExpressionIR;
 ```
 
-On a column reference `table.col`, call `table.col.eq(right)`, `table.col.ne(right)`, `table.col.gt(right)`, `table.col.gte(right)`, `table.col.lt(right)`, or `table.col.lte(right)`.
+Use `eq` to test for equality and `ne` to test for inequality. For ordered values, choose `gt`, `gte`, `lt` or `lte`. Inside a table definition, `table.minAmount.gte(0n)` and `gte(table.minAmount, 0n)` express the same condition.
 
 ## Usage
 
 ```ts title="src/schema.ts"
-import { check, column, defineTable, gte, lt, ne } from "@senlys/schema";
+import { check, column, defineTable, gte, lt } from "@senlys/schema";
 
 export const discounts = defineTable(
 	"discounts",
 	{
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
-		status: column.enum("status", ["active", "archived"]).notNull(),
 		minAmount: column.bigint("min_amount").notNull(),
 		maxAmount: column.bigint("max_amount").notNull(),
 		currency: column.string("currency", { length: 3 }).notNull(),
@@ -43,7 +42,6 @@ export const discounts = defineTable(
 	(table) => [
 		check("discounts_min_non_negative", gte(table.minAmount, 0n)),
 		check("discounts_bounds_valid", lt(table.minAmount, table.maxAmount)),
-		check("discounts_active_check", ne(table.status, "archived")),
 	],
 );
 ```

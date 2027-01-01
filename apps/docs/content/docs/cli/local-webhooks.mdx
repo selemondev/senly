@@ -75,7 +75,7 @@ NODE_ENV=development yarn dlx @senlys/cli trigger customer.created --url http://
 NODE_ENV=development bunx @senlys/cli trigger customer.created --url http://localhost:3000
 ```
 
-Compare the event ID with the one logged by the receiver. The example route returns `204` after verification, so the first terminal should show `customer.created` with that status. A `400` means the example route rejected the request.
+Compare the event ID with the one logged by the receiver. After verification, the example route returns `204`. Look for that status beside `customer.created` in the first terminal. A `400` means the example route rejected the request.
 
 </Step>
 </Steps>

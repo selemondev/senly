@@ -1,12 +1,12 @@
 ---
 title: "Facilitator checks"
-description: "Configure the x402 facilitator URL, monitor runtime health and circuit breaking, and test your setup with senly doctor."
+description: "Facilitator setup, network availability and connection errors."
 ---
 
 <DocsHero
 	eyebrow="Facilitator"
 	headline="Configure and monitor the x402 facilitator"
-	summary="Senly delegates x402 signature inspection (`/verify`) and settlement (`/settle`) to an external facilitator set through environment variables, protected by timeouts and a circuit breaker."
+	summary="A facilitator verifies a signed payment and submits the transfer to the network. Use these checks to confirm that it accepts payments on the network you configured."
 />
 
 ## Environment variables
@@ -20,7 +20,7 @@ Leave `SENLY_X402_FACILITATOR_URL` unset to keep x402 disabled. While unset, pro
 
 ## Runtime checks and circuit breaker
 
-Senly isolates facilitator traffic with timeouts, redirect refusal, and a circuit breaker (`x402:facilitator`):
+After repeated failures, Senly temporarily pauses requests to the facilitator. The circuit breaker records when this pause starts and when requests resume.
 
 | Control         | Behavior                                                                                                                                                                                                                                                            |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -30,7 +30,7 @@ Senly isolates facilitator traffic with timeouts, redirect refusal, and a circui
 
 ## Verify with `senly doctor`
 
-Run `senly doctor` before deploying or changing facilitator settings:
+Before deploying, run the diagnostics with the same facilitator settings as your billing server.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli doctor
@@ -61,7 +61,7 @@ The `senly doctor` command prints only the facilitator origin (never its path, q
 <Cards>
 	<Card
 		title="CLI doctor"
-		description="See all startup, database, and environment diagnostics from `senly doctor`."
+		description="Review startup, database and environment diagnostics."
 		href="/docs/cli/doctor"
 	/>
 	<Card

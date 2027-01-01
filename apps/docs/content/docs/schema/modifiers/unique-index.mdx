@@ -5,7 +5,7 @@ description: "Add single-column unique constraints and B-tree indexes directly o
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-Use `.unique()` and `.index()` on a column builder for single-column keys without writing a table extras callback.
+Use `.unique()` when no two rows can share a value. If several rows can share the value and you search by it often, use `.index()`. In the example, a workspace can have several API keys, but each key hash must be unique.
 
 ## Usage
 

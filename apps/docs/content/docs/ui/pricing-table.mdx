@@ -1,6 +1,6 @@
 ---
 title: "Pricing table"
-description: "Display monthly and yearly plans with recommended badges, current-plan state, and selection callbacks."
+description: "Monthly and yearly plans, prices and customer selections."
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
@@ -8,12 +8,12 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="Pricing UI"
 	headline="Compare monthly and yearly plans in a responsive grid"
-	summary="`PricingTable` renders 1 to 4 plan columns with a monthly or yearly toggle, optional savings badge, recommended plan highlight, and current-plan state."
+	summary="Customers compare plan features and choose a billing interval. When a customer selects a plan, your app receives the plan ID and interval."
 />
 
 ## Quick start
 
-Pass an array of `PricingPlan` objects and respond to selection with `onSelect` (React and Svelte) or `@select` (Vue):
+In these examples, selecting the yearly Pro plan sends `planId: "pro"` and `interval: "yearly"` to your app’s `/api/checkout` route. Implement that route on your server. Look up the matching price, [create a checkout session](/docs/checkout) and return its `url` in the JSON response.
 
 <include meta='tab="react" tab-group="senly-fw" title="src/pricing-page.tsx"'>
 	../../../snippets/ui/react/pricing-table.tsx
@@ -26,6 +26,8 @@ Pass an array of `PricingPlan` objects and respond to selection with `onSelect` 
 <include meta='tab="svelte" title="src/lib/PricingTable.svelte"'>
 	../../../snippets/ui/svelte/PricingTable.svelte
 </include>
+
+The selection callback is `onSelect` in React and Svelte and `@select` in Vue. Once the server responds, the example redirects the customer to the returned URL.
 
 ## Plan shape
 

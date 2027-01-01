@@ -54,7 +54,7 @@ Assign a single provider to each payment method and currency pair because regist
 | [Solana](/docs/payments/solana)           | Sends USDC or USDT on Solana                              |
 | [Tron](/docs/payments/tron)               | Sends USDT on Tron                                        |
 
-If your gateway is not listed, [create a custom payment provider](/docs/payments/custom-provider) using the [Provider API reference](/docs/payments/provider-api), which documents every adapter method along with its inputs and outputs.
+If your gateway is missing, [create a custom payment provider](/docs/payments/custom-provider). The [Provider API reference](/docs/payments/provider-api) lists the inputs and outputs for each method.
 
 ### Install the package
 
@@ -96,7 +96,7 @@ Set the following variables on your server before starting the process, and keep
 | [`bachs`](/docs/payments/bachs)             | `BACHS_ACCOUNT_ID`, `BACHS_API_KEY`, `BACHS_WEBHOOK_SECRET`                                                                      |
 | [`flutterwave`](/docs/payments/flutterwave) | `FLUTTERWAVE_ACCOUNT_ID`, `FLUTTERWAVE_SECRET_KEY`, `FLUTTERWAVE_WEBHOOK_SECRET`, `FLUTTERWAVE_REDIRECT_URL`                     |
 
-When using [hosted checkout](/docs/checkout#hosted-checkout), copy the complete webhook URL from [provider status](/docs/cli/providers#check-local-provider-status) into the provider dashboard, keeping the `/scopes/` segment whenever you operate in test mode.
+For [hosted checkout](/docs/checkout#hosted-checkout), copy the full webhook URL from [provider status](/docs/cli/providers#check-local-provider-status) into the provider dashboard. In test mode, keep the `/scopes/` segment.
 
 ### Paystack checkout
 
@@ -128,10 +128,10 @@ Register every network family under a distinct name and remove any unused regist
 
 ### Upgrade an existing app
 
-If your app used the built-in Daraja integration, reconcile outstanding charges, retries, refunds and payouts with Daraja before switching, and assign a lowercase name such as `daraja` to the new registration. The migration preserves historical `DARAJA` records without attaching old attempts to a new registration or replaying pending operations.
+If your app used the built-in Daraja integration, reconcile outstanding charges, retries, refunds and payouts with Daraja before switching. Give the new registration a lowercase name such as `daraja`. The migration preserves historical `DARAJA` records without assigning old attempts to the new registration or replaying pending operations.
 
 1. Back up your database first, then install `@senlys/provider` alongside the matching Core release and register each provider explicitly. Preserve your receiving account, payment mode and any existing lowercase registration names throughout the upgrade.
-2. Import `registerPaybillUrls` from `@senlys/provider/daraja` and local chain utilities from `@senlys/provider/dev-chains`, then import errors from the same package path as the corresponding provider, such as `@senlys/provider/stripe`.
+2. Import `registerPaybillUrls` from `@senlys/provider/daraja` and local chain utilities from `@senlys/provider/dev-chains`. For provider errors, use the provider’s own import path, such as `@senlys/provider/stripe`.
 3. Preview the [database migration](/docs/cli/migrate) and review any warnings about older payments before you apply it. Your database uses the current schema even when the app keeps `version: "2026-11-26"`.
 4. If you use hosted checkout, configure `version: "2026-12-27"` and verify your [provider status](/docs/cli/providers) and callback URLs. Before enabling live traffic, run through a test payment, its confirmation and a duplicate notification.
 
@@ -198,7 +198,7 @@ bunx @senlys/cli doctor
 	/>
 	<Card
 		title="Environment Checks"
-		description="Review every startup diagnostic check Senly runs against your provider configuration."
+		description="Payment provider status and configuration errors."
 		href="/docs/env-checks"
 	/>
 	<Card

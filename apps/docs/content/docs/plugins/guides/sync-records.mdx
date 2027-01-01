@@ -24,8 +24,8 @@ For billing events, the server saves hook deliveries in the transaction that cha
 
 A **hook** identifies what changed, while a **job** sends the change to the other service. Repeating a job is safe when the destination updates the existing record for that ID. This is called an idempotent write.
 
-- For invoices and refunds, use the invoice or refund ID at the destination. A retry can then recover the existing entry if the first response was lost.
-- For subscriptions, allow each change to enqueue work. A job ID based only on the subscription can hide a second change while the first job is active.
+- Identify each invoice or refund by its own ID at the destination. If a response gets lost, retry with the same ID to recover the saved entry.
+- Queue a job for each subscription change. A job ID based only on the subscription can hide a second change while the first job is active.
 - Reload the record before sending it. If several workers update the same subscription, serialize writes per subscription or reject stale versions at the destination.
 
 A timed-out hook leaves a failed delivery. An interrupted, unfinished delivery can run again after its claim expires. See [hook recovery](/docs/plugins/best-practices/rules#hooks) for the difference.

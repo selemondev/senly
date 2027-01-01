@@ -1,26 +1,20 @@
 ---
 title: "integer, bigint and decimal"
-description: "Store 32-bit integers, 64-bit bigints for minor-unit amounts, and exact decimals across PostgreSQL and MySQL."
+description: "Integer ranges, amounts in minor units and exact decimals."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-Senly Schema provides three numeric column builders: `column.integer()`, `column.bigint()`, and `column.decimal()`. Each enforces identical numeric ranges and precision across PostgreSQL and MySQL.
+Use `column.integer()` for counts that fit in 32 bits and `column.bigint()` for larger whole numbers. For a fractional value such as a tax rate, `column.decimal()` sets the total number of digits and the number of decimal places.
 
 ## Signatures
 
 ```ts title="Signatures"
-import type { ColumnBuilder } from "@senlys/schema";
+import type { ColumnBuilder, ColumnOptions } from "@senlys/schema";
 // ---cut---
-declare function integer(
-	name: string,
-	options?: { metadata?: Record<string, unknown> },
-): ColumnBuilder;
+declare function integer(name: string, options?: ColumnOptions): ColumnBuilder;
 
-declare function bigint(
-	name: string,
-	options?: { metadata?: Record<string, unknown> },
-): ColumnBuilder;
+declare function bigint(name: string, options?: ColumnOptions): ColumnBuilder;
 
 declare function decimal(
 	name: string,

@@ -13,7 +13,7 @@ For example, when a customer holds USDC on Base, they can select Base at checkou
 
 Senly reads finalized EVM blocks, and both development and production permit one RPC URL. When you supply only one URL, retries still rely on that same provider for both the transfer and its finality, and `senly doctor` reports a `STABLECOIN_VERIFY_SOURCE_UNSET` warning.
 
-For production use, add two URLs from separate operators to the `_RPC_URLS` variable for the network so Senly requires two matching final observations, and any extra URLs act as failover. Before relying on them as independent sources, check the provider documentation and hosting details for each endpoint to confirm that separate operators run distinct infrastructure, because two different URLs can share the same backend.
+For production, set the network’s `_RPC_URLS` variable to two URLs from independent operators. Senly requires two matching final observations and uses any extra URLs as backups. Check each operator’s hosting details before you choose endpoints. Two URLs can point to the same server.
 
 When one source lags behind, scanning stops at the lower finalized block height. If two sources conflict on a block or transfer, or if a second source fails to answer a lookup, Senly withholds final settlement. To recover, inspect the chain, finalized head, history, and rate limits on every endpoint, restore the failing endpoint, and run `senly doctor` again. Keep the second URL configured unless you are ready to accept a single-provider trust policy.
 
@@ -74,7 +74,7 @@ SENLY_BASE_ASSETS=USDC
 | `SENLY_<SLUG>_ASSETS`         | No     | `USDC`, `USDT`, or both. Leave this variable unset to accept every asset the network supports.      |
 | `SENLY_<SLUG>_REFUND_SOURCES` | No     | Comma-separated extra checksummed addresses that send [recorded refunds](/docs/payments/refunds).   |
 
-Because Senly loads token contracts from its registry, you do not set contract addresses in your environment variables.
+Senly loads token contracts from its registry. Leave contract addresses out of the environment variables.
 
 | Network  | Asset | Contract                                     |
 | -------- | ----- | -------------------------------------------- |
@@ -98,7 +98,7 @@ Because Senly loads token contracts from its registry, you do not set contract a
 
 ## Local EVM
 
-When you run `senly dev`, the command starts `anvil` from [Foundry](https://book.getfoundry.sh/getting-started/installation) on chain `31337`, deploys a test USDC contract, funds test buyers, and prints the `.env` lines you need to uncomment.
+The [local development command](/docs/cli/dev) starts `anvil` from [Foundry](https://book.getfoundry.sh/getting-started/installation) on chain `31337`. It deploys a test USDC contract, funds test buyers and prints the lines to uncomment in `.env`.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli dev --only evm
@@ -121,11 +121,11 @@ SENLY_EVM_LOCAL_ADDRESS=0x70997970C51812dc3A010C7d01b50e0d17dc79C8
 SENLY_EVM_LOCAL_RPC_URLS=http://127.0.0.1:8545
 ```
 
-Use `dev fund <address>` to mint test USDC to an address, and use `dev pay <attempt>` to send the transfer for a `pat_…` attempt, as documented in the [`dev`](/docs/cli/dev) reference.
+Follow the [local payment instructions](/docs/cli/dev) to mint test USDC to a buyer address with **`dev fund <address>`**. To send the transfer for a `pat_…` attempt, use **`dev pay <attempt>`**.
 
 ## Browser wallets
 
-By default, EVM buyers making manual transfers must send the exact token amount shown by `Checkout`, including any extra fractional digits used for matching. Configuring `evmWallets` lets them approve the transfer from a browser wallet inside `Checkout`, and Vue and Svelte applications use `@senlys/vue/wallets/evm` and `@senlys/svelte/wallets/evm` for the same wallet entry.
+For a manual transfer, the buyer must send the exact amount shown at checkout. Senly uses the extra fractional digits to match the transfer to the order. With `evmWallets`, buyers can approve the transfer in their browser wallet. Vue and Svelte applications import the adapter from `@senlys/vue/wallets/evm` and `@senlys/svelte/wallets/evm`, respectively.
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install viem@^2.58.10 @walletconnect/universal-provider

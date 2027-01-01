@@ -93,7 +93,7 @@ export const billing = createSenly({
 
 If the worker loses the response after Resend accepts an email, it retries with the same message and idempotency key. This key identifies a single send. [Resend recognizes it for 24 hours](https://resend.com/docs/dashboard/emails/idempotency-keys), so a retry within that window returns the earlier result.
 
-If the [email worker](/docs/email#connect-your-sender) runs separately, configure it with the same sender, credentials and `SENLY_SECRET` as the server.
+If you send queued email from a separate [worker](/docs/email#connect-your-sender), give it the same sender, credentials and `SENLY_SECRET` as the billing server.
 
 ## Options
 

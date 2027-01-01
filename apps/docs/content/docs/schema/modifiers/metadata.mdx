@@ -1,13 +1,13 @@
 ---
 title: "Column metadata"
-description: "Attach custom compile-time metadata to columns, indexes, and unique constraints for downstream tools."
+description: "Custom metadata for columns, indexes and unique constraints."
 ---
 
-Attach custom key-value data to the schema IR in two ways. Pass `metadata` in column options, or call `.metadata(...)` on table-level indexes and unique constraints.
+Metadata adds information that your tools can read from a compiled schema. For example, a logging tool can use a `redactInLogs` flag to hide tax IDs. The tool must read and apply the flag itself.
 
 ## Column metadata
 
-Column builders that accept an options object (`uuid`, `text`, `integer`, `bigint`, `boolean`, `timestamp`, `timestamptz`, `date`, and `json`) accept `metadata?: Record<string, unknown>`:
+Column builders that accept an options object (`uuid`, `text`, `integer`, `bigint`, `boolean`, `timestamp`, `timestamptz`, `date`, and `json`) accept a `metadata` object with string keys and JSON values.
 
 ```ts title="src/schema.ts"
 import { column, defineTable } from "@senlys/schema";

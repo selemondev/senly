@@ -1,6 +1,6 @@
 ---
 title: "Invoices"
-description: "Edit draft invoices, manage line items, finalize or void bills, inspect dunning progress, download PDFs, and issue credit notes in Studio."
+description: "Invoice drafts, collection status and credit notes in Studio."
 ---
 
 The Invoices view (`G` then `I`) tracks every invoice from draft creation through collection, payment, or credit adjustment.
@@ -9,7 +9,21 @@ The Invoices view (`G` then `I`) tracks every invoice from draft creation throug
 
 Filter invoices by status (`DRAFT`, `OPEN`, `PAID`, `VOID`, `UNCOLLECTIBLE`) or by customer. Open invoices past their due date display a `Past due` badge in the list and header.
 
-Open an invoice to inspect these sections:
+Open a draft to check the quantities and total before you finalize it. For example, draft `INV-1090` bills three units of the Scale Plan at KES 12,000.00 each. With no VAT, the amount due is KES 36,000.00.
+
+<a
+	href="/studio/shots/invoice-lines.png"
+	className="mx-auto block w-fit max-w-full"
+>
+	<img
+		src="/studio/shots/invoice-lines.png"
+		alt="Draft invoice INV-1090 shows Add line, the three units, the amount due and Finalize invoice."
+		width={1024}
+		height={421}
+		loading="lazy"
+		className="h-auto max-w-full rounded-lg border bg-white"
+	/>
+</a>
 
 | Section          | Details                                                                                                                                                                 |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -20,9 +34,11 @@ Open an invoice to inspect these sections:
 
 ## Draft invoices and lifecycle actions
 
-While an invoice stays in `DRAFT`, operators can edit its description and optional `Days until due` (`E`, blank for due on receipt or `1` to `3,650`) and manage line items. Press `A` to add a line item from a catalog price or with a custom minor-unit amount. Operators can also edit or remove existing lines.
+While the invoice is in `DRAFT`, press `E` to edit the description and **Days until due**. Leave that field blank for payment on receipt, or enter 1 to 3,650 days.
 
-After a draft has at least one line item, use the header actions to change its status:
+Select Add line or press `A` to add a catalog price or a custom amount. You can edit or remove lines until you finalize the invoice.
+
+The actions in the header depend on the invoice status.
 
 | Action             | Result                                                                                                                                                                                 |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -34,7 +50,7 @@ Editing lines after finalization returns `invoice_not_draft`. Concurrent status 
 
 ## Credit notes
 
-On an eligible finalized invoice, open the Credit notes card to create a credit note for specific lines or amounts. You can refund the payment method, credit the customer balance in the invoice currency, or reduce the amount due.
+The Credit notes card on an eligible finalized invoice lets you credit specific lines or amounts. You can refund the payment method, credit the customer balance in the invoice currency, or reduce the amount due.
 
 Each credit note has a detail page (`/credit-notes/$id`) with line breakdowns, PDF download, and a Void action when eligible. Voiding a credit note fails with `credit_note_not_voidable` if the invoice is closed or the customer already spent the credited balance. Crediting past the remaining amount fails with `credit_note_amount_exceeded`.
 

@@ -152,7 +152,7 @@ When a grant expires, the customer keeps only the units reserved for an eligible
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `NO_ACTIVE_METER`                            | Match the event name to an active meter.                                                              |
 | `TIMESTAMP_TOO_OLD` or `TIMESTAMP_IN_FUTURE` | Events can be up to 35 days old or five minutes ahead.                                                |
-| `METER_IN_USE`                               | A bound meter’s event name, filter and aggregation settings can’t change.                             |
+| `METER_IN_USE`                               | A bound meter’s event name, filter and aggregation settings cannot change.                            |
 | `METER_ALREADY_SUBSCRIBED`                   | A second live subscription on the same meter requires `metering.allowSharedMeterSubscriptions: true`. |
 | `USAGE_RECORD_ON_METERED_PRICE`              | Use a meter event for a metered price.                                                                |
 | `PRICE_TIERS_INCOMPLETE`                     | End a graduated or volume price with `up_to: null`.                                                   |

@@ -1,9 +1,9 @@
 ---
 title: "Overview"
-description: "Build portable SQL predicates for CHECK constraints and partial unique indexes using structured expression helpers."
+description: "Conditions for row checks and partial unique indexes."
 ---
 
-Expressions in Senly Schema build `ExpressionIR` trees for `check()` constraints, `requiredWhen()` helpers, and partial `unique().where(...)` predicates. Every node is a structured object instead of raw SQL. `buildSchema()` inspects column references, operand types, and cross-dialect rules before it emits SQL.
+An expression describes a condition on a row. For example, a check can reject a negative invoice amount, while a partial unique index can require different references only for invoices that are still active.
 
 ## Two ways to write expressions
 
@@ -16,7 +16,7 @@ import {
 	column,
 	defineTable,
 	eq,
-	gt,
+	gte,
 	unique,
 } from "@senlys/schema";
 
@@ -34,7 +34,7 @@ export const invoices = defineTable(
 		deleted: column.boolean("deleted").notNull().default(false),
 	},
 	(table) => [
-		check("invoices_amount_due_non_negative", gt(table.amountDue, -1n)),
+		check("invoices_amount_due_non_negative", gte(table.amountDue, 0n)),
 		unique("invoices_active_external_ref_key")
 			.on(table.externalRef)
 			.where(and(eq(table.deleted, false), table.externalRef.isNotNull())),

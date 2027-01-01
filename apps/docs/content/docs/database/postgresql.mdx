@@ -1,16 +1,18 @@
 ---
 title: "PostgreSQL"
-description: "Connect Senly to PostgreSQL using a pg connection pool and review startup tests."
+description: "Integrate Senly with PostgreSQL."
 ---
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
 Senly stores its billing tables in your PostgreSQL database. Pass a `pg` `Pool` to `createSenly()` so your application and Senly share one connection pool.
 
+The example uses an existing [billing server](/docs/manual-setup) with [ioredis](/docs/redis/ioredis). Set `DATABASE_URL` to the database that will hold the billing tables.
+
 <Steps>
 <Step>
 
-### Install packages
+### Install Packages
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install pg
@@ -35,9 +37,9 @@ bun add -d @types/pg
 </Step>
 <Step>
 
-### Configure the pool
+### Configure the Pool
 
-Set `DATABASE_URL` in your environment and pass a `Pool` instance to `createSenly()`:
+For a local database named `acme`, create the pool with this connection URL.
 
 ```bash title=".env"
 DATABASE_URL=postgres://localhost:5432/acme
@@ -63,9 +65,9 @@ export const billing = createSenly({
 </Step>
 <Step>
 
-### Apply migrations
+### Apply Migrations
 
-Before you start the server, create Senly's tables:
+Create the billing tables before you start the server. If you repeat the command with no pending changes, the CLI prints `Database is up to date`.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli migrate
@@ -102,7 +104,7 @@ With a `pg` pool or Kysely instance, Senly tests the stored schema version at st
 
 | Test         | Fails when                                                                         | Fix                                                                       |
 | ------------ | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Schema       | Senly's tables are missing, or the stored schema version does not match the build. | Run `senly migrate` with the active build.                                |
+| Schema       | Senly's tables are missing, or the stored schema version does not match the build. | Apply the [migrations](/docs/cli/migrate) for the active build.           |
 | Decimals     | A 38-digit `NUMERIC` value changes when Senly reads it back.                       | Remove any custom `pg` parser for `NUMERIC` (type `1700`).                |
 | Transactions | The database adapter lacks transaction support.                                    | Pass the `pg` pool directly, or pass Kysely without `transaction: false`. |
 
@@ -110,8 +112,8 @@ Money and decimal columns must reach Senly as strings. If you call `types.setTyp
 
 ## Production
 
-- Connect every server instance and the CLI to the same PostgreSQL database. Before you start a new release, run `senly migrate`.
-- Run `npx @senlys/cli doctor` to test connectivity, schema tables, pending migrations, and decimal parsing. See [CLI](/docs/cli/doctor).
+- Connect every server instance and the CLI to the same PostgreSQL database. Apply its [migrations](/docs/cli/migrate) before starting a new release.
+- Use [doctor](/docs/cli/doctor) to test the connection, schema, pending migrations and decimal parsing.
 
 ## Next steps
 

@@ -1,11 +1,13 @@
 ---
 title: "Plan and apply a migration"
-description: "Introspect a live database, review refusals, declare table renames, and apply ordered migration statements."
+description: "Apply a migration, resolve blocked changes and rename tables."
 ---
 
-Senly Schema separates migration planning from execution. Call `introspect()` to load the current database state, and pass that snapshot to `diffSchema()`. Inspect any refusals, then execute `plan.session` followed by `plan.statements` on a single connection.
+A migration changes existing tables to match your TypeScript definitions. The planner lists changes it cannot make safely as refusals. If the plan contains any refusals, resolve them before you execute any SQL.
 
-## 1. Compile and introspect
+## 1. Compile and Introspect
+
+[Install the PostgreSQL driver](/docs/database/postgresql) and set `DATABASE_URL` to a test database. This script creates or updates the `customers` table. To review the SQL first, use the [migration preview](/docs/schema/engine/diff-schema#usage) with the same table definition.
 
 ```ts title="scripts/migrate.ts"
 import { column, defineTable } from "@senlys/schema";
@@ -40,10 +42,8 @@ try {
 		for (const refusal of plan.refusals) {
 			console.error(refusal.table, refusal.column ?? "", refusal.reason);
 		}
-		process.exit(1);
-	}
-
-	if (!plan.upToDate) {
+		process.exitCode = 1;
+	} else if (!plan.upToDate) {
 		await client.query("begin");
 		for (const setting of plan.session) await client.query(setting);
 		for (const statement of plan.statements) await client.query(statement.sql);
@@ -54,12 +54,15 @@ try {
 	throw error;
 } finally {
 	client.release();
+	await pool.end();
 }
 ```
 
-Always execute `plan.session` and `plan.statements` on the same connection. On MySQL, DDL statements commit implicitly. If a migration fails partway through, call `introspect()` and `diffSchema()` again to plan only the remaining statements.
+Keep `plan.session` and `plan.statements` on the same connection. After the commit, read the database again with `introspect()` and pass the new snapshot to `diffSchema()`. For a matching schema, `plan.upToDate` is `true`.
 
-## 2. Resolve refusals
+[MySQL](/docs/schema/guides/mysql) commits schema changes implicitly. If a migration stops partway through, repeat the comparison to plan only the remaining changes.
+
+## 2. Resolve Refusals
 
 When `plan.refusals` is non-empty, inspect whether each refusal is a data-loss rule or a structural rule:
 
@@ -68,7 +71,7 @@ When `plan.refusals` is non-empty, inspect whether each refusal is a data-loss r
 | Data-loss refusals                                     | Examples include dropping an undeclared column, narrowing a column type, or tightening a unique index. Adding `NOT NULL` to a nullable column and changing an unmatched default also trigger this refusal. After you complete backups or backfills, pass `acceptDataLoss: true`. |
 | Structural refusals (never lifted by `acceptDataLoss`) | Examples include adding a `NOT NULL` column without a default, or removing or reordering PostgreSQL enum labels. Object name collisions and undeclared table renames also trigger structural refusals. Update the schema or pass `renames` to resolve them.                      |
 
-## 3. Rename tables explicitly
+## 3. Rename Tables Explicitly
 
 When you rename a table in your schema, an undeclared table with the same owner or columns can remain in the database. In that case, `diffSchema()` refuses to create a new empty table. Pass `renames` to emit `ALTER TABLE ... RENAME TO` (PostgreSQL) or `RENAME TABLE ... TO` (MySQL) before other statements:
 
@@ -90,7 +93,7 @@ const plan = diffSchema({
 });
 ```
 
-## 4. Multi-step column drops
+## 4. Multi-Step Column Drops
 
 During zero-downtime deploys, old application instances can still query a column you removed from the schema. Pass `retiringColumns` so `diffSchema()` leaves that column in place until the next deploy:
 
@@ -112,10 +115,10 @@ const plan = diffSchema({
 });
 ```
 
-After old instances drain, remove the entry from `retiringColumns`. Then call `diffSchema()` with `acceptDataLoss: true` to drop the column.
+Once every instance stops using the column, remove its entry from `retiringColumns`. Back up the data before you pass `acceptDataLoss: true`. Review the entire plan for other destructive changes before you execute the SQL to drop the column.
 
 ## Next steps
 
 - [`diffSchema`](/docs/schema/engine/diff-schema) documents every `MigrationPlan` and `DiffSchemaInput` field.
 - [`introspect`](/docs/schema/engine/introspect) documents `LiveSchema`.
-- [Database migrations](/docs/database/migrations) documents `senly migrate` for Senly's built-in tables.
+- [Database migrations](/docs/database/migrations) covers CLI migrations for Senly’s built-in tables.

@@ -29,7 +29,7 @@ Before configuring Flutterwave, make sure you have the [provider package](/docs/
 
 ### Offer M-PESA for KES Prices
 
-Pass this `providers` array into [`createSenly()`](/docs/payments#register-providers) to offer both **Card** and **M-PESA** on the same KES 1,500 order, making sure your M-PESA price is set in whole shillings. If Daraja already handles M-PESA in your setup, register `flutterwave({ channel: "card" })` so Daraja remains the sole provider for M-PESA.
+Pass this `providers` array to [`createSenly()`](/docs/payments#register-providers) to offer **Card** and **M-PESA** on the same KES 1,500 order. Set the M-PESA price in whole shillings. If you already use Daraja for M-PESA, register `flutterwave({ channel: "card" })` for cards only.
 
 <include meta='twoslash title="src/providers.ts"'>
 	../../../snippets/flutterwave-checkout.ts
@@ -64,7 +64,7 @@ Configure a secret hash in Flutterwave and save that identical value as `FLUTTER
 
 Create a KES 1,500 [checkout session](/docs/checkout#creating-a-checkout-session) with a buyer email and select **M-PESA**. Senly forwards the order to Flutterwave with a `tx_ref` transaction reference that identifies the payment attempt, so record `tx_ref` to trace the payment later.
 
-After the test payment finishes, Flutterwave delivers `charge.completed`, which must include a transaction ID for Senly to look up the payment, and Senly rejects the webhook if that ID is missing. In a separate recovery lookup for a payment attempt with no transaction ID available, Senly locates the attempt with `tx_ref`.
+Flutterwave sends a `charge.completed` webhook after the test payment. Senly rejects a webhook without the transaction ID it needs to verify the charge. During recovery, Senly can look up an attempt by `tx_ref` if it has no transaction ID.
 
 After verifying the payment, Senly updates the [checkout session](/docs/studio/payments#checkout-sessions-and-payment-links) status to `COMPLETE`. If the session remains `OPEN`, locate the transaction using `tx_ref` and compare its verified `account_id` against `FLUTTERWAVE_ACCOUNT_ID`. When those IDs already match, confirm that your webhook secret matches the secret hash saved in your Flutterwave test settings.
 
@@ -73,6 +73,6 @@ After verifying the payment, Senly updates the [checkout session](/docs/studio/p
 
 ## Refunds
 
-The minimum [refund](/docs/payments/refunds#provider-setup) amount is KES 10 for the M-PESA payment in this example and NGN 100 for naira payments, and Flutterwave accepts card refunds only in live mode.
+The minimum [refund](/docs/payments/refunds#provider-setup) is KES 10 for this M-PESA payment and NGN 100 for naira payments. Flutterwave accepts card refunds only in live mode.
 
 If Flutterwave reports `completed`, inspect the refund in Senly, which transitions to `SUCCEEDED` once Flutterwave confirms that the funds returned to the original payment method.

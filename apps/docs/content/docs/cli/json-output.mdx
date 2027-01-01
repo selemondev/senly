@@ -1,6 +1,6 @@
 ---
 title: "JSON output"
-description: Machine-readable JSON output formats for command results, error envelopes, streaming events, and command help.
+description: "JSON results, errors and event streams for automation."
 ---
 
 Pass `--json` to any Senly CLI command to disable interactive prompts and emit structured JSON that scripts, CI jobs, and coding agents can parse.
@@ -54,7 +54,7 @@ When present, `warnings` contains `{ reason, message }` objects and `next` conta
 }
 ```
 
-When stdout is a TTY, stdout JSON uses 2-space indentation. When stdout is piped or redirected, stdout JSON is compact single-line output. Error JSON on stderr is always compact single-line output, even on a TTY.
+In a terminal, the CLI indents JSON on stdout by two spaces. Pipes and redirects receive one compact line. JSON errors on stderr always occupy a single line.
 
 ## Error documents
 

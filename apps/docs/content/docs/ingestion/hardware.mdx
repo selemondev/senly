@@ -33,7 +33,7 @@ First, complete [Redis setup](/docs/ingestion#redis-setup) for `./ingestion` and
 
 For a test customer and a new device, send two readings a minute apart, first 100 and then 115. After each call, check the [reading result](/docs/ingestion#reading-results). Keep a `buffered` reading without submitting it again. If you receive `retry`, resolve the reported problem and resubmit that reading before the next one.
 
-After `await ingestion.flush()`, [list the customer’s events](/docs/ingestion#how-a-pipeline-works) for `water.liters`. The first reading sets the starting value, so you should find one event with `liters: 15`.
+After `await ingestion.flush()`, [list the customer’s events](/docs/ingestion#how-a-pipeline-works) for `water.liters`. The first reading sets the starting value. Look for one event with `liters: 15` from the second reading.
 
 All three strategies accept `client.record(value, { at, id })`. Supply a finite, nonnegative number and a capture time as a `Date` or milliseconds since the Unix epoch. If you omit `at`, the client uses the current time. A reading more than five minutes ahead returns `INVALID_READING`. Only deltas use `id`.
 
@@ -71,7 +71,7 @@ export function recordEnergy(
 
 ### Edge cases
 
-A counter with `wrap: 1000` that moves from 998 to 3 has advanced five units. Dropping from 800 to 700 would require a 900-unit advance, so the strategy applies `onDecrease`. It accepts a rollover only when the advance is at most half of `wrap` and both values are below `wrap`.
+A counter with `wrap: 1000` that moves from 998 to 3 has advanced five units. A drop from 800 to 700 implies a 900-unit advance, so the strategy applies `onDecrease`. It accepts a rollover only when the advance is at most half of `wrap` and both values are below `wrap`.
 
 Counters and gauges reject older readings. At the same timestamp, a counter accepts an equal or higher value, while resets and rollovers require a later timestamp. Send readings in order to one writer per customer, device, event name and strategy.
 
@@ -135,7 +135,7 @@ export function recordSession(
 
 ### Delta options [#options-2]
 
-Set `property` to the field the meter sums. The optional `scale` multiplies each reading and defaults to `1`. For all three strategies, use a finite positive scale. Each event holds up to 2,147,483,647 units. Larger quantities split across events, and a reading that would require more than 1,000 events returns `INVALID_READING`.
+Set `property` to the field the meter sums. The optional `scale` multiplies each reading and defaults to `1`. For all three strategies, use a finite positive scale. Each event holds up to 2,147,483,647 units. Larger quantities split across events, and a reading that needs more than 1,000 events returns `INVALID_READING`.
 
 ### Idempotency and remainders
 

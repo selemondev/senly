@@ -12,6 +12,7 @@ export async function subscribe(customerId: string, yearly: boolean) {
 		{
 			mode: "SUBSCRIPTION",
 			customer_id: customerId,
+			checkout: { base_url: "https://shop.example.com" },
 			line_items: [{ price_id: price, quantity: 1 }],
 			success_url: "/welcome",
 			cancel_url: "/pricing",

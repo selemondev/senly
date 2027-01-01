@@ -1,9 +1,9 @@
 ---
 title: "inArray and notInArray"
-description: "Test whether a column matches or excludes a fixed list of scalar values with inArray() and notInArray()."
+description: "Allowed and excluded values for a column."
 ---
 
-`inArray()` and `notInArray()` emit SQL `IN (...)` and `NOT IN (...)` expressions. `@senlys/schema` exports both functions. Comparable `ColumnRef` objects also expose `.in(values)` and `.notIn(values)` methods.
+Use `inArray()` to accept a fixed set of values, such as the currencies a payout supports. With `notInArray()`, the example excludes failed and canceled payouts from the unique index on references.
 
 ## Signatures
 

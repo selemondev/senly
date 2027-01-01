@@ -1,9 +1,9 @@
 ---
 title: "Troubleshooting"
-description: "Common Senly CLI error codes, root causes, and the exact commands or configuration edits that resolve them."
+description: "Resolve setup, installation and connection errors in the CLI."
 ---
 
-Every Senly CLI error prints what failed, why it stopped, and a suggested fix command. When multiple diagnostics fail or the root cause is unclear, start with [`doctor`](/docs/cli/doctor):
+Look up the error code below. If several checks fail together, run [the diagnostics](/docs/cli/doctor) from your project directory and start with the first failure.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli doctor
@@ -25,7 +25,7 @@ bunx @senlys/cli doctor
 
 ### `config_not_found` or `invalid_config`
 
-The CLI did not find a billing file in the [default candidate paths](/docs/cli/global-flags#billing-file-discovery). The file also fails if it throws while loading or exports no `createSenly(...)` instance.
+A missing file in the [default locations](/docs/cli/global-flags#billing-file-discovery) causes `config_not_found`. If the file exists but fails to load or lacks a `createSenly(...)` instance, the CLI reports `invalid_config`.
 
 - When the billing file lives outside the default paths, pass `--config <path>`.
 - If you did not initialize billing yet, run [`init`](/docs/cli/init).
@@ -59,7 +59,7 @@ When installation fails in an interactive terminal without `--yes`, the CLI keep
 
 Without interactive prompts, `install_failed` exits with code `1` and prints a retry command. `command_not_found` exits with code `1` and tells you to install the missing tool and rerun.
 
-If `@senlys/core` is listed in `package.json` but missing from `node_modules` after a failed, canceled, or deferred install, run `init` again interactively in the project folder and pick `Resume installation` to keep all project files intact and finish installing:
+After an interrupted or deferred installation, check whether `package.json` lists `@senlys/core` but `node_modules` lacks the package. In that case, run **`init`** again in the project folder and choose **Resume installation** to keep the existing files.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli init

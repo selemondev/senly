@@ -1,9 +1,9 @@
 ---
 title: "Price Tiers"
-description: "Set tiered and volume amounts on a usage price and calculate each invoice line."
+description: "Tiered and volume pricing for metered usage."
 ---
 
-A `TIERED` or `VOLUME` price has no `unit_amount` of its own. Its amounts come from a list of tiers, and each tier applies to a quantity range.
+A price tier sets the cost per unit for a range of usage. Suppose the first 1,000 API calls cost KES 0.50 each and later calls cost less. With tiered pricing, only calls after the first 1,000 get the lower rate. With volume pricing, that rate applies to every call once usage exceeds 1,000 calls.
 
 ## Tier modes
 
@@ -12,11 +12,11 @@ A `TIERED` or `VOLUME` price has no `unit_amount` of its own. Its amounts come f
 | `TIERED`        | Each unit bills at the rate of the tier it falls in. Every tier that bills at least one unit adds its `flat_amount`.  |
 | `VOLUME`        | The total quantity selects one tier. Every unit bills at that tier rate, and Senly adds that tier `flat_amount` once. |
 
-A tier price requires `usage_aggregation` and rejects `unit_amount`. Quantity is the period usage combined by `usage_aggregation`. See [Metering](/docs/metering) for meters and usage records.
+The [meter](/docs/metering) records usage, and `usage_aggregation` determines the quantity to bill for the period. Set `unit_amount` on each tier and omit it from the price itself.
 
 ## Create a tiered price
 
-Create the price first, then add its tiers:
+Use the server-side `billing` instance from [setup](/docs/cli/init). Replace the product and meter IDs with your own. This example uses `SUM` for events that each report a number of calls.
 
 ```ts title="scripts/tiers.ts"
 import { billing } from "../src/billing";
@@ -42,7 +42,7 @@ await billing.prices.tiers.create({
 });
 ```
 
-Each amount is an integer in the minor unit of the price currency. For example, `50` with `KES` is KES 0.50, and `50` with `USD` is 0.50 USDC (or 0.50 USDT at 1:1).
+Call `billing.prices.tiers.list({ price_id: price.id })` and check that `data` contains the three tiers in order. The first tier charges `50` [minor units](/docs/concepts/money) per call, or KES 0.50. A separate USD price with the same tier amounts charges USD 0.50 per call in the first tier.
 
 ## Tier fields
 
@@ -57,12 +57,12 @@ A price accepts 1 to 50 tiers. Each `up_to` value must increase strictly from ti
 
 ## Invoice math
 
-The tiers above bill 12,000 units as follows:
+For 12,000 calls, the same three rates give different totals under the two models. The calculations use minor units and exclude tax.
 
-| Mode     | Calculation                                          | Line amount                                     |
-| -------- | ---------------------------------------------------- | ----------------------------------------------- |
-| `TIERED` | 1,000 × 50 + 9,000 × 30 + 2,000 × 10 = 340,000       | KES 3,400.00 (3,400.00 USDC if priced in `USD`) |
-| `VOLUME` | 12,000 falls in the last tier: 12,000 × 10 = 120,000 | KES 1,200.00 (1,200.00 USDC if priced in `USD`) |
+| Mode     | Calculation                                                       | Line amount  |
+| -------- | ----------------------------------------------------------------- | ------------ |
+| `TIERED` | 1,000 × 50 + 9,000 × 30 + 2,000 × 10 = 340,000                    | KES 3,400.00 |
+| `VOLUME` | All 12,000 calls qualify for the last rate. 12,000 × 10 = 120,000 | KES 1,200.00 |
 
 | Rule             | Behavior                                                                                                                                                        |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -72,27 +72,30 @@ The tiers above bill 12,000 units as follows:
 
 ## Manage tiers
 
-| Method                         | HTTP                             | Effect                                                       |
-| ------------------------------ | -------------------------------- | ------------------------------------------------------------ |
-| `billing.prices.tiers.create`  | `POST /prices/:price_id/tiers`   | Adds tiers to a price that has none.                         |
-| `billing.prices.tiers.replace` | `PUT /prices/:price_id/tiers`    | Replaces every tier in one change.                           |
-| `billing.prices.tiers.list`    | `GET /prices/:price_id/tiers`    | Lists the tiers in order, 10 per page by default, up to 100. |
-| `billing.prices.tiers.delete`  | `DELETE /prices/:price_id/tiers` | Deletes every tier on the price.                             |
+Use the [server SDK](/docs/api/price-tiers) to manage tiers. Pass the price ID as `price_id` in each call.
 
-Each create, replace, and delete emits a `price.updated` event. A subscription cannot start on a tier price that has no final tier.
+| Method                         | Effect                                                                                    |
+| ------------------------------ | ----------------------------------------------------------------------------------------- |
+| `billing.prices.tiers.create`  | Adds the `tiers` array to a price that has no tiers.                                      |
+| `billing.prices.tiers.replace` | Replaces all tiers with the supplied `tiers` array. Include every range you want to keep. |
+| `billing.prices.tiers.list`    | Returns the tiers in order, 10 per page by default and up to 100 per page.                |
+| `billing.prices.tiers.delete`  | Removes all tiers from the price.                                                         |
+
+Creating, replacing or deleting tiers emits `price.updated`. A subscription cannot start until the price has a final tier. If a subscription still uses the price, even during a trial or pause, create a separate price for the new rates.
 
 ## Errors
 
-| Code                      | Status | Cause                                                       |
-| ------------------------- | ------ | ----------------------------------------------------------- |
-| `PRICE_NOT_FOUND`         | `404`  | No price has that ID.                                       |
-| `INVALID_PRICING_MODEL`   | `400`  | The price is not `TIERED` or `VOLUME`.                      |
-| `TIERS_ALREADY_EXIST`     | `409`  | `create` on a price with tiers. Use `replace` instead.      |
-| `NO_TIERS_FOUND`          | `404`  | `delete` on a price with no tiers.                          |
-| `MISSING_INFINITY_TIER`   | `400`  | No tier has `up_to: null`.                                  |
-| `MULTIPLE_INFINITY_TIERS` | `400`  | More than one tier has `up_to: null`.                       |
-| `INVALID_TIER_ORDER`      | `400`  | `up_to` values do not rise, or the `null` tier is not last. |
-| `INVALID_TIER_VALUE`      | `400`  | An `up_to` of `0` or less, or a negative amount.            |
+| Code                             | Status | Cause                                                         |
+| -------------------------------- | ------ | ------------------------------------------------------------- |
+| `PRICE_HAS_ACTIVE_SUBSCRIPTIONS` | `409`  | A subscription still uses the price. Its tiers cannot change. |
+| `PRICE_NOT_FOUND`                | `404`  | No price has that ID.                                         |
+| `INVALID_PRICING_MODEL`          | `400`  | The price is not `TIERED` or `VOLUME`.                        |
+| `TIERS_ALREADY_EXIST`            | `409`  | `create` on a price with tiers. Use `replace` instead.        |
+| `NO_TIERS_FOUND`                 | `404`  | `delete` on a price with no tiers.                            |
+| `MISSING_INFINITY_TIER`          | `400`  | No tier has `up_to: null`.                                    |
+| `MULTIPLE_INFINITY_TIERS`        | `400`  | More than one tier has `up_to: null`.                         |
+| `INVALID_TIER_ORDER`             | `400`  | `up_to` values do not rise, or the `null` tier is not last.   |
+| `INVALID_TIER_VALUE`             | `400`  | An `up_to` of `0` or less, or a negative amount.              |
 
 ## Next steps
 

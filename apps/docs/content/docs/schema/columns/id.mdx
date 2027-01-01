@@ -1,9 +1,9 @@
 ---
 title: "id"
-description: "Define an auto-incrementing 64-bit surrogate primary key column with column.id()."
+description: "Sequential 64-bit primary keys."
 ---
 
-`column.id()` creates a non-null, auto-incrementing 64-bit integer primary key. By default it names the physical column `"id"`. You can pass a custom physical column name.
+When the database assigns each new row a sequential key, use `column.id()`. It creates a non-null, auto-incrementing 64-bit primary key named `id` unless you supply another name.
 
 ## Signature
 
@@ -41,11 +41,11 @@ export type AuditLog = InferSelect<typeof auditLogs>;
 export type NewAuditLog = InferInsert<typeof auditLogs>;
 ```
 
-You omit `id` when inserting new rows, and queries return it as a `bigint`. Both PostgreSQL and MySQL generate the sequence value in the database.
+Omit `id` when you insert a row. The database assigns the key, and `InferSelect` gives it the TypeScript type `bigint`. If your driver returns a string, convert it to `bigint` before you use the typed row.
 
 ## Referencing an id column from a foreign key
 
-Foreign keys that target a `column.id()` column must use `column.bigint()` for the referencing column, not `column.integer()`. MySQL rejects foreign keys with mismatched integer widths (`ER_FK_INCOMPATIBLE_COLUMNS`). `buildSchema` catches mismatched widths at compile time and throws `unportable_foreign_key_width`.
+Use `column.bigint()` for the foreign key that references a `column.id()` primary key. MySQL rejects foreign keys with mismatched integer widths (`ER_FK_INCOMPATIBLE_COLUMNS`). `buildSchema` catches mismatched widths at compile time and throws `unportable_foreign_key_width`.
 
 ```ts title="src/schema.ts"
 import { column, defineTable, foreignKey } from "@senlys/schema";
@@ -71,7 +71,7 @@ export const batchItems = defineTable(
 
 ## When to use id vs. uuid
 
-Use `column.id()` for high-volume internal tables, join tables, or tables that need compact sequential 8-byte keys. Use [`column.uuid()`](/docs/schema/columns/uuid) with `.runtimeDefaultUuidV7()` for public-facing resource IDs and distributed inserts.
+Use `column.id()` for high-volume internal tables, join tables, or tables that need compact sequential 8-byte keys. For an ID that the application assigns before insertion, choose [`column.uuid()`](/docs/schema/columns/uuid) with `.runtimeDefaultUuidV7()`.
 
 ## Restrictions
 

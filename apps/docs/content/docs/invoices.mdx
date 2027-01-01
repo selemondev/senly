@@ -9,7 +9,7 @@ An invoice lists the charges for one customer and the amount still due. A subscr
 
 For a KES 2,000 data import due in seven days, start with a draft so you can check the total before issuing a bill. Replace the example ID with an existing [customer ID](/docs/concepts/customers) and use the server-side `billing` instance from [setup](/docs/cli/init).
 
-An **idempotency key** identifies one billing request across multiple attempts. Use a distinct key for each job and keep it for retries, so a lost response won’t cause a second invoice.
+An **idempotency key** identifies one billing request across multiple attempts. Use a distinct key for each job and keep it for retries, so a lost response will not cause a second invoice.
 
 ```ts title="src/data-import.ts"
 import { billing } from "./billing";
@@ -64,10 +64,10 @@ With no credit applied, the customer owes KES 2,000 and the payment link appears
 
 If the email queue fails after finalization, the invoice keeps its number. Retry [`billing.invoices.send`](/docs/api/invoices#send-an-invoice-email-again) with the same invoice ID and email key. Calling `finalize` again fails because the invoice has already left `DRAFT`.
 
-If you don’t need to review a draft, [`billing.invoices.create`](/docs/api/invoices#create-an-invoice) also accepts `finalize: true` and `send: true` together. Supply `idempotencyKey` whenever you include `lines` or set `finalize: true`.
+If you do not need to review a draft, [`billing.invoices.create`](/docs/api/invoices#create-an-invoice) also accepts `finalize: true` and `send: true` together. Supply `idempotencyKey` whenever you include `lines` or set `finalize: true`.
 
 - If queueing fails with `503 SERVICE_UNAVAILABLE`, repeat the original create call with the same input and key. With that key, the retry uses the saved invoice. Changing the input returns `422 IDEMPOTENCY_KEY_REUSE`.
-- If credit would cover the bill, the combined request with `send: true` returns `409 INVOICE_ALREADY_PAID` and rolls back creation. To record the paid invoice, omit `send` and use a new key for the revised request.
+- If available credit covers the bill, the combined request with `send: true` returns `409 INVOICE_ALREADY_PAID` and rolls back creation. To record the paid invoice, omit `send` and use a new key for the revised request.
 
 ## Invoice lifecycle
 

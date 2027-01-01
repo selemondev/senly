@@ -29,7 +29,7 @@ export async function requestRefund(paymentId: string, ticketId: string) {
 }
 ```
 
-For a test payment with at least KES 500 available to refund, call `requestRefund` twice with the same payment ID and ticket `"0042"`. Both results should have the same refund ID.
+For a test payment with at least KES 500 available to refund, call `requestRefund` twice with the same payment ID and ticket `"0042"`. Compare the two results and confirm that the refund IDs match.
 
 The first call creates a `PENDING` refund. On a retry, `refunds.create` can return a **replay**, the saved response from the first call. Even if someone has processed the refund since then, that response still says `PENDING`. The example calls `refunds.retrieve` with the returned ID to get the current status.
 

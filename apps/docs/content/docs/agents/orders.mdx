@@ -1,17 +1,17 @@
 ---
 title: "Orders"
-description: "Convert an open quote into an agent order and track every state from approval to completion."
+description: "Order approval, checkout, completion and cancellation."
 ---
 
 <DocsHero
 	eyebrow="Orders"
 	headline="Turn an open quote into a supervised order"
-	summary="An agent order (`ago_...`) accepts an `OPEN` quote, captures the policy's approval requirements, and waits for human review before payment."
+	summary="An agent order records the purchase a human must review. It keeps the approval count and deadline from the policy in effect when the agent places the order."
 />
 
 ## Create an order
 
-Pass an `OPEN` quote ID to `billing.agents.orders.create()`:
+Pass the ID of an [open quote](/docs/agents/quotes) to `billing.agents.orders.create()` before the quote expires. Use `metadata` to link the order to a purchase request in your application.
 
 ```ts title="src/orders.ts"
 import { billing } from "./billing";
@@ -22,7 +22,7 @@ const order = await billing.agents.orders.create({
 });
 ```
 
-When creating an order, Senly makes sure that the quote is `OPEN` and before `expires_at`. It then evaluates the agent identity and authorization policy again.
+Senly checks the identity and policy again before it accepts the quote.
 
 - The order starts in `REQUIRES_APPROVAL`. Senly sets `approval_expires_at` from `approval_window_minutes` and copies `required_approvals` from the policy.
 - If you call `create()` again for an `ACCEPTED` quote, Senly returns the existing order (`200`) instead of creating a duplicate.
@@ -42,7 +42,7 @@ When creating an order, Senly makes sure that the quote is `OPEN` and before `ex
 
 ## Retrieve, list, and cancel orders
 
-Fetch one order, list orders by identity, customer, or status, or cancel an unpaid order:
+Use `billing.agents.orders.retrieve({ id })` to check one order. To build a review queue, list the orders that still need approval.
 
 ```ts title="src/manage-orders.ts"
 import { billing } from "./billing";
@@ -51,13 +51,9 @@ const pending = await billing.agents.orders.list({
 	status: "REQUIRES_APPROVAL",
 	limit: 20,
 });
-
-await billing.agents.orders.cancel({
-	id: "ago_0198d6b2-4c1e-7a3f-9b2d-6e8f1a2c3d4e",
-});
 ```
 
-`cancel()` accepts orders in `APPROVED` or `CHECKOUT_CREATED` before payment starts or completes. If the order has an open checkout session, Senly expires that session before moving the order to `CANCELED`.
+To cancel an order in `APPROVED` or `CHECKOUT_CREATED`, call `billing.agents.orders.cancel({ id })` before payment starts. A payment in progress blocks cancellation. If the order has an open checkout session, Senly expires that session before moving the order to `CANCELED`.
 
 To stop an order still in `REQUIRES_APPROVAL`, call [`billing.agents.orders.reject()`](/docs/agents/approvals#reject-an-order).
 

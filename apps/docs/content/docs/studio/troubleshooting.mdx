@@ -1,9 +1,9 @@
 ---
 title: "Troubleshooting"
-description: "Resolve common Studio startup, pairing token, CORS origin, read-only, database console, and lane errors."
+description: "Resolve Studio startup, browser pairing and database access errors."
 ---
 
-Use this reference to diagnose startup refusals, browser pairing failures, and runtime errors in Studio.
+Match the error from your terminal or browser to the sections below. If Studio never prints a pairing link, start with the environment and billing file checks.
 
 ## Startup and instance errors
 
@@ -29,7 +29,7 @@ NODE_ENV=development bunx @senlys/studio ./src/billing.ts
 
 ### Billing module not found or invalid export
 
-If Studio reports `Instance module not found`, pass the explicit file path (`npx @senlys/studio ./path/to/billing.ts` or `--instance ./path/to/billing.ts`). If the file exists, make sure that it exports a `createSenly` instance. That object has both `handler` and `options.database`.
+If Studio reports `Instance module not found`, pass the billing file path with `--instance ./path/to/billing.ts`. The file must export a `createSenly` instance with both `handler` and `options.database`.
 
 ### Missing `$context`
 

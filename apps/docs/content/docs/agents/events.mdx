@@ -1,12 +1,12 @@
 ---
 title: "Events"
-description: "Stored events and webhook payloads emitted for agent identities, policies, quotes, orders, and x402 payments."
+description: "Webhook events for buying agents, orders and x402 payments."
 ---
 
 <DocsHero
 	eyebrow="Agent events"
 	headline="React to agent order and x402 lifecycle webhooks"
-	summary="Senly records an event and dispatches matching webhooks whenever an agent identity, policy, quote, or order changes, or when an x402 payment needs operator attention."
+	summary="Order events tell your application when a reviewer approves a purchase and when payment completes. Separate x402 events identify transfers that need review."
 />
 
 ## Agent commerce events
@@ -36,7 +36,7 @@ description: "Stored events and webhook payloads emitted for agent identities, p
 
 ## Process agent events in TypeScript
 
-Use `InferWebhookEvents` from `@senlys/core` to narrow incoming webhook payloads by `event.type`:
+After you [verify the webhook signature](/docs/webhooks), use `InferWebhookEvents` from `@senlys/core` to distinguish the two event types. Only fulfill an order when its status is `COMPLETED`.
 
 ```ts title="src/agent-webhooks.ts"
 import type { InferWebhookEvents } from "@senlys/core";
@@ -48,19 +48,20 @@ type AgentEvent = InferWebhookEvents<
 	"agent_order.updated" | "x402_payment.undelivered"
 >;
 
-export async function handleAgentEvent(event: AgentEvent) {
+export function nextAction(event: AgentEvent) {
 	switch (event.type) {
 		case "agent_order.updated":
 			if (event.data.agent_order.status === "COMPLETED") {
-				// Fulfill completed agent order
+				return { action: "fulfill", orderId: event.data.agent_order.id };
 			}
-			break;
+			return { action: "wait" };
 		case "x402_payment.undelivered":
-			// Inspect event.data.x402_payment and refund or keep
-			break;
+			return { action: "review", paymentId: event.data.x402_payment.id };
 	}
 }
 ```
+
+Use the order ID to prevent duplicate fulfillment on repeated deliveries. For a payment that needs review, [check whether the caller received the response](/docs/x402/undelivered-payments) before you keep or refund it.
 
 ## Next steps
 

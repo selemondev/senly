@@ -1,31 +1,45 @@
 ---
 title: "Local workflow"
-description: "Combine Studio with your dev server, CLI commands, keyboard shortcuts, and the SQL console to test billing flows locally."
+description: "Test billing locally and trace events from the CLI to Studio."
 ---
 
-Studio connects directly to the same database and Redis instance as your local application. Every API request, webhook delivery, and CLI event appears in the UI immediately.
+Use Studio alongside your development server to see which records a test creates. Both processes must use the same test database and Redis instance.
 
 ## Three-terminal setup
 
-Start your application, Studio, and the Senly CLI side by side during active development:
+For a first test, create a customer from the CLI and find the matching `customer.created` event in Studio.
 
-| Terminal                      | Command or action                                                                                                    | Purpose                                                     |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| Terminal 1 (Your application) | Start your framework dev server with `NODE_ENV=development`.                                                         | Activates billing routes and test clocks.                   |
-| Terminal 2 (Studio)           | Start Studio with `NODE_ENV=development npx @senlys/studio ./src/billing.ts` (or `pnpm dlx`, `yarn dlx`, or `bunx`). | Inspects records, advances test clocks, and browses tables. |
-| Terminal 3 (Senly CLI)        | [Trigger a simulated billing event](/docs/cli/trigger) or [stream local webhook events](/docs/cli/listen).           | Streams webhook events or generates test activity.          |
+| Terminal                      | Command or action                                                                                                                  | Purpose                                                             |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Terminal 1 (Your application) | Start your framework dev server with `NODE_ENV=development`.                                                                       | Serves billing routes. Test clocks also require `testClocks: true`. |
+| Terminal 2 (Studio)           | [Launch Studio](/docs/studio/launch) with the same billing file.                                                                   | Inspects records, advances test clocks, and browses tables.         |
+| Terminal 3 (Senly CLI)        | [Trigger a test customer event](/docs/cli/local-webhooks#trigger-a-test-event) or [stream local webhook events](/docs/cli/listen). | Streams webhook events or generates test activity.                  |
 
-To test local on-chain callbacks, start local development chains with `npx @senlys/cli dev`. That command also pays open attempts automatically.
+Compare the event ID from the CLI with the ID in [Events](/docs/studio/events). For a local USDC payment, [start a test chain](/docs/cli/dev), create a payment attempt and run **`dev pay`** with its `pat_` ID to submit the transfer.
 
 ## Command palette and shortcuts
 
-Press `Cmd+K` (macOS) or `Ctrl+K` (Windows/Linux) anywhere in Studio to open the command palette:
+Press `Cmd+K` on macOS or `Ctrl+K` on Windows or Linux to open the command palette. Type `invoice` and press Enter on Go to Invoices to see the invoice list.
 
-| Action               | How to use                                                                                                 |
-| -------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Jump to pages        | Type a section name such as `Customers`, `Invoices`, `Webhooks`, `Test clocks`, or `SQL`.                  |
-| Trigger page actions | Edit the current record, grant or debit a balance, create a price, or rotate a signing secret.             |
-| Find records by ID   | Paste a full Senly ID (`cus_...`, `pi_...`, `inv_...`, `sub_...`), a provider receipt ID, or a request ID. |
+<a
+	href="/studio/shots/command-palette.png"
+	className="mx-auto block w-fit max-w-full"
+>
+	<img
+		src="/studio/shots/command-palette.png"
+		alt="Searching for invoice in the command palette highlights Go to Invoices."
+		width={416}
+		height={236}
+		loading="lazy"
+		className="h-auto max-w-full rounded-lg border bg-white"
+	/>
+</a>
+
+| Action               | How to use                                                                                                |
+| -------------------- | --------------------------------------------------------------------------------------------------------- |
+| Jump to pages        | Type a section name such as `Customers`, `Invoices`, `Webhooks`, `Test clocks`, or `SQL`.                 |
+| Trigger page actions | Edit the current record, grant or debit a balance, create a price, or rotate a signing secret.            |
+| Find records by ID   | Paste a full Senly ID (`cus_...`, `pi_...`, `in_...`, `sub_...`), a provider receipt ID, or a request ID. |
 
 Press `G` followed by a single key to switch sections from anywhere outside text inputs:
 

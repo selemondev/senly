@@ -1,6 +1,6 @@
 ---
 title: "Schema"
-description: "Define portable database tables in TypeScript, emit equivalent PostgreSQL and MySQL DDL, and plan safe migrations."
+description: "Database tables, row types and migrations for PostgreSQL and MySQL."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
@@ -9,7 +9,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="Schema"
 	headline="One TypeScript schema for PostgreSQL and MySQL"
-	summary="Define tables, constraints, expressions, and mutation guards in TypeScript. Senly Schema enforces cross-dialect portability at compile time, emits equivalent PostgreSQL and MySQL DDL, and plans safe migrations against live databases."
+	summary="Define your tables once in TypeScript. Senly Schema checks their constraints, generates SQL for PostgreSQL or MySQL and shows the changes an existing database needs."
 	ctaHref="/docs/schema/quickstart"
 	ctaLabel="Quickstart"
 	secondaryHref="/schema"
@@ -45,7 +45,7 @@ bun add -d @senlys/schema
 
 ## Define portable tables
 
-Each object key becomes the TypeScript property name on inferred row types (`InferSelect` and `InferInsert`). The string passed to each column builder is the physical SQL column name.
+This table allows one subscription per customer. The TypeScript property `customerId` maps to the SQL column `customer_id`.
 
 ```ts title="src/schema.ts"
 import {
@@ -87,12 +87,12 @@ export type NewSubscription = InferInsert<typeof subscriptions>;
 
 ## Compile and emit SQL
 
-`buildSchema` inspects tables, foreign keys, identifier limits, and plugin extensions once and returns an immutable `SchemaIR`. `generateSQL` emits ordered DDL for PostgreSQL or MySQL. `generateTriggers` emits the guard triggers backing `immutable`, `undeletable`, and `freezeWhen`.
+Pass the subscriptions table to `buildSchema` to check the definition and get a compiled schema. You can reuse that result to generate SQL or plan a migration.
 
 ```ts title="scripts/sql.ts"
 // @filename: src/schema.ts
 import { column, defineTable } from "@senlys/schema";
-export const projects = defineTable("projects", {
+export const subscriptions = defineTable("subscriptions", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 	name: column.string("name", { length: 160 }).notNull(),
 });
@@ -104,22 +104,24 @@ import {
 	generateTriggers,
 } from "@senlys/schema/engine";
 
-import { projects } from "../src/schema";
+import { subscriptions } from "../src/schema";
 
-export const schema = buildSchema({ tables: { projects } });
+export const schema = buildSchema({ tables: { subscriptions } });
 const ddl = generateSQL({ dialect: "postgres", schema });
 const guards = generateTriggers({ dialect: "postgres", schema });
+console.log([...ddl.sql, ...guards.sql].join("\n"));
 ```
 
 <Callout type="info">
-	Always execute every statement from `generateSQL` before applying trigger
-	statements from `generateTriggers`. Neither function opens a database
-	connection.
+	The script prints SQL without changing the database. The subscriptions table
+	has no [mutation guards](/docs/schema/tables/mutation-guards), so `guards.sql`
+	contains only the header and session settings. If you add guards, apply their
+	triggers after the table definitions.
 </Callout>
 
 ## Introspect and diff live databases
 
-`introspect` queries your live PostgreSQL or MySQL database through any query function you pass (`pg`, `mysql2`, Kysely, or Drizzle). `diffSchema` compares that live snapshot with your compiled schema and returns `statements`, `refusals`, `session`, and `upToDate`.
+For an existing database, use `introspect` to read the current table definitions. Set `DATABASE_URL` to a test database and [install the PostgreSQL driver](/docs/database/postgresql). Pass the database snapshot to `diffSchema` to preview the SQL needed to match your subscriptions table.
 
 ```ts title="scripts/migrate.ts"
 // @filename: scripts/sql.ts
@@ -127,7 +129,7 @@ import { buildSchema } from "@senlys/schema/engine";
 import { column, defineTable } from "@senlys/schema";
 export const schema = buildSchema({
 	tables: {
-		projects: defineTable("projects", {
+		subscriptions: defineTable("subscriptions", {
 			id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 		}),
 	},
@@ -136,9 +138,10 @@ export const schema = buildSchema({
 // ---cut---
 import { diffSchema, introspect } from "@senlys/schema/engine";
 
-import { pool } from "../src/db";
+import { Pool } from "pg";
 import { schema } from "./sql";
 
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const live = await introspect({
 	dialect: "postgres",
 	query: (sql, params) => pool.query(sql, params),
@@ -151,17 +154,15 @@ const plan = diffSchema({
 	acceptDataLoss: false,
 });
 
-if (plan.refusals.length === 0) {
-	for (const setting of plan.session) await pool.query(setting);
-	for (const statement of plan.statements) await pool.query(statement.sql);
-}
+console.log(plan.statements, plan.refusals);
+await pool.end();
 ```
 
-Destructive changes (such as dropping a column or narrowing a column type) produce a refusal by default. Passing `acceptDataLoss: true` allows data-loss statements, while unsafe operations like table renames, new required columns without defaults, and removed enum labels remain refused.
+A refusal names a change that the planner blocked, such as dropping a column. Resolve every refusal before you [apply the migration](/docs/schema/guides/migrations). If `plan.upToDate` is `true`, the database already matches the schema.
 
 ## Senly's billing tables
 
-`billing.$schema` contains Senly's core tables plus every table contributed by your configured plugins. Run [`senly migrate`](/docs/cli/migrate) to apply them directly or [`senly generate`](/docs/cli/generate) to write a SQL migration file. You can also pass `billing.$schema` straight to `generateSQL`.
+`billing.$schema` contains Senly's core tables plus every table contributed by your configured plugins. Use the CLI to [apply the migration](/docs/cli/migrate) or [write a SQL migration file](/docs/cli/generate). You can also pass `billing.$schema` straight to `generateSQL`.
 
 ## Request, webhook, and OpenAPI schemas
 
@@ -175,7 +176,7 @@ Destructive changes (such as dropping a column or narrowing a column type) produ
 <Cards>
 	<Card
 		title="Why Senly Schema"
-		description="Cross-dialect portability guarantees and compile-time rules that prevent production surprises."
+		description="How Schema checks table definitions for PostgreSQL and MySQL."
 		href="/docs/schema/why"
 	/>
 	<Card
@@ -195,13 +196,7 @@ Destructive changes (such as dropping a column or narrowing a column type) produ
 	/>
 	<Card
 		title="Schema engine"
-		description={
-			<>
-				<code>buildSchema</code>, <code>generateSQL</code>,{" "}
-				<code>generateTriggers</code>, <code>introspect</code>, and{" "}
-				<code>diffSchema</code>.
-			</>
-		}
+		description="SQL generation, database inspection and migration planning."
 		href="/docs/schema/engine"
 	/>
 	<Card

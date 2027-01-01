@@ -1,6 +1,6 @@
 ---
 title: "Environment variables"
-description: Environment variables loaded by the Senly CLI for connections, secrets, tunnels, local chains, and runtime behavior.
+description: "CLI environment settings for billing, connections and local development."
 ---
 
 The Senly CLI loads process environment variables first, then `.env`, `.env.local`, `.env.development`, and `.env.development.local` in order. Later files override earlier ones, and existing process environment values always win. Values load literally without shell or `${NAME}` expansion. Dotenvx decrypts `encrypted:` values. Read [Environments](/docs/concepts/environments) and [Encrypted env files](/docs/encrypted-env).

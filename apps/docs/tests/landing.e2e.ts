@@ -267,6 +267,23 @@ test("the payment providers guide keeps the package choice for the adapter test"
 	await expect(article).toContainText("collect.query(input, signal)");
 });
 
+test("the API reference keeps long webhook names and their anchor links on screen", async ({
+	app,
+	browser,
+}) => {
+	await browser.setViewport({ width: 390, height: 844 });
+	await app.open("/docs/api/webhook-events/payments-and-checkout");
+	await expect(
+		browser.locator("#payment_intentrequires_reconciliation"),
+	).toContainText("payment_intent.requires_reconciliation");
+	const overflow = await browser.evaluate(
+		() =>
+			document.documentElement.scrollWidth -
+			document.documentElement.clientWidth,
+	);
+	expect(overflow).toBeLessThanOrEqual(0);
+});
+
 test("the Docs menu opens the API reference", async ({
 	app,
 	screen,

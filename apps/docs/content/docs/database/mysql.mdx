@@ -1,11 +1,13 @@
 ---
 title: "MySQL"
-description: "Connect Senly to MySQL using a mysql2 connection pool and configure required session settings."
+description: "Integrate Senly with MySQL."
 ---
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
 Senly stores its billing tables in your MySQL database. Pass a `mysql2/promise` pool as `database` in `createSenly()`.
+
+The example uses an existing [billing server](/docs/manual-setup) with [ioredis](/docs/redis/ioredis). Set `DATABASE_URL` to the database that will hold the billing tables.
 
 <Steps>
 <Step>
@@ -31,9 +33,9 @@ bun add mysql2
 </Step>
 <Step>
 
-### Configure the pool
+### Configure the Pool
 
-Set `DATABASE_URL` in your environment and pass `createPool()` to `createSenly()`:
+For a local database named `acme`, create the pool with this connection URL.
 
 ```bash title=".env"
 DATABASE_URL=mysql://root@localhost:3306/acme
@@ -59,9 +61,9 @@ export const billing = createSenly({
 </Step>
 <Step>
 
-### Apply migrations
+### Apply Migrations
 
-Before you start the server, create Senly's tables:
+Create the billing tables before you start the server. If you repeat the command with no pending changes, the CLI prints `Database is up to date`.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli migrate
@@ -98,12 +100,12 @@ If either setting does not persist across queries, startup stops with an error. 
 
 ## Limits on MySQL
 
-| Area                | Behavior on MySQL                                                                                                                     |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Kysely              | Unsupported on MySQL. Senly rejects it at startup. Pass the `mysql2` pool directly.                                                   |
-| Decimals            | Setting `decimalNumbers: true` on `mysql2` stops startup with `LossyDecimalError`. Leave it unset.                                    |
-| Failed migrations   | MySQL commits each DDL statement on its own. A failed `senly migrate` can leave partial changes. Run `senly migrate` again to resume. |
-| Online index builds | Senly creates new indexes with `algorithm=inplace, lock=none`.                                                                        |
+| Area                | Behavior on MySQL                                                                                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Kysely              | Unsupported on MySQL. Senly rejects it at startup. Pass the `mysql2` pool directly.                                                                                |
+| Decimals            | Setting `decimalNumbers: true` on `mysql2` stops startup with `LossyDecimalError`. Leave it unset.                                                                 |
+| Failed migrations   | MySQL commits each DDL statement on its own. If a statement fails, correct the cause and repeat the [migration](/docs/cli/migrate) to apply the remaining changes. |
+| Online index builds | Senly creates new indexes with `algorithm=inplace, lock=none`.                                                                                                     |
 
 ## Accepted values
 

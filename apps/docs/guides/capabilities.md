@@ -1,10 +1,10 @@
 # Senly capabilities for API {{api}}
 
-This matrix describes the [latest API contracts](https://senly.dev/docs/{{api}}/api.md) and the public packages in the same source build. Each row shows the workspace manifest version. Before installation, match the selected distribution's exports and supported API dates to this build.
+Use this table to choose a package for [API {{api}}](https://senly.dev/docs/{{api}}/api.md) and identify the services it requires. The versions come from the workspace package manifests. Before installation, check that the release you selected exports the features you need and supports your API date.
 
 ## Support status
 
-The table pairs verified source capabilities with the services each one uses. Check the linked reference for the exact operation. Classify a requirement as unsupported for the selected version only when its contract rules it out. Mark missing evidence as unknown.
+Check the linked reference for the exact operation. Classify a requirement as unsupported for the selected version only when its contract rules it out. Mark missing evidence as unknown.
 
 The [Nuxt guide](https://senly.dev/docs/{{api}}/frameworks/nuxt.md) identifies the Nitro 3 opt-in on Nuxt 4.7 as experimental upstream. Keep experimental configurations separate from verified ones.
 

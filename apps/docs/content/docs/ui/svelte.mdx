@@ -1,6 +1,6 @@
 ---
 title: "Svelte"
-description: "Install and configure @senlys/svelte billing components in Svelte 5 and SvelteKit applications."
+description: "Checkout and billing components for Svelte."
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
@@ -8,7 +8,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="Svelte"
 	headline="Use Senly billing components in Svelte 5 and SvelteKit"
-	summary="`@senlys/svelte` exports all 17 billing components built with Svelte 5 runes on top of `bits-ui` and `xstate`. They match the markup and styling of the React and Vue packages."
+	summary="Pass a session token to your Svelte checkout page to display the buyer’s order. After payment, the buyer can continue to the dashboard."
 />
 
 ## Install and load styles
@@ -39,7 +39,7 @@ import "@senlys/svelte/styles.css";
 
 ## Checkout client lifecycle
 
-Derive the `CheckoutClient` from `token` with `$derived`. Register a `$effect` cleanup that calls `active.destroy()` when the token changes or the component unmounts:
+Read the token from the [checkout session URL](/docs/checkout). Use `$derived` to create a client for each token. The cleanup function in `$effect` stops requests from the old client when the token changes or the page closes.
 
 <include meta='title="src/lib/Checkout.svelte"'>
 	../../../snippets/ui/svelte/Checkout.svelte

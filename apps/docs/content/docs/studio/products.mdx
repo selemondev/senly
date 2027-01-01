@@ -1,13 +1,27 @@
 ---
 title: "Products and prices"
-description: "Create, edit, archive, and delete products, set up one-time, recurring, or usage-based prices, and manage discounts in Studio."
+description: "Products, prices, discounts and promotion codes in Studio."
 ---
 
-Studio lets you manage your catalog across Products (`G` then `P`), Prices (`G` then `R`), and Discounts (`G` then `D`). You do not need seed scripts.
+Products (`G` then `P`) describe what customers buy. Prices (`G` then `R`) set how much they pay and how often. Discounts (`G` then `D`) reduce the price for eligible purchases.
 
 ## Products
 
-Open Products to filter active or archived products and inspect attached prices and benefits. Click Create product to set these fields:
+Products lists active and archived products with their prices and benefits. To sell a workshop ticket, choose Create product and select Add a first price. In the Price section, choose USD, One-time and Standard. Enter `15` for a ticket that costs USD 15.00 before tax.
+
+<a
+	href="/studio/shots/product-price.png"
+	className="mx-auto block w-fit max-w-full"
+>
+	<img
+		src="/studio/shots/product-price.png"
+		alt="The Price section shows a standard one-time USD 15 workshop price with VAT added on top."
+		width={368}
+		height={419}
+		loading="lazy"
+		className="h-auto max-w-full rounded-lg border bg-white"
+	/>
+</a>
 
 | Field                           | Details                                                                                                                                |
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
@@ -30,19 +44,19 @@ In Prices (or from a product detail page), set billing cadence, pricing model, c
 | VAT behavior   | Inclusive or exclusive tax calculation.                                                                                     |
 | Billing period | Interval (`Day`, `Week`, `Month`, `Year`), interval count, and optional trial days for recurring or usage-based prices.     |
 
-Senly records every price amount in integer minor units paired with its ISO currency. Senly never converts between currencies. Create separate prices or currency options when selling in multiple currencies.
+If you sell in multiple currencies, set a separate price or currency option for each. Senly stores the amount in [minor units](/docs/concepts/money) and never converts between currencies.
 
 ### Tiered prices and worked examples
 
 For `Graduated` and `Volume` models, use the tier table editor to set each tier. Define upper bounds (`Up to` through `and above`), per-unit amounts, and optional flat fees.
 
-Each price detail page renders a Worked example card. The card calculates sample quantities against your tiers, package rounding, and VAT rules. Click Duplicate to clone the price into a new draft.
+The Worked example card on a price shows how tiers, package rounding and VAT affect the charge for a sample quantity. Click Duplicate to clone the price into a new draft.
 
 You can edit price metadata or active status (`E`). Archive prices that you no longer want to start new checkouts or subscriptions.
 
 ## Discounts and promotion codes
 
-Open Discounts (`G` then `D`) to create percentage or fixed-amount discounts. Each fixed-amount discount uses an explicit ISO currency. You can restrict eligible products or prices, set redemption limits, and track individual redemptions. Manage customer-facing Promotion codes under Checkout (`/promotion-codes`).
+Discounts (`G` then `D`) supports percentage and fixed discounts. Each fixed-amount discount uses an explicit ISO currency. You can restrict eligible products or prices, set redemption limits, and track individual redemptions. Manage customer-facing Promotion codes under Checkout (`/promotion-codes`).
 
 ## Related
 

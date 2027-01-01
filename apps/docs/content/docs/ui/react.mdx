@@ -1,6 +1,6 @@
 ---
 title: "React"
-description: "Install and configure @senlys/react billing components in React 18.2+ and React 19 applications."
+description: "Checkout and billing components for React."
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
@@ -8,7 +8,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="React"
 	headline="Use Senly billing components in React 18.2+ and React 19"
-	summary="`@senlys/react` exports all 17 billing components built on `@base-ui/react`, `recharts`, and `xstate`. Every interactive component includes the `use client` directive for React Server Component frameworks."
+	summary="Use the checkout session token to display the buyer’s order in React. When the buyer selects Continue on the receipt, your callback opens the dashboard."
 />
 
 ## Install and load styles
@@ -39,7 +39,7 @@ import "@senlys/react/styles.css";
 
 ## Checkout client lifecycle
 
-Create `createCheckoutClient` in a `useEffect` hook. Call `destroy()` in the cleanup function so active requests and polling timers stop on unmount or token changes:
+Read the token from the [checkout session URL](/docs/checkout). Call `createCheckoutClient` in `useEffect`. The cleanup function calls `destroy()` to stop pending requests when the token changes or the page closes.
 
 <include meta='title="src/checkout-page.tsx"'>
 	../../../snippets/ui/react/checkout.tsx
@@ -69,7 +69,7 @@ Create `createCheckoutClient` in a `useEffect` hook. Call `destroy()` in the cle
 <Cards>
 	<Card
 		title="Checkout"
-		description="Connect Checkout to server-authoritative totals and polling."
+		description="Payment methods, totals and payment status at checkout."
 		href="/docs/ui/checkout"
 	/>
 	<Card

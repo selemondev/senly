@@ -51,7 +51,9 @@ Listening for payments. Press Ctrl+C to stop.
 
 ### Trigger an M-PESA push prompt in Terminal 2
 
-Pass `--phone` with a Kenyan M-PESA number (`07XXXXXXXX`, `2547XXXXXXXX`, or `+2547XXXXXXXX`) and `--currency KES`. Any other format exits `2` with `invalid_phone`. In an interactive terminal, if you omit `--phone` for `payment.succeeded` or `payment.failed` on a push-prompt network, `trigger` prompts for the number. In non-interactive mode or on push-prompt API fixtures, pass `--phone` on the command line:
+Use `--currency KES` and pass a Kenyan M-PESA number in the format `07XXXXXXXX`, `2547XXXXXXXX` or `+2547XXXXXXXX`. Other formats return `invalid_phone` and exit code `2`.
+
+For `payment.succeeded` and `payment.failed`, the interactive CLI asks for a missing phone number. For unattended runs and events that create test records, always supply `--phone`.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli trigger payment.succeeded --currency KES --phone 0712345678

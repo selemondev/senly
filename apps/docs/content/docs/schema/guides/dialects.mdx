@@ -1,9 +1,9 @@
 ---
 title: "Dialect differences"
-description: "Understand how @senlys/schema maps types, collations, constraints, and triggers across PostgreSQL and MySQL."
+description: "Column types, indexes, foreign keys and triggers in PostgreSQL and MySQL."
 ---
 
-Senly Schema enforces the shared rules of PostgreSQL and MySQL so valid data, constraints, and errors match on both databases. When one database lacks a native feature, Senly Schema emits deterministic emulation DDL or rejects non-portable constructs at compile time.
+One TypeScript definition can produce different SQL for each database. For example, a partial unique index uses a `WHERE` clause in PostgreSQL and a generated column in MySQL. Use the tables below to compare the SQL for your definitions.
 
 ## Column types and domain checks
 

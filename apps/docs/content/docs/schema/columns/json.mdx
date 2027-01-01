@@ -1,6 +1,6 @@
 ---
 title: "json"
-description: "Store structured JSON documents with TypeScript type narrowing using column.json()."
+description: "JSON storage and TypeScript field types."
 ---
 
 `column.json()` stores JSON data as `jsonb` on PostgreSQL and `json` on MySQL. Chain `.$type<T>()` to narrow the TypeScript row type from `unknown` to `T` without changing the generated DDL.
@@ -8,12 +8,9 @@ description: "Store structured JSON documents with TypeScript type narrowing usi
 ## Signature
 
 ```ts title="Signature"
-import type { ColumnBuilder } from "@senlys/schema";
+import type { ColumnBuilder, ColumnOptions } from "@senlys/schema";
 // ---cut---
-declare function json(
-	name: string,
-	options?: { metadata?: Record<string, unknown> },
-): ColumnBuilder;
+declare function json(name: string, options?: ColumnOptions): ColumnBuilder;
 ```
 
 | Property                | Value                                   |

@@ -26,7 +26,7 @@ Use a test database, a separate Redis instance and a test account or local clien
 
 ## Jobs and queues
 
-Start the worker with the configured TCP Redis connection. Queue each declared job and check the returned job ID. Then simulate a timeout after the destination saves a receipt, before the worker saves the reference. The retry should recover the original receipt.
+Start the worker with the configured TCP Redis connection. Queue each declared job and check the returned job ID. Then simulate a timeout after the destination saves a receipt, before the worker saves the reference. Confirm that the retry recovers the original receipt.
 
 Keep the destination unavailable for all attempts and check that `onFailed` records the failed operation once. For a permanent error, check that `UnrecoverableError` stops further attempts.
 
@@ -37,7 +37,7 @@ Keep the destination unavailable for all attempts and check that `onFailed` reco
 
 ## Events, references and errors [#events-references-and-errors]
 
-Emit a declared event and check its payload against the schema. Subscribe a test endpoint only to events marked `webhook: true`. An internal event should fail subscription with `INVALID_EVENT_TYPE`.
+Emit a declared event and check its payload against the schema. Subscribe a test endpoint only to events marked `webhook: true`. Confirm that subscribing to an internal event returns `INVALID_EVENT_TYPE`.
 
 Write the same external reference twice. Expect one change event and an unchanged reference for every other plugin. For a rejected request, check the public status and error code and inspect the logs for exposed secrets.
 
@@ -52,7 +52,7 @@ Write the same external reference twice. Expect one change event and an unchange
 
 ## Checks before a write [#answer-calls]
 
-Submit invalid benefit properties and confirm that the stored benefit stays unchanged. If the plugin calculates tax, test a negative line and an invalid split. A rejected split should return `INVALID_LINE_TAX` and leave the line unwritten.
+Submit invalid benefit properties and confirm that the stored benefit stays unchanged. If the plugin calculates tax, test a negative line and an invalid split. For an invalid split, confirm that the server returns `INVALID_LINE_TAX` and leaves the line unwritten.
 
 ## Automated tests
 

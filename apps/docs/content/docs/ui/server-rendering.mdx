@@ -1,6 +1,6 @@
 ---
 title: "Server rendering"
-description: "Configure Vite, Next.js, Nuxt, and SvelteKit to server-render Senly billing components."
+description: "Server rendering for Vite, Next.js, Nuxt and SvelteKit."
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
@@ -8,7 +8,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="SSR"
 	headline="Server-render Senly billing components"
-	summary="Billing components render HTML on the server and hydrate without layout shift. Your SSR bundler must process their `.css` imports from JavaScript modules instead of passing them to plain Node."
+	summary="Server rendering sends the initial HTML to the browser before the page becomes interactive. Configure your framework to load billing styles with that HTML and start checkout with the token for the current page."
 />
 
 ## Vite-based frameworks
@@ -25,38 +25,43 @@ export default defineConfig({
 });
 ```
 
-Replace `@senlys/react` with `@senlys/vue` or `@senlys/svelte` to match your project. `senly init` adds this entry for React Vite frameworks.
+Replace `@senlys/react` with `@senlys/vue` or `@senlys/svelte` to match your project. The [CLI setup](/docs/cli/init) adds this entry for React Vite frameworks.
 
 ## Framework setup
 
 ### Next.js App Router
 
-All interactive React components in `@senlys/react` and `@senlys/ui` include the `"use client"` directive. Import `@senlys/react/styles.css` in your root `app/layout.tsx`. Add `"use client"` at the top of any page or wrapper component that initializes `createCheckoutClient` or passes event handlers:
+Import `@senlys/react/styles.css` in `app/layout.tsx`. In a React 19 client page, read the route token from the `params` promise with `use`. The `key` gives each token a separate component instance, so a new session never displays the previous customer’s checkout.
 
 ```tsx title="app/checkout/[token]/page.tsx"
 "use client";
 
-import { Checkout, createCheckoutClient } from "@senlys/react";
-import { useEffect, useState } from "react";
+import {
+	Checkout,
+	createCheckoutClient,
+	type CheckoutClient,
+} from "@senlys/react";
+import { use, useEffect, useState } from "react";
 
 export default function CheckoutRoute({
 	params,
 }: {
-	params: { token: string };
+	params: Promise<{ token: string }>;
 }) {
-	const [client, setClient] = useState(() =>
-		createCheckoutClient({ apiURL: "/api/billing", token: params.token }),
-	);
+	const { token } = use(params);
+	return <CheckoutSession key={token} token={token} />;
+}
+
+function CheckoutSession({ token }: { token: string }) {
+	const [client, setClient] = useState<CheckoutClient | null>(null);
 
 	useEffect(() => {
-		const next = createCheckoutClient({
-			apiURL: "/api/billing",
-			token: params.token,
-		});
+		const next = createCheckoutClient({ apiURL: "/api/billing", token });
 		setClient(next);
 		return () => next.destroy();
-	}, [params.token]);
+	}, [token]);
 
+	if (!client) return <p>Loading checkout…</p>;
 	return <Checkout client={client} merchant={{ name: "Acme" }} />;
 }
 ```

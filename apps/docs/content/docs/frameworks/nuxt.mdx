@@ -1,11 +1,11 @@
 ---
 title: "Nuxt"
-description: "Integrate Senly with Nuxt 4.7+ using the Nuxt module, built-in checkout and portal pages, and server routes."
+description: "Integrate Senly with Nuxt for subscription checkout."
 ---
 
 The `@senlys/nuxt` module adds Senly billing to Nuxt 4.7 or later on Node.js with PostgreSQL and `ioredis`. It mounts the billing handler, registers checkout and portal pages, and provides `useSenly()` to server routes. For older Nuxt versions, existing installations, MySQL, or Upstash, use the [manual setup](#manual-setup) on this page.
 
-## Install the packages
+## 1. Install the Packages [#install-the-packages]
 
 Run the CLI in a fresh Nuxt 4.7 or later application to set up the module. The CLI installs dependencies, creates `billing.ts` at the project root, registers `@senlys/nuxt` in `nuxt.config.ts`, and populates `.env`. To skip framework detection, pass `--framework nuxt`.
 
@@ -45,7 +45,7 @@ bun add @senlys/nuxt
 
 By default, the CLI configures PostgreSQL and `ioredis` with the Nuxt module on Nuxt 4.7 or later. If you pass `--dialect mysql` or `--redis upstash`, the CLI configures the [manual setup](#manual-setup) instead. The CLI also uses manual setup on Nuxt versions before 4.7 or when an existing billing route is present. See [CLI](/docs/cli/init) for all flags.
 
-## Create the billing instance
+## 2. Create the Billing Instance [#create-the-billing-instance]
 
 Create `billing.ts` at the project root and export `defineSenlyConfig` from `@senlys/nuxt/config` as the default export.
 
@@ -68,7 +68,7 @@ The experimental [Nitro database](https://nuxt.com/docs/4.x/guide/nitro/database
 
 The CLI and Studio load root `billing.ts` outside Nuxt without starting the Nuxt server. If you move the billing file to a custom path, set `senly.config` in `nuxt.config.ts` and pass `--config` to CLI commands.
 
-## Mount the handler
+## 3. Mount the Handler [#mount-the-handler]
 
 Register `@senlys/nuxt` in `nuxt.config.ts` and set the `senly` configuration key.
 
@@ -114,11 +114,11 @@ If you customize `basePath`, set the same route prefix in both `senly.basePath` 
 
 ## Redis storage
 
-The module reads its Redis client from [Nitro storage](https://nuxt.com/docs/4.x/guide/nitro/storage) on Nitro 2 and from `useKV()` on Nitro 3. In Nuxt 4.7, opting in to Nitro 3 is experimental. In Nitro 3, KV itself is available through `useKV` and `kv` ([Nitro 3 KV](https://nitro.build/docs/storage)).
+The module reads its Redis client from [Nitro storage](https://nuxt.com/docs/4.x/guide/nitro/storage) on Nitro 2 and from `useKV()` on Nitro 3. Nuxt 4.7 offers [Nitro 3 KV](https://nitro.build/docs/storage) as an experimental option.
 
 When you omit `senly.redisMount`, the module manages a Nitro Redis mount named `senly` using `REDIS_URL`. If Nitro storage already defines a mount named `senly`, the module borrows that mount instead.
 
-The Nuxt module includes `ioredis` `^6.2.0` (version 6.2.0 or later in the 6.x series). Nitro calls the module shutdown hook automatically. The hook unmounts Redis storage that the module created and leaves a live borrowed Redis connection available to other shutdown hooks. When you use the module, you do not need to close the connection manually. See [Readiness probe](/docs/manual-setup#readiness-probe) and [Shut down](/docs/manual-setup#shut-down) for probe behavior and worker shutdown details.
+The Nuxt module includes `ioredis` `^6.2.0`. At shutdown, Nitro calls the module’s cleanup hook to unmount any Redis storage the module created. If you supplied an existing connection, other shutdown hooks can still use it. See [Readiness probe](/docs/manual-setup#readiness-probe) and [Shut down](/docs/manual-setup#shut-down) for probe behavior and worker shutdown details.
 
 If you set `senly.redisMount`, your Nitro storage configuration must define an existing mount with that exact name using the standalone `redis` driver. The following Nitro 2 `nitro.storage` example connects to local Redis on `localhost` port `6379`:
 
@@ -160,14 +160,14 @@ Do not rely on a Nitro storage mount `base` prefix to isolate Senly keys. The mo
 
 Even when you configure `senly.redisMount` in Nuxt, the CLI and Studio load `billing.ts` outside Nuxt and still require `REDIS_URL` in the environment. Point `REDIS_URL` for the CLI and Studio to that same Redis instance.
 
-## Set the environment
+## 4. Set the Environment [#set-the-environment]
 
-`init` writes to `.env` (or `.env.local` if only that file exists) and generates `SENLY_SECRET` with `openssl rand -hex 32`. Nuxt also supports `NUXT_PUBLIC_SENLY_URL` in place of `SENLY_URL`.
+The CLI adds missing variables to `.env`, or to `.env.local` if only that file exists. Keep the generated `SENLY_SECRET`. For a new manual installation, set it to the output of **`openssl rand -hex 32`**. Nuxt also supports `NUXT_PUBLIC_SENLY_URL` in place of `SENLY_URL`.
 
 ```bash title=".env"
 DATABASE_URL=postgres://localhost:5432/app
 REDIS_URL=redis://localhost:6379
-SENLY_SECRET=
+SENLY_SECRET=<your-generated-secret>
 SENLY_URL=http://localhost:3000
 ```
 
@@ -181,7 +181,7 @@ The Nuxt dev server sets `NODE_ENV=development` automatically. Startup behavior 
 | `test`                    | Disables test clocks. If `SENLY_URL` is unset, Senly derives the base URL from the incoming request.                                                                                  |
 | Any other value, or unset | Enforces production rules. Startup fails if `SENLY_URL` (or `baseURL`) is missing, or if you do not configure a client IP source.                                                     |
 
-After you set the environment variables, run [`senly migrate`](/docs/cli/migrate) to create the billing tables. If `DATABASE_URL` is present during `init`, the CLI applies migrations automatically.
+If you skipped migrations during setup, set `DATABASE_URL` and apply the [database migrations](/docs/cli/migrate).
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli migrate
@@ -199,9 +199,15 @@ yarn dlx @senlys/cli migrate
 bunx @senlys/cli migrate
 ```
 
-## Call Senly from server code
+Start the application and request `GET /api/billing/ready`. A ready server returns HTTP `200` with `{"status":"ready"}`. If you get `503`, look up the returned reason in the [readiness guide](/docs/manual-setup#readiness-probe).
 
-Add a `POST` server route that calls `useSenly()` to create a checkout session and return its URL. Import `defineHandler` and `readBody` from `nuxt/server`. This example leaves authentication and authorization checks to your application.
+## 5. Call Senly from Server Code [#call-senly-from-server-code]
+
+Use a test customer and a [recurring price](/docs/catalog) for this example. Before accepting public requests, get `customerId` from the signed-in user’s server session and check that the customer can buy `priceId`.
+
+The example uses `SENLY_URL` for both the billing server and the checkout page. If a separate frontend serves checkout, set `checkout.base_url` to that frontend’s origin. Without `checkout`, the session has no payment URL.
+
+Add a `POST` server route that calls `useSenly()` to create a checkout session and return its URL. Import `defineHandler` and `readBody` from `nuxt/server`.
 
 ```ts title="server/api/checkout.post.ts"
 declare const config: import("@senlys/nuxt/config").SenlyDefinition;
@@ -234,9 +240,7 @@ export default defineHandler(async (event) => {
 });
 ```
 
-Before you create a checkout session, authenticate the customer. Use the server session to authorize the customer ID and price. Do not accept `customerId` directly from the request body. A route that accepts `customerId` from the request body risks accepting arbitrary customer IDs.
-
-Pass a unique `attemptId` for each checkout attempt so retries with the same `idempotencyKey` return the same session. Redirect the buyer to `session.url`.
+Redirect the buyer to the returned URL. The [checkout page](/docs/ui/checkout) at `/checkout/<token>` displays the selected plan and price. If you retry the same request, reuse `attemptId` to get the original session. Use a new ID when the buyer starts another checkout.
 
 ## Manual setup
 
@@ -264,7 +268,7 @@ bun add @senlys/core @senlys/schema @senlys/redis bullmq pg ioredis @senlys/vue
 bun add -d @types/pg
 ```
 
-For MySQL, install `mysql2` instead of `pg` and `@types/pg`. For Upstash, install `@upstash/redis` instead of `ioredis`.
+For MySQL, install `mysql2` instead of `pg` and `@types/pg`. If you use Upstash, replace `ioredis` with `@upstash/redis`.
 
 Create `server/utils/billing.ts` to export the shared Senly instance for your server routes:
 

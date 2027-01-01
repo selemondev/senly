@@ -1,17 +1,17 @@
 ---
 title: "Undelivered payments"
-description: "List, keep as revenue, or refund x402 payments that settled on chain without delivering a response."
+description: "Review, refund or keep payments that settled without a response."
 ---
 
 <DocsHero
 	eyebrow="Reconciliation"
 	headline="Resolve x402 payments that settled without a delivered response"
-	summary="When an x402 transfer reaches chain finality after a response times out, Senly books it in `CREDITS_LIABILITY` as `UNDELIVERED`. An operator can keep it as revenue or refund the payer."
+	summary="An undelivered payment means the transfer settled but Senly has no record of returning the paid response. Check what the caller received before you keep or refund the payment."
 />
 
 ## How undelivered payments happen
 
-When an x402 transfer reaches finality, Senly captures the payment intent once. If the route already returned the response, the payment stays `DELIVERED`. If the route did not return the response, it moves to `UNDELIVERED`:
+Once the network confirms an x402 transfer as final, Senly captures the payment intent once. The delivery status at that point determines where Senly records the amount.
 
 | Status at capture                                         | Final status  | Ledger effect                 | Event emitted              |
 | --------------------------------------------------------- | ------------- | ----------------------------- | -------------------------- |
@@ -22,7 +22,7 @@ This happens when the caller never retried after `503` `X402_SETTLEMENT_UNCONFIR
 
 ### Dropped transfers
 
-If a `DELIVERED` payment transfer drops from the chain before finality and its attempt expires as `FAILED`, Senly moves the payment to `DELIVERY_LOST`. Senly then emits `x402_payment.delivery_lost`. If that transfer lands again later (for example after a reorg) and captures, the payment moves to `UNDELIVERED` and emits `x402_payment.undelivered`.
+If a `DELIVERED` payment transfer drops from the chain before finality and its attempt expires as `FAILED`, Senly marks the payment `DELIVERY_LOST` and emits `x402_payment.delivery_lost`. If the network later confirms that transfer, Senly marks the payment `UNDELIVERED` and emits `x402_payment.undelivered`.
 
 ## List and retrieve undelivered payments
 
@@ -72,14 +72,14 @@ const payment = await billing.x402Payments.retrieve({
 
 `amount` is in minor units of `currency`, and `payer.display` masks the payer address. Senly never returns the full address, signature, nonce, or request fingerprint.
 
-In Studio, open x402 payments and filter by Paid, not delivered to inspect undelivered payments with Keep payment and Refund payment actions.
+The **Paid, not delivered** filter in [Studio](/docs/studio/payments) lists these payments with the available actions.
 
 ## Keep or refund an undelivered payment
 
 | Action          | How to run it                                                                                                                                                                                                                                              |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Keep as revenue | Call `billing.x402Payments.keep()` (or `POST /x402_payments/{id}/keep` with an `Idempotency-Key` header) after you make sure that the caller received value. Senly posts `DR CREDITS_LIABILITY` and `CR REVENUE`, sets `kept_at`, and writes an audit log. |
-| Refund payer    | Create a refund on the payment `payment_intent_id` with `billing.refunds.create()` or Refund payment in Studio.                                                                                                                                            |
+| Refund payer    | Use the payment’s `payment_intent_id` to [create a refund](/docs/payments/refunds), or use **Refund payment** in Studio.                                                                                                                                   |
 
 ```ts title="src/keep-x402.ts"
 import { billing } from "./billing";

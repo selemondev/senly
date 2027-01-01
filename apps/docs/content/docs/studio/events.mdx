@@ -1,9 +1,9 @@
 ---
 title: "Events"
-description: "Inspect billing events, trace webhook deliveries and skipped endpoints, stream live logs, and manage background job queues in Studio."
+description: "Billing events, skipped deliveries, logs and background jobs in Studio."
 ---
 
-Studio provides three live views under API and System: Events (`G` then `E`), Logs (`G` then `L`), and Jobs (`G` then `J`). Use them to trace activity on your billing instance.
+When a webhook fails to arrive, Events (`G` then `E`) shows whether Senly recorded the change and attempted delivery. Logs (`G` then `L`) show request errors, and Jobs (`G` then `J`) shows queued work and retries.
 
 ## Billing events
 
@@ -16,19 +16,47 @@ The Events list (`/events`) records every domain event (`customer.created`, `inv
 | Deliveries        | Displays how many subscribed webhook endpoints received the event (`successful/total`).                                  |
 | Live tailing      | Toggles live updates so new events appear without a page refresh.                                                        |
 
-Open any event to inspect its JSON payload, delivery attempts, and activity timeline. The Endpoints without a delivery table explains why Senly skipped a registered endpoint (`not_subscribed`, `disabled`, or `created_after`).
+Open `invoice.created` for the [draft invoice](/docs/studio/invoices#statuses-and-filtering) to check delivery to each endpoint. Here the primary endpoint returned `200`, but the analytics endpoint returned `503` on its third attempt. The Next retry column shows when Senly will try again.
+
+<a
+	href="/studio/shots/event-deliveries.png"
+	className="mx-auto block w-fit max-w-full"
+>
+	<img
+		src="/studio/shots/event-deliveries.png"
+		alt="The invoice.created event shows one successful delivery, one retry and two endpoints without a delivery."
+		width={984}
+		height={571}
+		loading="lazy"
+		className="h-auto max-w-full rounded-lg border bg-white"
+	/>
+</a>
+
+Endpoints without a delivery lists the reason Senly skipped each endpoint. It may be disabled, created after the event or missing a subscription to that event type.
 
 ## Live application logs
 
-Open Logs (`G` then `L`) to stream structured log records in real time over Server-Sent Events (SSE) from `@senlys/logger/stream`:
+Logs (`G` then `L`) streams records from `@senlys/logger/stream`. Select Pause live logs to keep a request in view while you check the status, duration and payload. When the status reads Paused, select Watch live logs to resume the stream.
 
-- Filter records by log level, domain, or outcome.
-- Pause or resume live streaming and pin scroll to the newest lines.
-- Expand any log row to inspect its route, duration, status code, and JSON payload.
+<a
+	href="/studio/shots/logs-paused.png"
+	className="mx-auto block w-fit max-w-full"
+>
+	<img
+		src="/studio/shots/logs-paused.png"
+		alt="The Paused status and Watch live logs button in Studio."
+		width={604}
+		height={42}
+		loading="lazy"
+		className="h-auto max-w-full rounded-lg border bg-white"
+	/>
+</a>
+
+Filter by log level, domain or outcome to narrow the list. You can also pin the newest records as they arrive.
 
 ## Background jobs and queues
 
-Open Jobs (`G` then `J`) to inspect and manage Redis-backed queues across five tabs:
+Jobs (`G` then `J`) shows the queues that use Redis. Each tab answers a different question about the work in a queue.
 
 | Tab          | Purpose                                                                                                                            |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
@@ -38,7 +66,23 @@ Open Jobs (`G` then `J`) to inspect and manage Redis-backed queues across five t
 | `Metrics`    | Displays hourly completed and failed counts alongside average and p95 durations.                                                   |
 | `Schedulers` | Lists registered recurring schedulers with a Run now trigger.                                                                      |
 
-Click Enqueue job in the header to dispatch a test job manually. Studio disables this button when launched with `--read-only`. If Redis is not available on the instance, the Jobs view reports `jobs_unavailable`.
+To inspect a job before adding it to a test queue, select Enqueue job. Choose Webhook and Deliver webhook. Studio fills in the job name and payload. Replace the example IDs with a test delivery and its endpoint before you submit the job.
+
+<a
+	href="/studio/shots/job-webhook.png"
+	className="mx-auto block w-fit max-w-full"
+>
+	<img
+		src="/studio/shots/job-webhook.png"
+		alt="The Webhook queue and Deliver webhook template fill in a job name and JSON payload."
+		width={368}
+		height={478}
+		loading="lazy"
+		className="h-auto max-w-full rounded-lg border bg-white"
+	/>
+</a>
+
+Studio disables Enqueue job when launched with `--read-only`. If Redis is not available on the instance, the Jobs view reports `jobs_unavailable`.
 
 ## Related
 

@@ -1,18 +1,18 @@
 ---
 title: Resources & prompts
-description: Built-in MCP resources and guided prompts exposed by @senlys/mcp.
+description: "Environment templates, error definitions, API summaries and diagnostic prompts."
 ---
 
-In addition to its 17 tools, `@senlys/mcp` exposes official MCP resources (`registerResource` and `ResourceTemplate`) and guided prompts (`registerPrompt`).
+An MCP resource lets your assistant read a specific reference, such as an error definition. A prompt guides the assistant through a task, such as checking the configuration after a deployment.
 
 ## Resources
 
-| URI                       | MIME type          | Description                                                                                                              |
-| ------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `senly://env/schema`      | `text/plain`       | Full Varlock-compatible `.env.schema` template covering core, database, Redis, MCP, M-Pesa, Stripe, and email providers. |
-| `senly://errors/{code}`   | `application/json` | Resource template resolving any canonical Senly error code to its definition and guidance.                               |
-| `senly://openapi/summary` | `application/json` | Compact grouped tag summary and operation count for the live core and plugin OpenAPI spec.                               |
-| `senly://docs/{slug}`     | `text/markdown`    | Resource template serving the latest Senly documentation page by slug.                                                   |
+| URI                       | MIME type          | Description                                                                                  |
+| ------------------------- | ------------------ | -------------------------------------------------------------------------------------------- |
+| `senly://env/schema`      | `text/plain`       | Varlock template for Senly, database, Redis, MCP, payment provider, x402 and email settings. |
+| `senly://errors/{code}`   | `application/json` | Resource template resolving any canonical Senly error code to its definition and guidance.   |
+| `senly://openapi/summary` | `application/json` | Compact grouped tag summary and operation count for the live core and plugin OpenAPI spec.   |
+| `senly://docs/{slug}`     | `text/markdown`    | Resource template serving the latest Senly documentation page by slug.                       |
 
 ## Prompts
 
