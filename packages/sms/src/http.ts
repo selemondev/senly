@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
 	smsMessage,
+	type SmsAttempt,
 	type SmsMessage,
 	type SmsSendResult,
 	type SmsTransport,
@@ -69,11 +70,12 @@ export function providerRequest(
 
 export function httpSender(
 	url: string,
-	encode: (message: SmsMessage) => {
+	encode: (message: SmsMessage & SmsAttempt) => {
 		headers: Record<string, string>;
 		body: URLSearchParams | string;
 	},
 	submission: (response: Response, to: string) => Promise<SmsSendResult>,
+	additionalStatuses: readonly number[] = [],
 ): SmsTransport["send"] {
 	return async (message, signal) => {
 		const { to, text } = message;
@@ -93,7 +95,11 @@ export function httpSender(
 				return { type: "not_sent", reason: "unavailable" };
 			return { type: "unknown" };
 		}
-		if (response.ok || response.status === 429) {
+		if (
+			response.ok ||
+			response.status === 429 ||
+			additionalStatuses.includes(response.status)
+		) {
 			try {
 				return await submission(response, to);
 			} catch {

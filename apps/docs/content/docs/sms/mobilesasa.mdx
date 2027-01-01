@@ -1,0 +1,82 @@
+---
+title: "Mobile Sasa"
+description: "Send SMS receipts to Kenyan numbers and check delivery with Mobile Sasa."
+---
+
+Mobile Sasa sends text messages to customers in Kenya. When a customer pays an invoice, Senly can send a receipt that shows your business name, the invoice number and the amount paid.
+
+## Install the Package
+
+The Mobile Sasa adapter is part of `@senlys/sms`. In your billing project, use Node.js 24 or later and install the version that matches `@senlys/core`.
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/sms
+```
+
+```bash tab="pnpm"
+pnpm add @senlys/sms
+```
+
+```bash tab="yarn"
+yarn add @senlys/sms
+```
+
+```bash tab="bun"
+bun add @senlys/sms
+```
+
+## Connect Your Account
+
+In the [Mobile Sasa portal](https://account.mobilesasa.com/), check your SMS balance and confirm which [sender ID](https://docs.mobilesasa.com/sms/sender-ids) you can use. The sender ID is the name customers see above each text.
+
+Open [General → API Tokens](https://account.mobilesasa.com/dashboard/settings/api-tokens) and create a token with `team:messages:send` for sending texts and `team:messages:view` for checking delivery. Copy the token when it appears and save it in your secret manager.
+
+Set the token on the billing server and the worker that sends queued messages. Enter the token alone, without the `Bearer` prefix.
+
+```bash title=".env"
+MOBILESASA_TOKEN=mbs_your_token_here
+```
+
+## Choose a Sender
+
+`mobileSasa()` returns an `SmsAdapter` for your account. Replace `Acme` with your approved sender ID, keeping the same capitalization. The `countries` setting below routes only Kenyan numbers to this adapter.
+
+<include meta='twoslash title="src/sms/mobilesasa.ts"'>
+	../../../snippets/sms/mobilesasa.ts
+</include>
+
+| Option      | What to enter                                                                                                           |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `from`      | Your approved sender ID of 1 to 11 letters or digits. This field is required.                                           |
+| `countries` | A nonempty list of uppercase country codes. If you omit it, Senly considers the adapter for every destination.          |
+| `key`       | An optional account name. With `key: "east"`, Senly reads `MOBILESASA_EAST_TOKEN` and `MOBILESASA_EAST_WEBHOOK_SECRET`. |
+
+## Send a Receipt
+
+If you already use `createSenly`, add `sms` and `smsWriters` to your existing configuration. This example uses your [database and Redis connections](/docs/manual-setup#configure-the-database) and sends the default receipt when an invoice is paid.
+
+<include meta='twoslash title="src/sms/billing.ts"'>
+	../../../snippets/sms/mobilesasa-billing.ts
+</include>
+
+Use a Kenyan phone number you control for the test customer’s `phone_number`. Enter `+254` followed by the number without its leading zero or spaces. Paying a test invoice sends a real text and can use SMS credits.
+
+Check that the receipt on your phone shows the sender ID, invoice number and amount paid. If the text has not arrived, check the [delivery report](https://docs.mobilesasa.com/sms/delivery-reports) in Mobile Sasa before sending another receipt.
+
+## Receive Delivery Reports
+
+To receive automatic updates, set `baseURL` to your public HTTPS address. Copy the webhook secret from **Settings → Webhooks** in Mobile Sasa and set it on the billing server and worker.
+
+```bash title=".env"
+MOBILESASA_WEBHOOK_SECRET=your_webhook_secret
+```
+
+When you set the secret, Senly includes a callback URL with each text. For the example above, route `POST /sms/mobilesasa/status` to the Senly handler. With `key: "east"`, the path is `/sms/mobilesasa/east/status`.
+
+Pass the request body and `X-MobileSasa-Signature` header through unchanged. Senly [verifies the signature](https://docs.mobilesasa.com/webhooks/security) and matches the report to the original send attempt.
+
+## Check Delivery From Your Application
+
+If your application sends its own texts, use the [standalone SMS client](/docs/sms/standalone). Import `sms as provider` from `"./mobilesasa"` in the client example. For automatic delivery updates, pass each report to `sms.handler(request)` at the path above.
+
+An `accepted` result means Mobile Sasa queued the text. Save `result.id` and call `await sms.messages.retrieve(result.id, { refresh: true })` to [check delivery](/docs/sms/standalone#3-check-delivery) even without a webhook secret. The client uses Mobile Sasa’s message ID to look up a pending text. A `sent` status means the carrier accepted it, while `delivered` confirms delivery to the phone.

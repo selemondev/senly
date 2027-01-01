@@ -5,6 +5,7 @@
   "keywords": [
     "adapter",
     "africas-talking",
+    "mobilesasa",
     "senly",
     "sms",
     "termii",
@@ -51,6 +52,15 @@
       "types": "./dist/africas-talking/index.d.ts",
       "import": "./dist/africas-talking/index.js",
       "default": "./dist/africas-talking/index.js"
+    },
+    "./mobilesasa": {
+      "dev-source": {
+        "types": "./src/mobilesasa/index.ts",
+        "default": "./dist/mobilesasa/index.js"
+      },
+      "types": "./dist/mobilesasa/index.d.ts",
+      "import": "./dist/mobilesasa/index.js",
+      "default": "./dist/mobilesasa/index.js"
     },
     "./termii": {
       "dev-source": {
