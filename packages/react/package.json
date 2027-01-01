@@ -125,7 +125,7 @@
     "@wallet-standard/app": "^1.1.1",
     "@walletconnect/universal-provider": "^2.26.0",
     "react": ">=18.2.0",
-    "viem": "^2.58.10"
+    "viem": "^2.58.19"
   },
   "peerDependenciesMeta": {
     "@solana-mobile/wallet-standard-mobile": {

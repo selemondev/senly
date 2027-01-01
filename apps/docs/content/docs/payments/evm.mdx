@@ -39,22 +39,22 @@ On a live instance, Senly keeps every test network inactive and reports `test_ne
 
 ## Install
 
-Install `viem@^2.58.10` alongside the Senly provider package on your billing server before enabling the EVM provider.
+Install `viem@^2.58.19` alongside the Senly provider package on your billing server before enabling the EVM provider.
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install viem@^2.58.10
+npm install viem@^2.58.19
 ```
 
 ```bash tab="pnpm"
-pnpm add viem@^2.58.10
+pnpm add viem@^2.58.19
 ```
 
 ```bash tab="yarn"
-yarn add viem@^2.58.10
+yarn add viem@^2.58.19
 ```
 
 ```bash tab="bun"
-bun add viem@^2.58.10
+bun add viem@^2.58.19
 ```
 
 ## Variables
@@ -128,19 +128,19 @@ Follow the [local payment instructions](/docs/cli/dev) to mint test USDC to a bu
 For a manual transfer, the buyer must send the exact amount shown at checkout. Senly uses the extra fractional digits to match the transfer to the order. With `evmWallets`, buyers can approve the transfer in their browser wallet. Vue and Svelte applications import the adapter from `@senlys/vue/wallets/evm` and `@senlys/svelte/wallets/evm`, respectively.
 
 ```bash tab="npm" tab-group="senly-pm"
-npm install viem@^2.58.10 @walletconnect/universal-provider
+npm install viem@^2.58.19 @walletconnect/universal-provider
 ```
 
 ```bash tab="pnpm"
-pnpm add viem@^2.58.10 @walletconnect/universal-provider
+pnpm add viem@^2.58.19 @walletconnect/universal-provider
 ```
 
 ```bash tab="yarn"
-yarn add viem@^2.58.10 @walletconnect/universal-provider
+yarn add viem@^2.58.19 @walletconnect/universal-provider
 ```
 
 ```bash tab="bun"
-bun add viem@^2.58.10 @walletconnect/universal-provider
+bun add viem@^2.58.19 @walletconnect/universal-provider
 ```
 
 ```tsx title="src/checkout-page.tsx"

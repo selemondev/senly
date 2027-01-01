@@ -261,13 +261,13 @@
     "@types/bun": "^1.5.0",
     "stripe": "23.4.0",
     "typescript": "7.0.2",
-    "viem": "2.58.15"
+    "viem": "2.58.19"
   },
   "peerDependencies": {
     "@solana-program/token": "^0.18.0",
     "@solana/kit": "^8.6.0",
     "stripe": "^23.4.0",
-    "viem": "^2.58.10"
+    "viem": "^2.58.19"
   },
   "peerDependenciesMeta": {
     "stripe": {
