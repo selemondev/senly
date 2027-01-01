@@ -3,6 +3,8 @@
 import { Checkout } from "@senly/react";
 import { useState } from "react";
 
+import { useExampleCurrency } from "../docs/example-currency";
+
 import "./checkout-demo.css";
 import {
 	createDemoCheckout,
@@ -140,17 +142,18 @@ const LINE_ITEM_IMAGES = {
 };
 
 export function CheckoutDemo() {
+	const primary = useExampleCurrency("KES");
 	const [discounted, setDiscounted] = useState(true);
 	const [discountError, setDiscountError] = useState<string>();
 	const [run, setRun] = useState(0);
-	const [currency, setCurrency] = useState<DemoCurrency>("KES");
+	const [currency, setCurrency] = useState<DemoCurrency>(primary);
 	const [demo, setDemo] = useState(() =>
-		createDemoCheckout({ currency: "KES", discounted: true }),
+		createDemoCheckout({ currency: primary, discounted: true }),
 	);
 
 	const restart = (next: { currency: DemoCurrency; discounted: boolean }) => {
 		demo.client.destroy();
-		setDemo(createDemoCheckout(next));
+		setDemo(createDemoCheckout({ ...next, primary }));
 	};
 
 	return (
@@ -164,7 +167,7 @@ export function CheckoutDemo() {
 				client={demo.client}
 				wallets={demo.wallets}
 				onCurrencyChange={(next) => {
-					if (next === "KES" || next === "USD") setCurrency(next);
+					if (next === primary || next === "USD") setCurrency(next);
 				}}
 				priceNote="per month"
 				lineItemImages={LINE_ITEM_IMAGES}
@@ -187,15 +190,15 @@ export function CheckoutDemo() {
 					setDiscounted(false);
 					restart({ currency, discounted: false });
 				}}
-				locales="en-KE"
+				locales="en-US"
 				defaultEmail="ada@acme.dev"
 				defaultFirstName="Lucas"
 				defaultLastName="Meyer"
 				defaultPhoneNumber="0712 345 678"
 				allowBusiness
 				onContinue={() => {
-					restart({ currency: "KES", discounted });
-					setCurrency("KES");
+					restart({ currency: primary, discounted });
+					setCurrency(primary);
 					setRun((count) => count + 1);
 				}}
 			/>

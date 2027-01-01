@@ -114,8 +114,8 @@ export function AgentArt() {
 									itemClassName="truncate"
 								/>
 								<Swap
-									from="KES 500 · 4 USDC"
-									to="KES 300 · 2.4 USDC"
+									from="USD 4 · 4 USDC"
+									to="USD 2.4 · 2.4 USDC"
 									className="shrink-0 justify-items-end text-sm font-semibold text-fd-foreground tabular-nums"
 								/>
 							</span>

@@ -13,6 +13,8 @@
 		"directory": "./dist/public",
 		"binding": "ASSETS",
 		"run_worker_first": [
+			"/",
+			"/RSC/R/_root.txt",
 			"/docs/*",
 			"/RSC/R/docs/*",
 			"/llms-full.txt",

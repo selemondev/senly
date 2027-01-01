@@ -75,6 +75,9 @@
       "dependsOn": ["@senly/core#build"],
       "cache": false
     },
+    "@senly/sms#check-types": {
+      "dependsOn": ["^build", "^check-types"]
+    },
     "@senly/studio-fixture#check-types": {
       "dependsOn": ["^build"]
     },

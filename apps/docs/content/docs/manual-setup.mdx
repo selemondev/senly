@@ -56,7 +56,7 @@ Set up billing manually by choosing from the public Senly packages below. Any si
 | `@senlys/redis`     | Redis adapters for ioredis and Upstash.                                                |
 | `@senlys/schema`    | Database schemas and DDL for PostgreSQL and MySQL.                                     |
 | `@senlys/email`     | Email contracts and provider adapters.                                                 |
-| `@senlys/sms`       | [SMS notifications](/docs/sms) through Africa’s Talking, Termii or Twilio.             |
+| `@senlys/sms`       | [SMS](/docs/sms) through Africa’s Talking, Mobile Sasa, Termii or Twilio.              |
 | `@senlys/webhooks`  | Webhook signing, signature inspection, and delivery headers.                           |
 | `@senlys/logger`    | Structured logging with redaction and sampling.                                        |
 
@@ -173,7 +173,7 @@ Start your server and request [`GET /api/billing/ready`](#readiness-probe). When
 | License key validation | `POST /license_keys/validate`                                                                                                                                                     |
 | Readiness probe        | `GET /ready`                                                                                                                                                                      |
 | Provider callbacks     | [Registered callback URLs](/docs/cli/providers) under the configured route prefix                                                                                                 |
-| SMS delivery status    | [Twilio delivery callbacks](/docs/sms/twilio)                                                                                                                                     |
+| SMS delivery status    | [Mobile Sasa](/docs/sms/mobilesasa#receive-delivery-reports) and [Twilio](/docs/sms/twilio) delivery callbacks                                                                    |
 | Plugin routes          | Better Auth, GitHub, Discord, and tunnel plugin routes                                                                                                                            |
 | Test clocks            | `/test_clocks` routes, in development only                                                                                                                                        |
 

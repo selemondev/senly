@@ -7,7 +7,8 @@ import { PlusIcon } from "lucide-react";
 import { useEffect, useId, useReducer, useRef, useState } from "react";
 
 import { usePrefersReducedMotion } from "../../kit/use-playback";
-import { cssVars, KES_CENTS, LOCALE, type SceneProps } from "./scene-kit";
+import { useLandingPrices } from "../../use-landing-prices";
+import { cssVars, LOCALE, type SceneProps } from "./scene-kit";
 
 import "./billing-card.css";
 import "./usage.css";
@@ -16,7 +17,6 @@ const DAYS = [4100, 5200, 3100, 6900, 7400, 9510, 12_000] as const;
 const PEAK = Math.max(...DAYS) + 2000;
 const TODAY = DAYS.length - 1;
 const DAY_LABELS = ["Oct 1", "2", "3", "4", "5", "6", "Today"] as const;
-const RATE = { amount: 5, currency: "KES" } as const;
 const BURSTS = [
 	262, 301, 248, 315, 276, 290, 305, 268, 297, 284, 259, 312, 286, 297,
 ] as const;
@@ -110,6 +110,7 @@ function clock(seconds: number) {
 }
 
 export function UsageScene({ active, onDone }: SceneProps) {
+	const { currency, call, cents } = useLandingPrices();
 	const reduced = usePrefersReducedMotion();
 	const [state, dispatch] = useReducer(reduce, {
 		cycle: 0,
@@ -178,7 +179,7 @@ export function UsageScene({ active, onDone }: SceneProps) {
 	);
 	const pending = BURST_CALLS - arrived;
 	const calls = PERIOD_CALLS - pending + state.sent;
-	const amount = (calls * RATE.amount) / 100;
+	const amount = (calls * call) / 100;
 	const days = DAYS.map((day, index) =>
 		index === TODAY ? day - pending + state.sent : day,
 	);
@@ -234,14 +235,8 @@ export function UsageScene({ active, onDone }: SceneProps) {
 				</div>
 				<div>
 					<dt>Estimated bill</dt>
-					<dd
-						aria-label={new Intl.NumberFormat(LOCALE, KES_CENTS).format(amount)}
-					>
-						<AnimatedNumber
-							value={amount}
-							format={KES_CENTS}
-							locales={LOCALE}
-						/>
+					<dd aria-label={new Intl.NumberFormat(LOCALE, cents).format(amount)}>
+						<AnimatedNumber value={amount} format={cents} locales={LOCALE} />
 					</dd>
 				</div>
 			</dl>
@@ -309,7 +304,7 @@ export function UsageScene({ active, onDone }: SceneProps) {
 			<footer className="billing-card__foot">
 				<div>
 					<span>
-						{RATE.currency} {(RATE.amount / 100).toFixed(2)} per call
+						{currency} {(call / 100).toFixed(2)} per call
 					</span>
 					<span className="billing-card__meta">Resets Nov 1</span>
 				</div>

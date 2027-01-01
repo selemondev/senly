@@ -43,11 +43,43 @@ const MODELS = [
 	},
 ] as const;
 
+function codeParts(id: BillingModel["id"], html: string): BillingModel["html"] {
+	if (id !== "usage" && id !== "agents") return [{ text: html }];
+	const fields =
+		id === "usage"
+			? ([
+					"perCall",
+					"planCurrency",
+					"alternateCurrency",
+					"alternateCall",
+				] as const)
+			: ([
+					"planCurrency",
+					"travelLimit",
+					"alternateCurrency",
+					"alternateLimit",
+				] as const);
+	const chunks = html.split(
+		id === "usage"
+			? /USD|EUR|(?<=unit_amount: <\/span><span [^>]+>)1(?=<)/g
+			: /USD|EUR|150_000|140_000/g,
+	);
+	if (chunks.length !== fields.length + 1)
+		throw new Error("Missing regional prices in " + id);
+	const parts: BillingModel["html"] = [];
+	for (const [index, chunk] of chunks.entries()) {
+		parts.push({ text: chunk });
+		const field = fields[index];
+		if (field) parts.push({ field });
+	}
+	return parts;
+}
+
 export async function Billing() {
 	const models: BillingModel[] = await Promise.all(
 		MODELS.map(async ({ code, ...model }) => ({
 			...model,
-			html: await highlightCode(code, "ts"),
+			html: codeParts(model.id, await highlightCode(code, "ts")),
 		})),
 	);
 	return (

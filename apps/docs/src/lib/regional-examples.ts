@@ -193,11 +193,24 @@ type Route = {
 	file: string;
 	type: string;
 	topic: string;
-	group: ExampleGroup | "export";
+	group: ExampleGroup | "home" | "export";
 };
 
 export function exampleRoutes() {
 	const routes = new Map<string, Route>();
+	routes.set("/", {
+		file: "/index.html",
+		type: "text/html",
+		topic: "",
+		group: "home",
+	});
+	const homeData = "/RSC/R/_root.txt";
+	routes.set(homeData, {
+		file: homeData,
+		type: "text/plain",
+		topic: "",
+		group: "home",
+	});
 	for (const base of ["/docs", `/docs/${exampleVersion}`]) {
 		for (const [group, topics] of groups) {
 			for (const topic of topics) {
@@ -228,5 +241,5 @@ export function exampleRoutes() {
 }
 
 export function examplePath(currency: Example["currency"], path: string) {
-	return `/_examples/${currency}${path}.txt`;
+	return `/_examples/${currency}${path === "/" ? "/index" : path}.txt`;
 }

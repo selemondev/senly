@@ -13,14 +13,12 @@ import {
 } from "react";
 
 import { usePrefersReducedMotion } from "../../kit/use-playback";
-import { KES, LOCALE, type SceneProps } from "./scene-kit";
+import { useLandingPrices } from "../../use-landing-prices";
+import { LOCALE, type SceneProps } from "./scene-kit";
 
 import "./billing-card.css";
 import "./seats.css";
 
-const SEAT_PRICE = { amount: 50_000, currency: "KES" } as const;
-const SEAT_PRICE_LABEL =
-	SEAT_PRICE.currency + " " + (SEAT_PRICE.amount / 100).toLocaleString(LOCALE);
 const RENEWS = "Dec 1";
 const START_SEATS = 5;
 const MAX_SEATS = 12;
@@ -254,6 +252,8 @@ function nextOf(
 }
 
 export function SeatsScene({ active, onDone }: SceneProps) {
+	const { seat, label, format } = useLandingPrices();
+	const seatPriceLabel = label(seat);
 	const reduced = usePrefersReducedMotion();
 	const [state, dispatch] = useReducer(reduce, START);
 	const [touched, setTouched] = useState(false);
@@ -305,7 +305,7 @@ export function SeatsScene({ active, onDone }: SceneProps) {
 	};
 
 	const adding = slot === "adding";
-	const total = (seats * SEAT_PRICE.amount) / 100;
+	const total = (seats * seat) / 100;
 	const remaining = seats - used;
 	const status = adding
 		? "Adding seat"
@@ -351,8 +351,8 @@ export function SeatsScene({ active, onDone }: SceneProps) {
 				</div>
 				<div>
 					<dt>Monthly total</dt>
-					<dd aria-label={new Intl.NumberFormat(LOCALE, KES).format(total)}>
-						<AnimatedNumber value={total} format={KES} locales={LOCALE} />
+					<dd aria-label={new Intl.NumberFormat(LOCALE, format).format(total)}>
+						<AnimatedNumber value={total} format={format} locales={LOCALE} />
 					</dd>
 				</div>
 			</dl>
@@ -425,14 +425,14 @@ export function SeatsScene({ active, onDone }: SceneProps) {
 					<>
 						<strong>Next invoice · {RENEWS}</strong>
 						<span>
-							{seats} seats × {SEAT_PRICE_LABEL}. No charge today.
+							{seats} seats × {seatPriceLabel}. No charge today.
 						</span>
 					</>
 				)}
 			</div>
 			<footer className="billing-card__foot">
 				<div>
-					<span>{SEAT_PRICE_LABEL} per seat</span>
+					<span>{seatPriceLabel} per seat</span>
 					<span className="billing-card__meta">Renews {RENEWS}</span>
 				</div>
 				<span

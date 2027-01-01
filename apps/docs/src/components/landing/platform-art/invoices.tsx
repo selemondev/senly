@@ -7,7 +7,7 @@ const schedule = [
 	{
 		id: "finalised",
 		label: "Invoice #1042 finalised",
-		note: "KES 2,500 · 20 USDC",
+		note: "USD 20 · 20 USDC",
 		state: "done",
 	},
 	{ id: "soon", label: "Due soon", note: "Reminder sent", state: "done" },

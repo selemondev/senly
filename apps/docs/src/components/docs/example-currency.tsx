@@ -4,7 +4,7 @@ import { createContext, useContext, type ReactNode } from "react";
 
 import type { Example } from "../../lib/regional-examples";
 
-const Currency = createContext<Example["currency"]>("USD");
+const Currency = createContext<Example["currency"] | undefined>(undefined);
 
 export function ExampleCurrencyProvider({
 	exampleCurrency,
@@ -18,8 +18,8 @@ export function ExampleCurrencyProvider({
 	);
 }
 
-export function useExampleCurrency() {
-	return useContext(Currency);
+export function useExampleCurrency(fallback: Example["currency"] = "USD") {
+	return useContext(Currency) ?? fallback;
 }
 
 export function CurrencyCode({ secondary = false }: { secondary?: boolean }) {

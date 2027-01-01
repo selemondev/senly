@@ -8,6 +8,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { landingLabels } from "../src/lib/landing-prices";
+import { examplePath, examples } from "../src/lib/regional-examples";
 import {
 	documentation,
 	PageHead,
@@ -210,6 +212,38 @@ function inspect(file: string) {
 }
 
 describe.skipIf(process.env.SENLY_CHECK_SITE !== "1")("Production HTML", () => {
+	it("serves the same regional prices in the first receipt and the home navigation data", () => {
+		for (const { currency } of examples) {
+			const labels = landingLabels(currency);
+			const html = read(examplePath(currency, "/"));
+			expect(
+				html.includes(
+					"<span>Total paid</span><span>" + labels.plan + "</span>",
+				),
+			).toBe(true);
+			expect(
+				html.includes(
+					"<span>Paid with</span><span>" + labels.payment + "</span>",
+				),
+			).toBe(true);
+			for (const source of [
+				html,
+				read(examplePath(currency, "/RSC/R/_root.txt")),
+			]) {
+				expect(
+					source
+						.replaceAll('\\"', '"')
+						.includes('"exampleCurrency":"' + currency + '"'),
+				).toBe(true);
+				expect(source.includes(labels.plan + " · 20 USDC")).toBe(true);
+				expect(source.includes(labels.discounted + " (16 USDC)")).toBe(true);
+				expect(source.includes(labels.credits + " · 4 USDC")).toBe(true);
+				expect(source.includes(labels.email + " · 2.4 USDC")).toBe(true);
+				if (currency !== "KES") expect(/\bKES\b/.test(source)).toBe(false);
+			}
+		}
+	});
+
 	it("exposes exactly the canonical public pages in robots and the sitemap", () => {
 		expect(read("robots.txt").trim()).toBe(
 			"User-agent: *\nAllow: /\n\nSitemap: " + SITE_ORIGIN + "/sitemap.xml",

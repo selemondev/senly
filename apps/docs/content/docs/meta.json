@@ -45,6 +45,7 @@
     "sms/index",
     "sms/messages",
     "sms/africas-talking",
+    "sms/mobilesasa",
     "sms/termii",
     "sms/twilio",
     "sms/standalone",

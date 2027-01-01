@@ -23,6 +23,7 @@ import {
 import {
 	useEffect,
 	useId,
+	useMemo,
 	useReducer,
 	useRef,
 	useState,
@@ -66,10 +67,12 @@ import {
 } from "@/components/ai-elements/prompt-input";
 import { Suggestion, Suggestions } from "@/components/ai-elements/suggestion";
 import type { ToolState } from "@/components/ai-elements/types";
+import type { LandingCurrency } from "@/lib/landing-prices";
 
 import { usePrefersReducedMotion } from "../../kit/use-playback";
+import { useLandingPrices } from "../../use-landing-prices";
 import { MODEL_LOGOS } from "./model-logos";
-import { cssVars, KES, KES_CENTS, LOCALE, type SceneProps } from "./scene-kit";
+import { cssVars, LOCALE, type SceneProps } from "./scene-kit";
 
 import "./agents.css";
 
@@ -149,426 +152,546 @@ type Script = {
 	answer: (outcome: Outcome) => string;
 };
 
-const SCRIPTS: readonly Script[] = [
-	{
-		id: "lisbon",
-		trip: "#2041",
-		chip: "Plan a Lisbon trip",
-		prompt: "Plan a Lisbon trip for two, Dec 12–16. Keep it under KES 180,000.",
-		budget: 180_000,
-		planned: [
-			{ id: "flights", amount: 54_800 },
-			{ id: "stay", amount: 72_000 },
-			{ id: "activities", amount: 16_400 },
-		],
-		steps: [
-			{
-				running: "Searching flights",
-				done: "Flights found",
-				args: "LHR → LIS · 2 adults · Dec 12–16",
-				summary: "18 fares · best KES 54,800",
-				input: 1240,
-				output: 180,
-				searches: 3,
-				detail: {
-					kind: "fares",
-					route: "LHR → LIS",
-					fares: [
-						{
-							depart: "06:10",
-							arrive: "08:55",
-							duration: "2h 45m",
-							stops: "Direct",
-							price: 61_400,
-						},
-						{
-							depart: "09:30",
-							arrive: "12:15",
-							duration: "2h 45m",
-							stops: "Direct",
-							price: 54_800,
-							best: true,
-						},
-						{
-							depart: "13:15",
-							arrive: "17:35",
-							duration: "4h 20m",
-							stops: "1 stop",
-							price: 58_200,
-						},
-					],
-				},
-			},
-			{
-				running: "Checking fare history",
-				done: "Fare looks good",
-				args: "LHR → LIS · last 30 days",
-				summary: "12% under the 30-day average",
-				input: 620,
-				output: 90,
-				searches: 1,
-				detail: {
-					kind: "trend",
-					note: "Average KES 62,300 · today KES 54,800",
-				},
-			},
-			{
-				running: "Holding the fare",
-				done: "Fare held",
-				args: "KES 54,800 · refundable",
-				summary: "",
-				input: 220,
-				output: 60,
-				approval: {
-					id: "hold",
-					question: "Hold this fare for 24 hours?",
-					facts: [
-						["Flights", "LHR → LIS · 09:30"],
-						["Fare", "KES 54,800 · refundable"],
-					],
-					action: "Hold fare",
-					approvedTitle: "Fare held for 24h",
-					approvedSummary: "KES 54,800 · ref FH-7731",
-					declinedTitle: "Fare not held",
-					declinedSummary: "Watching the price instead",
-				},
-			},
-			{
-				running: "Searching stays",
-				done: "Stay found",
-				args: "Baixa + Alfama · 4 nights",
-				summary: "46 stays · Boutique hotel",
-				input: 1480,
-				output: 210,
-				searches: 4,
-				detail: {
-					kind: "stay",
-					name: "Boutique hotel, Alfama",
-					rating: "4.7",
-					nights: 4,
-					price: 72_000,
-				},
-			},
-			{
-				running: "Finding activities",
-				done: "Activities found",
-				args: "Lisbon · Dec 13–15",
-				summary: "Tram 28 food walk, Tagus sail",
-				input: 760,
-				output: 120,
-				searches: 2,
-				detail: {
-					kind: "activities",
-					items: [
-						{
-							name: "Tram 28 food walk",
-							date: "Dec 13",
-							price: 6_400,
-						},
-						{
-							name: "Tagus sunset sail",
-							date: "Dec 14",
-							price: 10_000,
-						},
-					],
-				},
-			},
-			{
-				running: "Building the itinerary",
-				done: "Itinerary ready",
-				args: "4 nights · 2 travellers",
-				summary: "Dec 12–16 · 2 travellers",
-				input: 900,
-				output: 340,
-				detail: {
-					kind: "itinerary",
-					days: [
-						{ date: "Dec 12", plan: "Arrive, Alfama walk" },
-						{ date: "Dec 13", plan: "Tram 28 food walk" },
-						{ date: "Dec 14", plan: "Belém, Tagus sunset sail" },
-						{ date: "Dec 15", plan: "Sintra day trip" },
-						{ date: "Dec 16", plan: "Fly home" },
-					],
-				},
-			},
-			{
-				running: "Booking flights",
-				done: "Flights booked",
-				args: "2 adults · LHR → LIS",
-				summary: "",
-				input: 300,
-				output: 70,
-				approval: {
-					id: "flights",
-					question: "Book 2 tickets LHR → LIS?",
-					facts: [
-						["Dates", "Dec 12 out · Dec 16 back"],
-						["Travellers", "2 adults"],
-					],
-					amount: 54_800,
-					label: "the flights",
-					action: "Approve and book",
-					approvedTitle: "Flights booked",
-					approvedSummary: "2 e-tickets · ref TK-5520",
-					declinedTitle: "Flights not booked",
-					declinedSummary: "Declined · not booked",
-				},
-			},
-			{
-				running: "Booking the stay",
-				done: "Stay booked",
-				args: "Boutique hotel · 4 nights",
-				summary: "",
-				input: 280,
-				output: 60,
-				approval: {
-					id: "stay",
-					question: "Book Boutique hotel for 4 nights?",
-					facts: [
-						["Stay", "Boutique hotel, Alfama"],
-						["Dates", "Dec 12 – Dec 16"],
-					],
-					amount: 72_000,
-					label: "the boutique hotel",
-					action: "Approve and book",
-					approvedTitle: "Stay booked",
-					approvedSummary: "Boutique hotel · ref HB-88213",
-					declinedTitle: "Stay not booked",
-					declinedSummary: "Declined · not booked",
-				},
-			},
-			{
-				running: "Booking activities",
-				done: "Activities booked",
-				args: "Tram 28 food walk + Tagus sail",
-				summary: "",
-				input: 260,
-				output: 60,
-				approval: {
-					id: "activities",
-					question: "Book the food walk and Tagus sail?",
-					facts: [
-						["Tram 28 food walk", "Dec 13"],
-						["Tagus sunset sail", "Dec 14"],
-					],
-					amount: 16_400,
-					label: "both activities",
-					action: "Approve and book",
-					approvedTitle: "Activities booked",
-					approvedSummary: "2 tickets · ref AC-3109",
-					declinedTitle: "Activities dropped",
-					declinedSummary: "Declined · removed from the trip",
-				},
-			},
-			{
-				running: "Preparing the quote",
-				done: "Quote ready",
-				args: "Bookings + agency markup",
-				summary: "Q-2041 · {total}",
-				input: 540,
-				output: 160,
-				detail: { kind: "quote", ref: "Q-2041" },
-			},
-			{
-				running: "Sending to the client",
-				done: "Sent to the client",
-				args: "Quote Q-2041 + payment link",
-				summary: "",
-				input: 260,
-				output: 90,
-				approval: {
-					id: "send",
-					question: "Send quote Q-2041 and a payment link to the client?",
-					facts: [
-						["Quote", "Q-2041"],
-						["Total", "{total}"],
-					],
-					action: "Send to client",
-					approvedTitle: "Sent to the client",
-					approvedSummary: "INV-2041 · payment link sent",
-					declinedTitle: "Quote not sent",
-					declinedSummary: "Saved as a draft",
-				},
-			},
-		],
-		answer: ({ booked, approved, markup, total }) =>
-			booked.length === 0
-				? approved.has("send")
-					? "Nothing was booked. Quote Q-2041 went to the client, and the plan is saved until they confirm."
-					: "Nothing was booked. The plan and quote Q-2041 are saved for when the client is ready."
-				: "Booked " +
-					listOf(booked) +
-					" for Dec 12–16. Your margin is " +
-					money(markup) +
-					(approved.has("send")
-						? ", and the client has a payment link for " + money(total) + "."
-						: ". The quote is saved as a draft."),
-	},
-	{
-		id: "rebook",
-		trip: "#2033",
-		chip: "Find a cheaper flight",
-		prompt: "Find a cheaper flight for trip #2033",
-		planned: [],
-		steps: [
-			{
-				running: "Searching flights",
-				done: "Flights found",
-				args: "Trip #2033 · 2 adults",
-				summary: "22 fares · best KES 48,200",
-				input: 1180,
-				output: 170,
-				searches: 3,
-				detail: {
-					kind: "fares",
-					route: "LHR → AMS",
-					fares: [
-						{
-							depart: "07:05",
-							arrive: "08:20",
-							duration: "1h 15m",
-							stops: "Direct",
-							price: 48_200,
-							best: true,
-						},
-						{
-							depart: "11:40",
-							arrive: "12:55",
-							duration: "1h 15m",
-							stops: "Direct",
-							price: 51_900,
-						},
-						{
-							depart: "17:30",
-							arrive: "20:10",
-							duration: "2h 40m",
-							stops: "1 stop",
-							price: 49_800,
-						},
-					],
-				},
-			},
-			{
-				running: "Comparing fares",
-				done: "Cheaper fare found",
-				args: "Booked fare KES 57,800",
-				summary: "Saves KES 9,600",
-				input: 600,
-				output: 90,
-				searches: 1,
-				detail: {
-					kind: "trend",
-					note: "Today's fare is KES 9,600 below the booked one",
-				},
-			},
-			{
-				running: "Rebooking flights",
-				done: "Flights rebooked",
-				args: "Trip #2033 · 2 adults",
-				summary: "",
-				input: 320,
-				output: 80,
-				approval: {
-					id: "rebook",
-					question: "Rebook trip #2033 on the cheaper fare?",
-					facts: [
-						["New fare", "07:05 · direct"],
-						["Saving", "KES 9,600"],
-					],
-					amount: 48_200,
-					label: "the cheaper fare",
-					action: "Approve and rebook",
-					approvedTitle: "Flights rebooked",
-					approvedSummary: "2 e-tickets reissued · ref TK-6118",
-					declinedTitle: "Original tickets kept",
-					declinedSummary: "Declined · nothing charged",
-				},
-			},
-		],
-		answer: ({ approved }) =>
-			approved.has("rebook")
-				? "Rebooked trip #2033 and saved KES 9,600. The client's itinerary is updated."
-				: "Kept the original tickets on trip #2033. Nothing was charged.",
-	},
-	{
-		id: "tahoe",
-		trip: "#2052",
-		chip: "Quote a Tahoe weekend",
-		prompt: "Quote a Lake Tahoe weekend for 6",
-		planned: [
-			{ id: "stay", amount: 96_000 },
-			{ id: "activities", amount: 27_000 },
-		],
-		steps: [
-			{
-				running: "Searching stays",
-				done: "Stay found",
-				args: "Lake Tahoe · 2 nights · 6 guests",
-				summary: "31 stays · Lakeside cabin",
-				input: 1320,
-				output: 190,
-				searches: 3,
-				detail: {
-					kind: "stay",
-					name: "Lakeside cabin, Tahoe",
-					rating: "4.6",
-					nights: 2,
-					price: 96_000,
-				},
-			},
-			{
-				running: "Finding activities",
-				done: "Activities found",
-				args: "Lake Tahoe · Sat–Sun",
-				summary: "Kayak tour, cycling",
-				input: 700,
-				output: 110,
-				searches: 2,
-				detail: {
-					kind: "activities",
-					items: [
-						{
-							name: "Kayak tour",
-							date: "Sat",
-							price: 15_000,
-						},
-						{
-							name: "Guided cycling",
-							date: "Sun",
-							price: 12_000,
-						},
-					],
-				},
-			},
-			{
-				running: "Preparing the quote",
-				done: "Quote ready",
-				args: "Cabin + activities · 6 guests",
-				summary: "Q-2052 · {total}",
-				input: 520,
-				output: 150,
-				detail: { kind: "quote", ref: "Q-2052" },
-			},
-		],
-		answer: ({ total }) =>
-			"Quote Q-2052 is ready: " +
-			money(total) +
-			" for six, with a lakeside cabin, a kayak tour and cycling. Nothing is booked until the client accepts.",
-	},
-	{
-		id: "other",
-		trip: "#2060",
-		chip: "Something else",
-		prompt: "",
-		planned: [],
-		steps: [],
-		reply: { input: 420, output: 60 },
-		answer: () =>
-			"This demo includes three sample trips. Pick one to see it work.",
-	},
-];
+function tripPrices(currency: LandingCurrency) {
+	const offers = {
+		KES: {
+			budget: 18_000_000,
+			fare: 5_480_000,
+			stay: 7_200_000,
+			morning: 640_000,
+			evening: 1_000_000,
+			earlyFare: 6_140_000,
+			lateFare: 5_820_000,
+			average: 6_230_000,
+			rebook: 4_820_000,
+			first: 5_190_000,
+			last: 4_980_000,
+			original: 5_780_000,
+			lodge: 9_600_000,
+			tour: 1_500_000,
+			rental: 1_200_000,
+		},
+		USD: {
+			budget: 140_000,
+			fare: 42_800,
+			stay: 56_000,
+			morning: 5_000,
+			evening: 8_000,
+			earlyFare: 47_000,
+			lateFare: 45_200,
+			average: 48_900,
+			rebook: 38_200,
+			first: 41_500,
+			last: 39_900,
+			original: 46_500,
+			lodge: 74_000,
+			tour: 11_000,
+			rental: 9_000,
+		},
+		GBP: {
+			budget: 110_000,
+			fare: 34_000,
+			stay: 42_500,
+			morning: 3_900,
+			evening: 6_500,
+			earlyFare: 36_500,
+			lateFare: 35_800,
+			average: 38_100,
+			rebook: 29_200,
+			first: 33_500,
+			last: 32_600,
+			original: 37_000,
+			lodge: 58_000,
+			tour: 8_500,
+			rental: 7_500,
+		},
+		EUR: {
+			budget: 125_000,
+			fare: 39_500,
+			stay: 48_000,
+			morning: 4_500,
+			evening: 7_000,
+			earlyFare: 42_500,
+			lateFare: 40_300,
+			average: 44_000,
+			rebook: 34_500,
+			first: 38_800,
+			last: 37_000,
+			original: 42_900,
+			lodge: 67_000,
+			tour: 9_500,
+			rental: 8_000,
+		},
+		INR: {
+			budget: 11_000_000,
+			fare: 3_500_000,
+			stay: 4_400_000,
+			morning: 390_000,
+			evening: 600_000,
+			earlyFare: 3_860_000,
+			lateFare: 3_680_000,
+			average: 4_010_000,
+			rebook: 3_090_000,
+			first: 3_350_000,
+			last: 3_210_000,
+			original: 3_720_000,
+			lodge: 5_950_000,
+			tour: 920_000,
+			rental: 750_000,
+		},
+		NGN: {
+			budget: 185_000_000,
+			fare: 55_000_000,
+			stay: 74_000_000,
+			morning: 6_500_000,
+			evening: 9_500_000,
+			earlyFare: 62_100_000,
+			lateFare: 59_700_000,
+			average: 63_200_000,
+			rebook: 47_800_000,
+			first: 52_800_000,
+			last: 50_700_000,
+			original: 57_900_000,
+			lodge: 98_000_000,
+			tour: 15_700_000,
+			rental: 12_900_000,
+		},
+	};
+	const prices = offers[currency];
+	return {
+		...prices,
+		activities: prices.morning + prices.evening,
+		saved: prices.original - prices.rebook,
+		outings: prices.tour + prices.rental,
+	};
+}
 
-const OTHER_SCRIPT = SCRIPTS.length - 1;
+function tripScripts(
+	currency: LandingCurrency,
+	money: (minor: number) => string,
+): readonly Script[] {
+	const trip = tripPrices(currency);
+	return [
+		{
+			id: "lisbon",
+			trip: "#2041",
+			chip: "Plan a Lisbon trip",
+			prompt: `Plan a Lisbon trip for two, Dec 12–16. Keep it under ${money(trip.budget)}.`,
+			budget: trip.budget,
+			planned: [
+				{ id: "flights", amount: trip.fare },
+				{ id: "stay", amount: trip.stay },
+				{ id: "activities", amount: trip.activities },
+			],
+			steps: [
+				{
+					running: "Searching flights",
+					done: "Flights found",
+					args: "LHR → LIS · 2 adults · Dec 12–16",
+					summary: `18 fares · best ${money(trip.fare)}`,
+					input: 1240,
+					output: 180,
+					searches: 3,
+					detail: {
+						kind: "fares",
+						route: "LHR → LIS",
+						fares: [
+							{
+								depart: "06:10",
+								arrive: "08:55",
+								duration: "2h 45m",
+								stops: "Direct",
+								price: trip.earlyFare,
+							},
+							{
+								depart: "09:30",
+								arrive: "12:15",
+								duration: "2h 45m",
+								stops: "Direct",
+								price: trip.fare,
+								best: true,
+							},
+							{
+								depart: "13:15",
+								arrive: "17:35",
+								duration: "4h 20m",
+								stops: "1 stop",
+								price: trip.lateFare,
+							},
+						],
+					},
+				},
+				{
+					running: "Checking fare history",
+					done: "Fare looks good",
+					args: "LHR → LIS · last 30 days",
+					summary: "12% under the 30-day average",
+					input: 620,
+					output: 90,
+					searches: 1,
+					detail: {
+						kind: "trend",
+						note: `Average ${money(trip.average)} · today ${money(trip.fare)}`,
+					},
+				},
+				{
+					running: "Holding the fare",
+					done: "Fare held",
+					args: `${money(trip.fare)} · refundable`,
+					summary: "",
+					input: 220,
+					output: 60,
+					approval: {
+						id: "hold",
+						question: "Hold this fare for 24 hours?",
+						facts: [
+							["Flights", "LHR → LIS · 09:30"],
+							["Fare", `${money(trip.fare)} · refundable`],
+						],
+						action: "Hold fare",
+						approvedTitle: "Fare held for 24h",
+						approvedSummary: `${money(trip.fare)} · ref FH-7731`,
+						declinedTitle: "Fare not held",
+						declinedSummary: "Watching the price instead",
+					},
+				},
+				{
+					running: "Searching stays",
+					done: "Stay found",
+					args: "Baixa + Alfama · 4 nights",
+					summary: "46 stays · Boutique hotel",
+					input: 1480,
+					output: 210,
+					searches: 4,
+					detail: {
+						kind: "stay",
+						name: "Boutique hotel, Alfama",
+						rating: "4.7",
+						nights: 4,
+						price: trip.stay,
+					},
+				},
+				{
+					running: "Finding activities",
+					done: "Activities found",
+					args: "Lisbon · Dec 13–15",
+					summary: "Tram 28 food walk, Tagus sail",
+					input: 760,
+					output: 120,
+					searches: 2,
+					detail: {
+						kind: "activities",
+						items: [
+							{
+								name: "Tram 28 food walk",
+								date: "Dec 13",
+								price: trip.morning,
+							},
+							{
+								name: "Tagus sunset sail",
+								date: "Dec 14",
+								price: trip.evening,
+							},
+						],
+					},
+				},
+				{
+					running: "Building the itinerary",
+					done: "Itinerary ready",
+					args: "4 nights · 2 travellers",
+					summary: "Dec 12–16 · 2 travellers",
+					input: 900,
+					output: 340,
+					detail: {
+						kind: "itinerary",
+						days: [
+							{ date: "Dec 12", plan: "Arrive, Alfama walk" },
+							{ date: "Dec 13", plan: "Tram 28 food walk" },
+							{ date: "Dec 14", plan: "Belém, Tagus sunset sail" },
+							{ date: "Dec 15", plan: "Sintra day trip" },
+							{ date: "Dec 16", plan: "Fly home" },
+						],
+					},
+				},
+				{
+					running: "Booking flights",
+					done: "Flights booked",
+					args: "2 adults · LHR → LIS",
+					summary: "",
+					input: 300,
+					output: 70,
+					approval: {
+						id: "flights",
+						question: "Book 2 tickets LHR → LIS?",
+						facts: [
+							["Dates", "Dec 12 out · Dec 16 back"],
+							["Travellers", "2 adults"],
+						],
+						amount: trip.fare,
+						label: "the flights",
+						action: "Approve and book",
+						approvedTitle: "Flights booked",
+						approvedSummary: "2 e-tickets · ref TK-5520",
+						declinedTitle: "Flights not booked",
+						declinedSummary: "Declined · not booked",
+					},
+				},
+				{
+					running: "Booking the stay",
+					done: "Stay booked",
+					args: "Boutique hotel · 4 nights",
+					summary: "",
+					input: 280,
+					output: 60,
+					approval: {
+						id: "stay",
+						question: "Book Boutique hotel for 4 nights?",
+						facts: [
+							["Stay", "Boutique hotel, Alfama"],
+							["Dates", "Dec 12 – Dec 16"],
+						],
+						amount: trip.stay,
+						label: "the boutique hotel",
+						action: "Approve and book",
+						approvedTitle: "Stay booked",
+						approvedSummary: "Boutique hotel · ref HB-88213",
+						declinedTitle: "Stay not booked",
+						declinedSummary: "Declined · not booked",
+					},
+				},
+				{
+					running: "Booking activities",
+					done: "Activities booked",
+					args: "Tram 28 food walk + Tagus sail",
+					summary: "",
+					input: 260,
+					output: 60,
+					approval: {
+						id: "activities",
+						question: "Book the food walk and Tagus sail?",
+						facts: [
+							["Tram 28 food walk", "Dec 13"],
+							["Tagus sunset sail", "Dec 14"],
+						],
+						amount: trip.activities,
+						label: "both activities",
+						action: "Approve and book",
+						approvedTitle: "Activities booked",
+						approvedSummary: "2 tickets · ref AC-3109",
+						declinedTitle: "Activities dropped",
+						declinedSummary: "Declined · removed from the trip",
+					},
+				},
+				{
+					running: "Preparing the quote",
+					done: "Quote ready",
+					args: "Bookings + agency markup",
+					summary: "Q-2041 · {total}",
+					input: 540,
+					output: 160,
+					detail: { kind: "quote", ref: "Q-2041" },
+				},
+				{
+					running: "Sending to the client",
+					done: "Sent to the client",
+					args: "Quote Q-2041 + payment link",
+					summary: "",
+					input: 260,
+					output: 90,
+					approval: {
+						id: "send",
+						question: "Send quote Q-2041 and a payment link to the client?",
+						facts: [
+							["Quote", "Q-2041"],
+							["Total", "{total}"],
+						],
+						action: "Send to client",
+						approvedTitle: "Sent to the client",
+						approvedSummary: "INV-2041 · payment link sent",
+						declinedTitle: "Quote not sent",
+						declinedSummary: "Saved as a draft",
+					},
+				},
+			],
+			answer: ({ booked, approved, markup, total }) =>
+				booked.length === 0
+					? approved.has("send")
+						? "Nothing was booked. Quote Q-2041 went to the client, and the plan is saved until they confirm."
+						: "Nothing was booked. The plan and quote Q-2041 are saved for when the client is ready."
+					: "Booked " +
+						listOf(booked) +
+						" for Dec 12–16. Your margin is " +
+						money(markup) +
+						(approved.has("send")
+							? ", and the client has a payment link for " + money(total) + "."
+							: ". The quote is saved as a draft."),
+		},
+		{
+			id: "rebook",
+			trip: "#2033",
+			chip: "Find a cheaper flight",
+			prompt: "Find a cheaper flight for trip #2033",
+			planned: [],
+			steps: [
+				{
+					running: "Searching flights",
+					done: "Flights found",
+					args: "Trip #2033 · 2 adults",
+					summary: `22 fares · best ${money(trip.rebook)}`,
+					input: 1180,
+					output: 170,
+					searches: 3,
+					detail: {
+						kind: "fares",
+						route: "LHR → AMS",
+						fares: [
+							{
+								depart: "07:05",
+								arrive: "08:20",
+								duration: "1h 15m",
+								stops: "Direct",
+								price: trip.rebook,
+								best: true,
+							},
+							{
+								depart: "11:40",
+								arrive: "12:55",
+								duration: "1h 15m",
+								stops: "Direct",
+								price: trip.first,
+							},
+							{
+								depart: "17:30",
+								arrive: "20:10",
+								duration: "2h 40m",
+								stops: "1 stop",
+								price: trip.last,
+							},
+						],
+					},
+				},
+				{
+					running: "Comparing fares",
+					done: "Cheaper fare found",
+					args: `Booked fare ${money(trip.original)}`,
+					summary: `Saves ${money(trip.saved)}`,
+					input: 600,
+					output: 90,
+					searches: 1,
+					detail: {
+						kind: "trend",
+						note: `Today's fare is ${money(trip.saved)} below the booked one`,
+					},
+				},
+				{
+					running: "Rebooking flights",
+					done: "Flights rebooked",
+					args: "Trip #2033 · 2 adults",
+					summary: "",
+					input: 320,
+					output: 80,
+					approval: {
+						id: "rebook",
+						question: "Rebook trip #2033 on the cheaper fare?",
+						facts: [
+							["New fare", "07:05 · direct"],
+							["Saving", `${money(trip.saved)}`],
+						],
+						amount: trip.rebook,
+						label: "the cheaper fare",
+						action: "Approve and rebook",
+						approvedTitle: "Flights rebooked",
+						approvedSummary: "2 e-tickets reissued · ref TK-6118",
+						declinedTitle: "Original tickets kept",
+						declinedSummary: "Declined · nothing charged",
+					},
+				},
+			],
+			answer: ({ approved }) =>
+				approved.has("rebook")
+					? `Rebooked trip #2033 and saved ${money(trip.saved)}. The client's itinerary is updated.`
+					: "Kept the original tickets on trip #2033. Nothing was charged.",
+		},
+		{
+			id: "tahoe",
+			trip: "#2052",
+			chip: "Quote a Tahoe weekend",
+			prompt: "Quote a Lake Tahoe weekend for 6",
+			planned: [
+				{ id: "stay", amount: trip.lodge },
+				{ id: "activities", amount: trip.outings },
+			],
+			steps: [
+				{
+					running: "Searching stays",
+					done: "Stay found",
+					args: "Lake Tahoe · 2 nights · 6 guests",
+					summary: "31 stays · Lakeside cabin",
+					input: 1320,
+					output: 190,
+					searches: 3,
+					detail: {
+						kind: "stay",
+						name: "Lakeside cabin, Tahoe",
+						rating: "4.6",
+						nights: 2,
+						price: trip.lodge,
+					},
+				},
+				{
+					running: "Finding activities",
+					done: "Activities found",
+					args: "Lake Tahoe · Sat–Sun",
+					summary: "Kayak tour, cycling",
+					input: 700,
+					output: 110,
+					searches: 2,
+					detail: {
+						kind: "activities",
+						items: [
+							{
+								name: "Kayak tour",
+								date: "Sat",
+								price: trip.tour,
+							},
+							{
+								name: "Guided cycling",
+								date: "Sun",
+								price: trip.rental,
+							},
+						],
+					},
+				},
+				{
+					running: "Preparing the quote",
+					done: "Quote ready",
+					args: "Cabin + activities · 6 guests",
+					summary: "Q-2052 · {total}",
+					input: 520,
+					output: 150,
+					detail: { kind: "quote", ref: "Q-2052" },
+				},
+			],
+			answer: ({ total }) =>
+				"Quote Q-2052 is ready: " +
+				money(total) +
+				" for six, with a lakeside cabin, a kayak tour and cycling. Nothing is booked until the client accepts.",
+		},
+		{
+			id: "other",
+			trip: "#2060",
+			chip: "Something else",
+			prompt: "",
+			planned: [],
+			steps: [],
+			reply: { input: 420, output: 60 },
+			answer: () =>
+				"This demo includes three sample trips. Pick one to see it work.",
+		},
+	];
+}
+
+const OTHER_SCRIPT = 3;
 
 type ModelSpec = {
 	id: string;
@@ -673,7 +796,7 @@ const REASONING = [
 type Reasoning = (typeof REASONING)[number];
 
 const SEARCH_FEE = 15;
-const PER_BOOKING_LIMIT = 200_000;
+
 const MARKUP = 0.1075;
 const CONTEXT_WINDOW = 200_000;
 const PLAN_ENTER_MS = 1300;
@@ -703,8 +826,8 @@ type Action =
 	| { type: "reset"; script: number }
 	| { type: "stop" };
 
-function finished(script: number): Run {
-	const steps = SCRIPTS[script]!.steps;
+function finished(scripts: readonly Script[], script: number): Run {
+	const steps = scripts[script]!.steps;
 	return {
 		script,
 		phase: "done",
@@ -714,7 +837,7 @@ function finished(script: number): Run {
 	};
 }
 
-function reduce(run: Run, action: Action): Run {
+function reduce(scripts: readonly Script[], run: Run, action: Action): Run {
 	switch (action.type) {
 		case "start":
 			return {
@@ -725,10 +848,10 @@ function reduce(run: Run, action: Action): Run {
 				decisions: [],
 			};
 		case "finish":
-			return finished(action.script);
+			return finished(scripts, action.script);
 		case "tick": {
 			if (run.phase !== "running" || run.resting) return run;
-			const steps = SCRIPTS[run.script]!.steps;
+			const steps = scripts[run.script]!.steps;
 			if (run.shown >= steps.length) return { ...run, phase: "answer" };
 			const shown = run.shown + 1;
 			return steps[shown - 1]!.approval
@@ -737,7 +860,7 @@ function reduce(run: Run, action: Action): Run {
 		}
 		case "wake": {
 			if (run.phase !== "running" || !run.resting) return run;
-			const steps = SCRIPTS[run.script]!.steps;
+			const steps = scripts[run.script]!.steps;
 			return run.shown >= steps.length
 				? { ...run, resting: false, phase: "answer" }
 				: { ...run, resting: false };
@@ -796,10 +919,6 @@ function costOf(
 	);
 }
 
-function money(value: number) {
-	return "KES " + value.toLocaleString(LOCALE);
-}
-
 function listOf(items: readonly string[]) {
 	if (items.length <= 1) return items.join("");
 	return items.slice(0, -1).join(", ") + " and " + items.at(-1);
@@ -832,7 +951,11 @@ function outcomeOf(script: Script, decisions: Run["decisions"]): Outcome {
 	};
 }
 
-function fill(text: string, outcome: Outcome) {
+function fill(
+	text: string,
+	outcome: Outcome,
+	money: (minor: number) => string,
+) {
 	return text
 		.replace("{total}", money(outcome.total))
 		.replace("{subtotal}", money(outcome.subtotal))
@@ -840,6 +963,7 @@ function fill(text: string, outcome: Outcome) {
 }
 
 function StepDetail({ detail, outcome }: { detail: Detail; outcome: Outcome }) {
+	const { label: money, format } = useLandingPrices();
 	switch (detail.kind) {
 		case "fares":
 			return (
@@ -961,8 +1085,8 @@ function StepDetail({ detail, outcome }: { detail: Detail; outcome: Outcome }) {
 						<dt>Subtotal</dt>
 						<dd className="billing-agent__quote-val billing-agent__num">
 							<AnimatedNumber
-								value={outcome.subtotal}
-								format={KES}
+								value={outcome.subtotal / 100}
+								format={format}
 								locales={LOCALE}
 							/>
 						</dd>
@@ -971,8 +1095,8 @@ function StepDetail({ detail, outcome }: { detail: Detail; outcome: Outcome }) {
 						<dt>Agency markup</dt>
 						<dd className="billing-agent__quote-val billing-agent__num">
 							<AnimatedNumber
-								value={outcome.markup}
-								format={KES}
+								value={outcome.markup / 100}
+								format={format}
 								locales={LOCALE}
 							/>
 						</dd>
@@ -981,8 +1105,8 @@ function StepDetail({ detail, outcome }: { detail: Detail; outcome: Outcome }) {
 						<dt>Total for the client</dt>
 						<dd className="billing-agent__quote-val billing-agent__num">
 							<AnimatedNumber
-								value={outcome.total}
-								format={KES}
+								value={outcome.total / 100}
+								format={format}
 								locales={LOCALE}
 							/>
 						</dd>
@@ -1024,6 +1148,7 @@ function ModelPicker({
 	const [query, setQuery] = useState("");
 	const [highlight, setHighlight] = useState<Model["id"]>(model.id);
 
+	const { currency } = useLandingPrices();
 	const matches = MODELS.filter((item) =>
 		(item.name + " " + item.vendor + " " + item.description)
 			.toLowerCase()
@@ -1154,7 +1279,7 @@ function ModelPicker({
 						) : null}
 					</ModelSelectorList>
 					<p className="billing-agent__option-note">
-						KES per 1K tokens · input / output
+						{currency} per 1K tokens · input / output
 					</p>
 				</div>
 				<div className="billing-agent__detail">
@@ -1310,10 +1435,19 @@ function ideaNote(script: Script) {
 export function AgentsScene({ active, onDone }: SceneProps) {
 	const reduced = usePrefersReducedMotion();
 	const listRef = useRef<HTMLDivElement>(null);
-	const [run, dispatch] = useReducer(reduce, 0, finished);
+	const { currency, label: money, limit, cents } = useLandingPrices();
+	const scripts = useMemo(
+		() => tripScripts(currency, money),
+		[currency, money],
+	);
+	const [run, dispatch] = useReducer(
+		(state: Run, action: Action) => reduce(scripts, state, action),
+		0,
+		(script) => finished(scripts, script),
+	);
 	const [touched, setTouched] = useState(false);
 	const [draft, setDraft] = useState("");
-	const [prompt, setPrompt] = useState(SCRIPTS[0]!.prompt);
+	const [prompt, setPrompt] = useState(scripts[0]!.prompt);
 	const [typing, setTyping] = useState<Typing | null>(null);
 	const [model, setModel] = useState<Model>(MODELS[0]);
 	const [reasoning, setReasoning] = useState<Reasoning>(REASONING[1]);
@@ -1362,7 +1496,7 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 		if (!autoplay || (autoStarted.current && !reported.current)) return;
 		autoStarted.current = true;
 		reported.current = false;
-		begin(SCRIPTS[0]!.prompt);
+		begin(scripts[0]!.prompt);
 	}, [autoplay]);
 
 	useEffect(() => {
@@ -1416,7 +1550,7 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 	useEffect(() => {
 		if (paused || !active) return;
 		if (run.phase === "running") {
-			const step = SCRIPTS[run.script]!.steps[run.shown];
+			const step = scripts[run.script]!.steps[run.shown];
 			const wait = run.resting
 				? run.shown === 0
 					? PLAN_ENTER_MS
@@ -1462,7 +1596,7 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 		run.shown,
 	]);
 
-	const script = SCRIPTS[run.script]!;
+	const script = scripts[run.script]!;
 	const steps = script.steps.map((step) => ({
 		...step,
 		output: Math.round(step.output * reasoning.factor),
@@ -1626,7 +1760,7 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 								Choose a trip to see how approvals and spending limits work.
 							</p>
 							<ul className="billing-agent__ideas">
-								{SCRIPTS.slice(0, OTHER_SCRIPT).map((item, index) => {
+								{scripts.slice(0, OTHER_SCRIPT).map((item, index) => {
 									const Icon = ideaIcon(item.id);
 									return (
 										<li
@@ -1704,7 +1838,7 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 													: sum,
 											0,
 										);
-									const budget = script.budget ?? PER_BOOKING_LIMIT;
+									const budget = script.budget ?? limit;
 									return (
 										<li
 											key={run.script + "-" + index}
@@ -1731,7 +1865,7 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 												</span>
 												{isDone ? (
 													<span className="billing-agent__step-cost">
-														KES {costOf(step, model).toFixed(2)}
+														{currency} {costOf(step, model).toFixed(2)}
 													</span>
 												) : null}
 												{isDone ? (
@@ -1746,13 +1880,13 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 												<div className="billing-agent__task-body">
 													<p className="billing-agent__task-text">
 														{approval && !isDone
-															? fill(approval.question, outcome)
+															? fill(approval.question, outcome, money)
 															: isDone
 																? approval
 																	? declined
 																		? approval.declinedSummary
 																		: approval.approvedSummary
-																	: fill(step.summary, outcome)
+																	: fill(step.summary, outcome, money)
 																: step.args}
 													</p>
 													<span className="billing-agent__metrics">
@@ -1792,7 +1926,7 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 																		{approval.facts.map(([label, value]) => (
 																			<div key={label}>
 																				<dt>{label}</dt>
-																				<dd>{fill(value, outcome)}</dd>
+																				<dd>{fill(value, outcome, money)}</dd>
 																			</div>
 																		))}
 																		{approval.amount ? (
@@ -1878,7 +2012,7 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 					)}
 					{finishedRun && !busy ? (
 						<Suggestions className="billing-agent__suggestions flex-wrap w-auto">
-							{SCRIPTS.slice(0, OTHER_SCRIPT).map((item) => (
+							{scripts.slice(0, OTHER_SCRIPT).map((item) => (
 								<Suggestion
 									key={item.id}
 									suggestion={item.prompt}
@@ -1957,7 +2091,7 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 							<AnimatedNumber
 								key={usageKey}
 								value={costOf(totals, model)}
-								format={KES_CENTS}
+								format={cents}
 								locales={LOCALE}
 							/>
 							<span className="billing-agent__usage-sep">·</span>
@@ -1982,7 +2116,8 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 								<ContextUsage
 									label={"Tokens · " + model.name}
 									value={
-										"KES " +
+										currency +
+										" " +
 										costOf(
 											{ input: totals.input, output: totals.output },
 											model,
@@ -1991,15 +2126,21 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 								/>
 								<ContextUsage
 									label={
-										totals.searches + " supplier searches × KES " + SEARCH_FEE
+										totals.searches +
+										" supplier searches × " +
+										currency +
+										" " +
+										SEARCH_FEE
 									}
-									value={"KES " + (totals.searches * SEARCH_FEE).toFixed(2)}
+									value={
+										currency + " " + (totals.searches * SEARCH_FEE).toFixed(2)
+									}
 								/>
 							</ContextContentBody>
 							<ContextContentFooter>
 								<span className="text-muted-foreground">Agent cost</span>
 								<span className="billing-agent__breakdown-total">
-									{"KES " + costOf(totals, model).toFixed(2)}
+									{currency + " " + costOf(totals, model).toFixed(2)}
 								</span>
 							</ContextContentFooter>
 							<ContextContentBody className="billing-agent__breakdown">

@@ -105,7 +105,7 @@ export function createSms({
 			try {
 				return await waitFor(
 					verify(timer.signal, async () => {
-						const verified = await verifyWebhook(request);
+						const verified = await verifyWebhook(request, timer.signal);
 						timer.signal.throwIfAborted();
 						if (!verified || !smsId.safeParse(verified.id).success)
 							return new Response(null, { status: 400 });

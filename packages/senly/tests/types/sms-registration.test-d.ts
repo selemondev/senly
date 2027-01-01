@@ -1,5 +1,6 @@
 import type { createSms } from "@senly/sms";
 import { africasTalking } from "@senly/sms/africas-talking";
+import { mobileSasa } from "@senly/sms/mobilesasa";
 import { termii } from "@senly/sms/termii";
 import { twilio } from "@senly/sms/twilio";
 
@@ -21,6 +22,7 @@ createSenly({
 	...options,
 	sms: [
 		africasTalking({ from: "ACME", countries: ["KE", "UG", "TZ"] }),
+		mobileSasa({ from: "ACME", countries: ["KE"] }),
 		termii({ from: "ACME", countries: ["NG"] }),
 		east,
 		west,
@@ -54,3 +56,5 @@ twilio({ from: "+14155550100", authToken: "inline" });
 africasTalking({ from: "ACME", apiKey: "inline" });
 // @ts-expect-error Provider credentials come from the environment.
 termii({ from: "ACME", apiKey: "inline" });
+// @ts-expect-error Provider credentials come from the environment.
+mobileSasa({ from: "ACME", token: "inline" });

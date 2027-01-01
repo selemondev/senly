@@ -16,6 +16,7 @@ import {
 	type RefObject,
 } from "react";
 
+import { useExampleCurrency } from "../docs/example-currency";
 import { AutopilotCursor, usePlayback } from "../landing/kit/client";
 import { cn } from "../landing/kit/cn";
 import { STAGE_EASE } from "../landing/kit/showcase";
@@ -81,6 +82,7 @@ function slot(offset: number, count: number) {
 
 export function HeroStage() {
 	const baseId = useId();
+	const currency = useExampleCurrency("KES");
 	const rootRef = useRef<HTMLDivElement>(null);
 	const stageRef = useRef<HTMLDivElement>(null);
 	const cellRef = useRef<HTMLDivElement>(null);
@@ -123,7 +125,10 @@ export function HeroStage() {
 		const cursor = cursorRef.current;
 		if (!playing || !stage || !panel || !cursor) return;
 		const controller = new AbortController();
-		const steps = SCRIPTS[active.id];
+		const steps =
+			currency === "KES"
+				? SCRIPTS[active.id]
+				: SCRIPTS[active.id].filter((step) => step.target !== "07XX XXX XXX");
 		setProgress(0);
 		panel.scrollTo({ top: 0 });
 		void runAutopilot(
@@ -144,7 +149,7 @@ export function HeroStage() {
 			}, HOLD_MS);
 		});
 		return () => controller.abort();
-	}, [playing, active.id, run, count]);
+	}, [playing, active.id, run, count, currency]);
 
 	useEffect(() => {
 		const note = (event: Event) => {

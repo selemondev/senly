@@ -1,7 +1,8 @@
 import Twilio from "twilio";
 import { z } from "zod";
 
-import { SmsBodyTooLargeError, type SmsDelivery } from "../contract.js";
+import { readCallbackBody } from "../callback-body.js";
+import type { SmsDelivery } from "../contract.js";
 import { smsId, attemptId } from "../storage.js";
 import { messageSid } from "./catalog.js";
 
@@ -45,46 +46,10 @@ export function statusCallbackUrl(base: string, id: string, attempt: string) {
 	return url.href;
 }
 
-const maxBytes = 64 * 1024;
-const timeoutMs = 5000;
-async function readForm(request: Request) {
-	const { body, signal } = request;
-	if (!body || body.locked || signal.aborted) return null;
-	const reader = body.getReader();
-	const bytes = new Uint8Array(maxBytes);
-	let offset = 0;
-	let canceled = false;
-	const cancel = () => {
-		if (canceled) return;
-		canceled = true;
-		void reader.cancel().catch(() => {});
-	};
-	const end = Date.now() + timeoutMs;
-	const timer = setTimeout(cancel, timeoutMs);
-	signal.addEventListener("abort", cancel, { once: true });
+async function readForm(request: Request, signal?: AbortSignal) {
+	const raw = await readCallbackBody(request, signal);
+	if (!raw) return null;
 	try {
-		for (;;) {
-			const { done, value } = await reader.read();
-			if (canceled || Date.now() >= end) {
-				cancel();
-				return null;
-			}
-			if (done) break;
-			if (!(value instanceof Uint8Array)) {
-				cancel();
-				return null;
-			}
-			if (value.byteLength > maxBytes - offset) {
-				cancel();
-				throw new SmsBodyTooLargeError();
-			}
-			bytes.set(value, offset);
-			offset += value.byteLength;
-		}
-		const raw = new TextDecoder("utf-8", {
-			fatal: true,
-			ignoreBOM: true,
-		}).decode(bytes.subarray(0, offset));
 		const fields: Record<string, string> = Object.create(null);
 		for (const field of raw.split("&")) {
 			const split = field.indexOf("=");
@@ -98,13 +63,8 @@ async function readForm(request: Request) {
 			);
 		}
 		return fields;
-	} catch (error) {
-		if (error instanceof SmsBodyTooLargeError) throw error;
+	} catch {
 		return null;
-	} finally {
-		signal.removeEventListener("abort", cancel);
-		clearTimeout(timer);
-		reader.releaseLock();
 	}
 }
 
@@ -113,7 +73,7 @@ export function verifier(
 	authToken: string,
 	callbackUrl: string,
 ) {
-	return async (request: Request) => {
+	return async (request: Request, signal?: AbortSignal) => {
 		const signature = request.headers.get("x-twilio-signature");
 		const contentType = request.headers
 			.get("content-type")
@@ -136,7 +96,7 @@ export function verifier(
 			request.url !== statusCallbackUrl(callbackUrl, id.data, attempt.data)
 		)
 			return null;
-		const fields = await readForm(request);
+		const fields = await readForm(request, signal);
 		if (!fields || fields.AccountSid !== accountSid) return null;
 		if (!Twilio.validateRequest(authToken, signature, request.url, fields))
 			return null;
