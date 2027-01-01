@@ -46,8 +46,8 @@ export function statusCallbackUrl(base: string, id: string, attempt: string) {
 	return url.href;
 }
 
-async function readForm(request: Request) {
-	const raw = await readCallbackBody(request);
+async function readForm(request: Request, signal?: AbortSignal) {
+	const raw = await readCallbackBody(request, signal);
 	if (!raw) return null;
 	try {
 		const fields: Record<string, string> = Object.create(null);
@@ -73,7 +73,7 @@ export function verifier(
 	authToken: string,
 	callbackUrl: string,
 ) {
-	return async (request: Request) => {
+	return async (request: Request, signal?: AbortSignal) => {
 		const signature = request.headers.get("x-twilio-signature");
 		const contentType = request.headers
 			.get("content-type")
@@ -96,7 +96,7 @@ export function verifier(
 			request.url !== statusCallbackUrl(callbackUrl, id.data, attempt.data)
 		)
 			return null;
-		const fields = await readForm(request);
+		const fields = await readForm(request, signal);
 		if (!fields || fields.AccountSid !== accountSid) return null;
 		if (!Twilio.validateRequest(authToken, signature, request.url, fields))
 			return null;

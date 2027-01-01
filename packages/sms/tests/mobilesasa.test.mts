@@ -176,6 +176,19 @@ test("the delivery lookup distinguishes carrier acceptance from final delivery",
 	});
 });
 
+function callbackRequest(body: BodyInit, time: number, mac: string) {
+	const init = {
+		method: "POST",
+		duplex: "half" as const,
+		headers: {
+			"Content-Type": "application/json",
+			"X-MobileSasa-Signature": "t=" + time + ",v1=" + mac,
+		},
+		body,
+	};
+	return new Request(callbackUrl, init);
+}
+
 test("only a fresh signed report for the stored attempt can mark a text delivered", async () => {
 	vi.stubEnv("MOBILESASA_TOKEN", token);
 	vi.stubEnv("MOBILESASA_WEBHOOK_SECRET", secret);
@@ -219,16 +232,7 @@ test("only a fresh signed report for the stored attempt can mark a text delivere
 			const mac = createHmac("sha256", key)
 				.update(time + "." + body)
 				.digest("hex");
-			return client.handler(
-				new Request(callbackUrl, {
-					method: "POST",
-					headers: {
-						"Content-Type": "application/json",
-						"X-MobileSasa-Signature": "t=" + time + ",v1=" + mac,
-					},
-					body,
-				}),
-			);
+			return client.handler(callbackRequest(body, time, mac));
 		};
 		expect((await report("x".repeat(65536))).status).toBe(413);
 		expect((await report("invalid")).status).toBe(400);
@@ -250,4 +254,65 @@ test("only a fresh signed report for the stored attempt can mark a text delivere
 	} finally {
 		db.close();
 	}
+});
+
+test("the client timeout cancels a stalled callback and frees the only verification slot", async () => {
+	vi.stubEnv("MOBILESASA_TOKEN", token);
+	vi.stubEnv("MOBILESASA_WEBHOOK_SECRET", secret);
+	const db = new DatabaseSync(":memory:");
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	try {
+		const client = createSms({
+			baseURL,
+			providers: [route],
+			storage: sqliteStorage(db, "acme"),
+			concurrency: 1,
+			timeoutMs: 50,
+		});
+		const cancel = vi.fn();
+		const time = Math.floor(Date.now() / 1000);
+		const body = new ReadableStream<Uint8Array>({ cancel });
+		const response = client.handler(
+			callbackRequest(body, time, "0".repeat(64)),
+		);
+		await vi.advanceTimersByTimeAsync(50);
+		expect((await response).status).toBe(503);
+		expect(cancel).toHaveBeenCalledOnce();
+		expect(vi.getTimerCount()).toBe(0);
+		const next = new Request(callbackUrl, { method: "POST" });
+		expect((await client.handler(next)).status).toBe(400);
+	} finally {
+		vi.useRealTimers();
+		db.close();
+	}
+});
+
+test("signed callbacks preserve Unicode characters split across network chunks", async () => {
+	vi.stubEnv("MOBILESASA_TOKEN", token);
+	vi.stubEnv("MOBILESASA_WEBHOOK_SECRET", secret);
+	const provider = route.connect({ callbackUrl });
+	const report = JSON.stringify({
+		trackingId: message.id + "." + message.attemptId,
+		reference: messageId,
+		status: "Delivered",
+		description: "Risiti ✓",
+	});
+	const time = Math.floor(Date.now() / 1000);
+	const mac = createHmac("sha256", secret)
+		.update(time + "." + report)
+		.digest("hex");
+	const body = new ReadableStream<Uint8Array>({
+		start(stream) {
+			for (const byte of new TextEncoder().encode(report))
+				stream.enqueue(Uint8Array.of(byte));
+			stream.close();
+		},
+	});
+	const verified = await provider.verifyWebhook!(
+		callbackRequest(body, time, mac),
+	);
+	expect(verified?.delivery).toEqual({
+		providerMessageId: messageId,
+		status: "delivered",
+	});
 });
