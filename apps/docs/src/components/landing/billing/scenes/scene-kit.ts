@@ -1,26 +1,12 @@
 "use client";
 
-import type { AnimatedNumberFormat } from "@senly/react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 import { usePrefersReducedMotion } from "../../kit/use-playback";
 
 import "./scenes.css";
 
-export const KES: AnimatedNumberFormat = {
-	style: "currency",
-	currency: "KES",
-	currencyDisplay: "code",
-	maximumFractionDigits: 0,
-};
-
-export const KES_CENTS: AnimatedNumberFormat = {
-	...KES,
-	minimumFractionDigits: 2,
-	maximumFractionDigits: 2,
-};
-
-export const LOCALE = "en-KE";
+export const LOCALE = "en-US";
 
 export interface SceneProps {
 	active: boolean;

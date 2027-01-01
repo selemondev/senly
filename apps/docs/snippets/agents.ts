@@ -30,8 +30,8 @@ export async function setTravelBudget(agency: Agency) {
 		agent_identity_id: agency.agentId,
 		name: "Travel bookings",
 		limits: [
-			{ currency: "KES", max_amount: 20_000_000 },
 			{ currency: "USD", max_amount: 150_000 },
+			{ currency: "EUR", max_amount: 140_000 },
 		],
 		required_approvals: 1,
 	});

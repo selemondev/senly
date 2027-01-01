@@ -1,6 +1,7 @@
 import { createHomeLayout } from "fumapress/layouts/home";
 import { Suspense } from "react";
 
+import { ExampleCurrencyProvider } from "@/components/docs/example-currency";
 import { Billing } from "@/components/landing/billing";
 import { Cli } from "@/components/landing/cli";
 import { Closing } from "@/components/landing/closing";
@@ -23,44 +24,46 @@ const HomeLayout = createHomeLayout({
 export default function HomePage() {
 	return (
 		<HomeLayout>
-			<Hero />
-			<Band tone="inverse" notch="both">
+			<ExampleCurrencyProvider exampleCurrency="USD">
+				<Hero />
+				<Band tone="inverse" notch="both">
+					<Suspense>
+						<Billing />
+					</Suspense>
+				</Band>
 				<Suspense>
-					<Billing />
+					<Industries />
 				</Suspense>
-			</Band>
-			<Suspense>
-				<Industries />
-			</Suspense>
-			<Band tone="inverse" notch="both">
+				<Band tone="inverse" notch="both">
+					<Suspense>
+						<Platform />
+					</Suspense>
+				</Band>
 				<Suspense>
-					<Platform />
+					<ComponentsShowcase />
 				</Suspense>
-			</Band>
-			<Suspense>
-				<ComponentsShowcase />
-			</Suspense>
-			<Band tone="inverse" notch="both">
+				<Band tone="inverse" notch="both">
+					<Suspense>
+						<Studio />
+					</Suspense>
+				</Band>
 				<Suspense>
-					<Studio />
+					<Frameworks />
 				</Suspense>
-			</Band>
-			<Suspense>
-				<Frameworks />
-			</Suspense>
-			<Band tone="inverse" notch="both">
+				<Band tone="inverse" notch="both">
+					<Suspense>
+						<Ecosystem />
+					</Suspense>
+				</Band>
 				<Suspense>
-					<Ecosystem />
+					<Cli />
 				</Suspense>
-			</Band>
-			<Suspense>
-				<Cli />
-			</Suspense>
-			<Band tone="inverse" notch="top">
-				<Suspense>
-					<Closing />
-				</Suspense>
-			</Band>
+				<Band tone="inverse" notch="top">
+					<Suspense>
+						<Closing />
+					</Suspense>
+				</Band>
+			</ExampleCurrencyProvider>
 		</HomeLayout>
 	);
 }

@@ -61,7 +61,11 @@ it("routes the current API version through Cloudflare before serving static asse
 		.parse(config).assets;
 	for (const path of exampleRoutes().keys()) {
 		expect(
-			patterns.some((pattern) => path.startsWith(pattern.replace(/\*$/, ""))),
+			patterns.some((pattern) =>
+				pattern.endsWith("*")
+					? path.startsWith(pattern.slice(0, -1))
+					: path === pattern,
+			),
 		).toBe(true);
 	}
 });
@@ -276,4 +280,21 @@ it("keeps the API price request and response consistent without resizing the soc
 			india,
 		),
 	).toBe('<meta property="og:image:width" content="1200"><span> 120000</span>');
+});
+
+it("keeps the home page and client navigation in the same Cloudflare region", async () => {
+	for (const country of ["KE", "CA", "NG", "GB", "IN", "DE", undefined]) {
+		const { currency } = exampleFor(country);
+		for (const [path, asset, type] of [
+			["/", "index.txt", "text/html"],
+			["/RSC/R/_root.txt", "RSC/R/_root.txt.txt", "text/plain"],
+		] as const) {
+			const response = await request(path, country);
+			expect(await response.text()).toBe(
+				"/_examples/" + currency + "/" + asset,
+			);
+			expect(response.headers.get("Content-Type")).toContain(type);
+			expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+		}
+	}
 });

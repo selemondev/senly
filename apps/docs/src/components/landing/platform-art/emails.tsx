@@ -37,7 +37,7 @@ export function EmailArt() {
 					<span className="flex items-center justify-between">
 						<span className="text-xs text-fd-muted-foreground">Amount due</span>
 						<span className="text-sm font-semibold text-fd-foreground tabular-nums">
-							KES 2,500 · 20 USDC
+							USD 20 · 20 USDC
 						</span>
 					</span>
 					<span className="flex h-8 w-fit items-center rounded-lg bg-fd-foreground px-4 text-xs font-medium text-fd-background">
