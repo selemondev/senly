@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 
 import { formatMoney, money } from "@senly/shared";
 
+import { landingLabels } from "../src/lib/landing-prices";
 import {
 	type Example,
 	type ExampleGroup,
@@ -219,6 +220,23 @@ export function renderExample(
 		.join("");
 }
 
+export function renderHome(source: string, example: Example) {
+	const labels = landingLabels(example.currency);
+	const values = new Map([
+		["USD 20", labels.plan],
+		["USD 16", labels.discounted],
+		["USD 4", labels.credits],
+		["USD 2.4", labels.email],
+		[">Card</span>", ">" + labels.payment + "</span>"],
+	]);
+	return source
+		.replace(/(exampleCurrency\\?":\\?")USD/g, `$1${example.currency}`)
+		.replace(
+			/\bUSD (?:20|16|4|2\.4)(?![\d.])|>Card<\/span>/g,
+			(value) => values.get(value) ?? value,
+		);
+}
+
 export function generateExamples(root: string) {
 	const read = (file: string) => readFileSync(join(root, file), "utf8");
 	const save = (
@@ -242,7 +260,9 @@ export function generateExamples(root: string) {
 			save(
 				example.currency,
 				path,
-				renderExample(source, topic, group, example),
+				group === "home"
+					? renderHome(source, example)
+					: renderExample(source, topic, group, example),
 			);
 		}
 	}

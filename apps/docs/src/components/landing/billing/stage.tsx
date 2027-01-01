@@ -13,10 +13,12 @@ import {
 	type KeyboardEvent,
 } from "react";
 
+import { useExampleCurrency } from "@/components/docs/example-currency";
 import { cn } from "@/components/landing/kit/cn";
 import { FrameDots } from "@/components/landing/kit/frame";
 import { usePlayback } from "@/components/landing/kit/use-playback";
 import { useSwap } from "@/components/landing/kit/use-swap";
+import { billingExamples } from "@/lib/landing-prices";
 
 import { OneTimeScene } from "./scenes/one-time";
 import type { SceneProps } from "./scenes/scene-kit";
@@ -64,10 +66,27 @@ export interface BillingModel {
 	label: string;
 	file: string;
 	summary: string;
-	html: string;
+	html: (
+		| { text: string }
+		| { field: keyof ReturnType<typeof billingExamples> }
+	)[];
 }
 
-export function BillingStage({ models }: { models: readonly BillingModel[] }) {
+export function BillingStage({
+	models: sources,
+}: {
+	models: readonly BillingModel[];
+}) {
+	const currency = useExampleCurrency();
+	const models = useMemo(() => {
+		const values = billingExamples(currency);
+		return sources.map(({ html, ...model }) => ({
+			...model,
+			html: html
+				.map((part) => ("field" in part ? values[part.field] : part.text))
+				.join(""),
+		}));
+	}, [sources, currency]);
 	const baseId = useId();
 	const panelId = `${baseId}-panel`;
 	const rootRef = useRef<HTMLDivElement>(null);

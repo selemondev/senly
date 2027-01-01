@@ -30,6 +30,7 @@ test("the Components chapter shows the component a visitor clicks", async ({
 	await app.open("/");
 	const chapter = await showComponents(screen);
 	await expect(chapter.getByRole("heading", TITLE)).toBeVisible();
+	await expect(chapter).not.toContainText("KES");
 	for (const { tab, role, name } of SCREENS) {
 		await chapter.getByRole("tab", tab).tap();
 		await expect(chapter.getByRole("tab", tab)).toHaveAttribute(
@@ -139,7 +140,7 @@ for (const theme of ["light"] as const) {
 			return null;
 		});
 		await agent.assert(
-			`Below the Billing screens tabs in "${TITLE}", the frontmost card is an account portal in ${theme} colours and is crisp: a left sidebar titled "Billing" with Overview, Subscriptions, Invoices, Payment methods, Usage and Access links and "Powered by Senly" with "ada@acme.dev" at its bottom, and a main pane titled "Overview". The card's outer border, top edge and bottom edge are all on screen. The main pane shows a current plan priced in Kenyan shillings (KES) and an upcoming invoice; further sections may continue below inside the pane's own scroll area, which is intended. The dimmed cards partly hidden behind or beside it are intended decoration, not defects.`,
+			`Below the Billing screens tabs in "${TITLE}", the frontmost card is an account portal in ${theme} colours and is crisp: a left sidebar titled "Billing" with Overview, Subscriptions, Invoices, Payment methods, Usage and Access links and "Powered by Senly" with "ada@acme.dev" at its bottom, and a main pane titled "Overview". The card's outer border, top edge and bottom edge are all on screen. The main pane shows a current plan priced in US dollars (USD) and an upcoming invoice; further sections may continue below inside the pane's own scroll area, which is intended. The dimmed cards partly hidden behind or beside it are intended decoration, not defects.`,
 			{ vision: true },
 		);
 	});

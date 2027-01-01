@@ -1,49 +1,16 @@
 "use client";
 
-import {
-	PricingTable,
-	type AnimatedNumberFormat,
-	type PricingPlan,
-} from "@senly/react";
+import { PricingTable, type PricingPlan } from "@senly/react";
 import { useState } from "react";
 
-type DemoCurrency = "KES" | "USD";
+import { landingPrices, type LandingCurrency } from "../../lib/landing-prices";
+import { useExampleCurrency } from "../docs/example-currency";
 
-const FORMATS: Record<
-	DemoCurrency,
-	{ format: AnimatedNumberFormat; locales: string }
-> = {
-	KES: {
-		format: {
-			style: "currency",
-			currency: "KES",
-			currencyDisplay: "code",
-			maximumFractionDigits: 0,
-		},
-		locales: "en-KE",
-	},
-	USD: {
-		format: {
-			style: "currency",
-			currency: "USD",
-			currencyDisplay: "code",
-			maximumFractionDigits: 0,
-		},
-		locales: "en-US",
-	},
-};
-
-const BASE_PLANS: readonly (Omit<PricingPlan, "price"> & {
-	prices: Record<DemoCurrency, { monthly: number; yearly: number }>;
-})[] = [
+const BASE_PLANS = [
 	{
 		id: "starter",
 		name: "Starter",
 		description: "For your first customers.",
-		prices: {
-			KES: { monthly: 1000, yearly: 10000 },
-			USD: { monthly: 8, yearly: 80 },
-		},
 		features: [
 			"Hosted checkout",
 			"Invoices and receipts",
@@ -56,10 +23,6 @@ const BASE_PLANS: readonly (Omit<PricingPlan, "price"> & {
 		id: "pro",
 		name: "Pro",
 		description: "For teams billing every month.",
-		prices: {
-			KES: { monthly: 2500, yearly: 25000 },
-			USD: { monthly: 20, yearly: 200 },
-		},
 		features: [
 			"Everything in Starter",
 			"Usage-based pricing",
@@ -74,10 +37,6 @@ const BASE_PLANS: readonly (Omit<PricingPlan, "price"> & {
 		id: "scale",
 		name: "Scale",
 		description: "For high volume teams.",
-		prices: {
-			KES: { monthly: 7500, yearly: 75000 },
-			USD: { monthly: 60, yearly: 600 },
-		},
 		features: [
 			"Everything in Pro",
 			"Agent payments",
@@ -86,24 +45,21 @@ const BASE_PLANS: readonly (Omit<PricingPlan, "price"> & {
 			"Priority support",
 		],
 	},
-];
-
-const PLANS_BY_CURRENCY: Record<DemoCurrency, PricingPlan[]> = {
-	KES: BASE_PLANS.map(({ prices, ...plan }) => ({
-		...plan,
-		price: prices.KES,
-	})),
-	USD: BASE_PLANS.map(({ prices, ...plan }) => ({
-		...plan,
-		price: prices.USD,
-	})),
-};
+] satisfies (Omit<PricingPlan, "price"> & {
+	id: "starter" | "pro" | "scale";
+})[];
 
 const ignore = () => {};
 
 export function PricingDemo() {
-	const [currency, setCurrency] = useState<DemoCurrency>("KES");
-	const { format, locales } = FORMATS[currency];
+	const primary = useExampleCurrency("KES");
+	const [currency, setCurrency] = useState<LandingCurrency>(primary);
+	const alternate = primary === "USD" ? "EUR" : "USD";
+	const { format, pricing } = landingPrices(currency);
+	const plans = BASE_PLANS.map((plan) => ({
+		...plan,
+		price: pricing[plan.id],
+	}));
 
 	return (
 		<div className="mx-auto flex w-full max-w-5xl flex-col items-center gap-3 px-2 pb-2">
@@ -114,8 +70,11 @@ export function PricingDemo() {
 			>
 				{(
 					[
-						{ id: "KES", label: "KES" },
-						{ id: "USD", label: "USD · USDC" },
+						{ id: primary, label: primary },
+						{
+							id: alternate,
+							label: alternate === "USD" ? "USD · USDC" : alternate,
+						},
 					] as const
 				).map((option) => {
 					const active = currency === option.id;
@@ -144,9 +103,9 @@ export function PricingDemo() {
 				})}
 			</div>
 			<PricingTable
-				plans={PLANS_BY_CURRENCY[currency]}
+				plans={plans}
 				format={format}
-				locales={locales}
+				locales="en-US"
 				defaultInterval="yearly"
 				yearlyBadge="2 months free"
 				currentPlanId="starter"

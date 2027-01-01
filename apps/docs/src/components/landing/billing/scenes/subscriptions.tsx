@@ -7,14 +7,11 @@ import { FastForwardIcon, RotateCcwIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { usePrefersReducedMotion } from "../../kit/use-playback";
-import { cssVars, KES, LOCALE, type SceneProps } from "./scene-kit";
+import { useLandingPrices } from "../../use-landing-prices";
+import { cssVars, LOCALE, type SceneProps } from "./scene-kit";
 
 import "./billing-card.css";
 import "./subscriptions.css";
-
-const PRICE = { amount: 250_000, currency: "KES" } as const;
-const priceLabel =
-	PRICE.currency + " " + (PRICE.amount / 100).toLocaleString(LOCALE);
 
 const MONTHS = ["Aug", "Sep", "Oct", "Nov", "Dec", "Jan"] as const;
 const STARTS = [0, 31, 61, 92, 122, 153] as const;
@@ -137,6 +134,8 @@ const RETRY_FRAME = CYCLE.findIndex((frame) =>
 );
 
 export function SubscriptionsScene({ active, onDone }: SceneProps) {
+	const { plan, label, format } = useLandingPrices();
+	const priceLabel = label(plan);
 	const reduced = usePrefersReducedMotion();
 	const [frames, setFrames] = useState<readonly Frame[]>(CYCLE);
 	const [index, setIndex] = useState(DONE);
@@ -197,8 +196,7 @@ export function SubscriptionsScene({ active, onDone }: SceneProps) {
 	const nextCharge = nextChargeOf(day, invoices);
 	const daysLeft = nextCharge - day;
 	const billed =
-		(invoices.filter((invoice) => invoice.state === "paid").length *
-			PRICE.amount) /
+		(invoices.filter((invoice) => invoice.state === "paid").length * plan) /
 		100;
 	const deck = [...invoices].reverse().slice(0, 3);
 	const canSkip = nextCharge < STARTS[PERIODS]!;
@@ -298,7 +296,7 @@ export function SubscriptionsScene({ active, onDone }: SceneProps) {
 					<AnimatedNumber
 						key={cycle}
 						value={billed}
-						format={KES}
+						format={format}
 						locales={LOCALE}
 					/>
 				</div>
