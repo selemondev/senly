@@ -477,8 +477,7 @@ describe("Checkout mobile money through a client", () => {
 });
 
 describe("Checkout stablecoin wallet path", () => {
-	function walletSetup() {
-		const transport = simulatedTransport();
+	function walletSetup(transport = simulatedTransport()) {
 		const connector = simulatedConnector({
 			wallets: [SIMULATED_INJECTED_WALLET],
 		});
@@ -496,6 +495,83 @@ describe("Checkout stablecoin wallet path", () => {
 		await press(host, fill(C.installedWalletName, { wallet: "MetaMask" }));
 		await flush();
 	}
+
+	const fundingUrl = "https://funding.example/base/usdc";
+	const fundingLinks = { [BASE.id]: { [BASE.assets[0]!.assetId]: fundingUrl } };
+
+	it("offers the merchant link only after a token shortfall and removes it when the reservation expires", async () => {
+		const { transport, connector, family } = walletSetup(
+			simulatedTransport({
+				attempt: {
+					serverTime: "2026-02-01T12:00:00Z",
+					expiresAt: "2026-02-01T12:00:10Z",
+				},
+			}),
+		);
+		connector.gates.send.failNext(
+			new WalletConnectorError("insufficient_funds"),
+		);
+		const host = await renderCheckout(transport, {
+			wallets: [family],
+			fundingLinks,
+		});
+		await toReview(host);
+		const fundingLink = () =>
+			host.querySelector("a.senly-checkout__funding-link");
+		expect(fundingLink()).toBeNull();
+		await press(host, "Pay 10.354213 USDC");
+		await flush();
+		const link = control(
+			host,
+			"Funding options at funding.example (opens in a new tab)",
+		);
+		expect(link).toBe(fundingLink());
+		expect(link.previousElementSibling?.textContent).toBe(
+			fill(C.fundsNote, { asset: "USDC", network: "Base" }),
+		);
+		expect(link.getAttribute("href")).toBe(fundingUrl);
+		expect(link.getAttribute("target")).toBe("_blank");
+		expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+		expect(link.getAttribute("referrerpolicy")).toBe("no-referrer");
+		link.addEventListener("click", (event) => event.preventDefault());
+		link.click();
+		await flush();
+		expect(title(host)).toBe(C.reviewTitle);
+		expect(fundingLink()).toBe(link);
+		await flush(10_000);
+		expect(fundingLink()).toBeNull();
+		expect(transport.gates.pay.calls).toHaveLength(1);
+		expect(connector.gates.send.calls).toHaveLength(1);
+		expect(transport.gates.reportTransaction.calls).toHaveLength(0);
+	});
+
+	it.each([
+		["no configuration", "insufficient_funds", undefined],
+		[
+			"a different network",
+			"insufficient_funds",
+			{ [POLYGON.id]: fundingLinks[BASE.id]! },
+		],
+		["a fee shortfall", "insufficient_fee_funds", fundingLinks],
+	] as const)(
+		"keeps the review notice without a funding link for %s",
+		async (_, code, links) => {
+			const { transport, connector, family } = walletSetup();
+			connector.gates.send.failNext(new WalletConnectorError(code));
+			const host = await renderCheckout(transport, {
+				wallets: [family],
+				fundingLinks: links,
+			});
+			await toReview(host);
+			await press(host, "Pay 10.354213 USDC");
+			await flush();
+			expect(title(host)).toBe(C.reviewTitle);
+			expect(host.querySelector(".senly-checkout__funding-link")).toBeNull();
+			expect(
+				host.querySelector(".senly-checkout__stablecoin-note"),
+			).not.toBeNull();
+		},
+	);
 
 	it("continues without payment details, a transfer or more polling when nothing is due", async () => {
 		const { transport, connector, family } = walletSetup();

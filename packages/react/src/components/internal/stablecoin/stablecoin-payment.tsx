@@ -14,9 +14,11 @@ import {
 	splitAddress,
 	STABLECOIN_CHECKOUT_DEFAULTS,
 	stablecoinFeeNote,
+	stablecoinFundingLink,
 	stablecoinSendFeeNote,
 	type StablecoinAttemptView,
 	type StablecoinFamilyClient,
+	type StablecoinFundingLinks,
 	type StablecoinNetworkOption,
 	stablecoinAssetColor,
 	stablecoinAssetLogo,
@@ -94,6 +96,7 @@ export type StablecoinReceipt = {
 export type StablecoinPaymentProps = {
 	client: CheckoutClient;
 	wallets: readonly StablecoinFamilyClient[];
+	fundingLinks?: StablecoinFundingLinks;
 	customer: CheckoutPayInput["customer"];
 	validateContact: () => CheckoutPayInput["customer"] | null;
 	onLockChange: (locked: boolean) => void;
@@ -122,10 +125,10 @@ function fiatAmount(tokenAmount: string): string {
 	return `${whole}.${fraction.padEnd(2, "0").slice(0, 2)}`;
 }
 
-function useReservedTime(
+function useRemainingMs(
 	attempt: StablecoinAttemptView | null,
 	paused: boolean,
-): string | null {
+): number | null {
 	const [now, setNow] = useState(() => Date.now());
 	const skew = useMemo(
 		() => (attempt ? Date.parse(attempt.serverTime) - Date.now() : 0),
@@ -138,7 +141,7 @@ function useReservedTime(
 		return () => window.clearInterval(timer);
 	}, [attempt, paused]);
 	if (!attempt) return null;
-	return formatCountdown(Date.parse(attempt.expiresAt) - (now + skew));
+	return Date.parse(attempt.expiresAt) - (now + skew);
 }
 
 function useAppLinkFallback() {
@@ -243,6 +246,7 @@ function Spinner() {
 export function StablecoinPayment({
 	client,
 	wallets,
+	fundingLinks,
 	customer,
 	validateContact,
 	onLockChange,
@@ -336,7 +340,15 @@ export function StablecoinPayment({
 	const stepCopy = { ...C.walletStepCopy, ...context.client?.copy };
 	const walletConnecting = wallet?.via === "walletconnect";
 	const delayed = attempt?.networkDelayed === true;
-	const reservedTime = useReservedTime(attempt, delayed);
+	const remainingMs = useRemainingMs(attempt, delayed);
+	const reservedTime =
+		remainingMs === null ? null : formatCountdown(remainingMs);
+	const fundingLink = stablecoinFundingLink(
+		fundingLinks,
+		step,
+		context,
+		remainingMs,
+	);
 	const fallback = useAppLinkFallback();
 
 	useEffect(() => {
@@ -982,6 +994,17 @@ export function StablecoinPayment({
 						{fill(C.reviewFeeNote, { fee_asset: network?.feeAsset ?? "" })}
 					</p>
 					{note}
+					{fundingLink ? (
+						<a
+							className="senly-checkout__funding-link"
+							href={fundingLink.href}
+							target="_blank"
+							rel="noopener noreferrer"
+							referrerPolicy="no-referrer"
+						>
+							{fill(C.fundingLinkLabel, { host: fundingLink.hostname })}
+						</a>
+					) : null}
 					<div className="senly-checkout__stablecoin-actions">
 						<button
 							type="button"

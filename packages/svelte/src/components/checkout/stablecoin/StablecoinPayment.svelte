@@ -68,8 +68,10 @@
 		STABLECOIN_CHECKOUT_DEFAULTS as C,
 		stablecoinSendFeeNote,
 		type StablecoinFamilyClient,
+		type StablecoinFundingLinks,
 		stablecoinAssetColor,
 		stablecoinAssetLogo,
+		stablecoinFundingLink,
 		stablecoinNetworkColor,
 		stablecoinNetworkLogo,
 		WALLETCONNECT_LOGO,
@@ -102,13 +104,22 @@
 	type Props = {
 		client: CheckoutClient;
 		wallets: readonly StablecoinFamilyClient[];
+		fundingLinks?: StablecoinFundingLinks;
 		customer: CheckoutPayInput["customer"];
 		validateContact: () => CheckoutPayInput["customer"] | null;
 		onLockChange: (locked: boolean) => void;
 		onPaid: (receipt: StablecoinReceipt | null) => void;
 	};
 
-	let { client, wallets, customer, validateContact, onLockChange, onPaid }: Props = $props();
+	let {
+		client,
+		wallets,
+		fundingLinks,
+		customer,
+		validateContact,
+		onLockChange,
+		onPaid,
+	}: Props = $props();
 
 	const TRACK_LABELS = {
 		sent: C.sentStopLabel,
@@ -218,8 +229,10 @@
 		const timer = window.setInterval(() => (now = Date.now()), 1000);
 		return () => window.clearInterval(timer);
 	});
-	const reservedTime = $derived(
-		attempt ? formatCountdown(Date.parse(attempt.expiresAt) - (now + skew)) : null,
+	const remainingMs = $derived(attempt ? Date.parse(attempt.expiresAt) - (now + skew) : null);
+	const reservedTime = $derived(remainingMs === null ? null : formatCountdown(remainingMs));
+	const fundingLink = $derived(
+		stablecoinFundingLink(fundingLinks, step, context, remainingMs),
 	);
 
 	let fallbackShown = $state(false);
@@ -775,7 +788,14 @@
 							>{/if}</dl
 					><p class="senly-checkout__stablecoin-fee"
 						>{fill(C.reviewFeeNote, { fee_asset: network?.feeAsset ?? "" })}</p
-					>{@render errorNote()}<div class="senly-checkout__stablecoin-actions"
+					>{@render errorNote()}{#if fundingLink}<a
+							class="senly-checkout__funding-link"
+							href={fundingLink.href}
+							target="_blank"
+							rel="noopener noreferrer"
+							referrerpolicy="no-referrer"
+							>{fill(C.fundingLinkLabel, { host: fundingLink.hostname })}</a
+						>{/if}<div class="senly-checkout__stablecoin-actions"
 						><button
 							type="button"
 							class="senly-checkout__stablecoin-primary"

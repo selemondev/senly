@@ -16,8 +16,10 @@ import {
 	stablecoinSendFeeNote,
 	type StablecoinAttemptView,
 	type StablecoinFamilyClient,
+	type StablecoinFundingLinks,
 	stablecoinAssetColor,
 	stablecoinAssetLogo,
+	stablecoinFundingLink,
 	stablecoinNetworkColor,
 	stablecoinNetworkLogo,
 	WALLETCONNECT_LOGO,
@@ -156,6 +158,10 @@ export default defineComponent({
 			type: Array as PropType<readonly StablecoinFamilyClient[]>,
 			required: true,
 		},
+		fundingLinks: {
+			// SAFETY: Vue checks the runtime Object type. Billing Core validates the selected link.
+			type: Object as PropType<StablecoinFundingLinks>,
+		},
 		customer: {
 			// SAFETY: Vue checks the runtime Object type; callers pass a typed checkout customer payload.
 			type: Object as PropType<CheckoutPayInput["customer"]>,
@@ -269,7 +275,7 @@ export default defineComponent({
 			},
 			{ immediate: true },
 		);
-		const reservedTime = (view: StablecoinAttemptView | null) => {
+		const reservedMs = (view: StablecoinAttemptView | null) => {
 			if (!view) {
 				skewKey = null;
 				skew = 0;
@@ -280,7 +286,7 @@ export default defineComponent({
 				skewKey = key;
 				skew = Date.parse(view.serverTime) - Date.now();
 			}
-			return formatCountdown(Date.parse(view.expiresAt) - (now.value + skew));
+			return Date.parse(view.expiresAt) - (now.value + skew);
 		};
 
 		const fallback = useAppLinkFallback();
@@ -526,7 +532,9 @@ export default defineComponent({
 			const { network, wallet, pairing, handheld } = context;
 			const attemptView = context.attempt;
 			const stepCopy = { ...C.walletStepCopy, ...context.client?.copy };
-			const countdown = reservedTime(attemptView);
+			const remainingMs = reservedMs(attemptView);
+			const countdown =
+				remainingMs === null ? null : formatCountdown(remainingMs);
 
 			const noteText = (note: WalletFlowNote): string | null => {
 				switch (note) {
@@ -897,7 +905,13 @@ export default defineComponent({
 					];
 					break;
 				}
-				case "ready":
+				case "ready": {
+					const link = stablecoinFundingLink(
+						props.fundingLinks,
+						current,
+						context,
+						remainingMs,
+					);
 					body = [
 						account,
 						h("dl", { class: "senly-checkout__stablecoin-rows" }, [
@@ -945,6 +959,19 @@ export default defineComponent({
 							fill(C.reviewFeeNote, { fee_asset: network?.feeAsset ?? "" }),
 						),
 						note,
+						link
+							? h(
+									"a",
+									{
+										class: "senly-checkout__funding-link",
+										href: link.href,
+										target: "_blank",
+										rel: "noopener noreferrer",
+										referrerpolicy: "no-referrer",
+									},
+									fill(C.fundingLinkLabel, { host: link.hostname }),
+								)
+							: null,
 						actions([
 							primary(fill(C.payAmountLabel, { amount, asset }), {
 								type: "CONFIRM_PAY",
@@ -952,6 +979,7 @@ export default defineComponent({
 						]),
 					];
 					break;
+				}
 				case "awaiting_signature": {
 					const address = attemptView
 						? splitAddress(attemptView.address)
