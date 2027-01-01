@@ -26,6 +26,10 @@ const run = promisify(execFile);
 
 const repoRoot = resolve(import.meta.dirname, "../../../..");
 const tsc = join(repoRoot, "node_modules/.bin/tsc");
+const packageVersion = async (path: string) =>
+	z
+		.object({ version: z.string() })
+		.parse(JSON.parse(await readFile(path, "utf8"))).version;
 
 type ExportTarget =
 	| string
@@ -128,6 +132,9 @@ const listFiles = async (tarball: string): Promise<string[]> => {
 };
 
 const install = async (dir: string, dependencies: Record<string, string>) => {
+	const vue = await packageVersion(
+		Bun.resolveSync("vue/package.json", join(repoRoot, "packages/vue")),
+	);
 	await mkdir(dir);
 	await writeFile(
 		join(dir, "package.json"),
@@ -135,7 +142,7 @@ const install = async (dir: string, dependencies: Record<string, string>) => {
 			name: "consumer",
 			private: true,
 			type: "module",
-			dependencies,
+			dependencies: { ...dependencies, vue },
 			overrides,
 		}),
 	);
@@ -150,11 +157,7 @@ beforeAll(async () => {
 	const release = process.env.SENLY_RELEASE_TARBALLS;
 	const tarballs =
 		release === undefined ? join(work, "tarballs") : resolve(release);
-	const version = z
-		.object({ version: z.string() })
-		.parse(
-			JSON.parse(await readFile(join(repoRoot, "package.json"), "utf8")),
-		).version;
+	const version = await packageVersion(join(repoRoot, "package.json"));
 	if (release === undefined) {
 		await run(
 			"bun",
