@@ -231,7 +231,7 @@ export function formatCountdown(ms: number): string {
 		: `${minutes}:${seconds}`;
 }
 
-/** Merchant URLs by checkout network id, then the exact token contract or mint id. */
+/** Merchant URLs by checkout network ID, then the exact assetId including any prefix. */
 export type StablecoinFundingLinks = Readonly<
 	Record<string, Readonly<Record<string, string>>>
 >;

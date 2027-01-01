@@ -589,6 +589,22 @@ export const walletFlowMachine = setup({
 			});
 		}),
 		applyWatch: assign({
+			note: ({ context, event }) => {
+				if (
+					context.note !== "insufficient_funds" ||
+					!context.session ||
+					event.type !== "wallet.watch" ||
+					event.event.type !== "account"
+				)
+					return context.note;
+				const previous = context.session.account;
+				const next = event.event.account;
+				const sameAccount =
+					context.network?.family === "evm"
+						? previous.toLowerCase() === next.toLowerCase()
+						: previous === next;
+				return sameAccount ? context.note : null;
+			},
 			session: ({ context, event }) => {
 				if (event.type !== "wallet.watch" || context.session === null)
 					return context.session;

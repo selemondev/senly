@@ -306,6 +306,23 @@ describe("stablecoinFundingLink", () => {
 		}
 	});
 
+	it("matches the built-in Base USDC asset ID including its prefix", () => {
+		const address = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+		const assetId = `eip155:8453/erc20:${address}`;
+		const usdc = { ...asset, assetId };
+		const base = {
+			...context,
+			network: { ...network, assets: [usdc] },
+			asset: usdc,
+		};
+		expect(
+			stablecoinFundingLink({ base: { [assetId]: href } }, "ready", base, 1),
+		).toEqual({ href, hostname: "funding.example" });
+		expect(
+			stablecoinFundingLink({ base: { [address]: href } }, "ready", base, 1),
+		).toBeNull();
+	});
+
 	it("rejects malformed, relative, non-HTTPS and credentialed destinations", () => {
 		for (const value of [
 			"",

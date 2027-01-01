@@ -16,6 +16,7 @@ import {
 } from "@senly/billing-core";
 import NumberFlowLite from "@senly/billing-core/number-flow";
 import {
+	SIMULATED_ACCOUNT,
 	SIMULATED_INJECTED_WALLET,
 	SIMULATED_NETWORKS,
 	SIMULATED_RECIPIENT,
@@ -703,6 +704,49 @@ describe("Checkout stablecoin wallet path", () => {
 		await flush(5000);
 		expect(fundingLink()).toBeNull();
 		expect(title(host)).toBe(C.reviewTitle);
+		expect(transport.gates.pay.calls).toHaveLength(1);
+		expect(connector.gates.send.calls).toHaveLength(1);
+	});
+
+	it("clears the shortfall notice and funding link on an account change on the same network", async () => {
+		const { transport, connector, family } = walletSetup();
+		const host = await renderCheckout(transport, {
+			wallets: [family],
+			fundingLinks: {
+				base: {
+					[BASE.assets[0]!.assetId]: "https://fund.example.com/base/usdc",
+				},
+			},
+		});
+		await reviewWithMetaMask(host);
+		connector.gates.send.failNext(
+			new WalletConnectorError("insufficient_funds"),
+		);
+		await press(host, "Pay 10.354213 USDC");
+		const warning = fill(C.fundsNote, { asset: "USDC", network: BASE.name });
+		const fundingLink = () =>
+			host.querySelector(".senly-checkout__funding-link");
+		expect(host.textContent).toContain(warning);
+		expect(fundingLink()).not.toBeNull();
+
+		act(() =>
+			connector.emit({
+				type: "account",
+				account: SIMULATED_ACCOUNT.toLowerCase(),
+			}),
+		);
+		expect(host.textContent).toContain(warning);
+		expect(fundingLink()).not.toBeNull();
+
+		act(() =>
+			connector.emit({
+				type: "account",
+				account: "0x1111111111111111111111111111111111111111",
+			}),
+		);
+		expect(host.textContent).not.toContain(warning);
+		expect(fundingLink()).toBeNull();
+		expect(control(host, "Pay 10.354213 USDC")).toBeTruthy();
 		expect(transport.gates.pay.calls).toHaveLength(1);
 		expect(connector.gates.send.calls).toHaveLength(1);
 	});

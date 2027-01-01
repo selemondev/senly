@@ -93,14 +93,14 @@ Wallet adapters build and send only the token transfer transaction. Senly never 
 
 ## Offer funding help after a token shortfall
 
-Pass `fundingLinks` to `Checkout` to let a buyer open a funding page when their wallet reports `insufficient_funds`. Choose a destination for each network ID and exact `assetId` from the checkout options. Use the contract address or mint as returned, including its case. A symbol such as USDC can refer to different assets on different networks.
+Pass `fundingLinks` to `Checkout` to let a buyer open a funding page when their wallet reports `insufficient_funds`. Under each network ID, copy `assetId` exactly as it appears in the checkout options, including the prefix and letter case. For Senly's built-in Base network, a bare USDC contract address won't match.
 
 This example adds a merchant help page for USDC on Base to the wallet configuration above.
 
 ```tsx
 const fundingLinks = {
 	base: {
-		"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913":
+		"eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913":
 			"https://help.acme.example/fund/base-usdc",
 	},
 };
