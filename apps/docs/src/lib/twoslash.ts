@@ -40,6 +40,7 @@ const SNIPPET_RELATIVE_FILES: readonly { path: string; module: string }[] = [
 	{ path: "demo-webhook.ts", module: "demo-webhook" },
 	{ path: "ingestion.ts", module: "ingestion" },
 	{ path: "africas-talking.ts", module: "sms/africas-talking" },
+	{ path: "mobilesasa.ts", module: "sms/mobilesasa" },
 	{ path: "termii.ts", module: "sms/termii" },
 	{ path: "twilio.ts", module: "sms/twilio" },
 	{ path: "standalone.ts", module: "sms/standalone" },

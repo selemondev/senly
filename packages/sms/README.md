@@ -55,5 +55,6 @@ An adapter connects your billing application to your provider account. Choose a 
 | Provider                                                       | How to check a receipt                                                                |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | [Africa’s Talking](https://senly.dev/docs/sms/africas-talking) | Read a test receipt in the simulator or check a live delivery report in your account. |
+| [Mobile Sasa](https://senly.dev/docs/sms/mobilesasa)           | Receive signed delivery reports or look up a message by ID.                           |
 | [Termii](https://senly.dev/docs/sms/termii)                    | Look up a delivery report by message ID.                                              |
 | [Twilio](https://senly.dev/docs/sms/twilio)                    | Receive delivery updates on your server or look up a message by ID.                   |
