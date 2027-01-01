@@ -69,7 +69,7 @@ export function verifier(
 	secret: string,
 	callbackUrl: string,
 ): NonNullable<SmsTransport["verifyWebhook"]> {
-	return async (request) => {
+	return async (request, signal) => {
 		if (
 			request.method !== "POST" ||
 			request.url !== callbackUrl ||
@@ -92,7 +92,7 @@ export function verifier(
 			Math.abs(Date.now() / 1000 - Number(timestamp)) > 300
 		)
 			return null;
-		const raw = await readCallbackBody(request);
+		const raw = await readCallbackBody(request, signal);
 		if (!raw) return null;
 		const expected = createHmac("sha256", secret)
 			.update(timestamp + ".")

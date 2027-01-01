@@ -59,7 +59,10 @@ export interface SmsTransport {
 		signal: AbortSignal,
 	): Promise<SmsDelivery | null>;
 	reconcile?(attempt: SmsAttempt, signal: AbortSignal): Promise<SmsSendResult>;
-	verifyWebhook?(request: Request): Promise<SmsCallback | null>;
+	verifyWebhook?(
+		request: Request,
+		signal?: AbortSignal,
+	): Promise<SmsCallback | null>;
 }
 
 export interface SmsAdapter extends SmsRoute {

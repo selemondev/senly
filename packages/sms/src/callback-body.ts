@@ -2,12 +2,20 @@ import { SmsBodyTooLargeError } from "./contract.js";
 
 const maxBytes = 64 * 1024;
 const timeoutMs = 5000;
-export async function readCallbackBody(request: Request) {
-	const { body, signal } = request;
+
+export async function readCallbackBody(
+	request: Request,
+	deadline?: AbortSignal,
+) {
+	const { body } = request;
+	const signal = deadline
+		? AbortSignal.any([request.signal, deadline])
+		: request.signal;
 	if (!body || body.locked || signal.aborted) return null;
 	const reader = body.getReader();
-	const bytes = new Uint8Array(maxBytes);
-	let offset = 0;
+	const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+	let text = "";
+	let size = 0;
 	let canceled = false;
 	const cancel = () => {
 		if (canceled) return;
@@ -29,18 +37,13 @@ export async function readCallbackBody(request: Request) {
 				cancel();
 				return null;
 			}
-			if (value.byteLength > maxBytes - offset) {
-				cancel();
-				throw new SmsBodyTooLargeError();
-			}
-			bytes.set(value, offset);
-			offset += value.byteLength;
+			if (value.byteLength > maxBytes - size) throw new SmsBodyTooLargeError();
+			size += value.byteLength;
+			text += decoder.decode(value, { stream: true });
 		}
-		return new TextDecoder("utf-8", {
-			fatal: true,
-			ignoreBOM: true,
-		}).decode(bytes.subarray(0, offset));
+		return text + decoder.decode();
 	} catch (error) {
+		cancel();
 		if (error instanceof SmsBodyTooLargeError) throw error;
 		return null;
 	} finally {
