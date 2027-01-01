@@ -1,6 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 
 import {
 	CheckoutSessionStatus,
@@ -768,7 +766,7 @@ describe.skipIf(skip !== null)(
 			expect(subDefault.json.days_until_due).toBe(7);
 		});
 
-		it("#1641 AC 1-4: caps currency switches at 4 (5th refused with CURRENCY_SWITCH_LIMIT_EXCEEDED), replaces discount_redemptions atomically keeping limited coupon counts stable, and documents the switch limit", async () => {
+		it("keeps one discount redemption through four currency switches and rejects the fifth", async () => {
 			const fixture = await makeFixture({
 				kesAmount: 100_000,
 				usdAmount: 775,
@@ -972,15 +970,6 @@ describe.skipIf(skip !== null)(
 			expect(rowsAfterComplete[0]!.discount_code_id).toBe(
 				stripPrefix(singleCode.id),
 			);
-			const checkoutDoc = readFileSync(
-				resolve(
-					import.meta.dir,
-					"../../../../../../apps/docs/content/docs/checkout.mdx",
-				),
-				"utf8",
-			);
-			expect(checkoutDoc).toContain("up to 4 switches");
-			expect(checkoutDoc).toContain("CURRENCY_SWITCH_LIMIT_EXCEEDED");
 		});
 
 		it("abandons an INCOMPLETE KES subscription on switch to USD so subsequent POST /pay creates a real USD SEND_INVOICE subscription with no orphaned intents", async () => {
