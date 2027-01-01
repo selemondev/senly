@@ -5,6 +5,7 @@ import type {
 	CheckoutClient,
 	CheckoutLineItemImages,
 	StablecoinFamilyClient,
+	StablecoinFundingLinks,
 	CheckoutLineItem as CoreCheckoutLineItem,
 	CheckoutMerchant as CoreCheckoutMerchant,
 	CheckoutMode,
@@ -159,6 +160,8 @@ export type CheckoutProps = CheckoutOrderProps & {
 	class?: string;
 	/** Wallet entries per address family; without them stablecoins are paid by sending only. */
 	wallets?: readonly StablecoinFamilyClient[];
+	/** Optional HTTPS funding pages keyed by network ID, then exact asset ID. */
+	fundingLinks?: StablecoinFundingLinks;
 	/** Called after the session currency changes, so the host can show totals in it. */
 	onCurrencyChange?: (currency: string) => void;
 	currencySwitchErrorMessage?: string;

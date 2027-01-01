@@ -85,6 +85,7 @@ While the buyer approves a mobile money payment on their phone, the checkout pag
 | `lineItemImages`   | `CheckoutLineItemImages`     | Map of `price_id` to image or icon nodes for server line items.           |
 | `savedMethods`     | `CheckoutSavedMethod[]`      | Saved payment methods listed ahead of new payment methods.                |
 | `wallets`          | `StablecoinFamilyClient[]`   | Optional wallet adapters from `wallets/*` subpaths.                       |
+| `fundingLinks`     | `StablecoinFundingLinks`     | Optional HTTPS links by network and asset for token shortfalls.           |
 | `onContinue`       | `() => void`                 | Fires when the buyer clicks Continue on the receipt.                      |
 | `onCurrencyChange` | `(currency: string) => void` | Notifies your page after a session currency switch succeeds.              |
 | `nonce`            | `string`                     | Cryptographic CSP nonce applied to SSR and runtime `<style>` tags.        |

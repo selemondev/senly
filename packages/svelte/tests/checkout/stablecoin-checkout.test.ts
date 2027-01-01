@@ -415,8 +415,7 @@ describe("Checkout mobile money through a client", () => {
 });
 
 describe("Checkout stablecoin wallet path", () => {
-	function walletSetup() {
-		const transport = simulatedTransport();
+	function walletSetup(transport = simulatedTransport()) {
 		const connector = simulatedConnector({
 			wallets: [SIMULATED_INJECTED_WALLET],
 		});
@@ -552,6 +551,56 @@ describe("Checkout stablecoin wallet path", () => {
 		pay.click();
 		await flush();
 	}
+
+	it("offers the configured funding page after a shortfall until the reservation expires", async () => {
+		const { transport, connector, family } = walletSetup(
+			simulatedTransport({
+				attempt: {
+					serverTime: "2026-11-18T12:00:00.000Z",
+					expiresAt: "2026-11-18T12:00:02.000Z",
+				},
+			}),
+		);
+		const href = "https://funding.example/base/usdc";
+		const host = await renderCheckout(transport, {
+			wallets: [family],
+			fundingLinks: { [BASE.id]: { [BASE.assets[0]!.assetId]: href } },
+		});
+		connector.gates.send.failNext(
+			new WalletConnectorError("insufficient_funds"),
+		);
+		await payFromKeyboard(host);
+		const link = control(
+			host,
+			fill(C.fundingLinkLabel, { host: "funding.example" }),
+		);
+		expect(host.querySelector(".senly-checkout__funding-link")).toBe(link);
+		expect(link.tagName).toBe("A");
+		expect(link.previousElementSibling?.textContent).toBe(
+			fill(C.fundsNote, { asset: "USDC", network: BASE.name }),
+		);
+		expect(link.getAttribute("href")).toBe(href);
+		expect(link.getAttribute("target")).toBe("_blank");
+		expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+		expect(link.getAttribute("referrerpolicy")).toBe("no-referrer");
+		await flush(2000);
+		expect(host.querySelector(".senly-checkout__funding-link")).toBeNull();
+		expect(transport.gates.pay.calls).toHaveLength(1);
+		expect(connector.gates.send.calls).toHaveLength(1);
+	});
+
+	it("keeps the shortfall notice without a funding link by default", async () => {
+		const { transport, connector, family } = walletSetup();
+		const host = await renderCheckout(transport, { wallets: [family] });
+		connector.gates.send.failNext(
+			new WalletConnectorError("insufficient_funds"),
+		);
+		await payFromKeyboard(host);
+		expect(host.textContent).toContain(
+			fill(C.fundsNote, { asset: "USDC", network: BASE.name }),
+		);
+		expect(host.querySelector(".senly-checkout__funding-link")).toBeNull();
+	});
 
 	async function succeed(transport: SimulatedTransport) {
 		transport.update({

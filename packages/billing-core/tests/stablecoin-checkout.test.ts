@@ -12,12 +12,18 @@ import {
 	formatTokenAmount,
 	splitAddress,
 	stablecoinFeeNote,
+	stablecoinFundingLink,
+	type StablecoinFundingLinks,
 	stablecoinSendFeeNote,
 	STABLECOIN_CHECKOUT_DEFAULTS,
 	STABLECOIN_COPY_BANNED_WORDS,
 	STABLECOIN_WALLET_STEP_COPY,
 } from "../src/stablecoin-checkout";
 import { fill } from "../src/template";
+import {
+	SIMULATED_NETWORKS,
+	simulatedAttemptView,
+} from "./support/wallet-simulation";
 
 describe("checkoutMethodLabel", () => {
 	const mobileMoney = { label: "Mobile money", currency: "KES" };
@@ -266,5 +272,98 @@ describe("stablecoin fee lines", () => {
 	it("keeps the short network-row line and adds no Send step line on other families", () => {
 		expect(stablecoinFeeNote(base, "USDC")).toBe("Network fee paid in ETH.");
 		expect(stablecoinSendFeeNote(base, "USDC")).toBeNull();
+	});
+});
+
+describe("stablecoinFundingLink", () => {
+	const network = SIMULATED_NETWORKS[0]!;
+	const asset = network.assets[0]!;
+	const attempt = simulatedAttemptView();
+	const context = {
+		network,
+		asset,
+		attempt,
+		note: "insufficient_funds",
+		txId: null,
+	} as const;
+	const href = "https://funding.example/base?from=eth#review";
+	const links = { [network.id]: { [asset.assetId]: href } };
+
+	it("uses only the merchant's exact network and asset destination", () => {
+		expect(stablecoinFundingLink(links, "ready", context, 1)).toEqual({
+			href,
+			hostname: "funding.example",
+		});
+		const missingLinks: (StablecoinFundingLinks | undefined)[] = [
+			undefined,
+			{},
+			{ base: { USDC: href } },
+			{ ethereum: { [asset.assetId]: href } },
+			{ base: { [asset.assetId.toLowerCase()]: href } },
+		];
+		for (const missing of missingLinks) {
+			expect(stablecoinFundingLink(missing, "ready", context, 1)).toBeNull();
+		}
+	});
+
+	it("rejects malformed, relative, non-HTTPS and credentialed destinations", () => {
+		for (const value of [
+			"",
+			"/base",
+			"//funding.example",
+			"http://funding.example",
+			"https:funding.example",
+			"https:///funding.example",
+			"https://bad host",
+			"https://user:pass@funding.example",
+			"javascript:void(0)",
+		]) {
+			const urls = { base: { [asset.assetId]: value } };
+			expect(stablecoinFundingLink(urls, "ready", context, 1)).toBeNull();
+		}
+	});
+
+	it("requires an active reservation and a token balance error", () => {
+		for (const remaining of [null, 0, -1, Number.NaN, Infinity]) {
+			expect(
+				stablecoinFundingLink(links, "ready", context, remaining),
+			).toBeNull();
+		}
+		for (const note of [
+			null,
+			"insufficient_fee_funds",
+			"transfer_declined",
+			"send_failed",
+		] as const) {
+			expect(
+				stablecoinFundingLink(links, "ready", { ...context, note }, 1),
+			).toBeNull();
+		}
+		for (const step of [
+			"submitted",
+			"awaiting_signature",
+			"expired",
+		] as const) {
+			expect(stablecoinFundingLink(links, step, context, 1)).toBeNull();
+		}
+	});
+
+	it("hides stale links when a poll or the wallet reports a different payment state", () => {
+		for (const change of [
+			{ txId: "sent" },
+			{ asset: null },
+			{ network: null },
+			{ attempt: null },
+			{ attempt: { ...attempt, network: "ethereum" } },
+			{ attempt: { ...attempt, asset: "USDT" } },
+			{ attempt: { ...attempt, stage: "detected" } },
+			{ attempt: { ...attempt, stage: "expired" } },
+			{ attempt: { ...attempt, txId: "sent" } },
+			{ attempt: { ...attempt, networkDelayed: true } },
+		] as const) {
+			expect(
+				stablecoinFundingLink(links, "ready", { ...context, ...change }, 1),
+			).toBeNull();
+		}
 	});
 });

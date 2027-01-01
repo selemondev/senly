@@ -19,6 +19,7 @@ import {
 	SIMULATED_INJECTED_WALLET,
 	SIMULATED_NETWORKS,
 	SIMULATED_RECIPIENT,
+	SIMULATED_SERVER_TIME,
 	SIMULATED_TRON_NETWORK,
 	type SimulatedTransport,
 	simulatedConnector,
@@ -523,8 +524,7 @@ describe("Checkout mobile money through a client", () => {
 });
 
 describe("Checkout stablecoin wallet path", () => {
-	function walletSetup() {
-		const transport = simulatedTransport();
+	function walletSetup(transport = simulatedTransport()) {
 		const connector = simulatedConnector({
 			wallets: [SIMULATED_INJECTED_WALLET],
 		});
@@ -660,6 +660,65 @@ describe("Checkout stablecoin wallet path", () => {
 			host.querySelector(".senly-checkout__success-title")?.textContent,
 		).toBe("Subscription started");
 		expect(document.activeElement).toBe(outside);
+	});
+
+	it("offers the merchant's exact funding link after a token shortfall until the reservation expires", async () => {
+		const { transport, connector, family } = walletSetup(
+			simulatedTransport({
+				attempt: {
+					expiresAt: new Date(
+						Date.parse(SIMULATED_SERVER_TIME) + 5000,
+					).toISOString(),
+				},
+			}),
+		);
+		const href = "https://fund.example.com/base/usdc";
+		const host = await renderCheckout(transport, {
+			wallets: [family],
+			fundingLinks: { [BASE.id]: { [BASE.assets[0]!.assetId]: href } },
+		});
+		const fundingLink = () =>
+			host.querySelector(".senly-checkout__funding-link");
+		await reviewWithMetaMask(host);
+		expect(fundingLink()).toBeNull();
+		connector.gates.send.failNext(
+			new WalletConnectorError("insufficient_funds"),
+		);
+		await press(host, "Pay 10.354213 USDC");
+		const link = control(
+			host,
+			fill(C.fundingLinkLabel, { host: "fund.example.com" }),
+		);
+		expect(link.tagName).toBe("A");
+		expect(link.getAttribute("href")).toBe(href);
+		expect(link.getAttribute("target")).toBe("_blank");
+		expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+		expect(link.getAttribute("referrerpolicy")).toBe("no-referrer");
+		expect(link.previousElementSibling?.textContent).toBe(
+			fill(C.fundsNote, { asset: "USDC", network: BASE.name }),
+		);
+		link.addEventListener("click", (event) => event.preventDefault());
+		act(() => link.click());
+		expect(fundingLink()).toBe(link);
+		await flush(5000);
+		expect(fundingLink()).toBeNull();
+		expect(title(host)).toBe(C.reviewTitle);
+		expect(transport.gates.pay.calls).toHaveLength(1);
+		expect(connector.gates.send.calls).toHaveLength(1);
+	});
+
+	it("keeps the existing shortfall notice without a configured funding destination", async () => {
+		const { transport, connector, family } = walletSetup();
+		const host = await renderCheckout(transport, { wallets: [family] });
+		await reviewWithMetaMask(host);
+		connector.gates.send.failNext(
+			new WalletConnectorError("insufficient_funds"),
+		);
+		await press(host, "Pay 10.354213 USDC");
+		expect(host.textContent).toContain(
+			fill(C.fundsNote, { asset: "USDC", network: BASE.name }),
+		);
+		expect(host.querySelector(".senly-checkout__funding-link")).toBeNull();
 	});
 
 	it("renders no Pay or send control after a send whose outcome is unknown, then moves on once the transfer is seen", async () => {

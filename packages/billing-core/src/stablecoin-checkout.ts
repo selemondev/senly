@@ -1,6 +1,7 @@
 import type { StablecoinNetworkOption } from "./checkout-client";
 import { fill } from "./template";
 import type { WalletStepCopy } from "./wallet";
+import type { WalletFlowContext, WalletFlowStep } from "./wallet-flow";
 
 export const STABLECOIN_WALLET_STEP_COPY: WalletStepCopy = {
 	connectBody: "Approve the connection in {wallet}.",
@@ -92,6 +93,8 @@ export const STABLECOIN_CHECKOUT_DEFAULTS = {
 	reserveFailedNote: "The amount could not be reserved.",
 	fundsNote:
 		"The wallet does not hold enough {asset} on {network}. Nothing was sent.",
+
+	fundingLinkLabel: "Funding options at {host} (opens in a new tab)",
 
 	sendTitle: "Send {amount} {asset}",
 	addressLabel: "Address",
@@ -226,6 +229,58 @@ export function formatCountdown(ms: number): string {
 	return hours > 0
 		? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`
 		: `${minutes}:${seconds}`;
+}
+
+/** Merchant URLs by checkout network id, then the exact token contract or mint id. */
+export type StablecoinFundingLinks = Readonly<
+	Record<string, Readonly<Record<string, string>>>
+>;
+
+/** Only an unexpired, unsent wallet payment can offer help with a token shortfall. */
+export function stablecoinFundingLink(
+	links: StablecoinFundingLinks | undefined,
+	step: WalletFlowStep,
+	context: Pick<
+		WalletFlowContext,
+		"note" | "network" | "asset" | "attempt" | "txId"
+	>,
+	remainingMs: number | null,
+): { href: string; hostname: string } | null {
+	const { attempt, network, asset } = context;
+	if (
+		!links ||
+		step !== "ready" ||
+		context.note !== "insufficient_funds" ||
+		!attempt ||
+		!network ||
+		!asset ||
+		attempt.network !== network.id ||
+		attempt.asset !== asset.symbol ||
+		(attempt.stage !== "awaiting_transfer" &&
+			attempt.stage !== "partially_paid") ||
+		attempt.networkDelayed ||
+		attempt.txId !== null ||
+		context.txId !== null ||
+		remainingMs === null ||
+		!Number.isFinite(remainingMs) ||
+		remainingMs <= 0
+	) {
+		return null;
+	}
+
+	if (!Object.hasOwn(links, network.id)) return null;
+	const destinations = links[network.id];
+	if (!destinations || !Object.hasOwn(destinations, asset.assetId)) return null;
+	const value = destinations[asset.assetId];
+	if (!value) return null;
+	try {
+		if (!value.match(/^https:\/\/[^/\\\s]/i)) return null;
+		const url = new URL(value);
+		if (url.protocol !== "https:" || url.username || url.password) return null;
+		return { href: url.href, hostname: url.hostname };
+	} catch {
+		return null;
+	}
 }
 
 /** Fills the server's explorer template's `{tx}` placeholder; null unless the result is an https URL. */

@@ -2001,6 +2001,18 @@
 	text-wrap: pretty;
 }
 
+:where(.senly-checkout__funding-link) {
+	display: block;
+	align-self: flex-start;
+	max-width: 100%;
+	padding: 0.375rem 0;
+	color: inherit;
+	font-size: var(--senly-text-sm, 0.75rem);
+	text-decoration: underline;
+	text-underline-offset: 0.15em;
+	overflow-wrap: anywhere;
+}
+
 :where(.senly-checkout__stablecoin-fee) {
 	margin: 0;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
@@ -2836,6 +2848,7 @@
 	:where(
 		.senly-checkout__stablecoin-back,
 		.senly-checkout__copy--icon,
+		.senly-checkout__funding-link,
 		.senly-checkout__stablecoin-link
 	) {
 		min-width: 2.75rem;
@@ -2864,6 +2877,7 @@
 :where(
 	.senly-checkout__stablecoin-secondary:focus-visible,
 	.senly-checkout__stablecoin-back:focus-visible,
+	.senly-checkout__funding-link:focus-visible,
 	.senly-checkout__stablecoin-link:focus-visible,
 	.senly-checkout__wallet-row:focus-visible,
 	.senly-checkout__copy--icon:focus-visible

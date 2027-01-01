@@ -206,6 +206,7 @@
 		client,
 		lineItemImages,
 		wallets = [],
+		fundingLinks,
 		onCurrencyChange,
 		currencySwitchErrorMessage = CHECKOUT_DEFAULTS.currencySwitchFailedMessage,
 	}: CheckoutProps = $props();
@@ -1241,6 +1242,7 @@
 														><StablecoinPayment
 															{client}
 															{wallets}
+															{fundingLinks}
 															customer={{ email, firstName, lastName }}
 															{validateContact}
 															onLockChange={(next) => (stablecoinLocked = next)}
