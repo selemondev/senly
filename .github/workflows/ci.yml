@@ -404,9 +404,13 @@ jobs:
             packages/senly/tests/providers/stablecoins/solana-validator-conformance.integration.test.ts \
             packages/senly/tests/providers/stablecoins/tron-simulator.test.ts \
             packages/cli/tests/commands/dev-anvil.integration.test.ts \
-            packages/cli/tests/commands/dev-solana.integration.test.ts \
-            packages/billing-core/tests/wallets/evm-wallets.test.ts \
-            packages/billing-core/tests/wallets/solana-wallets.test.ts
+            packages/billing-core/tests/wallets/evm-wallets.test.ts
+
+      - name: Test the CLI with its own Solana validator
+        run: bun test packages/cli/tests/commands/dev-solana.integration.test.ts
+
+      - name: Test wallets with their own Solana validator
+        run: bun test packages/billing-core/tests/wallets/solana-wallets.test.ts
 
       - name: Test against live Tron Nile
         if: github.event_name == 'workflow_dispatch'
