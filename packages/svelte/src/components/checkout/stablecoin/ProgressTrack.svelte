@@ -16,8 +16,7 @@
 </script>
 
 <ol class="senly-checkout__progress" aria-label={name}
-	>{#each STAGES as stop, index (stop)}{@const state =
-			index <= done ? "done" : index === done + 1 ? "current" : "todo"}<li
+	>{#each STAGES as stop, index (stop)}{const state = $derived(index <= done ? "done" : index === done + 1 ? "current" : "todo")}<li
 			class="senly-checkout__progress-stop"
 			data-state={state}
 			aria-current={state === "current" ? "step" : undefined}

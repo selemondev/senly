@@ -15,8 +15,8 @@
 
 <Menubar.Trigger bind:ref {...rest}>
 	{#snippet child({ props })}
-		{@const open = popupOpen(props["data-state"])}
-		{@const merged = {
+		{const open = $derived(popupOpen(props["data-state"]))}
+		{const merged = $derived({
 			...props,
 			"aria-disabled": props.disabled ? ("true" as const) : ("false" as const),
 			"data-highlighted": undefined,
@@ -24,7 +24,7 @@
 			"data-popup-open": open,
 			"data-pressed": open,
 			class: cn("senly-menubar__trigger", className),
-		}}
+		})}
 		{#if render}
 			{@render render({ props: merged })}
 		{:else}

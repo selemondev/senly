@@ -6,7 +6,7 @@ export type SortOrder = (typeof SORT_ORDERS)[number];
 
 export const SORT_ORDER_DEFAULT: SortOrder = "desc";
 
-export const isSortOrder = (value: string): value is SortOrder =>
+export const isSortOrder = (value: unknown): value is SortOrder =>
 	SORT_ORDERS.some((order) => order === value);
 
 export const orderSearchField = z.enum(SORT_ORDERS).optional().catch(undefined);

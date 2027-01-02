@@ -97,9 +97,9 @@
 		</div>
 		<ul class="senly-customer-portal__methods">
 			{#each access.communities as community (community.id)}
-				{@const detail = community.account
+				{const detail = $derived(community.account
 					? fill(labels.connectedAs, { account: community.account })
-					: community.detail}
+					: community.detail)}
 				<li class="senly-customer-portal__method">
 					<span class="senly-customer-portal__method-icon">
 						<PortalIcon name="link" />

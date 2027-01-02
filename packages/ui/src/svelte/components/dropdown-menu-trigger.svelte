@@ -13,15 +13,15 @@
 
 <DropdownMenu.Trigger bind:ref {...rest}>
 	{#snippet child({ props })}
-		{@const open = popupOpen(props["data-state"])}
-		{@const merged = {
+		{const open = $derived(popupOpen(props["data-state"]))}
+		{const merged = $derived({
 			type: "button" as const,
 			tabindex: 0,
 			...props,
 			"data-slot": "dropdown-menu-trigger",
 			"data-popup-open": open,
 			"data-pressed": open,
-		}}
+		})}
 		{#if render}
 			{@render render({ props: merged })}
 		{:else}

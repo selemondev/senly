@@ -35,13 +35,13 @@
 	{...rest}
 >
 	{#snippet child({ props })}
-		{@const {
+		{const {
 			"aria-required": _required,
 			"aria-disabled": _disabled,
 			"aria-readonly": _readonly,
 			"data-orientation": _orientation,
 			...root
-		} = props}
+		} = $derived(props)}
 		<div
 			{...root}
 			aria-required={required ? "true" : undefined}

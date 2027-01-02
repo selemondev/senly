@@ -46,7 +46,7 @@
 	<Tooltip>
 		<TooltipTrigger bind:ref>
 			{#snippet child({ props })}
-				{@const merged = { ...mergeProps(props, attributes), tabindex: rest.tabindex }}
+				{const merged = $derived({ ...mergeProps(props, attributes), tabindex: rest.tabindex })}
 				{#if render}
 					{@render render({ props: merged })}
 				{:else}

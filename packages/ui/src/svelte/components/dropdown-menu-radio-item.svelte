@@ -20,10 +20,10 @@
 
 <DropdownMenu.RadioItem bind:ref {...rest}>
 	{#snippet child({ props, checked })}
-		{@const state = {
+		{const state = $derived({
 			"data-checked": checked ? "" : undefined,
 			"data-unchecked": checked ? undefined : "",
-		}}
+		})}
 		<div
 			{...props}
 			{...state}

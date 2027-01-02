@@ -1,5 +1,4 @@
 import { useRenderContext } from "fumadocs-openapi";
-import { CodeBlock, Pre } from "fumadocs-ui/components/codeblock";
 import type { CodeBlockProps } from "fumadocs-ui/components/codeblock";
 import { DynamicCodeBlock } from "fumadocs-ui/components/dynamic-codeblock.core";
 import { type ComponentProps, createContext, use } from "react";
@@ -15,7 +14,7 @@ export const ReferenceCodeBlock = (props: {
 	code: string;
 	codeblock?: CodeBlockProps;
 }) => {
-	const { shiki, shikiOptions } = useRenderContext();
+	const { highlighter } = useRenderContext();
 	const responseLanguage = use(ResponseBodyLanguage);
 	const lang =
 		props.lang === "text" &&
@@ -23,19 +22,9 @@ export const ReferenceCodeBlock = (props: {
 		props.code.length <= MAX_HIGHLIGHT_LENGTH
 			? responseLanguage
 			: props.lang;
-	if (shiki === undefined) {
-		return (
-			<CodeBlock {...props.codeblock}>
-				<Pre>
-					<code>{props.code}</code>
-				</Pre>
-			</CodeBlock>
-		);
-	}
 	return (
 		<DynamicCodeBlock
-			highlighter={() => shiki.getOrInit()}
-			options={shikiOptions}
+			highlighter={highlighter}
 			lang={lang}
 			code={props.code}
 			codeblock={props.codeblock}
@@ -57,21 +46,11 @@ const InlineCode = (props: ComponentProps<"code">) => (
 );
 
 export const InlineHighlight = (props: { lang: string; code: string }) => {
-	const { shiki, shikiOptions } = useRenderContext();
-	if (shiki === undefined) {
-		return (
-			<InlinePre>
-				<InlineCode>{props.code}</InlineCode>
-			</InlinePre>
-		);
-	}
+	const { highlighter } = useRenderContext();
 	return (
 		<DynamicCodeBlock
-			highlighter={() => shiki.getOrInit()}
-			options={{
-				...shikiOptions,
-				components: { pre: InlinePre, code: InlineCode },
-			}}
+			highlighter={highlighter}
+			components={{ pre: InlinePre, code: InlineCode }}
 			lang={props.code.length <= MAX_HIGHLIGHT_LENGTH ? props.lang : "text"}
 			code={props.code}
 		/>

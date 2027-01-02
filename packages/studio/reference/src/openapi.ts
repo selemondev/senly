@@ -13,9 +13,6 @@ if (enabled) installPlaygroundFetch();
 
 export const OpenAPIPage = createOpenAPIPage({
 	storageKeyPrefix: "senly-reference-",
-	shikiOptions: {
-		themes: { light: "github-light", dark: "github-dark" },
-	},
 	components: { CodeBlock: ReferenceCodeBlock },
 	playground: {
 		enabled,

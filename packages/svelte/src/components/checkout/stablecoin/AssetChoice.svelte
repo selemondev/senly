@@ -38,7 +38,7 @@
 <fieldset disabled={reservation !== null} class="senly-checkout__stablecoin-fieldset"
 	><legend class="senly-checkout__label">{C.tokenLabel}</legend><div
 		class="senly-checkout__stablecoin-choices"
-		>{#each tokens as symbol (symbol)}{@const logo = stablecoinAssetLogo(symbol)}<label
+		>{#each tokens as symbol (symbol)}{const logo = $derived(stablecoinAssetLogo(symbol))}<label
 				class="senly-checkout__stablecoin-choice"
 				data-selected={symbol === token ? "" : undefined}
 				style:--senly-stablecoin-tint={stablecoinAssetColor(symbol)}
@@ -59,7 +59,7 @@
 ><fieldset disabled={reservation !== null} class="senly-checkout__stablecoin-fieldset"
 	><legend class="senly-checkout__label">{C.networkLabel}</legend><div
 		class="senly-checkout__stablecoin-choices"
-		>{#each offered as entry (entry.id)}{@const logo = stablecoinNetworkLogo(entry.id)}<label
+		>{#each offered as entry (entry.id)}{const logo = $derived(stablecoinNetworkLogo(entry.id))}<label
 				class="senly-checkout__stablecoin-choice"
 				data-selected={entry.id === chosen?.id ? "" : undefined}
 				style:--senly-stablecoin-tint={stablecoinNetworkColor(entry.id)}

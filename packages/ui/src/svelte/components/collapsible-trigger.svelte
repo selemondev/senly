@@ -9,7 +9,7 @@
 
 <Collapsible.Trigger bind:ref {...rest}>
 	{#snippet child({ props })}
-		{@const open = props["aria-expanded"] === "true"}
+		{const open = $derived(props["aria-expanded"] === "true")}
 		<button
 			{...props}
 			tabindex={typeof props.tabindex === "number" ? props.tabindex : 0}

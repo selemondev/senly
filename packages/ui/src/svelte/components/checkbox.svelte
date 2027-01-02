@@ -74,15 +74,15 @@
 	{...rest}
 >
 	{#snippet child({ props })}
-		{@const {
+		{const {
 			disabled: _disabled,
 			type: _type,
 			form: _form,
 			"aria-required": _required,
 			"aria-readonly": _readonly,
 			...root
-		} = props}
-		{@const state = checkedAttributes(checked, indeterminate)}
+		} = $derived(props)}
+		{const state = $derived(checkedAttributes(checked, indeterminate))}
 		<span
 			{...root}
 			aria-labelledby={labelledBy ?? rest["aria-labelledby"]}

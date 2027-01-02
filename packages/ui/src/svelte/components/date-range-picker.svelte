@@ -185,8 +185,8 @@
 	<div class="senly-date-range-picker__footer">
 		<div class="senly-date-range-picker__presets">
 			{#each presets as preset (preset.label)}
-				{@const preview = preset.range(from ?? min)}
-				{@const selected = isSame(preview.from, from) && isSame(preview.to, to)}
+				{const preview = $derived(preset.range(from ?? min))}
+				{const selected = $derived(isSame(preview.from, from) && isSame(preview.to, to))}
 				<Button
 					variant="outline"
 					size="sm"

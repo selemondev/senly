@@ -665,10 +665,10 @@
 					</thead>
 					<tbody>
 						{#each rows as invoice (invoice.id)}
-							{@const view = viewInvoice
+							{const view = $derived(viewInvoice
 								? () => viewInvoice(invoice.id)
-								: undefined}
-							{@const status = portalInvoiceStatus[invoice.status]}
+								: undefined)}
+							{const status = $derived(portalInvoiceStatus[invoice.status])}
 							<tr
 								class="senly-customer-portal__invoice"
 								onclick={view ? (event) => onInvoiceRowClick(event, view) : undefined}
@@ -726,7 +726,7 @@
 {/snippet}
 
 {#snippet methodSummary(method: CustomerPortalPaymentMethod, badge?: Snippet)}
-	{@const logo = method.network?.logo}
+	{const logo = $derived(method.network?.logo)}
 	<span class="senly-customer-portal__method-icon" data-logo={logo ? "" : undefined}>
 		{#if logo}
 			<RenderNode node={logo} />
@@ -750,9 +750,9 @@
 {/snippet}
 
 {#snippet methodRow(method: CustomerPortalPaymentMethod, manageable: boolean)}
-	{@const onMakeDefault = manageable ? makeDefaultPaymentMethod : undefined}
-	{@const onRemove = manageable ? onRemovePaymentMethod : undefined}
-	{@const manage = !method.isDefault && (onMakeDefault || onRemove)}
+	{const onMakeDefault = $derived(manageable ? makeDefaultPaymentMethod : undefined)}
+	{const onRemove = $derived(manageable ? onRemovePaymentMethod : undefined)}
+	{const manage = $derived(!method.isDefault && (onMakeDefault || onRemove))}
 	<li class="senly-customer-portal__method">
 		<span class="senly-customer-portal__method-text">
 			<span class="senly-customer-portal__method-label">
@@ -804,7 +804,7 @@
 {/snippet}
 
 {#snippet miniMeter(meter: UsageMeter)}
-	{@const view = meterView(meter, formatNumber)}
+	{const view = $derived(meterView(meter, formatNumber))}
 	<li class="senly-customer-portal__mini" data-tone={view.tone}>
 		<span class="senly-customer-portal__mini-head">
 			<span class="senly-customer-portal__mini-name">{meter.name}</span>
@@ -829,7 +829,7 @@
 	<section class="senly-customer-portal__hero" aria-labelledby={`${id}-plan`}>
 		<h4 id={`${id}-plan`} class="senly-customer-portal__sr-only">{labels.currentPlan}</h4>
 		{#if subscription}
-			{@const status = portalSubscriptionStatus[subscription.status]}
+			{const status = $derived(portalSubscriptionStatus[subscription.status])}
 			<div class="senly-customer-portal__hero-main">
 				<div class="senly-customer-portal__plan-name-row">
 					<span class="senly-customer-portal__plan-name">{subscription.planName}</span>
@@ -991,10 +991,10 @@
 {#snippet plansView(planList: PricingPlan[])}
 	<ul class="senly-customer-portal__plans">
 		{#each planList as plan (plan.id)}
-			{@const price = portalPlanPrice(plan, interval)}
-			{@const action = portalPlanAction(subscription, currentId, plan, price.interval)}
-			{@const current = action.isCurrent}
-			{@const actionLabel = portalPlanActionLabel(labels, action.kind)}
+			{const price = $derived(portalPlanPrice(plan, interval))}
+			{const action = $derived(portalPlanAction(subscription, currentId, plan, price.interval))}
+			{const current = $derived(action.isCurrent)}
+			{const actionLabel = $derived(portalPlanActionLabel(labels, action.kind))}
 			<li
 				class="senly-customer-portal__plan-row"
 				data-current={current ? "" : undefined}

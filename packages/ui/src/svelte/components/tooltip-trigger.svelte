@@ -15,12 +15,12 @@
 
 <Tooltip.Trigger bind:ref {...rest}>
 	{#snippet child({ props })}
-		{@const merged = {
+		{const merged = $derived({
 			type: "button" as const,
 			...props,
 			"data-slot": "tooltip-trigger",
 			"data-popup-open": open() ? "" : undefined,
-		}}
+		})}
 		{#if render}
 			{@render render({ props: merged })}
 		{:else}

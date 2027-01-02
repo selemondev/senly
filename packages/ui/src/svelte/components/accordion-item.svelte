@@ -31,7 +31,7 @@
 
 <Accordion.Item bind:ref {disabled} {...rest}>
 	{#snippet child({ props })}
-		{@const open = props["data-state"] === "open"}
+		{const open = $derived(props["data-state"] === "open")}
 		<div
 			{...props}
 			data-open={open ? "" : undefined}

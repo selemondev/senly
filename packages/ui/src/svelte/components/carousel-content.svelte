@@ -1,5 +1,7 @@
 <script lang="ts">
+	import type { EmblaCarouselType } from "embla-carousel";
 	import emblaCarouselSvelte from "embla-carousel-svelte";
+	import { fromAction } from "svelte/attachments";
 	import type { HTMLAttributes } from "svelte/elements";
 
 	import { useCarousel } from "./carousel-context.svelte.js";
@@ -11,11 +13,16 @@
 		$props();
 
 	const carousel = useCarousel();
+	const events = {
+		onemblaInit(event: CustomEvent<EmblaCarouselType>) {
+			carousel.api = event.detail;
+		},
+	};
 </script>
 
 <div
-	use:emblaCarouselSvelte={{ options: carousel.options, plugins: [] }}
-	onemblaInit={(event) => (carousel.api = event.detail)}
+	{@attach fromAction(emblaCarouselSvelte, () => ({ options: carousel.options, plugins: [] }))}
+	{...events}
 	data-slot="carousel-content"
 	class="senly-carousel__viewport"
 >

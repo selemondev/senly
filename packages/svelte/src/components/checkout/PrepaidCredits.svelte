@@ -385,9 +385,9 @@
 							aria-labelledby={networkLabelId}
 							class="senly-prepaid-credits__select"
 							><SelectValue class="senly-prepaid-credits__select-value"
-								>{#snippet children(value)}{@const option = networks.find(
+								>{#snippet children(value)}{const option = $derived(networks.find(
 										(item) => item.id === value,
-									)}{#if option}{@render networkOption(option)}{/if}{/snippet}</SelectValue
+									))}{#if option}{@render networkOption(option)}{/if}{/snippet}</SelectValue
 							></SelectTrigger
 						><SelectContent
 							>{#each networks as option (option.id)}<SelectItem
@@ -530,7 +530,7 @@
 						></thead
 					><tbody
 						>{#each history as entry (entry.id)}
-							{@const option = networks.find((item) => item.id === entry.network)}
+							{const option = $derived(networks.find((item) => item.id === entry.network))}
 							<tr
 								><td class="senly-prepaid-credits__date"><RenderNode node={entry.date} /></td><td
 									>{option?.label ?? entry.network}</td
