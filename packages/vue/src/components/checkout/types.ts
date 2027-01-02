@@ -152,7 +152,9 @@ export type CheckoutProps = CheckoutOrderProps & {
 	nonce?: string;
 	/** Wallet entries per address family; without them stablecoins are paid by sending only. */
 	wallets?: readonly StablecoinFamilyClient[];
-	/** Optional HTTPS funding links keyed by network ID and asset ID, shown after insufficient token funds. */
+	/** Check the connected EVM browser wallet's token balance before payment. Defaults to false. */
+	checkWalletBalance?: boolean;
+	/** HTTPS funding pages keyed by network ID and a built-in token symbol or exact asset ID. */
 	fundingLinks?: StablecoinFundingLinks;
 	/** Called after the session currency changes, so the host can show totals in it. */
 	onCurrencyChange?: (currency: string) => void;

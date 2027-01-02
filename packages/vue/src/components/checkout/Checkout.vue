@@ -152,6 +152,7 @@ const props = withDefaults(defineProps<CheckoutProps>(), {
 	discountOpen: undefined,
 	client: undefined,
 	wallets: () => [],
+	checkWalletBalance: false,
 	fundingLinks: undefined,
 	onCurrencyChange: undefined,
 	currencySwitchErrorMessage: CHECKOUT_DEFAULTS.currencySwitchFailedMessage,
@@ -1600,6 +1601,7 @@ const hasThumbs = computed(() =>
 												<StablecoinPayment
 													:client="client"
 													:wallets="wallets"
+													:check-wallet-balance="checkWalletBalance"
 													:funding-links="fundingLinks"
 													:customer="{
 														email: emailValue,

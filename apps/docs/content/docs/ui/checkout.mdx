@@ -77,19 +77,20 @@ While the buyer approves a mobile money payment on their phone, the checkout pag
 
 ## Common props
 
-| Prop               | Type                         | Purpose                                                                   |
-| ------------------ | ---------------------------- | ------------------------------------------------------------------------- |
-| `client`           | `CheckoutClient`             | Server-backed store created with `createCheckoutClient`.                  |
-| `merchant`         | `CheckoutMerchant`           | Merchant `name` and optional `logo` shown in the header.                  |
-| `product`          | `CheckoutProduct`            | Optional override for the heading `name` and `description`.               |
-| `lineItemImages`   | `CheckoutLineItemImages`     | Map of `price_id` to image or icon nodes for server line items.           |
-| `savedMethods`     | `CheckoutSavedMethod[]`      | Saved payment methods listed ahead of new payment methods.                |
-| `wallets`          | `StablecoinFamilyClient[]`   | Optional wallet adapters from `wallets/*` subpaths.                       |
-| `fundingLinks`     | `StablecoinFundingLinks`     | Optional HTTPS links by network and asset for token shortfalls.           |
-| `onContinue`       | `() => void`                 | Fires when the buyer clicks Continue on the receipt.                      |
-| `onCurrencyChange` | `(currency: string) => void` | Notifies your page after a session currency switch succeeds.              |
-| `nonce`            | `string`                     | Cryptographic CSP nonce applied to SSR and runtime `<style>` tags.        |
-| `promptExpiresAt`  | `string`                     | Without `client`, the ISO 8601 time when the phone prompt countdown ends. |
+| Prop                 | Type                         | Purpose                                                                            |
+| -------------------- | ---------------------------- | ---------------------------------------------------------------------------------- |
+| `client`             | `CheckoutClient`             | Server-backed store created with `createCheckoutClient`.                           |
+| `merchant`           | `CheckoutMerchant`           | Merchant `name` and optional `logo` shown in the header.                           |
+| `product`            | `CheckoutProduct`            | Optional override for the heading `name` and `description`.                        |
+| `lineItemImages`     | `CheckoutLineItemImages`     | Map of `price_id` to image or icon nodes for server line items.                    |
+| `savedMethods`       | `CheckoutSavedMethod[]`      | Saved payment methods listed ahead of new payment methods.                         |
+| `wallets`            | `StablecoinFamilyClient[]`   | Optional wallet adapters from `wallets/*` subpaths.                                |
+| `checkWalletBalance` | `boolean`                    | Show token shortfalls before payment in EVM browser wallets. Defaults to `false`.  |
+| `fundingLinks`       | `StablecoinFundingLinks`     | Set HTTPS funding pages by network ID and built-in token symbol or exact asset ID. |
+| `onContinue`         | `() => void`                 | Fires when the buyer clicks Continue on the receipt.                               |
+| `onCurrencyChange`   | `(currency: string) => void` | Notifies your page after a session currency switch succeeds.                       |
+| `nonce`              | `string`                     | Cryptographic CSP nonce applied to SSR and runtime `<style>` tags.                 |
+| `promptExpiresAt`    | `string`                     | Without `client`, the ISO 8601 time when the phone prompt countdown ends.          |
 
 In Vue, `Checkout` emits `continue`, `pay`, and `update:*` events for controlled fields (`v-model:email`, `v-model:payment-method`, `v-model:network`, `v-model:discount-code`, `v-model:discount-open`). React and Svelte accept `onContinue`, `onPay` and `on<Field>Change` callbacks.
 

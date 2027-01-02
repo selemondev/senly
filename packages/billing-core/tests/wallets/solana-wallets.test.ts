@@ -436,6 +436,23 @@ describe("solanaWallets discovery", () => {
 		stop();
 		expect(seen.at(-1)).toContain("Solflare");
 	});
+
+	it("connects the selected wallet when two extensions use the same name", async () => {
+		const first = registerSolanaWallet({ name: "Solflare", owner: RECIPIENT });
+		const second = registerSolanaWallet({ name: "Solflare", owner: REFERENCE });
+		const client = mainnetClient();
+		const [one, two] = discoverOnce(client).filter(
+			(wallet) => wallet.name === "Solflare",
+		);
+		if (!one || !two) throw new Error("missing wallet");
+		expect(one.id).not.toBe(two.id);
+		await client.connector.connect(
+			{ walletId: two.id, network: mainnet, walletConnectProjectId: null },
+			new AbortController().signal,
+		);
+		expect(first.connects).toBe(0);
+		expect(second.connects).toBe(1);
+	});
 });
 
 describe("solanaWallets over Wallet Standard", () => {
@@ -470,6 +487,7 @@ describe("solanaWallets over Wallet Standard", () => {
 			"Devnet Only",
 			["solana:devnet"],
 		);
+		expect(session.chainId).not.toBe(MAINNET);
 		expect(
 			await rejection(
 				client.connector.ensureNetwork({ session, network: mainnet }, signal),
@@ -501,6 +519,52 @@ describe("solanaWallets over Wallet Standard", () => {
 			await rejection(client.connector.send(sendInput(session), signal)),
 		).toBe("network_not_supported");
 		expect(wallet.sends).toHaveLength(0);
+	});
+
+	it("requires the account to support the requested chain even when the wallet supports both", async () => {
+		const { wallet, client, session, signal } = await connectedStandard(
+			"Solflare",
+			["solana:devnet"],
+		);
+		wallet.setChains(["solana:mainnet", "solana:devnet"]);
+		expect(
+			await rejection(
+				client.connector.ensureNetwork({ session, network: mainnet }, signal),
+			),
+		).toBe("network_not_supported");
+	});
+
+	it("keeps the selected chain when the wallet reorders its supported chains", async () => {
+		const { wallet, client, session } = await connectedStandard("Solflare", [
+			"solana:mainnet",
+			"solana:devnet",
+		]);
+		const events: WalletWatchEvent[] = [];
+		const stop = client.connector.watch(session, (event) => events.push(event));
+		wallet.setChains(["solana:devnet", "solana:mainnet"]);
+		expect(events).toEqual([]);
+		stop();
+	});
+
+	it("stops before approval if the payer changes while building the transfer", async () => {
+		const { wallet, client, session, signal } = await connectedStandard();
+		const sending = client.connector.send(sendInput(session), signal);
+		wallet.setAccount(REFERENCE);
+		expect(await rejection(sending)).toBe("wallet_unavailable");
+		expect(wallet.sends).toHaveLength(0);
+	});
+
+	it("drops the old watch and pending transfer when a new connection replaces it", async () => {
+		const { wallet, client, session, signal } = await connectedStandard();
+		client.connector.watch(session, () => undefined);
+		const sending = client.connector.send(sendInput(session), signal);
+		await client.connector.connect(
+			{ walletId: wallet.name, network: mainnet, walletConnectProjectId: null },
+			signal,
+		);
+		expect(await rejection(sending)).toBe("wallet_unavailable");
+		expect(wallet.sends).toHaveLength(0);
+		expect(wallet.listeners).toBe(0);
 	});
 
 	it.each([
@@ -542,6 +606,11 @@ describe("solanaWallets over Wallet Standard", () => {
 			"a 4001 rejection",
 			Object.assign(new Error("User rejected the request."), { code: 4001 }),
 			"user_rejected",
+		],
+		[
+			"a relay failure after submission",
+			new Error("RPC rejected the request after submission"),
+			"outcome_unknown",
 		],
 	])("maps %s to a wallet connector error", async (_label, error, code) => {
 		const { wallet, client, session, signal } = await connectedStandard();
@@ -656,7 +725,7 @@ describe("solanaWallets through WalletConnect", () => {
 			solana: {
 				chains: [MAINNET],
 				methods: ["solana_signAndSendTransaction"],
-				events: [],
+				events: ["chainChanged", "accountsChanged"],
 			},
 		});
 	});
@@ -703,6 +772,61 @@ describe("solanaWallets through WalletConnect", () => {
 		expect(walletConnect.requests.calls).toHaveLength(0);
 	});
 
+	it("stops before approval if WalletConnect replaces the payer on the same chain", async () => {
+		const { walletConnect, client, session, signal } =
+			await connectedWalletConnect();
+		const sending = client.connector.send(sendInput(session), signal);
+		walletConnect.setAccounts([`${MAINNET}:${REFERENCE}`]);
+		expect(await rejection(sending)).toBe("wallet_unavailable");
+		expect(walletConnect.requests.calls).toHaveLength(0);
+	});
+
+	it("tracks the selected Solana payer only on the checkout chain", async () => {
+		const { walletConnect, client, session, signal, owner } =
+			await connectedWalletConnect();
+		const events: WalletWatchEvent[] = [];
+		const stop = client.connector.watch(session, (event) => events.push(event));
+		const change = (chain: string, value: string) =>
+			walletConnect.emit({
+				type: "event",
+				name: "accountsChanged",
+				chain,
+				values: [value],
+			});
+		walletConnect.setAccounts([
+			`${MAINNET}:${owner}`,
+			`${MAINNET}:${REFERENCE}`,
+		]);
+		change("solana:localnet", REFERENCE);
+		expect(events).toEqual([]);
+		const sending = client.connector.send(sendInput(session), signal);
+		change(MAINNET, `${MAINNET}:${REFERENCE}`);
+		expect(await rejection(sending)).toBe("wallet_unavailable");
+		expect(walletConnect.requests.calls).toHaveLength(0);
+		expect(events).toEqual([{ type: "account", account: REFERENCE }]);
+		await client.connector.ensureNetwork(
+			{ session: { ...session, account: REFERENCE }, network: mainnet },
+			signal,
+		);
+		stop();
+		expect(walletConnect.openWatches).toBe(0);
+	});
+
+	it("ends the session when WalletConnect revokes all accounts", async () => {
+		const { walletConnect, client, session } = await connectedWalletConnect();
+		const events: WalletWatchEvent[] = [];
+		client.connector.watch(session, (event) => events.push(event));
+		walletConnect.emit({
+			type: "event",
+			chain: MAINNET,
+			name: "accountsChanged",
+			values: [],
+		});
+		expect(events).toEqual([{ type: "ended" }]);
+		expect(walletConnect.disconnects).toBe(1);
+		expect(walletConnect.openWatches).toBe(0);
+	});
+
 	it.each([
 		[
 			"a 5000 rejection",
@@ -724,26 +848,34 @@ describe("solanaWallets through WalletConnect", () => {
 		).toBe(code);
 	});
 
-	it("rejects an aborted pairing and keeps no session", async () => {
-		const walletConnect = simulatedWalletConnect({ account: await payer() });
-		walletConnect.gate.hold();
-		const client = mainnetClient(walletConnect);
-		const controller = new AbortController();
-		const connecting = client.connector.connect(
-			{
-				walletId: "walletconnect",
-				network: mainnet,
-				walletConnectProjectId: SIMULATED_WALLETCONNECT_PROJECT_ID,
-			},
-			controller.signal,
-		);
-		controller.abort();
-		await expect(connecting).rejects.toThrow();
-		expect(walletConnect.gate.pending).toBe(0);
-		expect(
-			client.connector.appLink?.({ walletId: "walletconnect" }),
-		).toBeNull();
-	});
+	it.each([false, true])(
+		"rejects an aborted pairing and keeps no session (resolved before abort: %s)",
+		async (resolved) => {
+			const walletConnect = simulatedWalletConnect({
+				account: await payer(),
+				appLink: "https://wallet.example/",
+			});
+			walletConnect.gate.hold();
+			const client = mainnetClient(walletConnect);
+			const controller = new AbortController();
+			const connecting = client.connector.connect(
+				{
+					walletId: "walletconnect",
+					network: mainnet,
+					walletConnectProjectId: SIMULATED_WALLETCONNECT_PROJECT_ID,
+				},
+				controller.signal,
+			);
+			if (resolved) walletConnect.gate.resolve();
+			controller.abort();
+			await expect(connecting).rejects.toThrow();
+			expect(walletConnect.gate.pending).toBe(0);
+			expect(walletConnect.disconnects).toBe(resolved ? 1 : 0);
+			expect(
+				client.connector.appLink?.({ walletId: "walletconnect" }),
+			).toBeNull();
+		},
+	);
 });
 
 describe("solanaWallets links", () => {
@@ -1012,6 +1144,7 @@ describe("solanaWallets chain and RPC choice", () => {
 			{ walletId: MWA_NAME, network: devnet, walletConnectProjectId: null },
 			new AbortController().signal,
 		);
+		await connectedStandard();
 		expect(
 			await MOBILE_WALLET_ADAPTER_CHAIN_SELECTOR.select(
 				SOLANA_WALLET_CHAINS.map((entry) => entry.chain),

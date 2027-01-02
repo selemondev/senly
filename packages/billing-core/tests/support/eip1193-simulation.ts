@@ -39,6 +39,8 @@ export type SimulatedEip1193 = {
 	readonly openListeners: number;
 	switchTo(chainId: number): void;
 	changeAccount(account: string): void;
+	clearAccounts(): void;
+	disconnect(): void;
 	holdSends(): void;
 	releaseSends(): void;
 };
@@ -125,6 +127,8 @@ export function simulatedEip1193(
 			return [...listeners.values()].reduce((sum, set) => sum + set.size, 0);
 		},
 		switchTo,
+		clearAccounts: () => emit("accountsChanged", []),
+		disconnect: () => emit("disconnect", "disconnected"),
 		changeAccount: (next) => {
 			account = next;
 			emit("accountsChanged", [next]);

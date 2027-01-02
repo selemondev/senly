@@ -1,12 +1,7 @@
 <script lang="ts">
-	import {
-		type IconRect,
-		logoAccent,
-		type NetworkLogo,
-		walletAccent,
-		walletIcon,
-	} from "@senly/billing-core";
+	import type { IconRect, NetworkLogo } from "@senly/billing-core";
 
+	import { walletAccentStyle } from "./wallet-accent.svelte";
 	import WalletIcon from "./WalletIcon.svelte";
 
 	type Props = {
@@ -41,31 +36,7 @@
 		);
 	}
 
-	const source = $derived(walletIcon(icon));
-	let sampled = $state<{ source: string; accent: string | null } | null>(null);
-
-	$effect(() => {
-		const current = source;
-		if (!current) return;
-		let live = true;
-		walletAccent(current).then((accent) => {
-			if (live) sampled = { source: current, accent };
-		});
-		return () => {
-			live = false;
-		};
-	});
-
-	const accent = $derived(
-		source
-			? sampled?.source === source
-				? sampled.accent
-				: null
-			: logo
-				? logoAccent(logo)
-				: null,
-	);
-	const style = $derived(accent ? `--senly-wallet-accent: ${accent}` : undefined);
+	const style = walletAccentStyle(() => ({ name, icon, logo }));
 </script>
 
 {#snippet content()}<span class="senly-checkout__wallet-row-text"
@@ -80,13 +51,13 @@
 		class="senly-checkout__wallet-row"
 		{href}
 		aria-label={accessibleName}
-		{style}
+		style={style()}
 		onclick={onSelect ? select : undefined}>{@render content()}</a
 	>{:else}<button
 		type="button"
 		class="senly-checkout__wallet-row"
 		aria-label={accessibleName}
-		{style}
+		style={style()}
 		{disabled}
 		onclick={onSelect ? select : undefined}>{@render content()}</button
 	>{/if}

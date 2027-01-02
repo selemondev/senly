@@ -29,6 +29,7 @@
 		PricingInterval,
 		PricingPlan as CorePricingPlan,
 		StablecoinFamilyClient,
+		StablecoinFundingLinks,
 		UsageMeter,
 	} from "@senly/billing-core";
 	import type { HTMLAttributes } from "svelte/elements";
@@ -121,6 +122,8 @@
 		onSaveAccount?: (update: CustomerPortalAccountUpdate) => void | Promise<void>;
 		stablecoins?: CustomerPortalStablecoins;
 		wallets?: readonly StablecoinFamilyClient[];
+		checkWalletBalance?: boolean;
+		fundingLinks?: StablecoinFundingLinks;
 		format?: AnimatedNumberFormat;
 		locales?: string;
 	};
@@ -251,6 +254,8 @@
 		onSaveAccount,
 		stablecoins,
 		wallets,
+		checkWalletBalance = false,
+		fundingLinks,
 		format,
 		locales,
 		class: className,
@@ -1456,6 +1461,8 @@
 						defaultPhoneNumber={billingDetails?.phone ?? ""}
 						{locales}
 						{wallets}
+						{checkWalletBalance}
+						{fundingLinks}
 						onContinue={closeDrawer}
 					/>
 				{/if}

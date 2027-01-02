@@ -5,7 +5,7 @@ import {
 } from "@senly/billing-core";
 import { useLayoutEffect, useRef } from "react";
 
-import { WalletIcon } from "./wallet-row";
+import { useWalletAccent, WalletIcon } from "./wallet-row";
 
 export function ConnectingRing({
 	icon,
@@ -18,6 +18,7 @@ export function ConnectingRing({
 	logo?: NetworkLogo | null;
 	from?: IconRect | null;
 }) {
+	const style = useWalletAccent(name, icon, logo);
 	const iconRef = useRef<HTMLSpanElement>(null);
 	const carried = useRef(from);
 	useLayoutEffect(() => {
@@ -26,7 +27,11 @@ export function ConnectingRing({
 		return () => animation?.cancel();
 	}, []);
 	return (
-		<div className="senly-checkout__connecting" aria-hidden="true">
+		<div
+			style={style}
+			className="senly-checkout__connecting"
+			aria-hidden="true"
+		>
 			<svg
 				className="senly-checkout__connecting-ring"
 				viewBox="0 0 88 88"

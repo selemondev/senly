@@ -71,7 +71,11 @@
 		type StablecoinFundingLinks,
 		stablecoinAssetColor,
 		stablecoinAssetLogo,
-		stablecoinFundingLink,
+		createWalletBalanceMonitor,
+		type WalletBalanceReading,
+		walletCountdownMs,
+		watchWalletCountdown,
+		walletPaymentReview,
 		stablecoinNetworkColor,
 		stablecoinNetworkLogo,
 		WALLETCONNECT_LOGO,
@@ -81,8 +85,11 @@
 		walletFlowMachine,
 		walletFlowState,
 		walletFlowStep,
+		walletReservationPhase,
 		walletsSharingName,
 	} from "@senly/billing-core";
+	import { Alert, AlertDescription, AlertTitle } from "@senly/ui/svelte/alert";
+	import { buttonVariants } from "@senly/ui/svelte/button";
 	import { onDestroy, onMount, untrack } from "svelte";
 
 	import { useMachineActor } from "../../../internal/machine-actor.svelte.js";
@@ -98,12 +105,12 @@
 	import QrCode from "./QrCode.svelte";
 	import SendStep from "./SendStep.svelte";
 	import StepHeader from "./StepHeader.svelte";
-	import WalletIcon from "./WalletIcon.svelte";
 	import WalletRow from "./WalletRow.svelte";
 
 	type Props = {
 		client: CheckoutClient;
 		wallets: readonly StablecoinFamilyClient[];
+		checkWalletBalance: boolean;
 		fundingLinks?: StablecoinFundingLinks;
 		customer: CheckoutPayInput["customer"];
 		validateContact: () => CheckoutPayInput["customer"] | null;
@@ -114,6 +121,7 @@
 	let {
 		client,
 		wallets,
+		checkWalletBalance,
 		fundingLinks,
 		customer,
 		validateContact,
@@ -197,6 +205,7 @@
 	});
 
 	const step = $derived(walletFlowStep(snapshot));
+	const panel = $derived(step === "reserving" ? "choosing_asset" : step);
 	const context = $derived(snapshot.context);
 	const sharedNames = $derived(walletsSharingName(context.wallets));
 	const attempt = $derived(context.attempt);
@@ -213,27 +222,30 @@
 	const delayed = $derived(attempt?.networkDelayed === true);
 
 	let now = $state(Date.now());
-	const skewKey = $derived(attempt ? `${attempt.id}\n${attempt.serverTime}` : null);
-	let skew = $state(0);
-	$effect.pre(() => {
-		void skewKey;
-		untrack(() => {
-			skew = attempt ? Date.parse(attempt.serverTime) - Date.now() : 0;
-		});
-	});
-	$effect(() => {
-		if (!attempt || delayed) return;
-		untrack(() => {
-			now = Date.now();
-		});
-		const timer = window.setInterval(() => (now = Date.now()), 1000);
-		return () => window.clearInterval(timer);
-	});
-	const remainingMs = $derived(attempt ? Date.parse(attempt.expiresAt) - (now + skew) : null);
-	const reservedTime = $derived(remainingMs === null ? null : formatCountdown(remainingMs));
-	const fundingLink = $derived(
-		stablecoinFundingLink(fundingLinks, step, context, remainingMs),
+	const deadline = $derived(context.attemptDeadline);
+	$effect(() =>
+		watchWalletCountdown(step, deadline, (value) => {
+			now = value;
+		}),
 	);
+	const remainingMs = $derived(walletCountdownMs(context, now));
+	const reservedTime = $derived(remainingMs === null ? null : formatCountdown(remainingMs));
+	let reading = $state.raw<WalletBalanceReading | null>(null);
+	const monitor = createWalletBalanceMonitor((value) => {
+		reading = value;
+	});
+	const enabled = $derived(checkWalletBalance && remainingMs !== null && remainingMs > 0);
+	$effect(() => {
+		const active = enabled;
+		const current = step;
+		const snapshotContext = context;
+		untrack(() => monitor.update(active, current, snapshotContext));
+	});
+	onDestroy(monitor.stop);
+	const review = $derived(
+		walletPaymentReview(step, context, fundingLinks, enabled ? reading : null, remainingMs),
+	);
+	const warning = $derived(review.warning);
 
 	let fallbackShown = $state(false);
 	let fallbackTimer: number | undefined;
@@ -278,9 +290,8 @@
 			case "options_unavailable":
 			case "resuming":
 			case "choosing_asset":
-				return C.chooseAssetTitle;
 			case "reserving":
-				return C.reservingLabel;
+				return C.chooseAssetTitle;
 			case "choosing_method":
 				return payTitle;
 			case "discovering":
@@ -305,7 +316,7 @@
 				return fill(C.approveTitle, { wallet: walletName });
 			case "submitted":
 				return (attempt?.txId ?? context.txId ?? null) === null
-					? C.sentUnknownTitle
+					? fill(C.sentUnknownTitle, { network: networkName })
 					: C.sentTitle;
 			case "showing_instructions":
 				return fill(C.sendTitle, { amount, asset });
@@ -329,7 +340,7 @@
 	let focusInside = false;
 	let firstView = true;
 	let announcement = $state("");
-	const viewKey = $derived(`${step}:${title}`);
+	const viewKey = $derived(`${panel}:${title}`);
 	$effect(() => {
 		void viewKey;
 		untrack(() => {
@@ -377,7 +388,7 @@
 		};
 	});
 
-	const bodyKey = $derived(PROGRESS_STEPS[step] ? "progress" : step);
+	const bodyKey = $derived(PROGRESS_STEPS[panel] ? "progress" : panel);
 	let lastBody: { key: string; node: HTMLElement; top: number } | null = null;
 
 	function currentBody(): HTMLElement | null {
@@ -530,6 +541,26 @@
 		><span class="senly-checkout__stablecoin-spinner" aria-hidden="true"></span></div
 	>{/snippet}
 
+{#snippet shortfall(warning: NonNullable<typeof review.warning>)}
+	<Alert variant="warning" data-surface="subtle" class="senly-checkout__shortfall">
+		<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.13 2.5a1 1 0 0 1 1.74 0l5.5 9.5a1 1 0 0 1-.87 1.5H2.5a1 1 0 0 1-.87-1.5zM8 6.25v3M8 11.25h.01" /></svg>
+		<AlertTitle>{warning.title}</AlertTitle>
+		<AlertDescription>
+			<span>{warning.body}</span>
+			{#if warning.link}
+				<div class="senly-checkout__funding-action">
+					<a class={buttonVariants({variant:"outline",size:"sm", class:"senly-checkout__funding-link"})}
+						href={warning.link.href} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"
+						aria-label={fill(C.fundingLinkLabel,{host:warning.link.hostname})}>
+						{C.fundingAction}
+						<svg width="16" height="16" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12 12 4M5 4h7v7"/></svg>
+					</a>
+					<bdi translate="no">{warning.link.hostname}</bdi>
+				</div>
+			{/if}
+		</AlertDescription>
+	</Alert>
+{/snippet}
 {#snippet errorNote()}{#if shownNote}<Note tone="error" text={shownNote} />{/if}{/snippet}
 
 {#snippet delayedNote()}{#if delayed}<Note
@@ -580,11 +611,7 @@
 		/>{/if}{/snippet}
 
 {#snippet account()}{#if context.session}<div class="senly-checkout__stablecoin-account"
-			><WalletIcon
-				icon={walletConnecting ? null : (wallet?.icon ?? null)}
-				name={walletName}
-				logo={walletConnecting ? WALLETCONNECT_LOGO : null}
-			/><span
+			><span
 				class="senly-checkout__stablecoin-account-address"
 				title={context.session.account}
 				translate="no">{shortId(context.session.account)}</span
@@ -616,7 +643,7 @@
 			bind:heading
 			onBack={backEvent ? () => buyer(backEvent) : undefined}
 		/>{#key bodyKey}<div class="senly-checkout__stablecoin-body"
-				>{#if step === "loading_options" || step === "resuming" || step === "reserving" || step === "discovering" || step === "succeeded"}{@render spinner()}{:else if step === "options_unavailable"}<Note
+				>{#if step === "loading_options" || step === "resuming" || step === "discovering" || step === "succeeded"}{@render spinner()}{:else if step === "options_unavailable"}<Note
 						tone="error"
 						text={CHECKOUT_DEFAULTS.paymentUnavailableMessage}
 					/><div class="senly-checkout__stablecoin-actions"
@@ -625,7 +652,8 @@
 							class="senly-checkout__stablecoin-secondary"
 							onclick={() => buyer({ type: "CHECK_AGAIN" })}>{C.checkAgainLabel}</button
 						></div
-					>{:else if step === "choosing_asset"}<AssetChoice
+					>{:else if panel === "choosing_asset"}<AssetChoice
+						reservation={walletReservationPhase(snapshot)}
 						{id}
 						networks={context.networks}
 						note={shownNote}
@@ -788,19 +816,12 @@
 							>{/if}</dl
 					><p class="senly-checkout__stablecoin-fee"
 						>{fill(C.reviewFeeNote, { fee_asset: network?.feeAsset ?? "" })}</p
-					>{@render errorNote()}{#if fundingLink}<a
-							class="senly-checkout__funding-link"
-							href={fundingLink.href}
-							target="_blank"
-							rel="noopener noreferrer"
-							referrerpolicy="no-referrer"
-							>{fill(C.fundingLinkLabel, { host: fundingLink.hostname })}</a
-						>{/if}<div class="senly-checkout__stablecoin-actions"
+					>{#if warning}{@render shortfall(warning)}{:else if !review.hideNotice}{@render errorNote()}{/if}<div class="senly-checkout__stablecoin-actions"
 						><button
 							type="button"
 							class="senly-checkout__stablecoin-primary"
 							onclick={() => buyer({ type: "CONFIRM_PAY" })}
-							>{fill(C.payAmountLabel, { amount, asset })}</button
+							>{fill(review.payLabel, { amount, asset })}</button
 						></div
 					>{:else if step === "awaiting_signature"}{@const address = attempt
 						? splitAddress(attempt.address)

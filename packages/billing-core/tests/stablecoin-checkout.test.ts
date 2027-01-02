@@ -289,21 +289,74 @@ describe("stablecoinFundingLink", () => {
 	const href = "https://funding.example/base?from=eth#review";
 	const links = { [network.id]: { [asset.assetId]: href } };
 
-	it("uses only the merchant's exact network and asset destination", () => {
+	it("matches exact keys case-sensitively and accepts Base USDC by symbol", () => {
 		expect(stablecoinFundingLink(links, "ready", context, 1)).toEqual({
 			href,
 			hostname: "funding.example",
 		});
+		expect(
+			stablecoinFundingLink({ base: { USDC: href } }, "ready", context, 1),
+		).toEqual({ href, hostname: "funding.example" });
 		const missingLinks: (StablecoinFundingLinks | undefined)[] = [
 			undefined,
 			{},
-			{ base: { USDC: href } },
+			{ base: { usdc: href } },
 			{ ethereum: { [asset.assetId]: href } },
 			{ base: { [asset.assetId.toLowerCase()]: href } },
 		];
 		for (const missing of missingLinks) {
 			expect(stablecoinFundingLink(missing, "ready", context, 1)).toBeNull();
 		}
+	});
+
+	it("rejects ambiguous symbols and assets that only claim to be Base USDC", () => {
+		const shorthand = { base: { USDC: href } };
+		const unknown = { ...asset, assetId: `0x${"1".repeat(40)}` };
+		for (const selected of [
+			unknown,
+			{ ...asset, assetId: "USDC" },
+			{ ...asset, decimals: 18 },
+			{ ...asset, assetId: `eip155:1/erc20:${asset.assetId.toLowerCase()}` },
+		]) {
+			const payment = {
+				...context,
+				asset: selected,
+				network: { ...network, assets: [selected] },
+			};
+			expect(stablecoinFundingLink(shorthand, "ready", payment, 1)).toBeNull();
+		}
+		for (const change of [
+			{ assets: [asset, unknown] },
+			{ assets: [unknown] },
+			{ chainId: "1" },
+			{ family: "solana" },
+		]) {
+			const payment = { ...context, network: { ...network, ...change } };
+			expect(stablecoinFundingLink(shorthand, "ready", payment, 1)).toBeNull();
+		}
+	});
+
+	it("keeps custom asset IDs and gives exact destinations precedence", () => {
+		const custom = { ...asset, assetId: "custom:token" };
+		const payment = {
+			...context,
+			asset: custom,
+			network: { ...network, assets: [custom] },
+		};
+		const exact = { base: { [custom.assetId]: href } };
+		expect(stablecoinFundingLink(exact, "ready", payment, 1)).toEqual({
+			href,
+			hostname: "funding.example",
+		});
+		const both = { base: { USDC: "https://other.example/", ...links.base } };
+		expect(stablecoinFundingLink(both, "ready", context, 1)).toEqual({
+			href,
+			hostname: "funding.example",
+		});
+		const unsafe = {
+			base: { USDC: href, [asset.assetId]: "http://other.example/" },
+		};
+		expect(stablecoinFundingLink(unsafe, "ready", context, 1)).toBeNull();
 	});
 
 	it("matches the built-in Base USDC asset ID including its prefix", () => {
@@ -317,6 +370,9 @@ describe("stablecoinFundingLink", () => {
 		};
 		expect(
 			stablecoinFundingLink({ base: { [assetId]: href } }, "ready", base, 1),
+		).toEqual({ href, hostname: "funding.example" });
+		expect(
+			stablecoinFundingLink({ base: { USDC: href } }, "ready", base, 1),
 		).toEqual({ href, hostname: "funding.example" });
 		expect(
 			stablecoinFundingLink({ base: { [address]: href } }, "ready", base, 1),
@@ -337,6 +393,9 @@ describe("stablecoinFundingLink", () => {
 		]) {
 			const urls = { base: { [asset.assetId]: value } };
 			expect(stablecoinFundingLink(urls, "ready", context, 1)).toBeNull();
+			expect(
+				stablecoinFundingLink({ base: { USDC: value } }, "ready", context, 1),
+			).toBeNull();
 		}
 	});
 

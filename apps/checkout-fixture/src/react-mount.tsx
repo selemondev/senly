@@ -14,6 +14,7 @@ import {
 	demoSeats,
 	demoUsageAlerts,
 } from "./demo-portal-extras";
+import { balanceProps } from "./wallets";
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 600));
 
@@ -41,6 +42,7 @@ function FixturePortal({
 			client={client}
 			locales="en-KE"
 			wallets={wallets}
+			{...balanceProps}
 			stablecoins={{
 				assets: ["USDC", "USDT"],
 				networks: [
@@ -115,6 +117,7 @@ export function mountReactCheckout(
 			format={{ style: "currency", currency: "KES", maximumFractionDigits: 0 }}
 			locales="en-KE"
 			wallets={wallets}
+			{...balanceProps}
 		/>,
 	);
 	return () => root.unmount();

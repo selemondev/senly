@@ -402,7 +402,7 @@ const scenarios: Scenario[] = [
 			await press(host, "Pay 10.354213 USDC", 300);
 			expect(
 				host.querySelector(".senly-checkout__stablecoin-title")?.textContent,
-			).toBe(C.sentUnknownTitle);
+			).toBe("Checking for payment on Base");
 		},
 	},
 	{

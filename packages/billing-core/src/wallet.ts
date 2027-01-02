@@ -47,13 +47,21 @@ export type WalletEnsureNetworkInput = {
 	network: WalletNetwork;
 };
 
-export type WalletSendInput = {
-	session: WalletSession;
-	network: WalletNetwork;
+export type WalletBalanceInput = WalletEnsureNetworkInput & {
 	assetId: string;
-	to: string;
+	decimals: number;
+};
+
+export type WalletBalance = {
+	assetId: string;
+	/** Unsigned integer in the token’s smallest units. */
 	amount: string;
 	decimals: number;
+};
+
+export type WalletSendInput = WalletBalanceInput & {
+	to: string;
+	amount: string;
 	/** The attempt's payment URI; a Solana Pay URI carries the attempt's reference key. */
 	paymentUri: string | null;
 };
@@ -81,6 +89,11 @@ export interface WalletConnector {
 		input: WalletEnsureNetworkInput,
 		signal: AbortSignal,
 	): Promise<void>;
+	/** Read the connected account’s token balance without asking the buyer to sign. */
+	getBalance?(
+		input: WalletBalanceInput,
+		signal: AbortSignal,
+	): Promise<WalletBalance>;
 	send(input: WalletSendInput, signal: AbortSignal): Promise<WalletSendResult>;
 	disconnect(session: WalletSession): Promise<void>;
 	appLink?(input: WalletAppLinkInput): string | null;

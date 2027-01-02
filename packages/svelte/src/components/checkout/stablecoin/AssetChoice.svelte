@@ -3,24 +3,27 @@
 		stablecoinFeeNote,
 		STABLECOIN_CHECKOUT_DEFAULTS as C,
 		type StablecoinNetworkOption,
+		type ReservationPhase,
 		stablecoinAssetColor,
 		stablecoinAssetLogo,
 		stablecoinNetworkColor,
 		stablecoinNetworkLogo,
 	} from "@senly/billing-core";
+	import { Button } from "@senly/ui/svelte/button";
 	import { untrack } from "svelte";
 
 	import LogoMark from "./LogoMark.svelte";
 	import Note from "./Note.svelte";
 
 	type Props = {
+		reservation: ReservationPhase;
 		id: string;
 		networks: readonly StablecoinNetworkOption[];
 		note: string | null;
 		onContinue: (choice: { network: string; asset: string }) => void;
 	};
 
-	let { id, networks, note, onContinue }: Props = $props();
+	let { id, networks, note, onContinue, reservation }: Props = $props();
 	const tokens = $derived([
 		...new Set(networks.flatMap((entry) => entry.assets.map((item) => item.symbol))),
 	]);
@@ -32,7 +35,7 @@
 	const chosen = $derived(offered.find((entry) => entry.id === networkId) ?? offered[0]);
 </script>
 
-<fieldset class="senly-checkout__stablecoin-fieldset"
+<fieldset disabled={reservation !== null} class="senly-checkout__stablecoin-fieldset"
 	><legend class="senly-checkout__label">{C.tokenLabel}</legend><div
 		class="senly-checkout__stablecoin-choices"
 		>{#each tokens as symbol (symbol)}{@const logo = stablecoinAssetLogo(symbol)}<label
@@ -53,7 +56,7 @@
 				></label
 			>{/each}</div
 	></fieldset
-><fieldset class="senly-checkout__stablecoin-fieldset"
+><fieldset disabled={reservation !== null} class="senly-checkout__stablecoin-fieldset"
 	><legend class="senly-checkout__label">{C.networkLabel}</legend><div
 		class="senly-checkout__stablecoin-choices"
 		>{#each offered as entry (entry.id)}{@const logo = stablecoinNetworkLogo(entry.id)}<label
@@ -78,12 +81,13 @@
 		>{stablecoinFeeNote(chosen, token)}</p
 	>{/if}{#if note}<Note tone="error" text={note} />{/if}<div
 	class="senly-checkout__stablecoin-actions"
-	><button
-		type="button"
-		class="senly-checkout__stablecoin-primary"
-		disabled={!chosen}
+	><Button
+		class="senly-checkout__stablecoin-primary senly-checkout__reserve"
+		disabled={!chosen || reservation !== null}
+		focusableWhenDisabled={reservation !== null}
+		pending={reservation === "pending"}
 		onclick={() => {
 			if (chosen) onContinue({ network: chosen.id, asset: token });
-		}}>{C.continueLabel}</button
+		}}>{reservation === "pending" ? C.reservingLabel : C.continueLabel}</Button
 	></div
 >

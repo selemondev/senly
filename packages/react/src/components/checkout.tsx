@@ -269,7 +269,9 @@ export type CheckoutProps = CheckoutOrderProps & {
 	className?: string;
 	/** Wallet entries per address family; without them stablecoins are paid by sending only. */
 	wallets?: readonly StablecoinFamilyClient[];
-	/** Optional HTTPS funding destinations keyed by network ID and then asset ID. */
+	/** Check the connected EVM browser wallet's token balance before payment. Defaults to false. */
+	checkWalletBalance?: boolean;
+	/** HTTPS funding pages keyed by network ID and a built-in token symbol or exact asset ID. */
 	fundingLinks?: StablecoinFundingLinks;
 	/** Called after the session currency changes, so the host can show totals in it. */
 	onCurrencyChange?: (currency: string) => void;
@@ -677,6 +679,7 @@ export function Checkout({
 	client,
 	lineItemImages,
 	wallets = NO_WALLETS,
+	checkWalletBalance = false,
 	fundingLinks,
 	onCurrencyChange,
 	currencySwitchErrorMessage = CHECKOUT_DEFAULTS.currencySwitchFailedMessage,
@@ -1899,6 +1902,7 @@ export function Checkout({
 																	<StablecoinPayment
 																		client={client}
 																		wallets={wallets}
+																		checkWalletBalance={checkWalletBalance}
 																		fundingLinks={fundingLinks}
 																		customer={{
 																			email: emailValue,
