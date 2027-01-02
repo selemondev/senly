@@ -918,6 +918,37 @@ describe("CustomerPortal with a client", () => {
 		expect(wrapper.text()).toContain("Wanjiru Kamau");
 	});
 
+	it("keeps keyboard focus through a pending cancellation and its completion", async () => {
+		const ready = { status: "ready", data: portalData, ...idle } as const;
+		const { client, emit } = fakeClient(ready);
+		client.cancelSubscription = async (id) =>
+			emit({ ...ready, pending: { action: "cancel", id } });
+		const wrapper = mountClient(client);
+		const trigger = wrapper
+			.findAll("button")
+			.find((item) => item.text() === "Cancel subscription")!;
+		await trigger.trigger("click");
+		await flushPromises();
+		const dialog = document.querySelector('[role="alertdialog"]')!;
+		[...dialog.querySelectorAll("button")]
+			.find((item) => item.textContent === "Cancel subscription")!
+			.click();
+		await flushPromises();
+		expect(document.activeElement === trigger.element).toBe(true);
+		trigger.element.click();
+		await flushPromises();
+		expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+		emit({
+			...ready,
+			data: {
+				...portalData,
+				subscription: { ...portalData.subscription!, cancelAtPeriodEnd: true },
+			},
+		});
+		await flushPromises();
+		expect(document.activeElement?.textContent).toBe("Overview");
+	});
+
 	it("shows the expired message for an expired session", () => {
 		const { client } = fakeClient({ status: "expired", data: null, ...idle });
 		const wrapper = mountClient(client);

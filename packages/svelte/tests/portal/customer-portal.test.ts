@@ -761,6 +761,36 @@ describe("CustomerPortal with a client", () => {
 		expect(fake.listenerCount()).toBe(0);
 	});
 
+	it("keeps keyboard focus through a pending cancellation and its completion", async () => {
+		const { client, set } = fakePortalClient({
+			status: "ready",
+			data: portalData,
+			...idleSnapshot,
+		});
+		client.cancelSubscription = async (id) =>
+			set({ pending: { action: "cancel", id } });
+		render(CustomerPortal, { client });
+		const trigger = screen.getByRole("button", { name: "Cancel subscription" });
+		await fireEvent.click(trigger);
+		const dialog = await screen.findByRole("alertdialog");
+		await fireEvent.click(
+			within(dialog).getByRole("button", { name: "Cancel subscription" }),
+		);
+		await waitFor(() => expect(document.activeElement === trigger).toBe(true));
+		await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+		await fireEvent.click(trigger);
+		expect(screen.queryByRole("alertdialog")).toBeNull();
+		set({
+			pending: null,
+			data: {
+				...portalData,
+				subscription: { ...portalData.subscription!, cancelAtPeriodEnd: true },
+			},
+		});
+		await tick();
+		expect(document.activeElement?.textContent).toBe("Overview");
+	});
+
 	it("shows the expired message when the session is no longer valid", () => {
 		const fake = fakePortalClient({
 			status: "expired",

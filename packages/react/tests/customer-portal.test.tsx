@@ -226,6 +226,31 @@ describe("CustomerPortal client features", () => {
 			(candidate) => candidate.textContent === text,
 		);
 
+	it.each(["Overview", "Invoices"])(
+		"keeps keyboard focus through a pending cancellation, ending on %s",
+		async (destination) => {
+			const { client, emit } = ready({
+				...portalData,
+				subscription: { ...portalData.subscription!, cancelAtPeriodEnd: false },
+			});
+			client.cancelSubscription = async (id) =>
+				emit({ pending: { action: "cancel", id } });
+			const host = renderPortal(<CustomerPortal client={client} />);
+			const trigger = button(host, "Cancel subscription")!;
+			await act(async () => trigger.click());
+			const dialog = document.querySelector<HTMLElement>(
+				'[role="alertdialog"]',
+			)!;
+			await act(async () => button(dialog, "Cancel subscription")!.click());
+			expect(document.activeElement === trigger).toBe(true);
+			await act(async () => trigger.click());
+			expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+			if (destination === "Invoices") button(host, "Invoices")!.focus();
+			await act(async () => emit({ pending: null, data: portalData }));
+			expect(document.activeElement?.textContent).toBe(destination);
+		},
+	);
+
 	it("dismisses an open confirmation when a refresh replaces the subscription", async () => {
 		const subscription = {
 			...portalData.subscription!,

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { portalConfirmationFallback } from "@senly/billing-core";
 import {
 	AlertDialog,
 	AlertDialogContent,
@@ -8,7 +9,7 @@ import {
 	AlertDialogTitle,
 } from "@senly/ui/vue/alert-dialog";
 import { Button } from "@senly/ui/vue/button";
-import { ref } from "vue";
+import { onUnmounted, ref } from "vue";
 
 const props = defineProps<{
 	label: string;
@@ -22,9 +23,12 @@ const emit = defineEmits<{ confirm: [] }>();
 const open = ref(false);
 const trigger = ref<{ $el: HTMLButtonElement }>();
 const keep = ref<{ $el: HTMLButtonElement }>();
+let restore: (() => void) | undefined;
+onUnmounted(() => restore?.());
 
 function confirm() {
 	if (!open.value || props.disabled) return;
+	restore = portalConfirmationFallback(trigger.value?.$el);
 	open.value = false;
 	emit("confirm");
 }
@@ -36,6 +40,7 @@ function confirm() {
 		size="sm"
 		variant="destructive-outline"
 		aria-haspopup="dialog"
+		focusable-when-disabled
 		:disabled="disabled"
 		:aria-busy="busy || undefined"
 		@click="open = true"

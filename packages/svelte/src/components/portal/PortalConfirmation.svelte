@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { portalConfirmationFallback } from "@senly/billing-core";
 	import {
 		AlertDialog,
 		AlertDialogContent,
@@ -8,6 +9,7 @@
 		AlertDialogTitle,
 	} from "@senly/ui/svelte/alert-dialog";
 	import { Button } from "@senly/ui/svelte/button";
+	import { onDestroy } from "svelte";
 
 	let {
 		label,
@@ -30,9 +32,12 @@
 	let open = $state(false);
 	let trigger = $state<HTMLButtonElement | null>(null);
 	let safeAction = $state<HTMLButtonElement | null>(null);
+	let restore: (() => void) | undefined;
+	onDestroy(() => restore?.());
 
 	function confirm() {
 		if (!open || disabled) return;
+		restore = portalConfirmationFallback(trigger);
 		open = false;
 		onConfirm();
 	}
@@ -43,6 +48,7 @@
 	size="sm"
 	variant="destructive-outline"
 	aria-haspopup="dialog"
+	focusableWhenDisabled
 	{disabled}
 	aria-busy={busy || undefined}
 	onclick={() => open = true}

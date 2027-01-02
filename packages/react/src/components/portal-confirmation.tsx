@@ -1,5 +1,6 @@
 "use client";
 
+import { portalConfirmationFallback } from "@senly/billing-core";
 import {
 	AlertDialog,
 	AlertDialogContent,
@@ -9,7 +10,7 @@ import {
 	AlertDialogTitle,
 } from "@senly/ui/react/alert-dialog";
 import { Button } from "@senly/ui/react/button";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export function PortalConfirmation({
 	label,
@@ -31,6 +32,8 @@ export function PortalConfirmation({
 	const [open, setOpen] = useState(false);
 	const trigger = useRef<HTMLButtonElement>(null);
 	const keep = useRef<HTMLButtonElement>(null);
+	const restore = useRef<(() => void) | undefined>(undefined);
+	useEffect(() => () => restore.current?.(), []);
 	return (
 		<>
 			<Button
@@ -38,6 +41,7 @@ export function PortalConfirmation({
 				size="sm"
 				variant="destructive-outline"
 				aria-haspopup="dialog"
+				focusableWhenDisabled
 				disabled={disabled}
 				aria-busy={busy || undefined}
 				onClick={() => setOpen(true)}
@@ -66,7 +70,8 @@ export function PortalConfirmation({
 							variant="destructive"
 							disabled={disabled}
 							onClick={() => {
-								if (!open) return;
+								if (!open || disabled) return;
+								restore.current = portalConfirmationFallback(trigger.current);
 								setOpen(false);
 								onConfirm();
 							}}
