@@ -16,6 +16,8 @@ const buttonVariants = cva("senly-button", {
 			secondary: "senly-button--secondary",
 			ghost: "senly-button--ghost",
 			destructive: "senly-button--destructive",
+			"destructive-outline": "senly-button--destructive-outline",
+			info: "senly-button--info",
 			link: "senly-button--link",
 		},
 		size: {

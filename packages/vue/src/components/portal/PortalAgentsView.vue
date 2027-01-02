@@ -149,7 +149,7 @@ function orderDetail(order: CustomerPortalAgentOrder): string {
 					<Button
 						v-if="onReject"
 						size="sm"
-						variant="secondary"
+						variant="destructive-outline"
 						@click="startReject(order.id)"
 					>
 						{{ labels.reject }}

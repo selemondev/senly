@@ -49,6 +49,15 @@ export const PhoneIcon = icon(() => [
 	path("M7 12.25h2"),
 ]);
 
+export const PaymentIcon = icon(() => [
+	rect("1.5", "3", "13", "10", "1.5"),
+	path("M1.5 6h13M4 10h2"),
+]);
+
+export const PencilIcon = icon(() => [
+	path("m10 3 3 3M2 14l3.5-.75 8-8a2.12 2.12 0 0 0-3-3l-8 8L2 14Z"),
+]);
+
 export const InvoiceIcon = icon(() => [
 	path("M3.5 1.75h9v12.5l-2.25-1.25L8 14.25 5.75 13 3.5 14.25V1.75Z"),
 	path("M6 5.25h4M6 8h4"),
@@ -58,6 +67,8 @@ export const UsageIcon = icon(() => [
 	path("M2 13.5h12"),
 	path("M4 11V8M7 11V4.5M10 11V6.5M13 11V3"),
 ]);
+
+export const MenuIcon = icon(() => [path("M2 4h12M2 8h12M2 12h12")]);
 
 export const BackIcon = icon(() => [path("M13 8H3M7 4 3 8l4 4")]);
 

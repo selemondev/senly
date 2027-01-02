@@ -73,7 +73,7 @@ import {
 	checkCharge,
 	isConfiguredCharge,
 	sealCharge,
-	sendCharge,
+	prepareChargeDispatch,
 	chargeFailure,
 } from "@/core/payments/configured-charge";
 import { ConfiguredPrompt } from "@/core/payments/configured-prompt";
@@ -1473,27 +1473,32 @@ export const handleAttemptSend = async (
 						},
 					);
 				}
-				return internalAdapter.updatePaymentAttemptStatusIfCurrent(
-					current.id,
-					["STARTED"],
-					{
-						status: "STARTED",
-						sent_at: sendTime,
-						next_check_at: initialNextCheckAt,
-						...(plan && {
-							raw: {
-								...rawPayloadSchema.parse(current.raw),
-								...sealCharge(context, {
-									charge: plan.attempt,
-									label: plan.label,
-									intentId: current.payment_intent_id,
-									sessionId: null,
-									network: current.network,
-								}),
-							},
-						}),
-					},
-				);
+				const updated =
+					await internalAdapter.updatePaymentAttemptStatusIfCurrent(
+						current.id,
+						["STARTED"],
+						{
+							status: "STARTED",
+							sent_at: sendTime,
+							next_check_at: initialNextCheckAt,
+							...(plan && {
+								raw: {
+									...rawPayloadSchema.parse(current.raw),
+									...sealCharge(context, {
+										charge: plan.attempt,
+										label: plan.label,
+										intentId: current.payment_intent_id,
+										sessionId: null,
+										network: current.network,
+									}),
+								},
+							}),
+						},
+					);
+				if (!plan || !updated) return updated;
+				return {
+					dispatch: await prepareChargeDispatch(context, updated, deps.signal),
+				};
 			},
 			{ requireTransaction: true },
 		);
@@ -1504,23 +1509,8 @@ export const handleAttemptSend = async (
 			};
 		}
 
-		if (simulator) {
-			await handleAttemptCheck(
-				{ attempt_id: claimed.id, network: claimed.network },
-				deps,
-			);
-			return {
-				status: "started" as const,
-				attemptId: claimed.id,
-				providerReference: claimed.provider_reference,
-			};
-		}
-		if (plan) {
-			const { attempt: sent, outcome } = await sendCharge(
-				context,
-				claimed,
-				deps.signal,
-			);
+		if ("dispatch" in claimed) {
+			const { attempt: sent, outcome } = await claimed.dispatch();
 			if (queues && sent.next_check_at && !sent.receipt_id)
 				await scheduleAttemptCheckJob(
 					queues,
@@ -1531,6 +1521,17 @@ export const handleAttemptSend = async (
 				status: outcome === "not_sent" ? ("refused" as const) : outcome,
 				attemptId: sent.id,
 				providerReference: sent.provider_reference,
+			};
+		}
+		if (simulator) {
+			await handleAttemptCheck(
+				{ attempt_id: claimed.id, network: claimed.network },
+				deps,
+			);
+			return {
+				status: "started" as const,
+				attemptId: claimed.id,
+				providerReference: claimed.provider_reference,
 			};
 		}
 		if (!sendFn) return { status: "unsupported" as const };

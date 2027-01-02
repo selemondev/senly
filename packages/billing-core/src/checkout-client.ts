@@ -679,8 +679,8 @@ export function createHttpCheckoutTransport({
 				"type" in input.selection &&
 				(input.selection.type === "hosted" || input.selection.type === "free")
 			) {
-				if (resolvedKind !== "checkout")
-					throw new Error("Hosted checkout requires a checkout session.");
+				if (input.selection.type === "free" && resolvedKind !== "checkout")
+					throw new Error("Free checkout requires a checkout session.");
 			} else if ("id" in input.selection) {
 				payload.payment_method = { id: input.selection.id };
 			} else if (input.selection.type === "mobile_money") {

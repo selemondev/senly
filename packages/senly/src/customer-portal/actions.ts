@@ -11,7 +11,10 @@ import {
 	SubscriptionStatus,
 } from "@senly/shared";
 
-import { ensureSubscriptionModifiable } from "@/core/api/routes/subscriptions";
+import {
+	applySubscriptionUpdate,
+	ensureSubscriptionModifiable,
+} from "@/core/api/routes/subscriptions";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
@@ -23,6 +26,7 @@ import { violatesConstraint } from "@/core/idempotency";
 import { phonePayer } from "@/core/payments/payer-identifier";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
 import type {
+	CustomerPortalPlanChangeRequest,
 	CustomerPortalInvoice,
 	CustomerPortalMeterUsage,
 	CustomerPortalPaymentMethod,
@@ -36,6 +40,7 @@ import { PUBLISHED_CURRENCY } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import { buildInvoicePaymentUrl } from "@/core/utils/checkout-links";
 
+import { authorizePortalChange, portalPlans, portalUnitAmount } from "./plans";
 import type { PortalRouteContext, PortalSession } from "./session";
 import { auditPortalAction } from "./session";
 
@@ -104,27 +109,12 @@ const portalInvoiceView = (
 		: null,
 });
 
-const productNames = async (
-	ctx: PortalRouteContext,
-	subscriptions: readonly SubscriptionResponse[],
-): Promise<ReadonlyMap<string, string>> =>
-	new Map(
-		(
-			await ctx.context.internalAdapter.findProductsByIds([
-				...new Set(
-					subscriptions.flatMap((subscription) =>
-						subscription.items.map((item) => item.price.product_id),
-					),
-				),
-			])
-		).map((product) => [product.id, product.name]),
-	);
-
 const portalSubscriptionView = (
 	subscription: SubscriptionResponse,
-	names: ReadonlyMap<string, string>,
+	{ products, choicesFor }: Awaited<ReturnType<typeof portalPlans>>,
 ): CustomerPortalSubscription => ({
 	id: subscription.id,
+	...choicesFor(subscription.id),
 	object: "subscription",
 	status: subscription.status,
 	collection_method: subscription.collection_method,
@@ -133,12 +123,8 @@ const portalSubscriptionView = (
 		id: item.id,
 		price_id: item.price.id,
 		product_id: item.price.product_id,
-		product_name: names.get(item.price.product_id) ?? null,
-		unit_amount:
-			item.price.currency === subscription.currency
-				? item.price.unit_amount
-				: (item.price.currency_options[subscription.currency]?.unit_amount ??
-					null),
+		product_name: products.get(item.price.product_id)?.name ?? null,
+		unit_amount: portalUnitAmount(item.price, subscription.currency),
 		currency: subscription.currency,
 		billable_quantity:
 			item.price.transform_quantity.divide_by === null
@@ -369,11 +355,11 @@ export const listPortalSubscriptions = async (
 	const subscriptions =
 		await ctx.context.internalAdapter.findSubscriptionsByCustomer(customer.id);
 	const sorted = [...subscriptions].sort((a, b) => b.created_at - a.created_at);
-	const names = await productNames(ctx, sorted);
+	const plans = await portalPlans(ctx, sorted);
 	return {
 		object: "list" as const,
 		data: sorted.map((subscription) =>
-			portalSubscriptionView(subscription, names),
+			portalSubscriptionView(subscription, plans),
 		),
 		has_more: false,
 	};
@@ -396,6 +382,39 @@ const requireCustomerSubscription = async (
 	return subscription;
 };
 
+export const changePortalPlan = async (
+	ctx: PortalRouteContext,
+	portal: PortalSession,
+	id: string,
+	request: CustomerPortalPlanChangeRequest,
+) => {
+	const existing = await requireCustomerSubscription(
+		ctx,
+		portal.customer.id,
+		id,
+	);
+	const verify = (current: SubscriptionResponse | null) =>
+		authorizePortalChange(ctx, portal.customer.id, current, request);
+	await verify(existing);
+	const updated = await applySubscriptionUpdate(
+		{
+			context: ctx.context,
+			request: ctx.request,
+			portalChange: { actor: portalActor(portal), verify },
+		},
+		id,
+		{
+			items: [
+				{ price_id: request.price_id, quantity: existing.items[0]!.quantity },
+			],
+			apply_at: request.apply_at,
+			...(request.apply_at === "now" && {
+				proration_behavior: "ALWAYS_INVOICE" as const,
+			}),
+		},
+	);
+	return portalSubscriptionView(updated, await portalPlans(ctx, [updated]));
+};
 const stateChangedContext = (ctx: PortalRouteContext) => ({
 	internalAdapter: ctx.context.internalAdapter,
 	version: ctx.context.version,
@@ -422,10 +441,7 @@ export const cancelPortalSubscription = async (
 	);
 	ensureSubscriptionModifiable(existing);
 	if (existing.cancel_at_period_end) {
-		return portalSubscriptionView(
-			existing,
-			await productNames(ctx, [existing]),
-		);
+		return portalSubscriptionView(existing, await portalPlans(ctx, [existing]));
 	}
 
 	const clock = await resolveRowClock(
@@ -507,7 +523,7 @@ export const cancelPortalSubscription = async (
 		result.id,
 	);
 	const shown = fresh ?? existing;
-	return portalSubscriptionView(shown, await productNames(ctx, [shown]));
+	return portalSubscriptionView(shown, await portalPlans(ctx, [shown]));
 };
 
 const notCanceling = (subscriptionId: string) =>
@@ -601,7 +617,7 @@ export const resumePortalSubscription = async (
 	});
 	return portalSubscriptionView(
 		result.subscription,
-		await productNames(ctx, [result.subscription]),
+		await portalPlans(ctx, [result.subscription]),
 	);
 };
 

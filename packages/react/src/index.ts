@@ -3,6 +3,7 @@ export * from "./components/checkout";
 export * from "./components/network-logos";
 export * from "./components/pricing-table";
 export * from "./components/customer-portal";
+export * from "./components/portal-plan-change";
 export * from "./components/invoices";
 export * from "./components/usage-meters";
 export * from "./components/usage-chart";

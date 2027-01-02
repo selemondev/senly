@@ -5,6 +5,7 @@ import type { CheckoutSavedMethod } from "./checkout";
 import type { CheckoutClient } from "./checkout-client-store";
 import type { PricingInterval, PricingPlan } from "./pricing-table";
 import { fill, plural } from "./template";
+import type { UsageMeter } from "./usage-meters";
 import { validatePhone } from "./validation";
 
 export type CustomerPortalSubscriptionStatus =
@@ -56,7 +57,18 @@ export type CustomerPortalCustomer = {
 /** Mobile money renewals use invoice checkout, including plans marked `automatic`. */
 export type CustomerPortalCollection = "automatic" | "invoice";
 
+export type CustomerPortalPlanChange = {
+	priceId: string;
+	name: string;
+	amount: string;
+	kind: "upgrade" | "downgrade" | "switch";
+	effectiveOn: string | null;
+	appliesAtNextCharge?: boolean;
+};
+
 export type CustomerPortalSubscription<Node = string> = {
+	planChanges?: CustomerPortalPlanChange[];
+	scheduledPlan?: CustomerPortalPlanChange;
 	planName: string;
 	status: CustomerPortalSubscriptionStatus;
 	amount: Node;
@@ -151,6 +163,7 @@ export type CustomerPortalLabels = {
 	overview: string;
 	plans: string;
 	paymentMethods: string;
+	paymentOptions?: string;
 	invoices: string;
 	usage: string;
 	navigation: string;
@@ -162,6 +175,10 @@ export type CustomerPortalLabels = {
 	changePlan: string;
 	choosePlan: string;
 	cancelPlan: string;
+	keepSubscription?: string;
+	cancelDescription?: string;
+	removeMethodDescription?: string;
+	removeSeatDescription?: string;
 	resumePlan: string;
 	updatePaymentMethod: string;
 	addPaymentMethod: string;
@@ -177,6 +194,15 @@ export type CustomerPortalLabels = {
 	upgrade: string;
 	downgrade: string;
 	switchPlan: string;
+	planActionTo?: string;
+	planReviewBack?: string;
+	closePlanReview?: string;
+	confirmUpgrade?: string;
+	confirmDowngrade?: string;
+	confirmSwitchPlan?: string;
+	planChangeNow?: string;
+	planChangeLater?: string;
+	scheduledPlanNote?: string;
 	upgradeNote: string;
 	downgradeNote: string;
 	switchNote: string;
@@ -303,10 +329,11 @@ export type CustomerPortalLabels = {
 	defaultMethodNote: string;
 };
 
-export const defaultCustomerPortalLabels: CustomerPortalLabels = {
+export const defaultCustomerPortalLabels = {
 	overview: "Overview",
 	plans: "Subscriptions",
 	paymentMethods: "Payment methods",
+	paymentOptions: "Pay an invoice",
 	invoices: "Invoices",
 	usage: "Usage",
 	navigation: "Billing sections",
@@ -317,9 +344,16 @@ export const defaultCustomerPortalLabels: CustomerPortalLabels = {
 	viewAll: "View all",
 	changePlan: "Change plan",
 	choosePlan: "Choose a plan",
-	cancelPlan: "Cancel plan",
+	cancelPlan: "Cancel subscription",
+	keepSubscription: "Keep subscription",
+	cancelDescription:
+		"Access continues until the end of the current billing period. The subscription will not renew.",
+	removeMethodDescription:
+		"This payment method will no longer appear at checkout.",
+	removeSeatDescription:
+		"This person will lose access and the seat will become available.",
 	resumePlan: "Resume plan",
-	updatePaymentMethod: "Update",
+	updatePaymentMethod: "Edit",
 	addPaymentMethod: "Add payment method",
 	defaultMethod: "Default",
 	noPlan: "No active plan",
@@ -333,6 +367,16 @@ export const defaultCustomerPortalLabels: CustomerPortalLabels = {
 	upgrade: "Upgrade",
 	downgrade: "Downgrade",
 	switchPlan: "Switch plan",
+	planActionTo: "{action} to {plan}",
+	planReviewBack: "Back",
+	closePlanReview: "Close",
+	confirmUpgrade: "Confirm upgrade",
+	confirmDowngrade: "Confirm downgrade",
+	confirmSwitchPlan: "Confirm switch plan",
+	planChangeNow: "Starts immediately. Any prorated charge is invoiced now.",
+	planChangeLater:
+		"Starts on {date}. Your current plan stays active until then.",
+	scheduledPlanNote: "{plan} starts on {date} · {amount} {period}",
 	upgradeNote:
 		"Applies right away. Unused time on your current plan is credited toward the new plan.",
 	downgradeNote:
@@ -418,7 +462,7 @@ export const defaultCustomerPortalLabels: CustomerPortalLabels = {
 	sendAgainLabel: "Send again",
 	access: "Access",
 	agents: "Agents",
-	account: "Account",
+	account: "Profile",
 	licenseKeys: "License keys",
 	downloads: "Downloads",
 	communities: "Communities",
@@ -466,7 +510,7 @@ export const defaultCustomerPortalLabels: CustomerPortalLabels = {
 	stablecoins: "Stablecoins",
 	stablecoinWallet: "Invoices are paid from a wallet on {networks}",
 	defaultMethodNote: "Preselected at checkout for {currency} payments",
-};
+} satisfies CustomerPortalLabels;
 
 export const CUSTOMER_PORTAL_DEFAULTS = {
 	title: "Billing",
@@ -701,8 +745,13 @@ export function portalNextCharge<Node>(
 	labels: CustomerPortalLabels,
 ): string | null {
 	const date = subscription.nextChargeOn;
-	const amount = subscription.amount;
 	if (subscription.cancelAtPeriodEnd || !date) return null;
+	const scheduled = subscription.scheduledPlan;
+	const amount =
+		scheduled &&
+		(scheduled.appliesAtNextCharge ?? scheduled.effectiveOn === date)
+			? scheduled.amount
+			: subscription.amount;
 	// oxlint-disable-next-line anti-slop/no-runtime-typeof
 	if (typeof amount !== "string" || !amount) return null;
 	const methodId = subscription.paymentMethodId;
@@ -909,16 +958,61 @@ export function portalPlanActionAriaLabel(
 	kind: CustomerPortalPlanChangeKind,
 	planName: string,
 ): string {
+	return fill(labels.planActionTo ?? defaultCustomerPortalLabels.planActionTo, {
+		action: portalPlanActionLabel(labels, kind),
+		plan: planName,
+	});
+}
+
+export function portalPlanConfirmationLabel(
+	labels: CustomerPortalLabels,
+	kind: CustomerPortalPlanChange["kind"],
+): string {
 	switch (kind) {
 		case "upgrade":
-			return `${labels.upgrade} to ${planName}`;
+			return (
+				labels.confirmUpgrade ?? defaultCustomerPortalLabels.confirmUpgrade
+			);
 		case "downgrade":
-			return `${labels.downgrade} to ${planName}`;
+			return (
+				labels.confirmDowngrade ?? defaultCustomerPortalLabels.confirmDowngrade
+			);
 		case "switch":
-			return `${labels.switchPlan} to ${planName}`;
-		default:
-			return `${labels.subscribe} to ${planName}`;
+			return (
+				labels.confirmSwitchPlan ??
+				defaultCustomerPortalLabels.confirmSwitchPlan
+			);
 	}
+}
+
+export function planChangeTiming(
+	plan: CustomerPortalPlanChange,
+	labels: CustomerPortalLabels = defaultCustomerPortalLabels,
+) {
+	return plan.effectiveOn
+		? fill(
+				labels.planChangeLater ?? defaultCustomerPortalLabels.planChangeLater,
+				{
+					date: plan.effectiveOn,
+				},
+			)
+		: (labels.planChangeNow ?? defaultCustomerPortalLabels.planChangeNow);
+}
+
+export function portalScheduledPlanNote(
+	labels: CustomerPortalLabels,
+	plan: CustomerPortalPlanChange,
+	period: string,
+) {
+	return fill(
+		labels.scheduledPlanNote ?? defaultCustomerPortalLabels.scheduledPlanNote,
+		{
+			plan: plan.name,
+			date: plan.effectiveOn ?? "",
+			amount: plan.amount,
+			period,
+		},
+	);
 }
 
 export function portalPlanChangeNote(
@@ -1063,6 +1157,22 @@ export type CustomerPortalAccess = {
 	downloads?: CustomerPortalDownload[];
 	communities?: CustomerPortalCommunity[];
 };
+
+export function hasPortalUsage(
+	meters: readonly UsageMeter[] | undefined,
+	alerts: readonly CustomerPortalUsageAlert[] | undefined,
+	history: CustomerPortalUsageHistory | undefined,
+	hasCharges: boolean,
+	period: string | undefined,
+) {
+	return Boolean(
+		meters?.length ||
+		alerts?.length ||
+		history?.data.length ||
+		hasCharges ||
+		period,
+	);
+}
 
 export function hasPortalAccess(access: CustomerPortalAccess | undefined) {
 	return Boolean(

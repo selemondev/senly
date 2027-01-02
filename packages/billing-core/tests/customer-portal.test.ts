@@ -402,6 +402,45 @@ describe("portalNextCharge", () => {
 		);
 	});
 
+	it("quotes the scheduled price in the renewal email after a downgrade", () => {
+		expect(
+			portalNextCharge(
+				subscription({
+					nextChargeOn: "Feb 1, 2027",
+					scheduledPlan: {
+						priceId: "starter",
+						name: "Starter",
+						amount: "KES 1,000",
+						kind: "downgrade",
+						effectiveOn: "Feb 1, 2027",
+					},
+				}),
+				[],
+				labels,
+			),
+		).toBe("Invoice email on Feb 1, 2027 for KES 1,000.");
+	});
+
+	it("keeps the current price if a later phase shares the renewal date on screen", () => {
+		expect(
+			portalNextCharge(
+				subscription({
+					nextChargeOn: "Feb 1, 2027",
+					scheduledPlan: {
+						priceId: "starter",
+						name: "Starter",
+						amount: "KES 1,000",
+						kind: "downgrade",
+						effectiveOn: "Feb 1, 2027",
+						appliesAtNextCharge: false,
+					},
+				}),
+				[],
+				labels,
+			),
+		).toBe("Invoice email on Feb 1, 2027 for KES 2,000.");
+	});
+
 	it("says an invoice is issued for invoiced plans", () => {
 		expect(
 			portalNextCharge(

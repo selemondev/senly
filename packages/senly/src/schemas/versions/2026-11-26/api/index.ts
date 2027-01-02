@@ -227,6 +227,8 @@ export {
 	type CustomerPortalSessionRevokeAllRequest,
 	type CustomerPortalSessionRevokeAllResponse,
 	type CustomerPortalSubscription,
+	type CustomerPortalPlanChangeRequest,
+	customerPortalPlanChangeRequestSchema,
 	customerPortalInvoiceListRequestSchema,
 	customerPortalInvoicePayRequestSchema,
 	customerPortalInvoicePayResponseSchema,

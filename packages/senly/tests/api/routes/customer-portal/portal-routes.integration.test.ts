@@ -63,6 +63,7 @@ describe.skipIf(unavailable !== null)(
 
 		afterEach(() => {
 			vi.useRealTimers();
+			delete app.context.options.customerPortal;
 		});
 
 		// STRUCTURAL: body is serialized with JSON.stringify for any route payload.
@@ -118,6 +119,193 @@ describe.skipIf(unavailable !== null)(
 				customer_id: customerId,
 				expires_in: expiresIn,
 			});
+
+		it("limits portal plan changes to the owner and configured prices, then upgrades now and downgrades at renewal", async () => {
+			const owner = await customer();
+			const subscription = await subscribed(owner.id, 10000);
+			const portal = await portalFor(owner.id);
+			const path = (token: string) =>
+				"/customer_portal/" + token + "/subscriptions";
+			const list = async () =>
+				(
+					await app.request<{
+						data: {
+							items: { price_id: string; quantity: number }[];
+							plan_changes?: { price_id: string; apply_at: string }[];
+							scheduled_plan?: { price_id: string };
+							current_period_end: number;
+						}[];
+					}>("GET", path(portal.token))
+				).json.data[0]!;
+			const before = await list();
+			expect(before.plan_changes ?? []).toHaveLength(0);
+			const basic = before.items[0]!.price_id;
+			const product = await created<{ id: string }>("/products", {
+				name: "Premium " + crypto.randomUUID(),
+				type: Product.SERVICE,
+			});
+			const premium = (
+				await created<{ id: string }>("/prices", {
+					product_id: product.id,
+					unit_amount: 20000,
+					currency: Currency.KES,
+					type: Price.RECURRING,
+					billing_interval: BillingInterval.MONTH,
+					billing_interval_count: 1,
+				})
+			).id;
+			const usdOnly = await created<{ id: string }>("/prices", {
+				product_id: product.id,
+				unit_amount: 2000,
+				currency: Currency.USD,
+				type: Price.RECURRING,
+				billing_interval: BillingInterval.MONTH,
+				billing_interval_count: 1,
+			});
+			const change = (
+				token: string,
+				from: string,
+				to: string,
+				apply_at: string,
+				extra = {},
+			) =>
+				app.request(
+					"POST",
+					path(token) + "/" + subscription.id + "/change_plan",
+					{
+						from_price_id: from,
+						price_id: to,
+						apply_at,
+						period_end: before.current_period_end,
+						quantity: 1,
+						...extra,
+					},
+				);
+			const upgrade = () => change(portal.token, basic, premium, "now");
+			expect((await upgrade()).status).toBe(409);
+			app.context.options.customerPortal = {
+				planChanges: [
+					...Array.from({ length: 500 }, () => ({
+						fromPriceId: basic,
+						toPriceId: "price_" + crypto.randomUUID(),
+						applyAt: "now" as const,
+					})),
+					{ fromPriceId: basic, toPriceId: usdOnly.id, applyAt: "now" },
+					{ fromPriceId: basic, toPriceId: premium, applyAt: "now" },
+					{ fromPriceId: premium, toPriceId: basic, applyAt: "period_end" },
+				],
+			};
+			expect((await list()).plan_changes).toMatchObject([
+				{
+					price_id: premium,
+					apply_at: "now",
+					currency: "KES",
+					unit_amount: 20000,
+				},
+			]);
+			expect(
+				(await change(portal.token, basic, usdOnly.id, "now")).status,
+			).toBe(409);
+			const foreign = await portalFor((await customer()).id);
+			expect((await change(foreign.token, basic, premium, "now")).status).toBe(
+				404,
+			);
+			expect(
+				(await change(portal.token, basic, premium, "period_end")).status,
+			).toBe(409);
+			expect(
+				(await change(portal.token, basic, premium, "now", { quantity: 10 }))
+					.status,
+			).toBe(409);
+			const upgraded = await upgrade();
+			expect(upgraded.status, JSON.stringify(upgraded.json)).toBe(200);
+			expect((await list()).items[0]?.price_id).toBe(premium);
+			expect((await upgrade()).status).toBe(409);
+			const downgrade = () =>
+				change(portal.token, premium, basic, "period_end");
+			const scheduled = await downgrade();
+			expect(scheduled.status, JSON.stringify(scheduled.json)).toBe(200);
+			expect(await list()).toMatchObject({
+				items: [{ price_id: premium }],
+				scheduled_plan: { price_id: basic },
+			});
+			expect((await downgrade()).status).toBe(409);
+			delete app.context.options.customerPortal;
+			expect(await list()).toMatchObject({
+				scheduled_plan: {
+					price_id: basic,
+					unit_amount: 10000,
+					period_end: before.current_period_end,
+				},
+			});
+			expect((await downgrade()).status).toBe(409);
+
+			expect((await app.request("DELETE", "/prices/" + basic)).status).toBe(
+				200,
+			);
+			const afterArchive = await list();
+			expect(afterArchive.items[0]?.price_id).toBe(premium);
+			expect(afterArchive.scheduled_plan).toBeUndefined();
+			expect(afterArchive.plan_changes).toBeUndefined();
+		});
+
+		it("keeps the merchant's scheduled quantity and start when the trial ends earlier", async () => {
+			const owner = await customer();
+			const product = await created<{ id: string }>("/products", {
+				name: "Trial " + crypto.randomUUID(),
+				type: Product.SERVICE,
+			});
+			const price = await created<{ id: string }>("/prices", {
+				product_id: product.id,
+				unit_amount: 6000,
+				currency: Currency.KES,
+				type: Price.RECURRING,
+				billing_interval: BillingInterval.MONTH,
+				billing_interval_count: 1,
+			});
+			const trial = await created<{ id: string; trial_end: number }>(
+				"/subscriptions",
+				{
+					customer_id: owner.id,
+					items: [{ price_id: price.id, quantity: 1 }],
+					trial_period_days: 14,
+					collection_method: "SEND_INVOICE",
+					days_until_due: 30,
+				},
+			);
+			await created("/subscription_schedules", {
+				subscription_id: trial.id,
+				phases: [{ items: [{ price_id: price.id, quantity: 3 }] }],
+			});
+			expect((await app.request("DELETE", "/prices/" + price.id)).status).toBe(
+				200,
+			);
+			const earlier = trial.trial_end - 86400;
+			const update = await app.request("PUT", "/subscriptions/" + trial.id, {
+				trial_end: earlier,
+			});
+			expect(update.status, JSON.stringify(update.json)).toBe(200);
+			const portal = await portalFor(owner.id);
+			const result = await app.request(
+				"GET",
+				"/customer_portal/" + portal.token + "/subscriptions",
+			);
+			expect(result.json).toMatchObject({
+				data: [
+					{
+						current_period_end: earlier,
+						items: [{ quantity: 1 }],
+						scheduled_plan: {
+							price_id: price.id,
+							quantity: 3,
+							unit_amount: 6000,
+							period_end: trial.trial_end,
+							kind: "upgrade",
+						},
+					},
+				],
+			});
+		});
 
 		it("returns ordered units separately from billable packages", async () => {
 			const buyer = await customer();

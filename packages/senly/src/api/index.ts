@@ -128,6 +128,7 @@ import {
 } from "./routes/customer-balance-transactions";
 import {
 	cancelCustomerPortalSubscription,
+	changeCustomerPortalPlan,
 	createCustomerPortalPaymentMethod,
 	createCustomerPortalSession,
 	listCustomerPortalInvoices,
@@ -723,6 +724,7 @@ const endpointFactories = () =>
 			},
 			subscriptions: {
 				list: listCustomerPortalSubscriptions,
+				changePlan: changeCustomerPortalPlan,
 				cancel: cancelCustomerPortalSubscription,
 				resume: resumeCustomerPortalSubscription,
 			},

@@ -811,14 +811,13 @@ export const createProductsMethods = (
 			);
 		},
 
-		findPricesByIds: async (ids: string[]): Promise<PriceResponse[]> => {
+		findPricesByIds: async (ids, options) => {
 			if (ids.length === 0) return [];
 
-			const prices = await findAll("prices", [
-				{ field: "id", operator: "in", value: ids },
-				{ field: "archived_at", value: null },
-			]);
-
+			const filters: Where[] = [{ field: "id", operator: "in", value: ids }];
+			if (!options?.includeArchived)
+				filters.push({ field: "archived_at", value: null });
+			const prices = await findAll("prices", filters);
 			return hydratePrices(prices);
 		},
 

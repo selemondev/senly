@@ -1098,6 +1098,17 @@ describe("buildOpenApiDocument", () => {
 		]);
 	});
 
+	test("reports a reused invoice payment key with a different body as 422", () => {
+		const statuses = errorResponses
+			.filter(
+				({ operationId, error }) =>
+					operationId === "initiatePaymentByToken" &&
+					error.properties.code?.enum?.includes("IDEMPOTENCY_KEY_REUSE"),
+			)
+			.map(({ status }) => status);
+		expect(statuses).toEqual(["422"]);
+	});
+
 	test("documents 422 only for a request that parses but cannot be carried out", () => {
 		expect(
 			[

@@ -66,10 +66,23 @@
 	height: var(--senly-icon-size-md, 1rem);
 }
 
+:where(.senly-button--info) {
+	border-color: var(--senly-color-info-solid-hover, #1d4fc4);
+	background-color: var(--senly-color-info-solid, #2563eb);
+	color: var(--senly-color-primary-foreground, #ffffff);
+}
+
 :where(.senly-button--default) {
 	border-color: var(--senly-color-primary-border, #bc4100);
 	background-color: var(--senly-color-primary, #d14800);
 	color: var(--senly-color-primary-foreground, #ffffff);
+}
+
+:where(
+	.senly-button--default,
+	.senly-button--info,
+	.senly-button--destructive
+) {
 	box-shadow: var(
 		--senly-shadow-raised,
 		inset 0 1px 0 rgb(255 255 255 / 12%),
@@ -109,11 +122,11 @@
 :where(.senly-button--destructive) {
 	background-color: var(--senly-color-destructive, #d02334);
 	color: var(--senly-color-destructive-foreground, #ffffff);
-	box-shadow: var(
-		--senly-shadow-raised,
-		inset 0 1px 0 rgb(255 255 255 / 12%),
-		0 1px 2px rgb(19 19 22 / 16%)
-	);
+}
+
+:where(.senly-button--destructive-outline) {
+	color: var(--senly-color-destructive-subtle-foreground, #c12633);
+	border-color: color-mix(in srgb, currentColor 65%, transparent);
 }
 
 :where(.senly-button--link) {
@@ -142,6 +155,16 @@
 
 	:where(.senly-button--destructive:hover:not(:disabled, [data-disabled])) {
 		background-color: var(--senly-color-destructive-hover, #b01d2b);
+	}
+
+	:where(
+		.senly-button--destructive-outline:hover:not(:disabled, [data-disabled])
+	) {
+		background-color: var(--senly-color-destructive-subtle, #feedec);
+	}
+
+	:where(.senly-button--info:hover:not(:disabled, [data-disabled])) {
+		background-color: var(--senly-color-info-solid-hover, #1d4fc4);
 	}
 
 	:where(.senly-button--link:hover:not(:disabled, [data-disabled])) {

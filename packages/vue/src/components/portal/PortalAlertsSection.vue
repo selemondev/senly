@@ -10,6 +10,8 @@ import {
 import { Button } from "@senly/ui/vue/button";
 import { computed, ref, useId } from "vue";
 
+import { PencilIcon } from "./customer-portal-icons";
+
 const props = defineProps<{
 	alerts: CustomerPortalUsageAlert[];
 	meters: UsageMeter[];
@@ -96,7 +98,6 @@ function submit(targetId: string) {
 			<Button
 				v-if="onAdd && limited.length > 0 && editing !== 'new'"
 				size="sm"
-				variant="secondary"
 				@click="openNew"
 			>
 				{{ labels.addAlert }}
@@ -176,16 +177,20 @@ function submit(targetId: string) {
 						<Button
 							v-if="onUpdate"
 							size="sm"
-							variant="secondary"
+							variant="info"
+							:aria-label="
+								labels.editAlert +
+								' ' +
+								(names.get(alert.meterId) ?? alert.meterId)
+							"
 							@click="openEdit(alert)"
 						>
-							{{ labels.editAlert }}
+							<PencilIcon />{{ labels.editAlert }}
 						</Button>
 						<Button
 							v-if="onDelete"
 							size="sm"
-							variant="ghost"
-							class="senly-customer-portal__danger-text"
+							variant="destructive-outline"
 							:pending="busy.has(`delete:${alert.id}`)"
 							@click="void run(`delete:${alert.id}`, () => onDelete!(alert.id))"
 						>

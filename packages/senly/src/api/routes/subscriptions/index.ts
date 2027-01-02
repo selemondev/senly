@@ -50,6 +50,8 @@ import {
 	type InvoiceFinalizationBalance,
 	runCustomerBalanceEffects,
 } from "@/core/customer-balance";
+import type { PortalPlanAuthority } from "@/core/customer-portal/plans";
+import { auditPortalAction } from "@/core/customer-portal/session";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
@@ -146,6 +148,7 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { getAuditIpAddress } from "@/core/utils/request-ip";
+import { assertSupportedApiVersion } from "@/core/utils/version";
 
 import { createPaymentEndpoint } from "../..";
 import {
@@ -1604,698 +1607,705 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 				}),
 			},
 		},
-		async (ctx) => {
-			const startedAt = realClock.now().getTime();
-			const route = "/subscriptions/:id";
-			const { id } = ctx.params;
-			const {
-				items,
-				payment_method_id,
-				discount_id,
-				discounts,
-				cancel_at_period_end,
-				collection_method,
-				days_until_due,
-				billing_thresholds,
-				proration_behavior,
-				trial_end,
-				trial_settings,
-				apply_at,
-				metadata,
-				dunning,
-			} = ctx.body;
+		async (ctx) =>
+			ctx.json(await applySubscriptionUpdate(ctx, ctx.params.id, ctx.body), {
+				status: 200,
+			}),
+	);
 
-			try {
-				if (dunning) validateDunningOverride(ctx.context.dunning, dunning);
+export async function applySubscriptionUpdate(
+	ctx: SubscriptionRouteContext & { portalChange?: PortalPlanAuthority },
+	id: string,
+	body: SubscriptionUpdateRequest,
+) {
+	const startedAt = realClock.now().getTime();
+	const route = ctx.portalChange
+		? "/customer_portal/:token/subscriptions/:id/change_plan"
+		: "/subscriptions/:id";
 
-				const existing =
-					await ctx.context.internalAdapter.findSubscriptionById(id);
+	const {
+		items,
+		payment_method_id,
+		discount_id,
+		discounts,
+		cancel_at_period_end,
+		collection_method,
+		days_until_due,
+		billing_thresholds,
+		proration_behavior,
+		trial_end,
+		trial_settings,
+		apply_at,
+		metadata,
+		dunning,
+	} = body;
 
-				if (!existing) {
+	try {
+		if (dunning) validateDunningOverride(ctx.context.dunning, dunning);
+
+		const existing = await ctx.context.internalAdapter.findSubscriptionById(id);
+
+		if (!existing) {
+			throw new ApiError(
+				`No subscription found with id: '${id}'`,
+				"SUBSCRIPTION_NOT_FOUND",
+				404,
+			);
+		}
+
+		ensureSubscriptionModifiable(existing);
+
+		if (
+			trial_end !== undefined &&
+			existing.status !== SubscriptionStatus.TRIALING
+		) {
+			throw new ApiError(
+				`Subscription '${id}' is '${existing.status}'; trial_end changes only while it is TRIALING`,
+				"SUBSCRIPTION_NOT_TRIALING",
+				409,
+				{ status: existing.status },
+			);
+		}
+
+		if (apply_at === "period_end" && items !== undefined) {
+			const scheduledPrices = new Set<string>();
+			for (const item of items) {
+				if (scheduledPrices.has(item.price_id)) {
 					throw new ApiError(
-						`No subscription found with id: '${id}'`,
-						"SUBSCRIPTION_NOT_FOUND",
+						`Price ${item.price_id} appears more than once in items; send it once with the total quantity`,
+						"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
+						409,
+						{ price_id: item.price_id },
+					);
+				}
+				scheduledPrices.add(item.price_id);
+			}
+			const schedule = await scheduleSubscriptionPhases(ctx, existing, {
+				phases: [{ items }],
+				route,
+				startedAt,
+			});
+			return { ...existing, schedule };
+		}
+
+		const previousAttributes: Partial<SubscriptionResponse> = {};
+		if (trial_end !== undefined) {
+			previousAttributes.trial_end = existing.trial_end;
+			previousAttributes.current_period_end = existing.current_period_end;
+		}
+		if (trial_settings !== undefined) {
+			previousAttributes.trial_settings = existing.trial_settings;
+		}
+		const nextPrices: SubscriptionResponse["items"][number]["price"][] = [];
+		let switchesInterval = false;
+		let prorationBehavior = proration_behavior;
+
+		if (items !== undefined) {
+			previousAttributes.items = existing.items;
+			const existingReferencePrice = existing.items[0]?.price ?? null;
+
+			let billingInterval: string | null = null;
+			let billingIntervalCount: number | null = null;
+			const billedPriceIds = new Set(
+				existing.items.map((current) => current.price.id),
+			);
+
+			for (const item of items) {
+				const price = await ctx.context.internalAdapter.findPriceById(
+					item.price_id,
+					{ includeArchived: true },
+				);
+
+				if (!price) {
+					throw new ApiError(
+						`Price '${item.price_id}' not found`,
+						"PRICE_NOT_FOUND",
 						404,
 					);
 				}
 
-				ensureSubscriptionModifiable(existing);
+				if (!billedPriceIds.has(price.id)) {
+					await refuseUnsellablePrice(
+						ctx.context.internalAdapter,
+						item.price_id,
+						price,
+					);
+				} else if (priceAvailability(price) === "inactive") {
+					throw new ApiError(
+						`Price '${item.price_id}' is not active`,
+						"PRICE_NOT_ACTIVE",
+						400,
+					);
+				}
 
-				if (
-					trial_end !== undefined &&
-					existing.status !== SubscriptionStatus.TRIALING
+				if (!["RECURRING", "METERED"].includes(price.type)) {
+					throw new ApiError(
+						`Price '${item.price_id}' has no recurring billing cadence`,
+						"PRICE_NOT_RECURRING",
+						400,
+					);
+				}
+
+				if (!price.billing_interval) {
+					throw new ApiError(
+						`Recurring price '${item.price_id}' is missing billing interval`,
+						"PRICE_NOT_RECURRING",
+						400,
+					);
+				}
+
+				if (billingInterval === null) {
+					billingInterval = price.billing_interval;
+					billingIntervalCount = price.billing_interval_count ?? 1;
+				} else if (
+					price.billing_interval !== billingInterval ||
+					(price.billing_interval_count ?? 1) !== billingIntervalCount
 				) {
 					throw new ApiError(
-						`Subscription '${id}' is '${existing.status}'; trial_end changes only while it is TRIALING`,
-						"SUBSCRIPTION_NOT_TRIALING",
-						409,
-						{ status: existing.status },
+						"All subscription items must have the same billing interval",
+						"PRICE_BILLING_INTERVAL_MISMATCH",
+						400,
 					);
 				}
 
-				if (apply_at === "period_end" && items !== undefined) {
-					const scheduledPrices = new Set<string>();
-					for (const item of items) {
-						if (scheduledPrices.has(item.price_id)) {
-							throw new ApiError(
-								`Price ${item.price_id} appears more than once in items; send it once with the total quantity`,
-								"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
-								409,
-								{ price_id: item.price_id },
-							);
-						}
-						scheduledPrices.add(item.price_id);
-					}
-					const schedule = await scheduleSubscriptionPhases(ctx, existing, {
-						phases: [{ items }],
-						route,
-						startedAt,
-					});
-					return ctx.json({ ...existing, schedule }, { status: 200 });
-				}
-
-				const previousAttributes: Partial<SubscriptionResponse> = {};
-				if (trial_end !== undefined) {
-					previousAttributes.trial_end = existing.trial_end;
-					previousAttributes.current_period_end = existing.current_period_end;
-				}
-				if (trial_settings !== undefined) {
-					previousAttributes.trial_settings = existing.trial_settings;
-				}
-				const nextPrices: SubscriptionResponse["items"][number]["price"][] = [];
-				let switchesInterval = false;
-				let prorationBehavior = proration_behavior;
-
-				if (items !== undefined) {
-					previousAttributes.items = existing.items;
-					const existingReferencePrice = existing.items[0]?.price ?? null;
-
-					let billingInterval: string | null = null;
-					let billingIntervalCount: number | null = null;
-					const billedPriceIds = new Set(
-						existing.items.map((current) => current.price.id),
+				const resolved = await findPriceAmountIn(
+					ctx.context.adapter,
+					price.id,
+					existing.currency,
+				);
+				if (!resolved) {
+					throw new ApiError(
+						`Price '${item.price_id}' has no amount configured for currency ${existing.currency}`,
+						"CURRENCY_MISMATCH",
+						400,
+						{ param: "items", currency: existing.currency },
 					);
-
-					for (const item of items) {
-						const price = await ctx.context.internalAdapter.findPriceById(
-							item.price_id,
-							{ includeArchived: true },
-						);
-
-						if (!price) {
-							throw new ApiError(
-								`Price '${item.price_id}' not found`,
-								"PRICE_NOT_FOUND",
-								404,
-							);
-						}
-
-						if (!billedPriceIds.has(price.id)) {
-							await refuseUnsellablePrice(
-								ctx.context.internalAdapter,
-								item.price_id,
-								price,
-							);
-						} else if (priceAvailability(price) === "inactive") {
-							throw new ApiError(
-								`Price '${item.price_id}' is not active`,
-								"PRICE_NOT_ACTIVE",
-								400,
-							);
-						}
-
-						if (!["RECURRING", "METERED"].includes(price.type)) {
-							throw new ApiError(
-								`Price '${item.price_id}' has no recurring billing cadence`,
-								"PRICE_NOT_RECURRING",
-								400,
-							);
-						}
-
-						if (!price.billing_interval) {
-							throw new ApiError(
-								`Recurring price '${item.price_id}' is missing billing interval`,
-								"PRICE_NOT_RECURRING",
-								400,
-							);
-						}
-
-						if (billingInterval === null) {
-							billingInterval = price.billing_interval;
-							billingIntervalCount = price.billing_interval_count ?? 1;
-						} else if (
-							price.billing_interval !== billingInterval ||
-							(price.billing_interval_count ?? 1) !== billingIntervalCount
-						) {
-							throw new ApiError(
-								"All subscription items must have the same billing interval",
-								"PRICE_BILLING_INTERVAL_MISMATCH",
-								400,
-							);
-						}
-
-						const resolved = await findPriceAmountIn(
-							ctx.context.adapter,
-							price.id,
-							existing.currency,
-						);
-						if (!resolved) {
-							throw new ApiError(
-								`Price '${item.price_id}' has no amount configured for currency ${existing.currency}`,
-								"CURRENCY_MISMATCH",
-								400,
-								{ param: "items", currency: existing.currency },
-							);
-						}
-
-						nextPrices.push(price);
-					}
-
-					switchesInterval =
-						existingReferencePrice !== null &&
-						(billingInterval !== existingReferencePrice.billing_interval ||
-							billingIntervalCount !==
-								(existingReferencePrice.billing_interval_count ?? 1));
-					const nextPriceIds = new Set(nextPrices.map((price) => price.id));
-					if (
-						prorationBehavior === undefined &&
-						(nextPriceIds.size !== billedPriceIds.size ||
-							[...nextPriceIds].some((priceId) => !billedPriceIds.has(priceId)))
-					) {
-						prorationBehavior = "CREATE_PRORATIONS";
-					}
 				}
 
-				if (payment_method_id !== undefined) {
-					previousAttributes.payment_method_id = existing.payment_method_id;
+				nextPrices.push(price);
+			}
+
+			switchesInterval =
+				existingReferencePrice !== null &&
+				(billingInterval !== existingReferencePrice.billing_interval ||
+					billingIntervalCount !==
+						(existingReferencePrice.billing_interval_count ?? 1));
+			const nextPriceIds = new Set(nextPrices.map((price) => price.id));
+			if (
+				prorationBehavior === undefined &&
+				(nextPriceIds.size !== billedPriceIds.size ||
+					[...nextPriceIds].some((priceId) => !billedPriceIds.has(priceId)))
+			) {
+				prorationBehavior = "CREATE_PRORATIONS";
+			}
+		}
+
+		if (payment_method_id !== undefined) {
+			previousAttributes.payment_method_id = existing.payment_method_id;
+		}
+
+		if (payment_method_id) {
+			const paymentMethod =
+				await ctx.context.internalAdapter.findPaymentMethodById(
+					payment_method_id,
+				);
+
+			if (!paymentMethod) {
+				throw new ApiError(
+					`Payment method '${payment_method_id}' not found`,
+					"PAYMENT_METHOD_NOT_FOUND",
+					404,
+				);
+			}
+
+			if (paymentMethod.customer_id !== existing.customer_id) {
+				throw new ApiError(
+					`Payment method '${payment_method_id}' does not belong to this customer`,
+					"PAYMENT_METHOD_MISMATCH",
+					400,
+				);
+			}
+		}
+
+		const requestedIds = requestedDiscountIds({ discount_id, discounts });
+		if (requestedIds !== undefined) {
+			previousAttributes.discount_id = existing.discount_id;
+			previousAttributes.discounts = existing.discounts;
+		}
+
+		const customer = await ctx.context.internalAdapter.findCustomerById(
+			existing.customer_id,
+		);
+
+		if (!customer) {
+			throw new ApiError(
+				`No customer found with id: '${existing.customer_id}'`,
+				"CUSTOMER_NOT_FOUND",
+				404,
+			);
+		}
+		return await runWithClock(
+			await resolveRowClock(
+				ctx.context.internalAdapter,
+				customer.test_clock_id,
+			),
+			async () => {
+				if (requestedIds !== undefined) {
+					refuseDiscountsPastLimit(
+						requestedIds,
+						resolveDiscountStacking(ctx.context.options),
+						discounts === undefined ? "discount_id" : "discounts",
+					);
 				}
+				for (const requestedId of requestedIds ?? []) {
+					const discount =
+						await ctx.context.internalAdapter.findDiscountById(requestedId);
 
-				if (payment_method_id) {
-					const paymentMethod =
-						await ctx.context.internalAdapter.findPaymentMethodById(
-							payment_method_id,
-						);
-
-					if (!paymentMethod) {
+					if (!discount) {
 						throw new ApiError(
-							`Payment method '${payment_method_id}' not found`,
-							"PAYMENT_METHOD_NOT_FOUND",
+							`Discount '${requestedId}' not found`,
+							"DISCOUNT_NOT_FOUND",
 							404,
 						);
 					}
 
-					if (paymentMethod.customer_id !== existing.customer_id) {
+					if (discountResponseAvailability(discount, now()) === "inactive") {
 						throw new ApiError(
-							`Payment method '${payment_method_id}' does not belong to this customer`,
-							"PAYMENT_METHOD_MISMATCH",
+							`Discount '${requestedId}' is not active`,
+							"DISCOUNT_NOT_ACTIVE",
+							400,
+						);
+					}
+
+					const targetCurrency = existing.currency;
+					if (targetCurrency) {
+						const storedDiscount = await getAdapterOperations(
+							ctx.context.adapter,
+						).findOne("discounts", [
+							{ field: "id", value: stripPrefix(discount.id) },
+							{ field: "deleted", value: false },
+						]);
+						if (storedDiscount) {
+							await requireDiscountAmountsIn(
+								ctx.context.adapter,
+								storedDiscount,
+								targetCurrency,
+							);
+						}
+					}
+
+					const applicability = await resolveDiscountApplicability(
+						ctx.context.adapter,
+						{
+							discount_id: requestedId,
+							customer_id: existing.customer_id,
+							items:
+								items !== undefined
+									? nextPrices.map((price) => ({
+											price_id: price.id,
+											product_id: price.product_id,
+										}))
+									: existing.items.map((item) => ({
+											price_id: item.price.id,
+											product_id: item.price.product_id,
+										})),
+						},
+					);
+
+					if (!applicability.applicable) {
+						throw new ApiError(
+							applicability.message,
+							applicability.code,
+							applicability.code === "DISCOUNT_NOT_FOUND" ? 404 : 400,
+						);
+					}
+
+					if (
+						!existing.discounts.some(
+							(entry) =>
+								stripPrefix(entry.discount_id) === stripPrefix(requestedId),
+						)
+					) {
+						await assertDiscountAttachable(
+							ctx.context.internalAdapter,
+							discount,
+							existing.customer_id,
+							{ subscriptionId: existing.id },
+						);
+					}
+				}
+
+				const changesPaymentTerms =
+					payment_method_id !== undefined ||
+					collection_method !== undefined ||
+					items !== undefined;
+				const effectivePaymentMethodId = changesPaymentTerms
+					? (payment_method_id ??
+						existing.payment_method_id ??
+						customer.default_payment_method ??
+						undefined)
+					: undefined;
+				const effectiveDaysUntilDue =
+					days_until_due === undefined
+						? existing.days_until_due
+						: days_until_due;
+
+				if (trial_end !== undefined && trial_end !== "now") {
+					refuseTrialEndBeyondLimit(trial_end);
+					if (trial_end <= nowUnix()) {
+						throw new ApiError(
+							`trial_end ${trial_end} is not in the future; send "now" to end the trial at once`,
+							"TRIAL_END_IN_PAST",
 							400,
 						);
 					}
 				}
 
-				const requestedIds = requestedDiscountIds({ discount_id, discounts });
-				if (requestedIds !== undefined) {
-					previousAttributes.discount_id = existing.discount_id;
-					previousAttributes.discounts = existing.discounts;
+				if (cancel_at_period_end !== undefined) {
+					previousAttributes.cancel_at_period_end =
+						existing.cancel_at_period_end;
+					previousAttributes.canceled_at = existing.canceled_at;
+				}
+				if (cancel_at_period_end === false) {
+					previousAttributes.cancel_at = existing.cancel_at;
+				}
+				if (
+					changesPaymentTerms &&
+					payment_method_id === undefined &&
+					existing.payment_method_id !== effectivePaymentMethodId &&
+					effectiveDaysUntilDue === null
+				) {
+					previousAttributes.payment_method_id = existing.payment_method_id;
+				}
+				if (collection_method !== undefined) {
+					previousAttributes.collection_method = existing.collection_method;
+				}
+				if (days_until_due !== undefined) {
+					previousAttributes.days_until_due = existing.days_until_due;
+				}
+				if (billing_thresholds !== undefined) {
+					previousAttributes.billing_thresholds = existing.billing_thresholds;
+				}
+				if (metadata !== undefined) {
+					previousAttributes.metadata = existing.metadata;
+				}
+				if (dunning !== undefined) {
+					previousAttributes.dunning = existing.dunning;
 				}
 
-				const customer = await ctx.context.internalAdapter.findCustomerById(
-					existing.customer_id,
-				);
-
-				if (!customer) {
-					throw new ApiError(
-						`No customer found with id: '${existing.customer_id}'`,
-						"CUSTOMER_NOT_FOUND",
-						404,
-					);
-				}
-				return await runWithClock(
-					await resolveRowClock(
-						ctx.context.internalAdapter,
-						customer.test_clock_id,
-					),
-					async () => {
-						if (requestedIds !== undefined) {
-							refuseDiscountsPastLimit(
-								requestedIds,
-								resolveDiscountStacking(ctx.context.options),
-								discounts === undefined ? "discount_id" : "discounts",
-							);
-						}
-						for (const requestedId of requestedIds ?? []) {
-							const discount =
-								await ctx.context.internalAdapter.findDiscountById(requestedId);
-
-							if (!discount) {
-								throw new ApiError(
-									`Discount '${requestedId}' not found`,
-									"DISCOUNT_NOT_FOUND",
-									404,
-								);
+				let finalizedInvoices: FinalizedInvoice[] = [];
+				let periodInvoice: InvoiceResponse | null = null;
+				let periodInvoiceEvent: EventResponse | null = null;
+				const periodQueues = switchesInterval
+					? requireSubscriptionQueues(ctx)
+					: null;
+				const trialEndQueues =
+					trial_end === "now" ? requireSubscriptionQueues(ctx) : null;
+				const { result: subscription, event } = await atomicStateChange(
+					ctx.context.adapter,
+					ctx.context.internalAdapter,
+					{
+						execute: async () => {
+							const update = {
+								items,
+								payment_method_id: effectivePaymentMethodId,
+								discount_id,
+								discounts,
+								cancel_at_period_end,
+								collection_method,
+								days_until_due,
+								billing_thresholds,
+								proration_behavior: prorationBehavior,
+								trial_end,
+								trial_settings,
+								metadata,
+								dunning,
+							};
+							await ctx.context.internalAdapter.lockSubscription(id);
+							const current =
+								await ctx.context.internalAdapter.findSubscriptionById(id);
+							await ctx.portalChange?.verify(current);
+							if (current && !changesSubscription(current, update)) {
+								ensureSubscriptionModifiable(current);
+								throw new UnchangedSubscription(current);
 							}
-
-							if (
-								discountResponseAvailability(discount, now()) === "inactive"
-							) {
-								throw new ApiError(
-									`Discount '${requestedId}' is not active`,
-									"DISCOUNT_NOT_ACTIVE",
-									400,
+							const newlyAttachedDiscounts =
+								current && requestedIds
+									? requestedIds.filter(
+											(requestedId) =>
+												!current.discounts.some(
+													(entry) =>
+														stripPrefix(entry.discount_id) ===
+														stripPrefix(requestedId),
+												),
+										)
+									: [];
+							if (current && newlyAttachedDiscounts.length > 0) {
+								await ctx.context.internalAdapter.lockCustomer(
+									stripPrefix(current.customer_id),
 								);
-							}
-
-							const targetCurrency = existing.currency;
-							if (targetCurrency) {
-								const storedDiscount = await getAdapterOperations(
-									ctx.context.adapter,
-								).findOne("discounts", [
-									{ field: "id", value: stripPrefix(discount.id) },
-									{ field: "deleted", value: false },
-								]);
-								if (storedDiscount) {
-									await requireDiscountAmountsIn(
+								for (const discountId of [...newlyAttachedDiscounts].sort(
+									(a, b) => stripPrefix(a).localeCompare(stripPrefix(b)),
+								)) {
+									await lockAttachableDiscount(
 										ctx.context.adapter,
-										storedDiscount,
-										targetCurrency,
+										ctx.context.internalAdapter,
+										discountId,
+										current.customer_id,
+										{ subscriptionId: current.id },
 									);
 								}
 							}
-
-							const applicability = await resolveDiscountApplicability(
-								ctx.context.adapter,
-								{
-									discount_id: requestedId,
-									customer_id: existing.customer_id,
-									items:
-										items !== undefined
-											? nextPrices.map((price) => ({
-													price_id: price.id,
-													product_id: price.product_id,
-												}))
-											: existing.items.map((item) => ({
-													price_id: item.price.id,
-													product_id: item.price.product_id,
-												})),
-								},
-							);
-
-							if (!applicability.applicable) {
-								throw new ApiError(
-									applicability.message,
-									applicability.code,
-									applicability.code === "DISCOUNT_NOT_FOUND" ? 404 : 400,
+							const subscription =
+								await ctx.context.internalAdapter.updateSubscription(
+									id,
+									update,
 								);
-							}
-
 							if (
-								!existing.discounts.some(
-									(entry) =>
-										stripPrefix(entry.discount_id) === stripPrefix(requestedId),
-								)
+								current &&
+								subscription.current_period_start !==
+									current.current_period_start
 							) {
-								await assertDiscountAttachable(
-									ctx.context.internalAdapter,
-									discount,
-									existing.customer_id,
-									{ subscriptionId: existing.id },
-								);
-							}
-						}
-
-						const changesPaymentTerms =
-							payment_method_id !== undefined ||
-							collection_method !== undefined ||
-							items !== undefined;
-						const effectivePaymentMethodId = changesPaymentTerms
-							? (payment_method_id ??
-								existing.payment_method_id ??
-								customer.default_payment_method ??
-								undefined)
-							: undefined;
-						const effectiveDaysUntilDue =
-							days_until_due === undefined
-								? existing.days_until_due
-								: days_until_due;
-
-						if (trial_end !== undefined && trial_end !== "now") {
-							refuseTrialEndBeyondLimit(trial_end);
-							if (trial_end <= nowUnix()) {
-								throw new ApiError(
-									`trial_end ${trial_end} is not in the future; send "now" to end the trial at once`,
-									"TRIAL_END_IN_PAST",
-									400,
-								);
-							}
-						}
-
-						if (cancel_at_period_end !== undefined) {
-							previousAttributes.cancel_at_period_end =
-								existing.cancel_at_period_end;
-							previousAttributes.canceled_at = existing.canceled_at;
-						}
-						if (cancel_at_period_end === false) {
-							previousAttributes.cancel_at = existing.cancel_at;
-						}
-						if (
-							changesPaymentTerms &&
-							payment_method_id === undefined &&
-							existing.payment_method_id !== effectivePaymentMethodId &&
-							effectiveDaysUntilDue === null
-						) {
-							previousAttributes.payment_method_id = existing.payment_method_id;
-						}
-						if (collection_method !== undefined) {
-							previousAttributes.collection_method = existing.collection_method;
-						}
-						if (days_until_due !== undefined) {
-							previousAttributes.days_until_due = existing.days_until_due;
-						}
-						if (billing_thresholds !== undefined) {
-							previousAttributes.billing_thresholds =
-								existing.billing_thresholds;
-						}
-						if (metadata !== undefined) {
-							previousAttributes.metadata = existing.metadata;
-						}
-						if (dunning !== undefined) {
-							previousAttributes.dunning = existing.dunning;
-						}
-
-						let finalizedInvoices: FinalizedInvoice[] = [];
-						let periodInvoice: InvoiceResponse | null = null;
-						let periodInvoiceEvent: EventResponse | null = null;
-						const periodQueues = switchesInterval
-							? requireSubscriptionQueues(ctx)
-							: null;
-						const trialEndQueues =
-							trial_end === "now" ? requireSubscriptionQueues(ctx) : null;
-						const { result: subscription, event } = await atomicStateChange(
-							ctx.context.adapter,
-							ctx.context.internalAdapter,
-							{
-								execute: async () => {
-									const update = {
-										items,
-										payment_method_id: effectivePaymentMethodId,
-										discount_id,
-										discounts,
-										cancel_at_period_end,
-										collection_method,
-										days_until_due,
-										billing_thresholds,
-										proration_behavior: prorationBehavior,
-										trial_end,
-										trial_settings,
-										metadata,
-										dunning,
-									};
-									await ctx.context.internalAdapter.lockSubscription(id);
-									const current =
-										await ctx.context.internalAdapter.findSubscriptionById(id);
-									if (current && !changesSubscription(current, update)) {
-										ensureSubscriptionModifiable(current);
-										throw new UnchangedSubscription(current);
-									}
-									const newlyAttachedDiscounts =
-										current && requestedIds
-											? requestedIds.filter(
-													(requestedId) =>
-														!current.discounts.some(
-															(entry) =>
-																stripPrefix(entry.discount_id) ===
-																stripPrefix(requestedId),
-														),
-												)
-											: [];
-									if (current && newlyAttachedDiscounts.length > 0) {
-										await ctx.context.internalAdapter.lockCustomer(
-											stripPrefix(current.customer_id),
-										);
-										for (const discountId of [...newlyAttachedDiscounts].sort(
-											(a, b) => stripPrefix(a).localeCompare(stripPrefix(b)),
-										)) {
-											await lockAttachableDiscount(
-												ctx.context.adapter,
-												ctx.context.internalAdapter,
-												discountId,
-												current.customer_id,
-												{ subscriptionId: current.id },
-											);
-										}
-									}
-									const subscription =
-										await ctx.context.internalAdapter.updateSubscription(
+								previousAttributes.current_period_start =
+									current.current_period_start;
+								previousAttributes.current_period_end =
+									current.current_period_end;
+								periodInvoice =
+									(
+										await ctx.context.internalAdapter.findPendingSubscriptionInvoices(
 											id,
-											update,
-										);
-									if (
-										current &&
-										subscription.current_period_start !==
-											current.current_period_start
-									) {
-										previousAttributes.current_period_start =
-											current.current_period_start;
-										previousAttributes.current_period_end =
-											current.current_period_end;
-										periodInvoice =
-											(
-												await ctx.context.internalAdapter.findPendingSubscriptionInvoices(
-													id,
-												)
-											).find(
-												(invoice) =>
-													invoice.period.start ===
-													subscription.current_period_start,
-											) ?? null;
-									}
-									await emitSubscriptionStateChanged(
-										ctx,
-										subscription.customer_id,
-									);
-									return subscription;
-								},
-								event: (subscription) => ({
-									type: EventsEnum.SUBSCRIPTION_UPDATED,
-									data: {
-										subscription,
-										previous_attributes: previousAttributes,
-									},
+										)
+									).find(
+										(invoice) =>
+											invoice.period.start ===
+											subscription.current_period_start,
+									) ?? null;
+							}
+							await emitSubscriptionStateChanged(ctx, subscription.customer_id);
+							return subscription;
+						},
+						event: (subscription) => ({
+							type: EventsEnum.SUBSCRIPTION_UPDATED,
+							data: {
+								subscription,
+								previous_attributes: previousAttributes,
+							},
+							object_type: "subscription",
+							object_id: subscription.id,
+							api_version: ctx.context.version,
+							request_id: ctx.context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.SUBSCRIPTION_UPDATED,
+								subscription.id,
+							),
+						}),
+						afterEvent: async ({ result: subscription, event }) => {
+							if (items !== undefined)
+								await stageBenefitWork(
+									ctx.context,
+									event.id,
+									subscription.id,
+									"sync",
+								);
+							if (ctx.portalChange)
+								await auditPortalAction(ctx, ctx.portalChange.actor, {
+									action: AuditAction.UPDATE,
 									object_type: "subscription",
 									object_id: subscription.id,
-									api_version: ctx.context.version,
-									request_id: ctx.context.requestId,
-									idempotency_key: generateEventIdempotencyKey(
-										EventsEnum.SUBSCRIPTION_UPDATED,
-										subscription.id,
-									),
-								}),
-								afterEvent: async ({ result: subscription, event }) => {
-									if (items !== undefined)
-										await stageBenefitWork(
-											ctx.context,
-											event.id,
-											subscription.id,
-											"sync",
-										);
-									await ctx.context.internalAdapter.createAuditLog({
-										action: AuditAction.UPDATE,
-										actor_type: AuditActor.API,
-										object_type: "subscription",
-										object_id: subscription.id,
-										changes: {
-											before: previousAttributes,
-											after: subscription,
-										},
-										...getSubscriptionAuditContext(ctx, event.api_version),
-									});
-									if (periodInvoice) {
-										periodInvoiceEvent =
-											await ctx.context.internalAdapter.createEvent({
-												type: EventsEnum.INVOICE_CREATED,
-												data: { invoice: periodInvoice },
-												object_type: "invoice",
-												object_id: stripPrefix(periodInvoice.id),
-												api_version: event.api_version,
-												request_id: ctx.context.requestId,
-												idempotency_key: generateEventIdempotencyKey(
-													EventsEnum.INVOICE_CREATED,
-													periodInvoice.id,
-												),
-											});
-										await ctx.context.internalAdapter.createAuditLog({
-											action: AuditAction.CREATE,
-											actor_type: AuditActor.API,
-											object_type: "invoice",
-											object_id: stripPrefix(periodInvoice.id),
-											changes: { after: periodInvoice },
-											...getSubscriptionAuditContext(ctx, event.api_version),
-										});
-									}
-									if (proration_behavior === "ALWAYS_INVOICE") {
-										finalizedInvoices = await finalizeSubscriptionDrafts(
-											ctx,
-											subscription.id,
-											SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
-										);
-									}
-								},
-							},
-						);
-
-						const apiEvent = requireSubscriptionApiEvent(
-							getSubscriptionApiEventMeta(event),
-						);
-
-						await runPostCommitEffects(ctx, {
-							event,
-							scope: "subscription.update",
-							task: async () => {
-								if (
-									proration_behavior === "ALWAYS_INVOICE" &&
-									effectiveDaysUntilDue === null
-								) {
-									await startSubscriptionProrationAutoCharge(
-										ctx,
-										subscription.id,
-										new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]),
-									);
-								}
-
-								emitEvent(ctx.context, {
-									type: "subscription.updated",
-									data: buildEventData({
-										domain: "subscription",
-										action: "updated",
-										resource: subscription,
-										request: getSubscriptionRequestMeta(
-											ctx,
-											route,
-											startedAt,
-											200,
-										),
-										apiEvent,
-										details: {
-											previousAttributes,
-											prorationBehavior: prorationBehavior ?? null,
-										},
-										related: {
-											prices:
-												items !== undefined
-													? nextPrices.map((price) => ({
-															id: price.id,
-															billing_interval: price.billing_interval,
-															billing_interval_count:
-																price.billing_interval_count,
-														}))
-													: null,
-										},
-									}),
+									changes: { before: previousAttributes, after: subscription },
+									portal_action: "subscription.change_plan",
 								});
-							},
-						});
-						await runFinalizedInvoiceEffects(ctx.context, finalizedInvoices);
-
-						if (
-							subscription.current_period_start !==
-							existing.current_period_start
-						) {
-							await startRestartedPeriod(
-								ctx.context,
-								periodQueues ?? requireSubscriptionQueues(ctx),
-								{
-									subscription,
-									periodRestarted: true,
-									renewalInvoice: periodInvoice,
-									renewalInvoiceEvent: periodInvoiceEvent,
-									scheduleChange: null,
-									itemSwap: null,
-								},
-							);
-							const usageDue =
-								await ctx.context.internalAdapter.findSubscriptionUsageInvoiceDue(
-									subscription.id,
-								);
-							if (usageDue) {
-								await scheduleSubscriptionRenewal(
-									periodQueues ?? requireSubscriptionQueues(ctx),
-									{
-										subscription_id: subscription.id,
-										period_end: usageDue.period_end.toISOString(),
+							else
+								await ctx.context.internalAdapter.createAuditLog({
+									action: AuditAction.UPDATE,
+									actor_type: AuditActor.API,
+									object_type: "subscription",
+									object_id: subscription.id,
+									changes: {
+										before: previousAttributes,
+										after: subscription,
 									},
-									usageDue.due_at,
+									...getSubscriptionAuditContext(ctx, event.api_version),
+								});
+							if (periodInvoice) {
+								periodInvoiceEvent =
+									await ctx.context.internalAdapter.createEvent({
+										type: EventsEnum.INVOICE_CREATED,
+										data: { invoice: periodInvoice },
+										object_type: "invoice",
+										object_id: stripPrefix(periodInvoice.id),
+										api_version: event.api_version,
+										request_id: ctx.context.requestId,
+										idempotency_key: generateEventIdempotencyKey(
+											EventsEnum.INVOICE_CREATED,
+											periodInvoice.id,
+										),
+									});
+								await ctx.context.internalAdapter.createAuditLog({
+									action: AuditAction.CREATE,
+									actor_type: AuditActor.API,
+									object_type: "invoice",
+									object_id: stripPrefix(periodInvoice.id),
+									changes: { after: periodInvoice },
+									...getSubscriptionAuditContext(ctx, event.api_version),
+								});
+							}
+							if (proration_behavior === "ALWAYS_INVOICE") {
+								finalizedInvoices = await finalizeSubscriptionDrafts(
+									ctx,
+									subscription.id,
+									SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
 								);
 							}
-						}
-
-						if (trialEndQueues) {
-							await handleSubscriptionTrialEnd(
-								ctx.context,
-								// SAFETY: the handler reads only `id` and `data` from the job.
-								{
-									id: ctx.context.requestId,
-									data: {
-										type: "trial_end",
-										data: { subscription_id: subscription.id },
-									},
-								} as Job<SubscriptionJobData>,
-								ctx.context.internalAdapter,
-								trialEndQueues,
-								ctx.context.adapter,
-								ctx.context.version,
-							);
-							const converted =
-								await ctx.context.internalAdapter.findSubscriptionById(
-									subscription.id,
-								);
-							return ctx.json(converted ?? subscription, { status: 200 });
-						}
-
-						return ctx.json(subscription, { status: 200 });
+						},
 					},
 				);
-			} catch (error) {
-				if (error instanceof UnchangedSubscription) {
-					const unchanged =
-						(await ctx.context.internalAdapter.findSubscriptionById(id)) ??
-						error.subscription;
-					if (
-						proration_behavior === "ALWAYS_INVOICE" &&
-						unchanged.days_until_due === null
-					) {
-						await runWithClock(
-							await resolveRowClock(
-								ctx.context.internalAdapter,
-								unchanged.test_clock_id,
-							),
-							() =>
-								runPostCommitEffects(ctx, {
-									scope: "subscription.update",
-									task: () =>
-										startSubscriptionProrationAutoCharge(
-											ctx,
-											unchanged.id,
-											new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]),
-										),
-								}),
+
+				const apiEvent = requireSubscriptionApiEvent(
+					getSubscriptionApiEventMeta(event),
+				);
+
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "subscription.update",
+					task: async () => {
+						if (
+							proration_behavior === "ALWAYS_INVOICE" &&
+							effectiveDaysUntilDue === null
+						) {
+							await startSubscriptionProrationAutoCharge(
+								ctx,
+								subscription.id,
+								new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]),
+							);
+						}
+
+						emitEvent(ctx.context, {
+							type: "subscription.updated",
+							data: buildEventData({
+								domain: "subscription",
+								action: "updated",
+								resource: subscription,
+								request: getSubscriptionRequestMeta(ctx, route, startedAt, 200),
+								apiEvent,
+								details: {
+									previousAttributes,
+									prorationBehavior: prorationBehavior ?? null,
+								},
+								related: {
+									prices:
+										items !== undefined
+											? nextPrices.map((price) => ({
+													id: price.id,
+													billing_interval: price.billing_interval,
+													billing_interval_count: price.billing_interval_count,
+												}))
+											: null,
+								},
+							}),
+						});
+					},
+				});
+				await runFinalizedInvoiceEffects(ctx.context, finalizedInvoices);
+
+				if (
+					subscription.current_period_start !== existing.current_period_start
+				) {
+					await startRestartedPeriod(
+						ctx.context,
+						periodQueues ?? requireSubscriptionQueues(ctx),
+						{
+							subscription,
+							periodRestarted: true,
+							renewalInvoice: periodInvoice,
+							renewalInvoiceEvent: periodInvoiceEvent,
+							scheduleChange: null,
+							itemSwap: null,
+						},
+					);
+					const usageDue =
+						await ctx.context.internalAdapter.findSubscriptionUsageInvoiceDue(
+							subscription.id,
+						);
+					if (usageDue) {
+						await scheduleSubscriptionRenewal(
+							periodQueues ?? requireSubscriptionQueues(ctx),
+							{
+								subscription_id: subscription.id,
+								period_end: usageDue.period_end.toISOString(),
+							},
+							usageDue.due_at,
 						);
 					}
-					return ctx.json(unchanged, { status: 200 });
 				}
-				const normalizedError = mapSubscriptionRouteError(error);
 
-				emitSubscriptionFailure(ctx, {
-					type: "subscription.update_failed",
-					route,
-					startedAt,
-					error: normalizedError,
-					subscriptionId: id,
-					input: ctx.body,
-				});
-				throw normalizedError;
+				if (trialEndQueues) {
+					await handleSubscriptionTrialEnd(
+						ctx.context,
+						// SAFETY: the handler reads only `id` and `data` from the job.
+						{
+							id: ctx.context.requestId,
+							data: {
+								type: "trial_end",
+								data: { subscription_id: subscription.id },
+							},
+						} as Job<SubscriptionJobData>,
+						ctx.context.internalAdapter,
+						trialEndQueues,
+						ctx.context.adapter,
+						assertSupportedApiVersion(ctx.context.version),
+					);
+					const converted =
+						await ctx.context.internalAdapter.findSubscriptionById(
+							subscription.id,
+						);
+					return converted ?? subscription;
+				}
+
+				return subscription;
+			},
+		);
+	} catch (error) {
+		if (error instanceof UnchangedSubscription) {
+			const unchanged =
+				(await ctx.context.internalAdapter.findSubscriptionById(id)) ??
+				error.subscription;
+			if (
+				proration_behavior === "ALWAYS_INVOICE" &&
+				unchanged.days_until_due === null
+			) {
+				await runWithClock(
+					await resolveRowClock(
+						ctx.context.internalAdapter,
+						unchanged.test_clock_id,
+					),
+					() =>
+						runPostCommitEffects(ctx, {
+							scope: "subscription.update",
+							task: () =>
+								startSubscriptionProrationAutoCharge(
+									ctx,
+									unchanged.id,
+									new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]),
+								),
+						}),
+				);
 			}
-		},
-	);
+			return unchanged;
+		}
+		const normalizedError = mapSubscriptionRouteError(error);
+
+		emitSubscriptionFailure(ctx, {
+			type: "subscription.update_failed",
+			route,
+			startedAt,
+			error: normalizedError,
+			subscriptionId: id,
+			input: body,
+		});
+		throw normalizedError;
+	}
+}
 export const cancelSubscription = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/subscriptions/:id/cancel",

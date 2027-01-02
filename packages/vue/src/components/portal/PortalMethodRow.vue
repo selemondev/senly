@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import {
 	type CustomerPortalLabels,
+	defaultCustomerPortalLabels,
 	fill,
 	portalMethodLabel,
 } from "@senly/billing-core";
 import { Button } from "@senly/ui/vue/button";
 import { computed } from "vue";
 
+import { PencilIcon } from "./customer-portal-icons";
 import type { CustomerPortalPaymentMethod } from "./customer-portal-types";
-import HoldToConfirm from "./HoldToConfirm.vue";
+import PortalConfirmation from "./PortalConfirmation.vue";
 import PortalStatusPill from "./PortalStatusPill.vue";
 
 const props = withDefaults(
@@ -28,6 +30,9 @@ const props = withDefaults(
 	},
 );
 
+const target = computed(
+	() => props.method.detail ?? portalMethodLabel(props.method),
+);
 const manage = computed(
 	() =>
 		!props.method.isDefault &&
@@ -39,7 +44,7 @@ const manage = computed(
 	<li class="senly-customer-portal__method">
 		<span class="senly-customer-portal__method-text">
 			<span class="senly-customer-portal__method-label"
-				>{{ method.detail ?? portalMethodLabel(method)
+				>{{ target
 				}}<PortalStatusPill v-if="method.isDefault" tone="neutral">{{
 					labels.defaultMethod
 				}}</PortalStatusPill></span
@@ -68,25 +73,27 @@ const manage = computed(
 				>
 					{{ labels.makeDefault }}
 				</Button>
-				<HoldToConfirm
+				<PortalConfirmation
 					v-if="onRemove"
-					class="senly-customer-portal__danger"
-					tone="destructive"
 					:label="labels.removeMethod"
-					:hold-label="labels.holdToRemove"
-					:hint="labels.holdHint"
-					:undo-label="labels.undo"
-					:pending-announcement="labels.removePending"
+					:target="target"
+					:description="
+						labels.removeMethodDescription ??
+						defaultCustomerPortalLabels.removeMethodDescription
+					"
+					:dismiss="labels.cancelLabel"
+					:disabled="busyId !== undefined && busyId === method.id"
 					@confirm="onRemove(method.id)"
 				/>
 			</template>
 			<Button
 				v-else
 				size="sm"
-				variant="secondary"
+				variant="info"
+				:aria-label="labels.updatePaymentMethod + ' ' + target"
 				@click="onUpdate?.(method.id)"
 			>
-				{{ labels.updatePaymentMethod }}
+				<PencilIcon />{{ labels.updatePaymentMethod }}
 			</Button>
 		</div>
 	</li>

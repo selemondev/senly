@@ -183,7 +183,26 @@ export const customerPortalPaymentAttemptResponseSchema = z.object({
 	invoice_status: z.enum(["OPEN", "UNCOLLECTIBLE"]),
 });
 
+export const customerPortalPlanChangeRequestSchema = z.strictObject({
+	from_price_id: PriceIdSchema,
+	price_id: PriceIdSchema,
+	quantity: z.int().positive(),
+	period_end: z.int(),
+	apply_at: z.enum(["now", "period_end"]),
+});
+export type CustomerPortalPlanChangeRequest = z.infer<
+	typeof customerPortalPlanChangeRequestSchema
+>;
+const planOption = customerPortalPlanChangeRequestSchema.extend({
+	product_name: z.string(),
+	unit_amount: z.int().nonnegative(),
+	currency: z.string(),
+	kind: z.enum(["upgrade", "downgrade", "switch"]),
+});
+
 const CustomerPortalSubscriptionSchema = z.object({
+	plan_changes: z.array(planOption).optional(),
+	scheduled_plan: planOption.optional(),
 	id: SubscriptionIdSchema,
 	object: z.literal("subscription"),
 	status: z.string(),

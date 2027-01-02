@@ -167,6 +167,7 @@ import type { RateLimiters } from "@/core/types/redis";
 import { subscriptionTrialDays } from "@/core/utils/trial";
 
 import { createPaymentEndpoint } from "../..";
+import { freeSelection, transferSelection } from "../pay/buyer-input";
 import {
 	BUYER_ATTEMPT_POLL_LIMIT,
 	buyerAttemptResponse,
@@ -193,8 +194,6 @@ import {
 import {
 	configuredCheckout,
 	checkoutOptions,
-	transferSelection,
-	freeSelection,
 	submitConfiguredCheckout,
 } from "./configured";
 

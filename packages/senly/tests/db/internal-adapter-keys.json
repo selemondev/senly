@@ -252,6 +252,7 @@
   "findPayoutSendState",
   "findPendingHookDelivery",
   "findPendingSubscriptionInvoices",
+  "findPendingSubscriptionPhases",
   "findPendingSubscriptionSchedule",
   "findPortalSessionById",
   "findPriceById",

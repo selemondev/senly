@@ -36,7 +36,8 @@ import { isHiddenFromReference } from "../reference-visibility";
 import {
 	buyerInput,
 	freeSelection,
-} from "../routes/checkout-sessions/configured";
+	hostedInvoiceInput,
+} from "../routes/pay/buyer-input";
 import { idempotencyKeyParameter } from "../utils/openapi";
 import {
 	type OpenApiJsonObject,
@@ -1365,7 +1366,7 @@ export const listApiVersions = (
 	return { versions, current: versions.at(-1) ?? LATEST_VERSION };
 };
 
-function describeBuyerCheckout(operation: OpenApiOperation) {
+function describeBuyerCheckout(operation: OpenApiOperation, invoice: boolean) {
 	const parameters = (operation.parameters ??= []);
 	operation.parameters = [
 		...parameters.filter(
@@ -1399,7 +1400,7 @@ function describeBuyerCheckout(operation: OpenApiOperation) {
 	}
 	const request = extend(
 		operation.requestBody,
-		z.union([buyerInput, freeSelection]),
+		invoice ? hostedInvoiceInput : z.union([buyerInput, freeSelection]),
 		"input",
 	);
 	if (request) operation.requestBody = request;
@@ -1411,11 +1412,22 @@ function describeBuyerCheckout(operation: OpenApiOperation) {
 		const variants = choices.map((schema) =>
 			schema.extend({ object: z.literal("payment_attempt") }),
 		);
-		const response = extend(
-			operation.responses?.[status],
-			variants.length === 1 ? variants[0]! : z.union(variants),
-			"output",
-		);
+		const schema = variants.length === 1 ? variants[0]! : z.union(variants);
+		if (invoice && status === "200") {
+			operation.responses = {
+				...operation.responses,
+				[status]: {
+					description: "Payment attempt",
+					content: {
+						"application/json": {
+							schema: withoutDialect(toJsonSchema(schema, "output")),
+						},
+					},
+				},
+			};
+			continue;
+		}
+		const response = extend(operation.responses?.[status], schema, "output");
 		if (response)
 			operation.responses = { ...operation.responses, [status]: response };
 	}
@@ -1529,9 +1541,13 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 
 			if (
 				version === "2026-12-27" &&
-				operationId === "payCheckoutSessionByToken"
+				(operationId === "payCheckoutSessionByToken" ||
+					operationId === "initiatePaymentByToken")
 			)
-				describeBuyerCheckout(operation);
+				describeBuyerCheckout(
+					operation,
+					operationId === "initiatePaymentByToken",
+				);
 			pathItem[method] = operation;
 		}
 	}

@@ -57,6 +57,7 @@ type SubscriptionScheduleMethodKeys =
 	| "createSubscriptionSchedule"
 	| "findSubscriptionScheduleById"
 	| "findPendingSubscriptionSchedule"
+	| "findPendingSubscriptionPhases"
 	| "listSubscriptionSchedules"
 	| "cancelSubscriptionSchedule"
 	| "updateSubscriptionSchedulePhases"
@@ -314,6 +315,26 @@ export const createSubscriptionScheduleMethods = (
 				{ field: "status", value: SubscriptionScheduleStatus.PENDING },
 			]);
 			return row ? subscriptionScheduleResponse(row) : null;
+		},
+
+		findPendingSubscriptionPhases: async (subscriptionIds) => {
+			if (!subscriptionIds.length) return [];
+			const rows = await findAll("subscription_schedules", [
+				{ field: "subscription_id", operator: "in", value: subscriptionIds },
+				{ field: "status", value: SubscriptionScheduleStatus.PENDING },
+			]);
+			return rows.map((row) => {
+				const phase = readPhases(row)[row.applied_phases];
+				if (!phase) throw new Error("Pending schedule has no upcoming phase.");
+				return {
+					id: addPrefix("subscriptions", row.subscription_id),
+					start_date: phase.start_at,
+					items: phase.items.map((item) => ({
+						price_id: addPrefix("prices", item.price_id),
+						quantity: item.quantity,
+					})),
+				};
+			});
 		},
 
 		listSubscriptionSchedules: async (

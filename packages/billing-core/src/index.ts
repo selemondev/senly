@@ -13,6 +13,7 @@ export * from "./networks";
 export * from "./prompt-wait";
 export * from "./token-amount";
 export * from "./payment-flow";
+export * from "./portal-focus";
 export * from "./prepaid-credits";
 export * from "./pricing-table";
 export * from "./qr";

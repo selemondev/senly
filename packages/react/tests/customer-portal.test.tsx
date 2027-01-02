@@ -151,6 +151,7 @@ function fakePortalClient(
 				},
 			}),
 		),
+		changePlan: vi.fn(async () => {}),
 		cancelSubscription: vi.fn(async () => {}),
 		resumeSubscription: vi.fn(async () => {}),
 		makeDefaultPaymentMethod: vi.fn(async () => {}),
@@ -224,6 +225,147 @@ describe("CustomerPortal client features", () => {
 		[...host.querySelectorAll("button")].find(
 			(candidate) => candidate.textContent === text,
 		);
+
+	it.each(["Overview", "Invoices"])(
+		"keeps keyboard focus through a pending cancellation, ending on %s",
+		async (destination) => {
+			const { client, emit } = ready({
+				...portalData,
+				subscription: { ...portalData.subscription!, cancelAtPeriodEnd: false },
+			});
+			client.cancelSubscription = async (id) =>
+				emit({ pending: { action: "cancel", id } });
+			const host = renderPortal(<CustomerPortal client={client} />);
+			const trigger = button(host, "Cancel subscription")!;
+			await act(async () => trigger.click());
+			const dialog = document.querySelector<HTMLElement>(
+				'[role="alertdialog"]',
+			)!;
+			await act(async () => button(dialog, "Cancel subscription")!.click());
+			expect(document.activeElement === trigger).toBe(true);
+			await act(async () => trigger.click());
+			expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+			if (destination === "Invoices") button(host, "Invoices")!.focus();
+			await act(async () => emit({ pending: null, data: portalData }));
+			expect(document.activeElement?.textContent).toBe(destination);
+		},
+	);
+
+	it("dismisses an open confirmation when a refresh replaces the subscription", async () => {
+		const subscription = {
+			...portalData.subscription!,
+			cancelAtPeriodEnd: false,
+			planChanges: [
+				{
+					priceId: "price_scale",
+					name: "Scale",
+					amount: "KES 7,500",
+					kind: "upgrade" as const,
+					effectiveOn: null,
+				},
+			],
+		};
+		const { client, emit } = ready({ ...portalData, subscription });
+		const host = renderPortal(<CustomerPortal client={client} />);
+		await act(async () => button(host, "Change plan")!.click());
+		await act(async () => button(document.body, "Upgrade")!.click());
+		expect(document.body.textContent).toContain("Confirm upgrade");
+		act(() =>
+			emit({
+				data: { ...portalData, subscription: { ...subscription, id: "sub_2" } },
+			}),
+		);
+		expect(document.body.textContent).not.toContain("Confirm upgrade");
+		await act(async () => button(host, "Cancel subscription")!.click());
+		expect(document.body.textContent).toContain("Keep subscription");
+		act(() => emit({ data: { ...portalData, subscription } }));
+		expect(document.body.textContent).not.toContain("Keep subscription");
+		expect(client.changePlan).not.toHaveBeenCalled();
+		expect(client.cancelSubscription).not.toHaveBeenCalled();
+	});
+
+	it("keeps a new client's review open when the previous change finishes", async () => {
+		const data = {
+			...portalData,
+			subscription: {
+				...portalData.subscription!,
+				cancelAtPeriodEnd: false,
+				planChanges: [
+					{
+						priceId: "pro",
+						name: "Pro",
+						amount: "KES 6,000",
+						kind: "upgrade" as const,
+						effectiveOn: null,
+					},
+				],
+			},
+		};
+		const first = ready(data);
+		const second = ready(data);
+		const change = Promise.withResolvers<void>();
+		first.client.changePlan = vi.fn(() => change.promise);
+		const host = renderPortal(<CustomerPortal client={first.client} />);
+		const review = async () => {
+			await act(async () => button(host, "Change plan")!.click());
+			await act(async () => button(document.body, "Upgrade")!.click());
+		};
+		await review();
+		await act(async () => button(document.body, "Confirm upgrade")!.click());
+		expect(first.client.changePlan).toHaveBeenCalledWith("sub_1", "pro");
+
+		await act(async () =>
+			root?.render(<CustomerPortal client={second.client} />),
+		);
+		expect(button(document.body, "Confirm upgrade")).toBeUndefined();
+		await review();
+		await act(async () => change.resolve());
+		expect(button(document.body, "Confirm upgrade")).toBeDefined();
+	});
+
+	it("uses translated action names and complete plan review labels", async () => {
+		const { client } = ready({
+			...portalData,
+			subscription: {
+				...portalData.subscription!,
+				cancelAtPeriodEnd: false,
+				planChanges: [
+					{
+						priceId: "pro",
+						name: "Pro",
+						amount: "KES 6,000",
+						kind: "upgrade",
+						effectiveOn: null,
+					},
+				],
+			},
+		});
+		const host = renderPortal(
+			<CustomerPortal
+				client={client}
+				labels={{
+					currentPlan: "Forfait actuel",
+					upgrade: "Passer",
+					planActionTo: "{action} à {plan}",
+					closePlanReview: "Fermer",
+					planChangeNow: "Le changement prend effet immédiatement.",
+					planReviewBack: "Retour",
+					confirmUpgrade: "Valider le changement",
+				}}
+			/>,
+		);
+		await act(async () => button(host, "Change plan")!.click());
+		expect(document.body.textContent).toContain("Forfait actuel · Growth");
+		expect(document.querySelector('[aria-label="Fermer"]')).not.toBeNull();
+		const upgrade = button(document.body, "Passer")!;
+		expect(upgrade.getAttribute("aria-label")).toBe("Passer à Pro");
+		await act(async () => upgrade.click());
+		expect(document.body.textContent).toContain(
+			"Le changement prend effet immédiatement.",
+		);
+		expect(button(document.body, "Retour")).toBeDefined();
+		expect(button(document.body, "Valider le changement")).toBeDefined();
+	});
 
 	it("shows remaining credits and omits the pay action for uncollectible invoices", () => {
 		const { client } = ready({
@@ -513,7 +655,7 @@ describe("CustomerPortal sections from props", () => {
 		);
 	const navLabels = (host: HTMLElement) =>
 		[...host.querySelectorAll(".senly-customer-portal__nav-item")].map(
-			(item) => item.textContent,
+			(item) => item.getAttribute("aria-label") ?? item.textContent,
 		);
 	const type = (input: HTMLInputElement | null, value: string) =>
 		act(() => {
@@ -780,6 +922,7 @@ describe("CustomerPortal for a stablecoin customer", () => {
 		const host = renderPortal(
 			<CustomerPortal
 				customer={customer}
+				usage={[]}
 				plans={[
 					{
 						id: "pro",
@@ -849,7 +992,7 @@ describe("CustomerPortal for a stablecoin customer", () => {
 		]);
 	});
 
-	it("cancels the plan only after a hold and the undo window", () => {
+	it("keeps the subscription until the customer confirms cancellation", async () => {
 		const onCancelSubscription = vi.fn();
 		const host = renderPortal(
 			<CustomerPortal
@@ -863,27 +1006,22 @@ describe("CustomerPortal for a stablecoin customer", () => {
 				onCancelSubscription={onCancelSubscription}
 			/>,
 		);
-		const cancelButton = Array.from(host.querySelectorAll("button")).find(
-			(el) => el.textContent?.includes("Cancel plan"),
-		);
-		if (!cancelButton) throw new Error("Cancel plan button missing");
-		vi.useFakeTimers();
-		try {
-			act(() => cancelButton.click());
-			expect(onCancelSubscription).not.toHaveBeenCalled();
-			act(() => {
-				cancelButton.dispatchEvent(
-					new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-				);
-				vi.advanceTimersByTime(1200);
-			});
-			expect(onCancelSubscription).not.toHaveBeenCalled();
-			act(() => {
-				vi.advanceTimersByTime(4000);
-			});
-			expect(onCancelSubscription).toHaveBeenCalledTimes(1);
-		} finally {
-			vi.useRealTimers();
-		}
+		const click = async (scope: ParentNode, label: string) => {
+			const action = [...scope.querySelectorAll("button")].find(
+				(el) => el.textContent === label,
+			);
+			if (!action) throw new Error("Missing action " + label);
+			await act(async () => action.click());
+		};
+		await click(host, "Cancel subscription");
+		const dialog = () =>
+			document.querySelector<HTMLElement>('[role="alertdialog"]')!;
+		expect(dialog().textContent).toContain("Pro");
+		expect(dialog().textContent).toContain("current billing period");
+		await click(dialog(), "Keep subscription");
+		expect(onCancelSubscription).not.toHaveBeenCalled();
+		await click(host, "Cancel subscription");
+		await click(dialog(), "Cancel subscription");
+		expect(onCancelSubscription).toHaveBeenCalledTimes(1);
 	});
 });

@@ -29,7 +29,7 @@ import { errorSchema } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { now, runWithClock } from "@/core/context/clock";
-import { violatesConstraint } from "@/core/idempotency";
+import { readIdempotencyKey, violatesConstraint } from "@/core/idempotency";
 import { requireInvoicePaymentAmount } from "@/core/invoices/partial-payments";
 import {
 	type CanceledInvoicePaymentIntent,
@@ -63,11 +63,12 @@ import type { RateLimiters } from "@/core/types/redis";
 import type { Metadata } from "@/core/utils/metadata";
 
 import { createPaymentEndpoint } from "../..";
+import { hostedInvoiceInput } from "./buyer-input";
 import {
-	buildBuyerPaymentOptions,
 	BUYER_ATTEMPT_POLL_LIMIT,
-	buyerAttemptResponse,
 	type BuyerPayRequestBody,
+	buildBuyerPaymentOptions,
+	buyerAttemptResponse,
 	enforceAttemptRateLimit,
 	hashBuyerToken,
 	latestBuyerAttemptForIntent,
@@ -75,6 +76,11 @@ import {
 	reportBuyerTransaction,
 	runWithOptionalBuyerIdempotency,
 } from "./buyer-views";
+import {
+	hostedInvoiceOptions,
+	payHostedInvoice,
+	paymentAttemptInProgress,
+} from "./hosted";
 import {
 	isPromptInFlight,
 	OPEN_PAYMENT_INTENT_STATUSES,
@@ -211,13 +217,6 @@ export const payLinkRefusal = (
 	error.guidance = payLinkUnavailableGuidance(reason);
 	return error;
 };
-
-const paymentAttemptInProgress = () =>
-	new ApiError(
-		"This invoice already has a payment attempt in progress.",
-		"PAYMENT_INTENT_ALREADY_PROCESSING",
-		409,
-	);
 
 const requirePayableInvoiceByToken = async (
 	ctx: PayRouteContext,
@@ -435,6 +434,9 @@ export const retrievePaymentOptionsByToken = (rateLimiter: RateLimiters) =>
 				),
 				{ testClock },
 			);
+			const hosted = await hostedInvoiceOptions(ctx.context, invoice);
+			if (hosted.options.length || hosted.pending)
+				ctx.setHeader("Cache-Control", "no-store");
 			const mobile = options.find((option) => option.type === "mobile_money");
 			const saved = mobile ? await renewalPhone(ctx, invoice) : null;
 			const prefill =
@@ -479,7 +481,8 @@ export const retrievePaymentOptionsByToken = (rateLimiter: RateLimiters) =>
 						discount_amount: 0,
 						tax_amount: 0,
 					})),
-					options,
+					options: [...options, ...hosted.options],
+					...(hosted.pending && { pending: hosted.pending }),
 				},
 				{ status: 200 },
 			);
@@ -627,6 +630,10 @@ const parseBuyerPaymentMethod = (
 	return { provider: promptProvider(currency, catalog, testClockId), phone };
 };
 
+const hostedRequest = z.object({
+	selection: z.object({ type: hostedInvoiceInput.shape.selection.shape.type }),
+});
+
 export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/pay/:token",
@@ -685,6 +692,10 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 							[
 								"PHONE_NUMBER_REQUIRED",
 								"INVALID_PHONE_NUMBER",
+								"INVALID_PAYMENT_METHOD",
+								"PAYMENT_OPTION_UNAVAILABLE",
+								"IDEMPOTENCY_KEY_REQUIRED",
+								"IDEMPOTENCY_KEY_TOO_LONG",
 								"INVOICE_NOT_PAYABLE",
 								"INVALID_AMOUNT",
 								"INVOICE_PAYMENT_AMOUNT_INVALID",
@@ -707,8 +718,8 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 						),
 						"410": unavailableTokenResponse,
 						"422": payLinkErrorResponse(
-							"The amount is above amount_due, off the currency step, below the minimum, or less than amount_due on an invoice that takes only full payments",
-							["INVOICE_PAYMENT_AMOUNT_INVALID"],
+							"The payment amount is invalid for this invoice, or the idempotency key was used with a different request",
+							["INVOICE_PAYMENT_AMOUNT_INVALID", "IDEMPOTENCY_KEY_REUSE"],
 							{ refusal: true },
 						),
 						"429": paymentPromptLimitResponse,
@@ -718,6 +729,27 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 		},
 		async (ctx) => {
 			const invoice = await requirePayableInvoiceByToken(ctx, ctx.params.token);
+			if (hostedRequest.safeParse(ctx.body).success) {
+				const input = hostedInvoiceInput.safeParse(ctx.body);
+				if (!input.success)
+					throw new ApiError(
+						"Invalid hosted payment selection.",
+						"INVALID_PAYMENT_METHOD",
+						400,
+					);
+				ctx.setHeader("Cache-Control", "no-store");
+				const payment = await payHostedInvoice(
+					ctx.context,
+					invoice,
+					{ id: input.data.selection.id, customer: input.data.customer },
+					readIdempotencyKey(ctx) ?? undefined,
+					ctx.context.requestId ?? undefined,
+				);
+				return ctx.json(
+					{ object: "payment_attempt" as const, ...payment },
+					{ status: payment.status === "pending" ? 202 : 200 },
+				);
+			}
 			const paymentMethod = parseBuyerPaymentMethod(
 				ctx.body,
 				invoice.currency,
@@ -831,6 +863,7 @@ export const startInvoiceTokenPayment = async (
 			paymentIntentId,
 			{ testClock: Boolean(invoice.test_clock_id) },
 		);
+		if (view?.type === "hosted") throw paymentAttemptInProgress();
 		return {
 			object: "payment_attempt" as const,
 			status: "pending" as const,

@@ -12,6 +12,7 @@ import {
 	type CustomerPortalTone,
 	type CustomerPortalUsageAlert,
 	type CustomerPortalUsageAlertInput,
+	defaultCustomerPortalLabels,
 	fill,
 	parsePortalAlertPercent,
 	portalActivationsLine,
@@ -33,8 +34,9 @@ import {
 	DownloadIcon,
 	KeyIcon,
 	LinkIcon,
+	PencilIcon,
 } from "./customer-portal-icons";
-import { HoldToConfirm } from "./hold-to-confirm";
+import { PortalConfirmation } from "./portal-confirmation";
 import type { UsageMeter } from "./usage-meters";
 
 type CustomerPortalAgentOrder = CoreCustomerPortalAgentOrder<ReactNode>;
@@ -340,7 +342,7 @@ export function PortalAgentsView({
 										{onReject ? (
 											<Button
 												size="sm"
-												variant="secondary"
+												variant="destructive-outline"
 												onClick={() => setRejecting(order.id)}
 											>
 												{labels.reject}
@@ -452,14 +454,14 @@ export function PortalSeatsSection({
 						detail={holder.detail}
 					>
 						{onRemove && holder.removable !== false ? (
-							<HoldToConfirm
-								className="senly-customer-portal__danger"
-								tone="destructive"
+							<PortalConfirmation
 								label={labels.removeSeat}
-								holdLabel={labels.holdToRemove}
-								hint={labels.holdHint}
-								undoLabel={labels.undo}
-								pendingAnnouncement={labels.removeSeatPending}
+								target={holder.name}
+								description={
+									labels.removeSeatDescription ??
+									defaultCustomerPortalLabels.removeSeatDescription
+								}
+								dismiss={labels.cancelLabel}
 								onConfirm={() => void onRemove(holder.id)}
 							/>
 						) : null}
@@ -586,11 +588,7 @@ export function PortalAlertsSection({
 			title={labels.usageAlerts}
 			aside={
 				onAdd && limited.length > 0 && editing !== "new" ? (
-					<Button
-						size="sm"
-						variant="secondary"
-						onClick={() => setEditing("new")}
-					>
+					<Button size="sm" onClick={() => setEditing("new")}>
 						{labels.addAlert}
 					</Button>
 				) : null
@@ -627,17 +625,22 @@ export function PortalAlertsSection({
 								{onUpdate ? (
 									<Button
 										size="sm"
-										variant="secondary"
+										variant="info"
+										aria-label={
+											labels.editAlert +
+											" " +
+											(names.get(alert.meterId) ?? alert.meterId)
+										}
 										onClick={() => setEditing(alert.id)}
 									>
+										<PencilIcon />
 										{labels.editAlert}
 									</Button>
 								) : null}
 								{onDelete ? (
 									<Button
 										size="sm"
-										variant="ghost"
-										className="senly-customer-portal__danger-text"
+										variant="destructive-outline"
 										pending={busy.has(`delete:${alert.id}`)}
 										onClick={() =>
 											void run(`delete:${alert.id}`, () => onDelete(alert.id))

@@ -1539,7 +1539,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	findPricesByProduct(product_id: string): Promise<PriceResponse[]>;
 	findActivePricesByProduct(product_id: string): Promise<PriceResponse[]>;
 	findProductsByIds(ids: string[]): Promise<ProductResponse[]>;
-	findPricesByIds(ids: string[]): Promise<PriceResponse[]>;
+	findPricesByIds(
+		ids: string[],
+		options?: { includeArchived?: boolean },
+	): Promise<PriceResponse[]>;
 	findCustomersByIds(ids: string[]): Promise<CustomerResponse[]>;
 	createPriceTiers(
 		price_id: string,
@@ -2582,6 +2585,13 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	findPendingSubscriptionSchedule(
 		subscription_id: string,
 	): Promise<SubscriptionScheduleResponse | null>;
+	findPendingSubscriptionPhases(subscription_ids: string[]): Promise<
+		{
+			id: string;
+			start_date: number;
+			items: SubscriptionScheduleResponse["phases"][number]["items"];
+		}[]
+	>;
 	listSubscriptionSchedules(
 		limit?: number,
 		starting_after?: string,
