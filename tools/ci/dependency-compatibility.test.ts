@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 
 import {
-	comparisonBase,
+	comparisonBases,
 	documentsPeerChange,
 	installationProblems,
 	peerChanges,
@@ -13,7 +13,7 @@ import {
 
 it("rejects a comparison without a real base commit ID", () => {
 	for (const sha of [undefined, "", "0".repeat(40), "HEAD^"]) {
-		expect(() => comparisonBase(sha)).toThrow("BASE_SHA");
+		expect(() => comparisonBases(sha, process.cwd())).toThrow("BASE_SHA");
 	}
 });
 

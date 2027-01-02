@@ -7,6 +7,7 @@ import { Range, satisfies, valid } from "semver";
 import {
 	GUIDE_FOLDER,
 	guideProblems,
+	latestReleaseTag,
 } from "../release/check-breaking-changes.ts";
 import {
 	type Manifest,
@@ -171,17 +172,21 @@ export function documentsPeerChange(
 	);
 }
 
-export function comparisonBase(sha: string | undefined): string {
+export function comparisonBases(
+	sha: string | undefined,
+	cwd: string,
+): string[] {
 	if (!sha || !/^[a-f0-9]{40}$/.test(sha) || /^0+$/.test(sha)) {
 		throw new Error(
 			"Set BASE_SHA to the commit before the push or the base of the pull request.",
 		);
 	}
-	return sha;
+	const release = latestReleaseTag(cwd);
+	return release ? [sha, release] : [sha];
 }
 
 async function check() {
-	const base = comparisonBase(process.env.BASE_SHA);
+	const bases = comparisonBases(process.env.BASE_SHA, REPO_ROOT);
 	const packages = workspacePackages();
 	const problems = packages.flatMap(({ dir, manifest }) =>
 		installationProblems(dir, manifest),
@@ -191,14 +196,6 @@ async function check() {
 			encoding: "utf8",
 			maxBuffer: 16 * 1024 * 1024,
 		});
-	// SAFETY: Bun records workspace dependencies and optional peers in bun.lock.
-	const lock = Bun.JSONC.parse(git("show", `${base}:bun.lock`)) as BaseLock;
-	const previous = new Map(
-		Object.values(lock.workspaces).map((workspace) => [
-			workspace.name,
-			workspace,
-		]),
-	);
 	const version = valid(
 		packages.find(({ dir }) => dir === ".")?.manifest.version,
 	);
@@ -206,24 +203,36 @@ async function check() {
 	const guideVersion = await peerGuideVersion(version, REPO_ROOT);
 	const guide = join(GUIDE_FOLDER, `${guideVersion}.md`);
 	const migration = existsSync(guide) ? readFileSync(guide, "utf8") : "";
-	const priorGuide =
-		migration && git("ls-tree", base, "--", guide)
-			? git("show", `${base}:${guide}`)
-			: "";
-	for (const { dir, manifest } of packages) {
-		const old = manifest.name && previous.get(manifest.name);
-		if (!old) continue;
-		for (const [name, change] of peerChanges(old, manifest)) {
-			if (documentsPeerChange(priorGuide, migration, old.name, name)) continue;
-			const workspace = manifest.private ? old.name : publicScope(old.name);
-			problems.push(
-				`${dir}: ${name} ${change}. Keep existing peer support or name both \`${workspace}\` and \`${name}\` in a new or updated section of ${guide}.`,
-			);
+	// A later feature can move an earlier peer change into a different release guide.
+	for (const base of bases) {
+		// SAFETY: Bun records workspace dependencies and optional peers in bun.lock.
+		const lock = Bun.JSONC.parse(git("show", `${base}:bun.lock`)) as BaseLock;
+		const previous = new Map(
+			Object.values(lock.workspaces).map((workspace) => [
+				workspace.name,
+				workspace,
+			]),
+		);
+		const priorGuide =
+			migration && git("ls-tree", base, "--", guide)
+				? git("show", `${base}:${guide}`)
+				: "";
+		for (const { dir, manifest } of packages) {
+			const old = manifest.name && previous.get(manifest.name);
+			if (!old) continue;
+			for (const [name, change] of peerChanges(old, manifest)) {
+				if (documentsPeerChange(priorGuide, migration, old.name, name))
+					continue;
+				const workspace = manifest.private ? old.name : publicScope(old.name);
+				problems.push(
+					`${dir}: ${name} ${change}. Keep existing peer support or name both \`${workspace}\` and \`${name}\` in a new or updated section of ${guide}.`,
+				);
+			}
 		}
 	}
-	if (problems.length) throw new Error(problems.join("\n"));
+	if (problems.length) throw new Error([...new Set(problems)].join("\n"));
 	console.log(
-		`Checked installed dependencies across ${packages.length} workspaces and compared peer ranges against ${base}.`,
+		`Checked installed dependencies across ${packages.length} workspaces and compared peer ranges against ${bases.join(" and ")}.`,
 	);
 }
 
