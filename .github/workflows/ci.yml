@@ -238,6 +238,9 @@ jobs:
               [ "$SECONDS" -lt "$deadline" ] || { docker logs "senly-mysql-${version}"; exit 1; }
               sleep 1
             done
+            key="$RUNNER_TEMP/mysql-$version.pem"
+            docker exec "senly-mysql-${version}" cat /var/lib/mysql/public_key.pem > "$key"
+            echo "SENLY_TEST_MYSQL_PUBLIC_KEY_${version//./_}=$key" >> "$GITHUB_ENV"
           done
 
       - name: Download shared test timings
@@ -471,6 +474,9 @@ jobs:
         run: |
           docker exec "$MYSQL_CONTAINER" mysql -h127.0.0.1 -uroot -psenly \
             -e "set global max_connections = 500; select version();"
+          key="$RUNNER_TEMP/mysql-$SENLY_TEST_MYSQL_VERSION.pem"
+          docker exec "$MYSQL_CONTAINER" cat /var/lib/mysql/public_key.pem > "$key"
+          echo "SENLY_TEST_MYSQL_PUBLIC_KEY_${SENLY_TEST_MYSQL_VERSION//./_}=$key" >> "$GITHUB_ENV"
 
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
