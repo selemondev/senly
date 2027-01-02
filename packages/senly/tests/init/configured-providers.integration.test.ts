@@ -469,7 +469,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 				referenceOnly = true;
 			},
 			sends: () => sends,
-			sendAs: (value: "unknown" | "refused") => {
+			sendAs: (value: "started" | "unknown" | "refused") => {
 				result = value;
 			},
 			queryAs: (value: "wrong" | "paid" | "failed" | "outage") => {
@@ -1245,7 +1245,7 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 	});
 
 	it.each(["HOSTED", "POPUP"] as const)(
-		"collects a hosted invoice once across retries and repeated confirmations (%s)",
+		"collects a hosted invoice once after a decline, retries and repeated confirmations (%s)",
 		async (flow) => {
 			const p = await purchase(flow);
 			const { ctx, billing } = p;
@@ -1301,8 +1301,16 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 				}),
 			);
 			expect(invalid.status).toBe(400);
-			await expect(pay(p.input.selection.id)).rejects.toThrow();
+			await expect(pay(p.input.selection.id)).rejects.toThrow(
+				"This payment option is unavailable for this invoice.",
+			);
 			expect(p.sends()).toBe(0);
+			p.sendAs("refused");
+			const declined = await pay(card.id, "declined");
+			expect(declined.nextAction.type).toBe("failed");
+			p.sendAs("started");
+			expect(await pay(card.id, "declined")).toEqual(declined);
+			expect(p.sends()).toBe(1);
 			const first = await pay(card.id);
 			expect(first).toMatchObject({
 				nextAction:
@@ -1311,11 +1319,13 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 						: { type: "popup", provider: "store", accessCode: "private-code" },
 			});
 			expect(await pay(card.id)).toEqual(first);
-			await expect(pay(card.id, "another")).rejects.toThrow();
+			await expect(pay(card.id, "another")).rejects.toThrow(
+				"This invoice already has a payment attempt in progress.",
+			);
 			expect(await buyer.paymentOptions(signal)).toMatchObject({
 				pending: { label: "Card" },
 			});
-			expect(p.sends()).toBe(1);
+			expect(p.sends()).toBe(2);
 			const invoice = await store.findInvoiceById(draft.id);
 			const intent = await store.findPaymentIntentById(
 				invoice!.payment_intent_id!,

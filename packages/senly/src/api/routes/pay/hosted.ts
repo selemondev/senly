@@ -9,12 +9,12 @@ import {
 	AuditAction,
 	AuditActor,
 	InvoiceStatus,
-	PaymentIntentStatus,
 	parseCurrency,
 } from "@senly/shared";
 
 import { newRequestId } from "@/core/api/middlewares/request-id";
 import { queueAfterTransactionHook, runWithTransaction } from "@/core/context";
+import { now } from "@/core/context/clock";
 import { idempotencyRequestHashes } from "@/core/idempotency";
 import {
 	cancelUnsentPaymentIntentInTransaction,
@@ -33,7 +33,7 @@ import { checkProviderState } from "@/core/providers/configured";
 import type { InvoiceResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 
-import { OPEN_PAYMENT_INTENT_STATUSES } from "./link-payment";
+import { isPromptInFlight, OPEN_PAYMENT_INTENT_STATUSES } from "./link-payment";
 
 const unavailable = () =>
 	new ApiError(
@@ -149,14 +149,11 @@ export async function payHostedInvoice(
 			const open = (await store.findPaymentIntentsByInvoice(current.id)).filter(
 				(intent) => OPEN_PAYMENT_INTENT_STATUSES.has(intent.status),
 			);
-			if (
-				open.some(
-					(intent) =>
-						intent.status !== PaymentIntentStatus.REQUIRES_CONFIRMATION ||
-						intent.latest_attempt,
-				)
-			)
-				throw paymentAttemptInProgress();
+			const checkedAt = now().getTime();
+			for (const intent of open) {
+				if (await isPromptInFlight(store, intent, checkedAt))
+					throw paymentAttemptInProgress();
+			}
 			const plan = await quote.payments.prepare({
 				...quote.scope,
 				optionId: selected.id,
