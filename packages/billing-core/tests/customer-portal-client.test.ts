@@ -566,6 +566,43 @@ describe("createCustomerPortalClient", () => {
 		});
 	});
 
+	it.each(["checkout", "method"])(
+		"does not start %s work after the portal closes during a response",
+		async (action) => {
+			const { fetch, calls } = portalRoutes();
+			const portal = client(fetch);
+			await settled(portal);
+			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+			const body = Promise.withResolvers<object>();
+			const reading = Promise.withResolvers<void>();
+			const response = new Response(null, {
+				status: action === "method" ? 202 : 200,
+			});
+			vi.spyOn(response, "json").mockImplementation(async () => {
+				reading.resolve();
+				return body.promise;
+			});
+			fetch.mockResolvedValueOnce(response);
+			const pending =
+				action === "checkout"
+					? portal.invoiceCheckout("in_2")
+					: portal.addPaymentMethod("0712 345 321");
+			await reading.promise;
+			portal.destroy();
+			const before = calls.length;
+			body.resolve(
+				action === "checkout" ? { token: "pay_1" } : { phone_number: "…321" },
+			);
+			if (action === "checkout")
+				await expect(pending).rejects.toThrow(
+					"The portal client was destroyed.",
+				);
+			else await pending;
+			await vi.advanceTimersByTimeAsync(3_000);
+			expect(calls.length).toBe(before);
+		},
+	);
+
 	it("resolves a checkout client for the invoice pay token", async () => {
 		const { fetch, routes, calls } = portalRoutes();
 		const portal = client(fetch);

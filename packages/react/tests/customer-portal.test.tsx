@@ -284,6 +284,45 @@ describe("CustomerPortal client features", () => {
 		expect(client.cancelSubscription).not.toHaveBeenCalled();
 	});
 
+	it("keeps a new client's review open when the previous change finishes", async () => {
+		const data = {
+			...portalData,
+			subscription: {
+				...portalData.subscription!,
+				cancelAtPeriodEnd: false,
+				planChanges: [
+					{
+						priceId: "pro",
+						name: "Pro",
+						amount: "KES 6,000",
+						kind: "upgrade" as const,
+						effectiveOn: null,
+					},
+				],
+			},
+		};
+		const first = ready(data);
+		const second = ready(data);
+		const change = Promise.withResolvers<void>();
+		first.client.changePlan = vi.fn(() => change.promise);
+		const host = renderPortal(<CustomerPortal client={first.client} />);
+		const review = async () => {
+			await act(async () => button(host, "Change plan")!.click());
+			await act(async () => button(document.body, "Upgrade")!.click());
+		};
+		await review();
+		await act(async () => button(document.body, "Confirm upgrade")!.click());
+		expect(first.client.changePlan).toHaveBeenCalledWith("sub_1", "pro");
+
+		await act(async () =>
+			root?.render(<CustomerPortal client={second.client} />),
+		);
+		expect(button(document.body, "Confirm upgrade")).toBeUndefined();
+		await review();
+		await act(async () => change.resolve());
+		expect(button(document.body, "Confirm upgrade")).toBeDefined();
+	});
+
 	it("shows remaining credits and omits the pay action for uncollectible invoices", () => {
 		const { client } = ready({
 			...portalData,

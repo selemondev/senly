@@ -744,6 +744,56 @@ describe("CustomerPortal with a client", () => {
 		).toBe("false");
 	});
 
+	it("keeps a new client's review open when the previous change finishes", async () => {
+		const snapshot: CustomerPortalClientSnapshot = {
+			status: "ready",
+			data: {
+				...portalData,
+				subscription: {
+					...portalData.subscription!,
+					planChanges: [
+						{
+							priceId: "pro",
+							name: "Pro",
+							amount: "KES 6,000",
+							kind: "upgrade",
+							effectiveOn: null,
+						},
+					],
+				},
+			},
+			...idleSnapshot,
+		};
+		const first = fakePortalClient(snapshot);
+		const second = fakePortalClient(snapshot);
+		const change = Promise.withResolvers<void>();
+		first.client.changePlan = vi.fn(() => change.promise);
+		const { rerender, unmount } = render(CustomerPortal, {
+			client: first.client,
+		});
+		const click = (name: string) =>
+			fireEvent.click(screen.getByRole("button", { name }));
+		await click("Change plan");
+		await click("Upgrade to Pro");
+		await click("Confirm upgrade");
+		expect(first.client.changePlan).toHaveBeenCalledWith("sub_1", "pro");
+
+		await rerender({ client: second.client });
+		expect(first.listenerCount()).toBe(0);
+		expect(
+			screen.queryByRole("button", { name: "Confirm upgrade" }),
+		).toBeNull();
+		await click("Change plan");
+		await click("Upgrade to Pro");
+		change.resolve();
+		await tick();
+		expect(
+			screen.getByRole("button", { name: "Confirm upgrade" }),
+		).toBeTruthy();
+		unmount();
+		expect(second.listenerCount()).toBe(0);
+	});
+
 	it("shows the loading message, then the session data", async () => {
 		const fake = fakePortalClient({
 			status: "loading",

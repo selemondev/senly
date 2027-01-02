@@ -577,9 +577,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
 	portalUnmounted = true;
-	invoiceSeq += 1;
-	invoiceClient.value?.destroy();
-	invoiceClient.value = null;
+	closeInvoiceCheckout();
 });
 
 const openCheckout = (planId: string, event: MouseEvent) => {
@@ -615,7 +613,9 @@ const offers = computed(() =>
 );
 const reviewing = ref(false);
 const selectedOffer = shallowRef<NonNullable<typeof offers.value>[number]>();
+let reviewSession = 0;
 watch([() => props.client, () => clientData.value?.subscription?.id], () => {
+	reviewSession++;
 	reviewing.value = false;
 	selectedOffer.value = undefined;
 });
@@ -623,11 +623,13 @@ const choice = computed(() =>
 	offers.value?.find((offer) => offer === selectedOffer.value),
 );
 async function confirmChange() {
+	const session = reviewSession;
 	const target = clientData.value?.subscription;
 	const client = props.client;
 	if (!client || !target || !choice.value || pending.value) return;
 	await client.changePlan(target.id, choice.value.priceId);
 	if (
+		session === reviewSession &&
 		props.client === client &&
 		target.id === clientData.value?.subscription?.id &&
 		!client.getSnapshot().actionError
@@ -679,6 +681,16 @@ const closeAddForm = () => {
 	addFormOpen.value = false;
 	addError.value = null;
 };
+const clientKey = ref(0);
+watch(
+	() => props.client,
+	() => {
+		clientKey.value++;
+		closeInvoiceCheckout();
+		closeAddForm();
+		addPhone.value = "";
+	},
+);
 const cancelAddForm = async () => {
 	closeAddForm();
 	await nextTick();
@@ -744,6 +756,7 @@ const onKeyDown = (event: KeyboardEvent) => {
 
 <template>
 	<div
+		:key="clientKey"
 		data-slot="customer-portal"
 		class="senly-customer-portal"
 		@keydown="onKeyDown"

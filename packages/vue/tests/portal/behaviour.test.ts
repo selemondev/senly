@@ -897,6 +897,38 @@ describe("CustomerPortal with a client", () => {
 		expect(client.changePlan).not.toHaveBeenCalled();
 	});
 
+	it("discards an invoice checkout that resolves after the client changes", async () => {
+		const ready: CustomerPortalClientSnapshot = {
+			status: "ready",
+			data: {
+				...portalData,
+				invoices: [
+					{
+						id: "in_1",
+						number: "INV-1",
+						date: "1 Jan",
+						amount: "KES 3,000",
+						status: "open",
+					},
+				],
+			},
+			...idle,
+		};
+		const first = fakeClient(ready);
+		const second = fakeClient(ready);
+		const checkout = createCheckoutClient(contract.client(contract.approve));
+		const destroy = vi.spyOn(checkout, "destroy");
+		const result = Promise.withResolvers<typeof checkout>();
+		first.client.invoiceCheckout = () => result.promise;
+		const wrapper = mountClient(first.client);
+		await wrapper.get("[aria-label='Pay now, invoice INV-1']").trigger("click");
+		await wrapper.setProps({ client: second.client });
+		result.resolve(checkout);
+		await flushPromises();
+		expect(destroy).toHaveBeenCalledTimes(1);
+		expect(wrapper.find(".senly-checkout").exists()).toBe(false);
+	});
+
 	it("shows the loading message until the session loads, then the data", async () => {
 		const { client, emit } = fakeClient({
 			status: "loading",

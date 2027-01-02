@@ -554,6 +554,7 @@ export function createCustomerPortalClient({
 	};
 
 	const load = async (): Promise<void> => {
+		if (controller.signal.aborted) return;
 		const sequence = ++loadSequence;
 		try {
 			const [summaryResponse, invoices, subscriptions, methods, usage] =
@@ -609,9 +610,11 @@ export function createCustomerPortalClient({
 		path: string,
 		body?: WirePaymentMethodCreate | ChangeRequest,
 	): Promise<Response | null> => {
+		if (controller.signal.aborted) return null;
 		update({ pending: { action, id }, actionError: null });
 		try {
-			return await request(path, "POST", body);
+			const response = await request(path, "POST", body);
+			return controller.signal.aborted ? null : response;
 		} catch (error) {
 			if (isAbortError(error)) return null;
 			if (error instanceof Error && isExpiredError(error)) {
@@ -645,6 +648,7 @@ export function createCustomerPortalClient({
 	};
 
 	const watchForNewMethod = (known: ReadonlySet<string>, phone: string) => {
+		if (controller.signal.aborted) return;
 		const watch = methodWatch;
 		const deadline = Date.now() + METHOD_APPROVAL_WINDOW_MS;
 		const schedule = () => {
@@ -684,6 +688,7 @@ export function createCustomerPortalClient({
 	return {
 		getSnapshot: () => snapshot,
 		subscribe(listener) {
+			if (controller.signal.aborted) return () => {};
 			listeners.add(listener);
 			return () => {
 				listeners.delete(listener);
@@ -704,6 +709,8 @@ export function createCustomerPortalClient({
 			if (!response) throw new Error("The portal client was destroyed.");
 			// SAFETY: POST /invoices/:id/pay answers the invoice pay token; token is checked below.
 			const body = (await response.json().catch(() => null)) as WirePayResponse;
+			if (controller.signal.aborted)
+				throw new Error("The portal client was destroyed.");
 			if (!body?.token) {
 				update({
 					pending: null,
@@ -712,6 +719,8 @@ export function createCustomerPortalClient({
 				throw new Error("The pay route returned no token.");
 			}
 			update({ pending: null });
+			if (controller.signal.aborted)
+				throw new Error("The portal client was destroyed.");
 			const checkout = createCheckoutClient({
 				apiURL,
 				token: body.token,
@@ -804,6 +813,8 @@ export function createCustomerPortalClient({
 		destroy() {
 			if (controller.signal.aborted) return;
 			stopMethodWatch();
+			loadSequence++;
+			changes.clear();
 			controller.abort();
 			listeners.clear();
 		},

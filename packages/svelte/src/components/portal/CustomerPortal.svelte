@@ -472,11 +472,18 @@
 	let invoiceSeq = 0;
 	let portalUnmounted = false;
 
+	$effect.pre(() => {
+		void client;
+		untrack(closeInvoiceCheckout);
+		addFormGroup = null;
+		phoneValue = "";
+		phoneError = null;
+		focusAddNumber = false;
+	});
+
 	onDestroy(() => {
 		portalUnmounted = true;
-		invoiceSeq += 1;
-		invoiceClient?.destroy();
-		invoiceClient = null;
+		closeInvoiceCheckout();
 	});
 
 	function closeInvoiceCheckout() {
@@ -570,18 +577,24 @@
 	const offers = $derived(client && !hasPlans && !onChangePlan ? clientData?.subscription?.planChanges : undefined);
 	let reviewing = $state(false);
 	let selectedOffer = $state.raw<NonNullable<typeof offers>[number]>();
+	let reviewSession = 0;
 	$effect.pre(() => {
+		void client;
 		void subscriptionId;
+		reviewSession++;
 		reviewing = false;
 		selectedOffer = undefined;
 	});
 
 	const choice = $derived(offers?.find((offer) => offer === selectedOffer));
 	async function confirmChange() {
+		const owner = client;
+		const session = reviewSession;
 		const target = clientData?.subscription;
-		if (!client || !target || !choice || pending) return;
-		await client.changePlan(target.id, choice.priceId);
-		if (subscriptionId === target.id && !client.getSnapshot().actionError) reviewing = false;
+		if (!owner || !target || !choice || pending) return;
+		await owner.changePlan(target.id, choice.priceId);
+		if (session === reviewSession && client === owner && subscriptionId === target.id && !owner.getSnapshot().actionError)
+			reviewing = false;
 	}
 	const canChangePlan = $derived(hasPlans || onChangePlan !== undefined);
 	const canAddMethod = $derived(
@@ -1372,6 +1385,7 @@
 	</div>
 {/snippet}
 
+{#key client}
 <div
 	data-slot="customer-portal"
 	class={cn("senly-customer-portal", className)}
@@ -1651,3 +1665,4 @@
 		</div>
 	{/if}
 </div>
+{/key}

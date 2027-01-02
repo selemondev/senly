@@ -1953,13 +1953,20 @@ function CustomerPortal({ client, customer, ...rest }: CustomerPortalProps) {
 		client?.getSnapshot ?? noSnapshot,
 		client ? serverLoadingSnapshot : noSnapshot,
 	);
-	if (!client) return <PortalContent customer={customer} {...rest} />;
+	const [session, setSession] = useState({ client, key: 0 });
+	if (session.client !== client) {
+		setSession({ client, key: session.key + 1 });
+		return null;
+	}
+	if (!client)
+		return <PortalContent key={session.key} customer={customer} {...rest} />;
 	const data = snapshot?.data;
 	if (!snapshot || snapshot.status !== "ready" || !data) {
 		const labels = { ...defaultCustomerPortalLabels, ...rest.labels };
 		const status = snapshot?.status ?? "loading";
 		return (
 			<PortalContent
+				key={session.key}
 				{...rest}
 				notice={
 					<div className="senly-customer-portal__state">
@@ -1986,6 +1993,7 @@ function CustomerPortal({ client, customer, ...rest }: CustomerPortalProps) {
 	}
 	return (
 		<PortalContent
+			key={session.key}
 			{...rest}
 			{...clientActions(client, data, rest)}
 			title={rest.title ?? data.merchantName ?? undefined}
