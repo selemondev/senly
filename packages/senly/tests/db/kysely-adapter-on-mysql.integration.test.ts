@@ -37,13 +37,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await mysql.apply(
 				generateTriggers({ dialect: "mysql", schema: senlySchema }).sql,
 			);
-			const { host, port, user, password, database } = mysql.connection.config;
 			callbackPool = createPool({
-				host,
-				port,
-				user,
-				password,
-				database,
+				...mysql.connectionOptions,
 				connectionLimit: 5,
 			});
 			kysely = new Kysely({

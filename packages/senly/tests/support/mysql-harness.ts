@@ -265,7 +265,7 @@ const copyDatabase = async (target: Connection, from: string) => {
 };
 
 export interface MySQLHarness {
-	connection: Connection;
+	connection: Pick<Connection, "query">;
 	connectionOptions: ConnectionOptions;
 	pool: Pool;
 	apply(statements: readonly string[]): Promise<void>;
