@@ -18,6 +18,7 @@ import { PGlite } from "@electric-sql/pglite";
 import type { CliCommandProperties } from "@senly/telemetry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import workspace from "../../../../package.json" with { type: "json" };
 import { canceled } from "../../src/core/errors";
 import type { Prompts } from "../../src/core/prompt";
 import type { CliTelemetry } from "../../src/core/telemetry";
@@ -106,6 +107,7 @@ const PACKAGES = "@senly/core @senly/schema bullmq @senly/redis ioredis pg";
 
 describe("dependency fixes during init", () => {
 	const args = ["--yes", "--no-install", "--no-migrate", "--no-git"];
+	const { glob, tar } = workspace.overrides;
 	const wallet = "@walletconnect/universal-provider";
 	const nuxt = { nuxt: "4.7.1", [wallet]: "2.26.2" };
 
@@ -127,16 +129,19 @@ describe("dependency fixes during init", () => {
 			expect(pkg.dependencies.nuxt).toBeTruthy();
 			if (pm === "pnpm") {
 				const settings = await read("shop/pnpm-workspace.yaml");
-				expect(settings).toContain("'@mapbox/node-pre-gyp@2>tar': '8.2.1'");
+				expect(settings).toContain(`'@vercel/nft@1>glob': '${glob}'`);
+				expect(settings).toContain(`'@mapbox/node-pre-gyp@2>tar': '${tar}'`);
 				expect(settings).toContain("'readdir-glob@3>minimatch': '11.0.23'");
 			} else if (pm === "yarn") {
 				expect(pkg.resolutions).toMatchObject({
-					"@mapbox/node-pre-gyp@npm:2.0.3/tar": "8.2.1",
+					"@vercel/nft@npm:1.11.23/glob": glob,
+					"@mapbox/node-pre-gyp@npm:2.0.3/tar": tar,
 					"readdir-glob@npm:3.0.1/minimatch": "11.0.23",
 				});
 			} else {
 				expect(pkg.overrides).toEqual({
-					"@mapbox/node-pre-gyp@2": { tar: "8.2.1" },
+					"@vercel/nft@1": { glob },
+					"@mapbox/node-pre-gyp@2": { tar },
 					"readdir-glob@3": { minimatch: "11.0.23" },
 				});
 			}
@@ -162,7 +167,8 @@ describe("dependency fixes during init", () => {
 				unrelated: "1.0.0",
 				"@walletconnect/core": { "es-toolkit": "1.54.0" },
 				[wallet]: { "es-toolkit": "1.54.0" },
-				"@mapbox/node-pre-gyp@2": { tar: "8.2.1" },
+				"@vercel/nft@1": { glob },
+				"@mapbox/node-pre-gyp@2": { tar },
 				"readdir-glob@3": { minimatch: "11.0.23" },
 			},
 		});
@@ -178,7 +184,8 @@ describe("dependency fixes during init", () => {
 		await put("package.json", original);
 		const result = await run("--json", ...args);
 		expect(document(result).manual).toContain("package.json");
-		expect(printed(result)).toContain("8.2.1");
+		expect(printed(result)).toContain(tar);
+		expect(printed(result)).toContain(glob);
 		expect(await read("package.json")).toBe(original);
 	});
 
