@@ -116,7 +116,7 @@ const init = async (cwd: string, args: string[]): Promise<string> => {
 	const manifest: {
 		dependencies?: Record<string, string>;
 		devDependencies?: Record<string, string>;
-		overrides?: Record<string, string | undefined>;
+		overrides?: Record<string, string | Record<string, string> | undefined>;
 	} = JSON.parse(await readFile(manifestPath, "utf8"));
 	for (const deps of [manifest.dependencies, manifest.devDependencies]) {
 		if (!deps) continue;
@@ -125,9 +125,12 @@ const init = async (cwd: string, args: string[]): Promise<string> => {
 			if (archive) deps[name] = archive;
 		}
 	}
-	manifest.overrides = Object.fromEntries(
-		[...tarballs.keys()].map((name) => [name, local(name)]),
-	);
+	manifest.overrides = {
+		...manifest.overrides,
+		...Object.fromEntries(
+			[...tarballs.keys()].map((name) => [name, local(name)]),
+		),
+	};
 	await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 	await run("npm", ["install", "--no-audit", "--no-fund"], app);
 	for (const line of report.install.command.split(" && ")) {
