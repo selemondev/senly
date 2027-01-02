@@ -6,6 +6,7 @@ import type {
 	CustomerPortalSubscription,
 	SubscriptionResponse,
 } from "@/core/schemas";
+import { schedulePriceProblem } from "@/core/subscriptions/schedule-phases";
 
 import type { PortalRouteContext } from "./session";
 
@@ -165,6 +166,15 @@ export async function portalPlans(
 		if (phase) {
 			const [target] = phase.items;
 			if (!target || phase.items.length !== 1) return {};
+			const price = prices.get(target.price_id);
+			if (
+				schedulePriceProblem(
+					[{ price_id: target.price_id, price: price ?? null }],
+					item.price,
+					new Set([item.price.id]),
+				)
+			)
+				return {};
 			const scheduled = optionFor(
 				target.price_id,
 				"period_end",

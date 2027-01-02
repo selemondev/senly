@@ -239,6 +239,14 @@ describe.skipIf(unavailable !== null)(
 				},
 			});
 			expect((await downgrade()).status).toBe(409);
+
+			expect((await app.request("DELETE", "/prices/" + basic)).status).toBe(
+				200,
+			);
+			const afterArchive = await list();
+			expect(afterArchive.items[0]?.price_id).toBe(premium);
+			expect(afterArchive.scheduled_plan).toBeUndefined();
+			expect(afterArchive.plan_changes).toBeUndefined();
 		});
 
 		it("keeps the merchant's scheduled quantity and start when the trial ends earlier", async () => {
@@ -269,6 +277,9 @@ describe.skipIf(unavailable !== null)(
 				subscription_id: trial.id,
 				phases: [{ items: [{ price_id: price.id, quantity: 3 }] }],
 			});
+			expect((await app.request("DELETE", "/prices/" + price.id)).status).toBe(
+				200,
+			);
 			const earlier = trial.trial_end - 86400;
 			const update = await app.request("PUT", "/subscriptions/" + trial.id, {
 				trial_end: earlier,
