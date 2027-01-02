@@ -32,12 +32,12 @@
 		{...rest}
 	>
 		{#snippet child({ props, wrapperProps, open })}
-			{@const placement = {
+			{const placement = $derived({
 				"data-open": open ? "" : undefined,
 				"data-closed": open ? undefined : "",
 				"data-side": props["data-side"],
 				"data-align": props["data-align"],
-			}}
+			})}
 			<div {...wrapperProps} {...placement} role="presentation" class="senly-select__positioner">
 				<div
 					{...props}

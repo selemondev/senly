@@ -15,7 +15,7 @@
 
 <NavigationMenu.Trigger bind:ref {...rest}>
 	{#snippet child({ props })}
-		{@const open = popupOpen(props["data-state"])}
+		{const open = $derived(popupOpen(props["data-state"]))}
 		<button
 			type="button"
 			tabindex={0}

@@ -122,9 +122,9 @@
 	{/if}
 	<ul class="senly-pricing-table__grid">
 		{#each plans as plan (plan.id)}
-			{@const price = planPrice(plan, interval)}
-			{@const yearly = price.yearly}
-			{@const isCurrent = plan.id === currentPlanId}
+			{const price = $derived(planPrice(plan, interval))}
+			{const yearly = $derived(price.yearly)}
+			{const isCurrent = $derived(plan.id === currentPlanId)}
 			<li
 				class="senly-pricing-table__plan"
 				data-highlighted={plan.highlighted ? "" : undefined}

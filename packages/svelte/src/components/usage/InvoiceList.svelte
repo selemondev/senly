@@ -68,8 +68,7 @@
 						><th scope="col" class="senly-invoices__amount">{copy.amount}</th></tr
 					></thead
 				><tbody
-					>{#each invoices as invoice (invoice.id)}{@const selected =
-							invoice.id === selectedId}<tr
+					>{#each invoices as invoice (invoice.id)}{const selected = $derived(invoice.id === selectedId)}<tr
 							class="senly-invoices__row"
 							data-selected={selected ? "" : undefined}
 							onclick={onSelect ? (event) => rowClick(invoice.id, event) : undefined}

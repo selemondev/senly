@@ -21,10 +21,10 @@
 
 <DropdownMenu.CheckboxItem bind:checked bind:ref {...rest}>
 	{#snippet child({ props, checked: on })}
-		{@const state = {
+		{const state = $derived({
 			"data-checked": on ? "" : undefined,
 			"data-unchecked": on ? undefined : "",
-		}}
+		})}
 		<div
 			{...props}
 			{...state}

@@ -32,8 +32,8 @@
 
 <Tabs.Trigger bind:ref {value} {disabled} {...rest}>
 	{#snippet child({ props })}
-		{@const active = registry.selected() === value}
-		{@const blocked = props["data-disabled"] === ""}
+		{const active = $derived(registry.selected() === value)}
+		{const blocked = $derived(props["data-disabled"] === "")}
 		<button
 			type="button"
 			{...props}

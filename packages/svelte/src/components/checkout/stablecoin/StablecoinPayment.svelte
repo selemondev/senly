@@ -389,18 +389,11 @@
 	});
 
 	const bodyKey = $derived(PROGRESS_STEPS[panel] ? "progress" : panel);
-	let lastBody: { key: string; node: HTMLElement; top: number } | null = null;
-
-	function currentBody(): HTMLElement | null {
-		return (
-			stepElement?.querySelector<HTMLElement>(
-				":scope > .senly-checkout__stablecoin-body:not(.senly-checkout__stablecoin-body--leaving)",
-			) ?? null
-		);
-	}
+	let bodyElement = $state<HTMLDivElement>();
+	let lastBody: { element: HTMLDivElement; key: string; node: HTMLElement; top: number } | null = null;
 
 	$effect(() => {
-		const key = bodyKey;
+		const element = bodyElement;
 		void snapshot;
 		void clientSnapshot.current;
 		void now;
@@ -409,11 +402,12 @@
 		void height;
 		void animating;
 		untrack(() => {
-			const element = currentBody();
 			const container = stepElement;
 			if (!element || !container) return;
 			const previous = lastBody;
-			if (previous && previous.key !== key) {
+			const changed = previous?.element !== element;
+			const key = changed ? bodyKey : previous.key;
+			if (previous && changed) {
 				const way = direction;
 				element.dataset.enter = way;
 				const ghost = previous.node;
@@ -431,8 +425,9 @@
 				container.appendChild(ghost);
 				window.setTimeout(() => ghost.remove(), STEP_EXIT_MS);
 			}
-			direction = "forward";
+			if (changed) direction = "forward";
 			lastBody = {
+				element,
 				key,
 				// SAFETY: cloneNode(true) on an HTMLElement returns an HTMLElement.
 				node: element.cloneNode(true) as HTMLElement,
@@ -592,10 +587,10 @@
 			icon={null}
 			logo={WALLETCONNECT_LOGO}
 			onSelect={(rect) => chooseWallet(entry, rect)}
-		/>{:else}{@const shared = sharedNames.has(entry.id)}{@const accessibleName = fill(
+		/>{:else}{const shared = $derived(sharedNames.has(entry.id))}{const accessibleName = $derived(fill(
 			entry.via === "injected" ? C.installedWalletName : C.phoneWalletName,
 			{ wallet: entry.name },
-		)}<WalletRow
+		))}<WalletRow
 			name={entry.name}
 			detail={shared
 				? C.sharedNameLabel
@@ -642,7 +637,7 @@
 			{backLabel}
 			bind:heading
 			onBack={backEvent ? () => buyer(backEvent) : undefined}
-		/>{#key bodyKey}<div class="senly-checkout__stablecoin-body"
+		/>{#key bodyKey}<div bind:this={bodyElement} class="senly-checkout__stablecoin-body"
 				>{#if step === "loading_options" || step === "resuming" || step === "discovering" || step === "succeeded"}{@render spinner()}{:else if step === "options_unavailable"}<Note
 						tone="error"
 						text={CHECKOUT_DEFAULTS.paymentUnavailableMessage}
@@ -687,15 +682,13 @@
 							class="senly-checkout__stablecoin-link"
 							onclick={() => buyer({ type: "PAY_BY_SENDING" })}>{C.noWalletLinkLabel}</button
 						></div
-					>{:else if step === "phone_list"}{@const links =
-						typeof window !== "undefined"
+					>{:else if step === "phone_list"}{const links = $derived(typeof window !== "undefined"
 							? (context.client?.deepLinks?.({ url: window.location.href }) ?? [])
-							: []}{@const uri =
-						attempt?.paymentUri && network?.paymentUriVerified
+							: [])}{const uri = $derived(attempt?.paymentUri && network?.paymentUriVerified
 							? isOpenableHref(attempt.paymentUri)
 								? attempt.paymentUri
 								: null
-							: null}{@render amountCard()}<div class="senly-checkout__stablecoin-list"
+							: null)}{@render amountCard()}<div class="senly-checkout__stablecoin-list"
 						>{#each context.wallets.filter((entry) => entry.via !== "walletconnect") as entry (entry.id)}{@render walletRow(
 								entry,
 								true,
@@ -737,8 +730,7 @@
 							class="senly-checkout__stablecoin-secondary"
 							onclick={() => buyer({ type: "CHECK_AGAIN" })}>{C.checkAgainLabel}</button
 						></div
-					>{:else if step === "connecting"}{@const copyId = `${id}-connection-link`}{#if walletConnecting && pairing && handheld}{@const other =
-							isOpenableHref(pairing.uri) ? pairing.uri : null}<div
+					>{:else if step === "connecting"}{const copyId = $derived(`${id}-connection-link`)}{#if walletConnecting && pairing && handheld}{const other = $derived(isOpenableHref(pairing.uri) ? pairing.uri : null)}<div
 							class="senly-checkout__stablecoin-list"
 							>{#each pairing.links.filter((link) => isOpenableHref(link.href)) as link (link.walletId)}<WalletRow
 									name={fill(C.openWalletLabel, { wallet: link.name })}
@@ -823,12 +815,11 @@
 							onclick={() => buyer({ type: "CONFIRM_PAY" })}
 							>{fill(review.payLabel, { amount, asset })}</button
 						></div
-					>{:else if step === "awaiting_signature"}{@const address = attempt
+					>{:else if step === "awaiting_signature"}{const address = $derived(attempt
 						? splitAddress(attempt.address)
-						: null}{@const appLink =
-						handheld && context.appLink && isOpenableHref(context.appLink)
+						: null)}{const appLink = $derived(handheld && context.appLink && isOpenableHref(context.appLink)
 							? context.appLink
-							: null}<ConnectingRing
+							: null)}<ConnectingRing
 						icon={walletConnecting ? null : (wallet?.icon ?? null)}
 						logo={walletConnecting ? WALLETCONNECT_LOGO : null}
 						name={walletName}
@@ -847,8 +838,7 @@
 								onclick={() => opened(appLink)}
 								>{fill(C.openWalletLabel, { wallet: walletName })}</a
 							></div
-						>{/if}{@render fallbackNote()}{:else if step === "submitted"}{@const known =
-						(attempt?.txId ?? context.txId ?? null) !== null}<ProgressTrack
+						>{/if}{@render fallbackNote()}{:else if step === "submitted"}{const known = $derived((attempt?.txId ?? context.txId ?? null) !== null)}<ProgressTrack
 						stage={known ? "sent" : null}
 						labels={TRACK_LABELS}
 						name={C.progressName}

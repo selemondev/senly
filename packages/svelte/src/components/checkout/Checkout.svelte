@@ -850,9 +850,9 @@
 	>{/snippet}
 
 {#snippet field(key: keyof CheckoutFieldErrors, label: RenderableNode, input: FieldInput)}
-	{@const inputId = `${id}-${key}`}
-	{@const errorId = `${inputId}-error`}
-	{@const message = errors[key]}
+	{const inputId = $derived(`${id}-${key}`)}
+	{const errorId = $derived(`${inputId}-error`)}
+	{const message = $derived(errors[key])}
 	<div class="senly-checkout__field"
 		><label for={inputId} class="senly-checkout__label"><RenderNode node={label} /></label
 		><input
@@ -1187,20 +1187,16 @@
 									{/each}
 								</RadioGroup>
 							{:else}<div class="senly-checkout__methods"
-								>{#each methods as method (method.id)}{@const selected =
-										method.id === (switchingTo ?? selectedMethod.id)}{@const open =
-										selected &&
+								>{#each methods as method (method.id)}{const selected = $derived(method.id === (switchingTo ?? selectedMethod.id))}{const open = $derived(selected &&
 										switchingTo === null &&
-										method.id === selectedMethod.id}{@const icon =
-										method.icon ??
+										method.id === selectedMethod.id)}{const icon = $derived(method.icon ??
 										(method.kind === "mobile-money" || method.kind === "saved"
 											? phoneIcon
 											: method.kind === "stablecoin"
 												? coinIcon
-												: null)}{@const logos =
-										selected && selectedNetwork?.logo
+												: null))}{const logos = $derived(selected && selectedNetwork?.logo
 											? [selectedNetwork]
-											: (method.networks?.filter((option) => option.logo) ?? [])}<div
+											: (method.networks?.filter((option) => option.logo) ?? []))}<div
 										class="senly-checkout__method"
 										data-selected={selected ? "" : undefined}
 										aria-busy={switchingTo === method.id || undefined}
@@ -1274,9 +1270,9 @@
 																	aria-labelledby={networkLabelId}
 																	class="senly-checkout__select"
 																	><SelectValue class="senly-checkout__select-value"
-																		>{#snippet children(value)}{@const option = networks.find(
+																		>{#snippet children(value)}{const option = $derived(networks.find(
 																				(item) => item.id === value,
-																			)}{#if option}{@render networkOption(option)}{/if}{/snippet}</SelectValue
+																			))}{#if option}{@render networkOption(option)}{/if}{/snippet}</SelectValue
 																	></SelectTrigger
 																><SelectContent
 																	>{#each networks as option (option.id)}<SelectItem

@@ -26,13 +26,13 @@ import {
 	isTypeReferenceNode,
 	isUnionTypeNode,
 	SyntaxKind,
-} from "typescript/unstable/ast";
+} from "typescript/ast";
 import {
 	API,
 	type Checker,
 	type NodeHandle,
 	type Symbol as CompilerSymbol,
-} from "typescript/unstable/sync";
+} from "typescript/sync";
 
 export interface AllowedProperty {
 	property: string;
@@ -133,8 +133,8 @@ export const findUnreadProperties = (options: {
 	const api = new API({ cwd: options.root });
 	try {
 		const project = api
-			.updateSnapshot({ openProjects: [options.tsconfig] })
-			.getProject(options.tsconfig);
+			.createSnapshot({ openProjects: [options.tsconfig] })
+			.getConfiguredProject(options.tsconfig);
 		if (!project) throw new Error(`${options.tsconfig} did not load`);
 		const { program, checker } = project;
 

@@ -13,14 +13,14 @@
 
 <ContextMenu.Trigger bind:ref {...rest}>
 	{#snippet child({ props })}
-		{@const open = popupOpen(props["data-state"])}
-		{@const merged = {
+		{const open = $derived(popupOpen(props["data-state"]))}
+		{const merged = $derived({
 			...props,
 			tabindex: rest.tabindex,
 			"data-slot": "context-menu-trigger",
 			"data-popup-open": open,
 			"data-pressed": open,
-		}}
+		})}
 		{#if render}
 			{@render render({ props: merged })}
 		{:else}

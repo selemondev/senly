@@ -71,13 +71,13 @@
 	{...rest}
 >
 	{#snippet child({ props })}
-		{@const {
+		{const {
 			disabled: _disabled,
 			type: _type,
 			"aria-required": _required,
 			onclick: toggle,
 			...root
-		} = props}
+		} = $derived(props)}
 		<span
 			{...root}
 			aria-labelledby={labelledBy ?? rest["aria-labelledby"]}

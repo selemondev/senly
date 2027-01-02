@@ -172,19 +172,19 @@
 </script>
 
 {#snippet jumpCaption(caption: CalendarCaptionProps)}
-	{@const shown = caption.month}
-	{@const first = caption.startMonth ?? shown}
-	{@const last = caption.endMonth ?? shown}
-	{@const years = Array.from(
+	{const shown = $derived(caption.month)}
+	{const first = $derived(caption.startMonth ?? shown)}
+	{const last = $derived(caption.endMonth ?? shown)}
+	{const years = $derived(Array.from(
 		{ length: last.getFullYear() - first.getFullYear() + 1 },
 		(_, index) => String(first.getFullYear() + index),
-	)}
-	{@const jump = (year: number, target: number) => {
+	))}
+	{const jump = $derived((year: number, target: number) => {
 		const next = new Date(year, target, 1);
 		const lowest = new Date(first.getFullYear(), first.getMonth(), 1);
 		const highest = new Date(last.getFullYear(), last.getMonth(), 1);
 		caption.goToMonth(next < lowest ? lowest : next > highest ? highest : next);
-	}}
+	})}
 	<div class={cn(caption.class, "senly-date-time-picker__jump")}>
 		<Select
 			items={MONTH_ITEMS}

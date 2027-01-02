@@ -28,7 +28,7 @@ export const SortOptions = ({ value, onChange }: SortState): ReactElement => (
 	<DropdownMenuRadioGroup
 		aria-label="Sort by date"
 		value={value}
-		onValueChange={(next: string) => {
+		onValueChange={(next) => {
 			if (isSortOrder(next)) onChange(next);
 		}}
 	>

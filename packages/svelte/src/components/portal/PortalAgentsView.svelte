@@ -98,11 +98,11 @@
 		</div>
 		<ul class="senly-customer-portal__approvals">
 			{#each groups.waiting as order (order.id)}
-				{@const detailParts = [
+				{const detailParts = $derived([
 					order.description,
 					order.limit ? fill(labels.agentOverLimit, { limit: order.limit }) : null,
 					order.approveBy ? fill(labels.agentApproveBy, { date: order.approveBy }) : null,
-				].filter((part): part is string => Boolean(part))}
+				].filter((part): part is string => Boolean(part)))}
 				<li class="senly-customer-portal__approval">
 					<div class="senly-customer-portal__approval-main">
 						<span class="senly-customer-portal__method-label">{order.agentName}</span>
@@ -174,7 +174,7 @@
 	{#if groups.rest.length > 0}
 		<ul class="senly-customer-portal__methods">
 			{#each groups.rest as order (order.id)}
-				{@const status = portalAgentOrderStatus[order.status]}
+				{const status = $derived(portalAgentOrderStatus[order.status])}
 				<li class="senly-customer-portal__method">
 					<span class="senly-customer-portal__method-icon">
 						<PortalIcon name="agent" />
