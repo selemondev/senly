@@ -51,6 +51,8 @@ import type {
 } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 
+import { buyerStablecoinSelection } from "./buyer-input";
+
 export const BUYER_ATTEMPT_POLL_LIMIT = {
 	maxRequests: 60,
 	windowSeconds: 60,
@@ -625,12 +627,6 @@ export const extractBuyerPayPhone = (
 	}
 	return { phone_number: body?.phone_number };
 };
-
-export const buyerStablecoinSelection = z.object({
-	type: z.literal("stablecoin"),
-	network: z.string().trim().min(1),
-	asset: z.string().trim().optional().default(""),
-});
 
 const buyerSelectionSchema = z.union([
 	z.object({ id: z.string().trim().min(1) }),

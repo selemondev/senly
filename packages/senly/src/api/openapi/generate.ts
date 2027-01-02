@@ -37,7 +37,7 @@ import {
 	buyerInput,
 	freeSelection,
 	hostedInvoiceInput,
-} from "../routes/checkout-sessions/configured";
+} from "../routes/pay/buyer-input";
 import { idempotencyKeyParameter } from "../utils/openapi";
 import {
 	type OpenApiJsonObject,

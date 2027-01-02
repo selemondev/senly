@@ -63,7 +63,7 @@ import type { RateLimiters } from "@/core/types/redis";
 import type { Metadata } from "@/core/utils/metadata";
 
 import { createPaymentEndpoint } from "../..";
-import { hostedInvoiceInput } from "../checkout-sessions/configured";
+import { hostedInvoiceInput } from "./buyer-input";
 import {
 	BUYER_ATTEMPT_POLL_LIMIT,
 	type BuyerPayRequestBody,
