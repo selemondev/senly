@@ -124,7 +124,17 @@ const chargeDetails = z.object({
 
 const chargeOrigin = z.union([
 	z.object({ sessionId: z.string(), requestHash: z.string() }),
-	z.object({ sessionId: z.null(), network: z.string().min(1) }),
+	z.object({
+		sessionId: z.null(),
+		invoiceId: z.string().min(1),
+		requestHash: z.string(),
+		network: z.string().min(1),
+	}),
+	z.object({
+		sessionId: z.null(),
+		network: z.string().min(1),
+		invoiceId: z.never().optional(),
+	}),
 ]);
 const chargeState = chargeDetails.and(chargeOrigin);
 
@@ -156,9 +166,11 @@ export function readCharge(ctx: PaymentContext, attempt: PaymentAttemptRecord) {
 	if (
 		state.intentId !== attempt.payment_intent_id ||
 		(state.sessionId === null &&
-			(attempt.flow !== "PUSH_PROMPT" ||
-				charge.idempotencyKey !== attempt.id ||
-				state.network !== attempt.network)) ||
+			(state.network !== attempt.network ||
+				(state.invoiceId
+					? attempt.flow !== "HOSTED" && attempt.flow !== "POPUP"
+					: attempt.flow !== "PUSH_PROMPT" ||
+						charge.idempotencyKey !== attempt.id))) ||
 		charge.reference !== attempt.reference ||
 		charge.binding.registration !== attempt.provider ||
 		charge.binding.account !== attempt.account ||
@@ -530,11 +542,19 @@ async function finishPaidAttempt(
 	)
 		return;
 
-	const { charge, sessionId: original } = readCharge(ctx, attempt);
+	const state = readCharge(ctx, attempt);
+	const { charge, sessionId: original } = state;
+	if (
+		state.sessionId === null &&
+		state.invoiceId &&
+		state.invoiceId !== intent.invoice_id
+	)
+		return;
 	if (original !== null && intent.metadata?.checkout_session_id !== original)
 		return;
 	const sessionId = await resolveChargeSessionId(store, intent.id, original);
 	if (sessionId) {
+		if (state.sessionId === null && state.invoiceId) return;
 		const session = await store.findCheckoutSessionById(sessionId);
 		if (
 			!session?.payment_intent_id ||
@@ -625,7 +645,8 @@ export async function checkCharge(
 	const checkedDelivery = chargeDelivery(attempt);
 	const retryAt = attempt.next_check_at;
 	await checkProviderState(ctx);
-	const { charge, evidence, sessionId } = readCharge(ctx, attempt);
+	const state = readCharge(ctx, attempt);
+	const { charge, evidence, sessionId } = state;
 	const timeout = AbortSignal.timeout(30000);
 	const events = await operationEvidence(
 		ctx,
@@ -701,7 +722,7 @@ export async function checkCharge(
 			attempt,
 			proof,
 			charge.binding,
-			sessionId,
+			state,
 		);
 		if (
 			live &&

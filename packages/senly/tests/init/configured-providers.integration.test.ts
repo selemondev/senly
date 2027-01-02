@@ -1,6 +1,7 @@
 import { setDefaultTimeout } from "bun:test";
 import { createHmac } from "node:crypto";
 
+import { createHttpCheckoutTransport } from "@senly/billing-core";
 import type {
 	PayoutInput,
 	QueryInput,
@@ -1242,6 +1243,113 @@ describe.skipIf(skip !== null)("explicit provider registrations", () => {
 			(await database.pool.query("select id from payment_attempts")).rowCount,
 		).toBe(0);
 	});
+
+	it.each(["HOSTED", "POPUP"] as const)(
+		"collects a hosted invoice once across retries and repeated confirmations (%s)",
+		async (flow) => {
+			const p = await purchase(flow);
+			const { ctx, billing } = p;
+			const store = ctx.internalAdapter;
+			const customer = await billing.customers.create({
+				first_name: "Invoice",
+				last_name: "Customer",
+				email: "invoice@example.com",
+				phone_number: "+254712345678",
+			});
+			const draft = await store.createInvoice({
+				currency: "KES",
+				customer_id: customer.id,
+				collection_method: CollectionMethod.SEND_INVOICE,
+				days_until_due: 7,
+			});
+			await store.createInvoiceItem({
+				invoice_id: draft.id,
+				description: "Consulting",
+				quantity: 1,
+				unit_amount: 702,
+				currency: "KES",
+			});
+			await store.finalizeInvoice(draft.id);
+			const token = await store.ensureInvoicePaymentToken(draft.id);
+			if (!token) throw new Error("Expected invoice link");
+			const buyer = createHttpCheckoutTransport({
+				kind: "pay",
+				apiURL: "https://merchant.example/billing",
+				token,
+				fetch: (url, init) => billing.handler(new Request(url, init)),
+			});
+			const signal = new AbortController().signal;
+			const { options } = await buyer.paymentOptions(signal);
+			const card = options.find((option) => option.type === "hosted");
+			if (!card) throw new Error("Expected hosted invoice option");
+			const pay = (id: string, key = "invoice") =>
+				buyer.pay(
+					{ selection: { type: "hosted", id }, idempotencyKey: key },
+					signal,
+				);
+			const invalid = await billing.handler(
+				new Request("https://merchant.example/billing/pay/" + token, {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						"Idempotency-Key": "partial",
+					},
+					body: JSON.stringify({
+						selection: { type: "hosted", id: card.id },
+						amount: 1,
+					}),
+				}),
+			);
+			expect(invalid.status).toBe(400);
+			await expect(pay(p.input.selection.id)).rejects.toThrow();
+			expect(p.sends()).toBe(0);
+			const first = await pay(card.id);
+			expect(first).toMatchObject({
+				nextAction:
+					flow === "HOSTED"
+						? { type: "redirect", url: "https://checkout.example/pay" }
+						: { type: "popup", provider: "store", accessCode: "private-code" },
+			});
+			expect(await pay(card.id)).toEqual(first);
+			await expect(pay(card.id, "another")).rejects.toThrow();
+			expect(await buyer.paymentOptions(signal)).toMatchObject({
+				pending: { label: "Card" },
+			});
+			expect(p.sends()).toBe(1);
+			const invoice = await store.findInvoiceById(draft.id);
+			const intent = await store.findPaymentIntentById(
+				invoice!.payment_intent_id!,
+			);
+			expect(intent?.invoice_id).toBe(draft.id);
+			expect(await buyer.attempt(signal)).toMatchObject({
+				type: "hosted",
+				stage: "pending",
+			});
+			p.queryAs("paid");
+			for (let i = 0; i < 2; i++)
+				await handleAttemptCheck(
+					{ attempt_id: intent!.latest_attempt!.id, network: "card" },
+					{
+						context: ctx,
+						internalAdapter: store,
+						adapter: ctx.adapter,
+						apiVersion: ctx.options.version,
+					},
+				);
+			expect(await buyer.attempt(signal)).toMatchObject({
+				type: "hosted",
+				stage: "succeeded",
+			});
+			expect(await store.findInvoiceById(draft.id)).toMatchObject({
+				status: "PAID",
+				amount_paid: 702,
+				amount_due: 0,
+			});
+			expect(
+				(await database.pool.query("select id from payment_receipts")).rowCount,
+			).toBe(1);
+		},
+	);
 
 	it("restores pending checkout on return without issuing another payment", async () => {
 		const p = await purchase();

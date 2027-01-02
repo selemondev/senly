@@ -93,23 +93,20 @@ class SettlementConflict extends ApiError {
 	}
 }
 
+type ChargeOrigin =
+	| { sessionId: string; invoiceId?: never }
+	| { sessionId: null; invoiceId?: string };
+
 export async function settleConfiguredPayment(
 	context: PaymentContext,
 	processEvents: (intentId: string) => Promise<void>,
 	attempt: PaymentAttemptRecord,
 	proof: Success,
 	binding: PaymentBinding,
-	chargeSessionId: string | null,
+	origin: ChargeOrigin,
 ): Promise<void> {
 	try {
-		await capture(
-			context,
-			processEvents,
-			attempt,
-			proof,
-			binding,
-			chargeSessionId,
-		);
+		await capture(context, processEvents, attempt, proof, binding, origin);
 	} catch (error) {
 		if (
 			!(error instanceof SettlementConflict) &&
@@ -160,8 +157,9 @@ async function capture(
 	attempt: PaymentAttemptRecord,
 	proof: Success,
 	binding: PaymentBinding,
-	chargeSessionId: string | null,
+	origin: ChargeOrigin,
 ): Promise<void> {
+	const { sessionId: chargeSessionId, invoiceId: chargeInvoiceId } = origin;
 	const { adapter, internalAdapter: store, version: apiVersion } = context;
 	const { provider, network, payment_intent_id: intentId } = attempt;
 	const requestId = "checkout-settle:" + attempt.id;
@@ -170,7 +168,11 @@ async function capture(
 		!owner ||
 		(chargeSessionId !== null &&
 			chargeSessionId !== owner.metadata?.checkout_session_id) ||
-		(chargeSessionId === null && attempt.flow !== "PUSH_PROMPT") ||
+		(chargeInvoiceId
+			? !!owner.metadata?.checkout_session_id ||
+				owner.invoice_id !== chargeInvoiceId ||
+				(attempt.flow !== "HOSTED" && attempt.flow !== "POPUP")
+			: chargeSessionId === null && attempt.flow !== "PUSH_PROMPT") ||
 		binding.registration !== provider ||
 		binding.account !== proof.account ||
 		binding.operation !== "collect" ||
@@ -184,6 +186,7 @@ async function capture(
 		intentId,
 		chargeSessionId,
 	);
+	if (chargeInvoiceId && sessionId) throw new SettlementConflict();
 	const refundable =
 		proof.refundable !== false &&
 		context.paymentRegistry.configured?.refundSources.some(

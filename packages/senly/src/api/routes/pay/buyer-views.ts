@@ -595,7 +595,13 @@ export type BuyerPayRequestBody = {
 	payment_method?: unknown;
 	phone_number?: string;
 	amount?: number;
-	selection?: BuyerPaySelection;
+	selection?: BuyerPaySelection | { type: "hosted"; id: string };
+	customer?: {
+		email?: string;
+		firstName?: string;
+		lastName?: string;
+		address?: string;
+	};
 };
 
 export type BuyerPhonePayload = {

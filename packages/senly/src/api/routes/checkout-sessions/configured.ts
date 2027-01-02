@@ -27,6 +27,10 @@ export const transferSelection = z.object({
 export const freeSelection = z.object({
 	selection: z.strictObject({ type: z.literal("free") }),
 });
+const hostedSelection = z.strictObject({
+	type: z.literal("hosted"),
+	id: z.string().regex(/^[a-f0-9]{64}$/),
+});
 export const buyerInput = z.strictObject({
 	selection: z.discriminatedUnion("type", [
 		z.strictObject({
@@ -36,10 +40,7 @@ export const buyerInput = z.strictObject({
 			quote: z.string().regex(/^[a-f0-9]{64}$/),
 			phone,
 		}),
-		z.strictObject({
-			type: z.literal("hosted"),
-			id: z.string().regex(/^[a-f0-9]{64}$/),
-		}),
+		hostedSelection,
 	]),
 	phone_number: phone.optional(),
 	customer: z
@@ -50,6 +51,11 @@ export const buyerInput = z.strictObject({
 			address: z.string().trim().min(1).max(255).optional(),
 		})
 		.optional(),
+});
+
+export const hostedInvoiceInput = z.strictObject({
+	selection: hostedSelection,
+	customer: buyerInput.shape.customer,
 });
 
 export function configuredCheckout(

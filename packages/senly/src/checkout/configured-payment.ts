@@ -9,18 +9,13 @@ import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
 import {
 	AuditActor,
 	CheckoutSessionMode,
-	currencyExponent,
-	EventsEnum,
 	PaymentIntentStatus,
 	Price,
 	parseCurrency,
 } from "@senly/shared";
 
 import { newRequestId } from "@/core/api/middlewares/request-id";
-import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { queueAfterTransactionHook, runWithTransaction } from "@/core/context";
-import { realClock } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { resolveDiscountStacking } from "@/core/discounts/stack";
@@ -36,10 +31,10 @@ import {
 	chargeView,
 	isConfiguredCharge,
 	readCharge,
-	sealCharge,
 	sendCharge,
 } from "@/core/payments/configured-charge";
 import { consumePromptAllowance } from "@/core/payments/prompt-limit";
+import { recordConfiguredPayment } from "@/core/payments/record-configured-payment";
 import {
 	priceAvailability,
 	priceNotActiveError,
@@ -293,28 +288,15 @@ export async function collectCheckoutPayment(
 					),
 				);
 			}
-			const { result: intent } = await atomicStateChange(adapter, store, {
-				execute: () =>
-					store.createPaymentIntent({
-						...money,
-						customer_id: session.customer_id,
-						provider,
-						idempotency_key: idempotencyKey,
-						metadata: { checkout_session_id: session.id },
-					}),
-				event: (intent) => ({
-					type: EventsEnum.PAYMENT_INTENT_CREATED,
-					data: { payment_intent: intent },
-					object_type: "payment_intent",
-					object_id: intent.id,
-					api_version: ctx.version,
-					request_id: requestId,
-					idempotency_key: generateEventIdempotencyKey(
-						EventsEnum.PAYMENT_INTENT_CREATED,
-						intent.id,
-					),
-				}),
-			});
+			const { intent, attempt } = await recordConfiguredPayment(
+				ctx,
+				charge,
+				selected.label,
+				network,
+				{ sessionId: session.id, requestHash },
+				session.customer_id,
+				requestId,
+			);
 			const linked = await store.linkCheckoutSessionPaymentIntent(
 				session.id,
 				session.payment_intent_id,
@@ -330,56 +312,6 @@ export async function collectCheckoutPayment(
 				currency,
 			);
 			if (!linked || !isCheckoutSessionOpen(linked)) throw conflict();
-			const sent = realClock.now();
-			const attempt = await store.createPaymentAttempt({
-				payment_intent_id: intent.id,
-				provider,
-				network,
-				account,
-				flow,
-				...money,
-				reference: charge.reference,
-				asset_id: currency,
-				asset_symbol: currency,
-				asset_unit: currency,
-				asset_amount: BigInt(money.amount),
-				asset_decimals: currencyExponent(currency),
-				raw: sealCharge(ctx, {
-					label: selected.label,
-					charge,
-					sessionId: session.id,
-					intentId: intent.id,
-					requestHash,
-				}),
-				sent_at: sent,
-				next_check_at: new Date(sent.getTime() + 60000),
-			});
-			await atomicStateChange(adapter, store, {
-				execute: async () => {
-					const confirmed = await store.updatePaymentIntentStatusIfCurrent(
-						intent.id,
-						[PaymentIntentStatus.REQUIRES_CONFIRMATION],
-						{ status: PaymentIntentStatus.PROCESSING },
-					);
-					if (!confirmed) throw conflict();
-					return confirmed;
-				},
-				event: (confirmed) => ({
-					type: EventsEnum.PAYMENT_INTENT_UPDATED,
-					data: {
-						payment_intent: confirmed,
-						previous_attributes: { status: intent.status },
-					},
-					object_type: "payment_intent",
-					object_id: intent.id,
-					api_version: ctx.version,
-					request_id: requestId,
-					idempotency_key: generateEventIdempotencyKey(
-						EventsEnum.PAYMENT_INTENT_UPDATED,
-						attempt.id,
-					),
-				}),
-			});
 			return { attempt };
 		},
 		{ requireTransaction: true },
