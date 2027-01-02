@@ -422,6 +422,9 @@ function mapSubscription(
 				return [];
 			if (!scheduled)
 				changes.set(option.price_id, changeRequestSchema.parse(option));
+			const renewal = subscription.current_period_end;
+			const dueAtRenewal =
+				scheduled && renewal != null && option.period_end <= renewal;
 			return [
 				{
 					priceId: option.price_id,
@@ -432,12 +435,11 @@ function mapSubscription(
 					),
 					kind: option.kind,
 					...(scheduled && {
-						appliesAtNextCharge:
-							option.period_end === subscription.current_period_end,
+						appliesAtNextCharge: dueAtRenewal,
 					}),
 					effectiveOn:
 						option.apply_at === "period_end"
-							? format.date(option.period_end)
+							? format.date(dueAtRenewal ? renewal : option.period_end)
 							: null,
 				},
 			];
