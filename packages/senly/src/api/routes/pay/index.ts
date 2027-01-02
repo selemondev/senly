@@ -713,17 +713,13 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 						),
 						"409": payLinkErrorResponse(
 							"A prompt is already waiting on another phone, or the invoice changed while the payment was starting",
-							[
-								"PAYMENT_IN_PROGRESS",
-								"PAYMENT_INTENT_ALREADY_PROCESSING",
-								"IDEMPOTENCY_KEY_REUSE",
-							],
+							["PAYMENT_IN_PROGRESS", "PAYMENT_INTENT_ALREADY_PROCESSING"],
 							{ refusal: true },
 						),
 						"410": unavailableTokenResponse,
 						"422": payLinkErrorResponse(
-							"The amount is above amount_due, off the currency step, below the minimum, or less than amount_due on an invoice that takes only full payments",
-							["INVOICE_PAYMENT_AMOUNT_INVALID"],
+							"The payment amount is invalid for this invoice, or the idempotency key was used with a different request",
+							["INVOICE_PAYMENT_AMOUNT_INVALID", "IDEMPOTENCY_KEY_REUSE"],
 							{ refusal: true },
 						),
 						"429": paymentPromptLimitResponse,
