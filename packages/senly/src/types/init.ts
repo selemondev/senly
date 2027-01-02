@@ -187,6 +187,14 @@ export type SenlyOptions = {
 	/** Default IANA time zone for billing periods; `Africa/Nairobi` when unset. */
 	billingTimeZone?: string | undefined;
 
+	customerPortal?: {
+		planChanges: readonly {
+			fromPriceId: string;
+			toPriceId: string;
+			applyAt: "now" | "period_end";
+		}[];
+	};
+
 	/** Lead times for trial-ending and renewal reminders. */
 	subscriptions?:
 		| {

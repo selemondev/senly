@@ -56,7 +56,25 @@ export type CustomerPortalCustomer = {
 /** Mobile money renewals use invoice checkout, including plans marked `automatic`. */
 export type CustomerPortalCollection = "automatic" | "invoice";
 
+export type CustomerPortalPlanChange = {
+	priceId: string;
+	name: string;
+	amount: string;
+	kind: "upgrade" | "downgrade" | "switch";
+	effectiveOn: string | null;
+};
+
+export function planChangeTiming(plan: CustomerPortalPlanChange) {
+	return plan.effectiveOn
+		? "Starts on " +
+				plan.effectiveOn +
+				". Your current plan stays active until then."
+		: "Starts immediately. Any prorated charge is invoiced now.";
+}
+
 export type CustomerPortalSubscription<Node = string> = {
+	planChanges?: CustomerPortalPlanChange[];
+	scheduledPlan?: CustomerPortalPlanChange;
 	planName: string;
 	status: CustomerPortalSubscriptionStatus;
 	amount: Node;

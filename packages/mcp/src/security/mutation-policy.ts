@@ -59,6 +59,7 @@ export const mutationPolicies = {
 	"POST /customer_portal/{token}/payment_methods": "billing",
 	"POST /customer_portal/{token}/payment_methods/{id}/default": "billing",
 	"POST /customer_portal/{token}/subscriptions/{id}/cancel": "billing",
+	"POST /customer_portal/{token}/subscriptions/{id}/change_plan": "billing",
 	"POST /customer_portal/{token}/subscriptions/{id}/resume": "billing",
 	"POST /customers": "administration",
 	"POST /customers/{id}/anonymize": "administration",

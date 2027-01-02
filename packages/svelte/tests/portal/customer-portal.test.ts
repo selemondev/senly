@@ -623,6 +623,7 @@ function fakePortalClient(initial: CustomerPortalClientSnapshot) {
 		invoiceCheckout: vi.fn(() =>
 			Promise.reject(new Error("No invoice checkout in this test.")),
 		),
+		changePlan: vi.fn(async () => {}),
 		cancelSubscription: vi.fn(async () => {}),
 		resumeSubscription: vi.fn(async () => {}),
 		makeDefaultPaymentMethod: vi.fn(async () => {}),

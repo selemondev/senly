@@ -2146,7 +2146,13 @@
 }
 
 :where(.senly-customer-portal__account) {
-	gap: 1rem;
+	max-inline-size: 24rem;
+	padding-block-start: 0.75rem;
+	gap: 0.75rem;
+}
+
+:where(.senly-customer-portal__account .senly-customer-portal__field) {
+	gap: 0.25rem;
 }
 
 :where(.senly-customer-portal__readonly) {

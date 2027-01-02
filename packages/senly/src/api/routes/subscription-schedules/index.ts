@@ -22,6 +22,8 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { now, realClock, runWithClock } from "@/core/context/clock";
+import type { PortalPlanAuthority } from "@/core/customer-portal/plans";
+import { auditPortalAction } from "@/core/customer-portal/session";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
@@ -66,6 +68,7 @@ import { getAuditIpAddress } from "@/core/utils/request-ip";
 import { createPaymentEndpoint } from "../..";
 
 type ScheduleRouteContext = {
+	portalChange?: PortalPlanAuthority;
 	context: PaymentContext & { requestId?: string };
 	request?: Request;
 };
@@ -334,8 +337,18 @@ export const recordSubscriptionSchedule = async (
 			ctx.context.adapter,
 			ctx.context.internalAdapter,
 			{
-				execute: () =>
-					ctx.context.internalAdapter.createSubscriptionSchedule(schedule),
+				execute: async () => {
+					if (ctx.portalChange) {
+						const store = ctx.context.internalAdapter;
+						await store.lockSubscription(schedule.subscription_id);
+						await ctx.portalChange.verify(
+							await store.findSubscriptionById(schedule.subscription_id),
+						);
+					}
+					return ctx.context.internalAdapter.createSubscriptionSchedule(
+						schedule,
+					);
+				},
 				event: (created) =>
 					subscriptionScheduleEvent(
 						EventsEnum.SUBSCRIPTION_SCHEDULE_CREATED,
@@ -346,6 +359,16 @@ export const recordSubscriptionSchedule = async (
 						},
 					),
 				afterEvent: async ({ result, event }) => {
+					if (ctx.portalChange) {
+						await auditPortalAction(ctx, ctx.portalChange.actor, {
+							action: AuditAction.CREATE,
+							object_type: "subscription_schedule",
+							object_id: result.id,
+							changes: { after: result },
+							portal_action: "subscription.change_plan",
+						});
+						return;
+					}
 					await ctx.context.internalAdapter.createAuditLog({
 						action: AuditAction.CREATE,
 						actor_type: AuditActor.API,

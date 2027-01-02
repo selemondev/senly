@@ -11,6 +11,7 @@ import {
 import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import {
 	cancelPortalSubscription,
+	changePortalPlan,
 	findPortalInvoiceForDownload,
 	listPortalInvoices,
 	listPortalPaymentMethods,
@@ -48,6 +49,7 @@ import {
 	customerPortalSessionRetrieveRequestSchema,
 	customerPortalSessionRevokeAllRequestSchema,
 	customerPortalSessionRevokeAllResponseSchema,
+	customerPortalPlanChangeRequestSchema,
 	customerPortalSubscriptionRequestSchema,
 	customerPortalTokenRequestSchema,
 } from "@/core/schemas";
@@ -471,6 +473,44 @@ const subscriptionErrors = {
 		["CUSTOMER_PORTAL_SESSION_NOT_FOUND", "SUBSCRIPTION_NOT_FOUND"],
 	),
 };
+
+export const changeCustomerPortalPlan = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/customer_portal/:token/subscriptions/:id/change_plan",
+		{
+			method: "POST",
+			operationId: "changeCustomerPortalPlan",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: customerPortalSubscriptionRequestSchema,
+			body: customerPortalPlanChangeRequestSchema,
+			metadata: {
+				public: true,
+				openapi: openapi({
+					summary: "Change subscription plan",
+					tags: [TAG],
+					parameters: [tokenParameter],
+					responses: {
+						"200": {
+							description: "Subscription updated or scheduled",
+							headers: { ...commonHeaders },
+							content: ref("CustomerPortalSubscription"),
+						},
+						...subscriptionErrors,
+						"409": errorResponseOpenApi(409, "Plan change unavailable", [
+							"INVALID_STATUS_TRANSITION",
+							"SUBSCRIPTION_SCHEDULE_EXISTS",
+						]),
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const portal = await requirePortalSession(ctx, ctx.params.token);
+			return ctx.json(
+				await changePortalPlan(ctx, portal, ctx.params.id, ctx.body),
+			);
+		},
+	);
 
 export const cancelCustomerPortalSubscription = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(

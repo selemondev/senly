@@ -151,6 +151,7 @@ function fakePortalClient(
 				},
 			}),
 		),
+		changePlan: vi.fn(async () => {}),
 		cancelSubscription: vi.fn(async () => {}),
 		resumeSubscription: vi.fn(async () => {}),
 		makeDefaultPaymentMethod: vi.fn(async () => {}),

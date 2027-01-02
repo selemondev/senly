@@ -4,9 +4,11 @@ import * as z from "zod/mini";
 import { isAbortError } from "./checkout-client";
 import {
 	type CheckoutClient,
+	type CreateCheckoutClientInput,
 	createCheckoutClient,
 } from "./checkout-client-store";
 import type {
+	CustomerPortalPlanChange,
 	CustomerPortalBalance,
 	CustomerPortalCollection,
 	CustomerPortalCustomer,
@@ -54,6 +56,7 @@ export type CustomerPortalData = {
 };
 
 export type CustomerPortalAction =
+	| "change_plan"
 	| "cancel"
 	| "resume"
 	| "pay"
@@ -85,6 +88,7 @@ export type CustomerPortalClient = {
 	invoiceCheckout(invoiceId: string): Promise<CheckoutClient>;
 	/** Sets the subscription to cancel at period end, then refreshes. Failures land in `actionError`. */
 	cancelSubscription(subscriptionId: string): Promise<void>;
+	changePlan(subscriptionId: string, priceId: string): Promise<void>;
 	/** Clears a scheduled cancellation, then refreshes. Failures land in `actionError`. */
 	resumeSubscription(subscriptionId: string): Promise<void>;
 	/** Makes a saved payment method the default, then refreshes. Failures land in `actionError`. */
@@ -105,6 +109,7 @@ export type CreateCustomerPortalClientInput = {
 	apiURL: string;
 	token: string;
 	fetch?: CustomerPortalFetch;
+	popups?: CreateCheckoutClientInput["popups"];
 	/** Locale for money and dates. Defaults to the runtime locale. */
 	locales?: string;
 	/** Time zone for dates. Defaults to the runtime time zone. */
@@ -112,6 +117,8 @@ export type CreateCustomerPortalClientInput = {
 };
 
 export const CUSTOMER_PORTAL_ACTION_ERRORS = {
+	change_plan:
+		"The plan could not be changed. Refresh your subscription and try again.",
 	cancel: "The plan could not be canceled. Try again.",
 	resume: "The plan could not be resumed. Try again.",
 	pay: "The invoice could not be opened for payment. Try again.",
@@ -174,6 +181,7 @@ type WireInvoice = {
 };
 
 type WireSubscriptionItem = {
+	price_id?: string;
 	product_name?: string | null;
 	unit_amount?: number | null;
 	currency?: string;
@@ -183,7 +191,23 @@ type WireSubscriptionItem = {
 	billable_quantity?: number;
 };
 
+const changeRequestSchema = z.object({
+	from_price_id: z.string(),
+	price_id: z.string(),
+	quantity: z.int(),
+	period_end: z.int(),
+	apply_at: z.enum(["now", "period_end"]),
+});
+type ChangeRequest = z.infer<typeof changeRequestSchema>;
+const optionSchema = z.extend(changeRequestSchema, {
+	product_name: z.string(),
+	currency: z.string(),
+	unit_amount: z.int(),
+	kind: z.enum(["upgrade", "downgrade", "switch"]),
+});
 type WireSubscription = {
+	plan_changes?: z.infer<typeof optionSchema>[];
+	scheduled_plan?: z.infer<typeof optionSchema>;
 	id?: string;
 	status?: string;
 	items?: WireSubscriptionItem[];
@@ -342,6 +366,7 @@ function mapInvoices(
 function mapSubscription(
 	raw: readonly WireSubscription[],
 	format: Formatters,
+	changes: Map<string, ChangeRequest>,
 ): PortalSubscription | undefined {
 	for (const subscription of raw) {
 		const status = SUBSCRIPTION_STATUSES.get(subscription.status ?? "");
@@ -373,6 +398,49 @@ function mapSubscription(
 			collection: "invoice",
 			paymentMethodId: subscription.payment_method_id ?? null,
 		};
+		function mapPlan(
+			raw: z.infer<typeof optionSchema>,
+			scheduled: boolean,
+		): CustomerPortalPlanChange[] {
+			const parsed = optionSchema.safeParse(raw);
+			if (!parsed.success) return [];
+			const option = parsed.data;
+			if (
+				option.currency !== currency ||
+				!priced ||
+				option.from_price_id !== priced.price_id ||
+				option.quantity !== priced.quantity ||
+				option.period_end !== subscription.current_period_end ||
+				option.quantity < 1 ||
+				option.unit_amount < 0 ||
+				!Number.isSafeInteger(option.unit_amount * option.quantity)
+			)
+				return [];
+			if (!scheduled)
+				changes.set(option.price_id, changeRequestSchema.parse(option));
+			return [
+				{
+					priceId: option.price_id,
+					name: option.product_name,
+					amount: format.money(
+						option.unit_amount * option.quantity,
+						option.currency,
+					),
+					kind: option.kind,
+					effectiveOn:
+						option.apply_at === "period_end"
+							? format.date(option.period_end)
+							: null,
+				},
+			];
+		}
+		if (subscription.scheduled_plan) {
+			mapped.scheduledPlan = mapPlan(subscription.scheduled_plan, true)[0];
+		} else if (Array.isArray(subscription.plan_changes) && !cancelAtPeriodEnd) {
+			mapped.planChanges = subscription.plan_changes.flatMap((option) =>
+				mapPlan(option, false),
+			);
+		}
 		if (currency) mapped.currency = currency;
 		if (subscription.current_period_end !== undefined) {
 			mapped.renewsOn = format.date(subscription.current_period_end);
@@ -426,11 +494,13 @@ export function createCustomerPortalClient({
 	apiURL,
 	token,
 	fetch: fetchFn = globalThis.fetch.bind(globalThis),
+	popups,
 	locales,
 	timeZone,
 }: CreateCustomerPortalClientInput): CustomerPortalClient {
 	const prefix = `${apiURL.replace(/\/+$/, "")}/customer_portal/${encodeURIComponent(token)}`;
 	const format = createFormatters(locales, timeZone);
+	const changes = new Map<string, ChangeRequest>();
 	const listeners = new Set<() => void>();
 	const controller = new AbortController();
 	let snapshot: CustomerPortalClientSnapshot = {
@@ -453,7 +523,7 @@ export function createCustomerPortalClient({
 	const request = async (
 		path: string,
 		method: "GET" | "POST" = "GET",
-		body?: WirePaymentMethodCreate,
+		body?: WirePaymentMethodCreate | ChangeRequest,
 	): Promise<Response> => {
 		const response = await fetchFn(`${prefix}${path}`, {
 			method,
@@ -509,7 +579,8 @@ export function createCustomerPortalClient({
 						}
 					: null;
 			}
-			const subscription = mapSubscription(subscriptions, format);
+			changes.clear();
+			const subscription = mapSubscription(subscriptions, format, changes);
 			if (subscription) data.subscription = subscription;
 			const meters = mapUsage(usage, format);
 			if (meters) data.usage = meters;
@@ -528,7 +599,7 @@ export function createCustomerPortalClient({
 		action: CustomerPortalAction,
 		id: string,
 		path: string,
-		body?: WirePaymentMethodCreate,
+		body?: WirePaymentMethodCreate | ChangeRequest,
 	): Promise<Response | null> => {
 		update({ pending: { action, id }, actionError: null });
 		try {
@@ -637,6 +708,7 @@ export function createCustomerPortalClient({
 				apiURL,
 				token: body.token,
 				kind: "pay",
+				popups,
 				fetch: fetchFn,
 			});
 			const unsubscribe = checkout.subscribe(() => {
@@ -647,6 +719,24 @@ export function createCustomerPortalClient({
 				if (!controller.signal.aborted) void load();
 			});
 			return checkout;
+		},
+		async changePlan(subscriptionId, priceId) {
+			if (snapshot.pending) return;
+			const request = changes.get(priceId);
+			if (!request || snapshot.data?.subscription?.id !== subscriptionId) {
+				update({ actionError: CUSTOMER_PORTAL_ACTION_ERRORS.change_plan });
+				return;
+			}
+			const response = await runAction(
+				"change_plan",
+				subscriptionId,
+				`/subscriptions/${encodeURIComponent(subscriptionId)}/change_plan`,
+				request,
+			).catch(() => null);
+			if (!response) return;
+			changes.clear();
+			await load();
+			update({ pending: null });
 		},
 		cancelSubscription: (subscriptionId) =>
 			mutate(

@@ -1,5 +1,4 @@
 "use client";
-
 import {
 	CHECKOUT_DEFAULTS,
 	canCancelPortalSubscription,
@@ -129,6 +128,7 @@ import {
 } from "./customer-portal-sections";
 import { HoldToConfirm } from "./hold-to-confirm";
 import { useControllable } from "./internal/controllable";
+import { PortalPlanChange } from "./portal-plan-change";
 import type { PricingInterval, PricingPlan } from "./pricing-table";
 import { ScrollFadeList } from "./scroll-fade-list";
 import { UsageChart } from "./usage-chart";
@@ -237,6 +237,7 @@ type PortalAddMethodFlow = {
 };
 
 type PortalContentProps = CustomerPortalBaseProps & {
+	onConfirmPlan?: (priceId: string) => Promise<boolean>;
 	customer?: CustomerPortalCustomer;
 	notice?: ReactNode;
 	pending?: CustomerPortalPending;
@@ -801,6 +802,7 @@ function PortalContent({
 	checkoutPlanId: checkoutProp,
 	onCheckoutPlanIdChange,
 	onSubscribe,
+	onConfirmPlan,
 	onChangePlan,
 	onCancelSubscription,
 	onResumeSubscription,
@@ -996,7 +998,14 @@ function PortalContent({
 		canCancelPortalSubscription(subscription) && onCancelSubscription;
 	const canResume =
 		canResumePortalSubscription(subscription) && onResumeSubscription;
-	const canChangePlan = hasPlans || onChangePlan;
+	const offers =
+		!hasPlans &&
+		!onChangePlan &&
+		onConfirmPlan &&
+		subscription?.planChanges?.length
+			? subscription.planChanges
+			: undefined;
+	const canChangePlan = hasPlans || onChangePlan || offers;
 	const addMethod =
 		onAddPaymentMethod ??
 		(onUpdatePaymentMethod ? () => onUpdatePaymentMethod() : undefined);
@@ -1062,7 +1071,17 @@ function PortalContent({
 								{labels.resumePlan}
 							</Button>
 						) : null}
-						{canChangePlan ? (
+						{offers && onConfirmPlan ? (
+							<PortalPlanChange
+								current={subscription.planName}
+								period={portalBillingPeriod(subscription, labels)}
+								options={offers}
+								labels={labels}
+								pending={!!pending}
+								error={actionError}
+								onConfirm={onConfirmPlan}
+							/>
+						) : canChangePlan ? (
 							<Button
 								variant={canResume ? "outline" : "default"}
 								onClick={changePlan}
@@ -1092,6 +1111,14 @@ function PortalContent({
 				) : null}
 			</section>
 
+			{subscription?.scheduledPlan && !subscription.cancelAtPeriodEnd && (
+				<p role="status" className="senly-customer-portal__note">
+					{subscription.scheduledPlan.name} starts on{" "}
+					{subscription.scheduledPlan.effectiveOn} ·{" "}
+					{subscription.scheduledPlan.amount}{" "}
+					{portalBillingPeriod(subscription, labels)}
+				</p>
+			)}
 			<dl className="senly-customer-portal__facts">
 				{nextCharge || !mobileMoney ? null : (
 					<div className="senly-customer-portal__fact">
@@ -1919,6 +1946,13 @@ function clientActions(
 ) {
 	const subscription = data.subscription;
 	return {
+		onConfirmPlan: subscription
+			? async (priceId: string) => {
+					await client.changePlan(subscription.id, priceId);
+					const state = client.getSnapshot();
+					return state.status === "ready" && !state.actionError;
+				}
+			: undefined,
 		onCancelSubscription:
 			props.onCancelSubscription ??
 			(subscription

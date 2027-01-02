@@ -362,6 +362,57 @@ describe("createCustomerPortalClient", () => {
 		);
 	});
 
+	it("posts the offered price and timing and reloads the scheduled plan", async () => {
+		const current = subscription(false);
+		const request = {
+			from_price_id: "price_current",
+			price_id: "price_basic",
+			quantity: 2,
+			period_end: current.current_period_end,
+			apply_at: "period_end",
+		};
+		const option = {
+			...request,
+			unit_amount: 10000,
+			currency: "KES",
+			product_name: "Basic",
+			kind: "downgrade",
+		};
+		const item = { ...current.items[0], price_id: request.from_price_id };
+		const listed = { ...current, items: [item] };
+		const path = `GET ${PREFIX}/subscriptions`;
+		const { routes, calls, fetch } = portalRoutes([
+			[
+				path,
+				{ status: 200, body: list([{ ...listed, plan_changes: [option] }]) },
+			],
+			[
+				`POST ${PREFIX}/subscriptions/sub_1/change_plan`,
+				{ status: 200, body: {} },
+			],
+		]);
+		const portal = client(fetch);
+		await settled(portal);
+		expect(
+			portal.getSnapshot().data?.subscription?.planChanges?.[0],
+		).toMatchObject({ name: "Basic", kind: "downgrade" });
+		await portal.changePlan("sub_1", "price_other");
+		expect(calls.some((call) => call.init?.method === "POST")).toBe(false);
+		routes.set(path, {
+			status: 200,
+			body: list([{ ...listed, scheduled_plan: option }]),
+		});
+		await portal.changePlan("sub_1", "price_basic");
+		expect(
+			JSON.parse(
+				String(calls.find((call) => call.init?.method === "POST")?.init?.body),
+			),
+		).toEqual(request);
+		expect(portal.getSnapshot().data?.subscription?.scheduledPlan?.name).toBe(
+			"Basic",
+		);
+		portal.destroy();
+	});
 	it("maps invoiced plans, a missing collection method and a missing merchant name", async () => {
 		const invoiced = portalRoutes([
 			[
@@ -497,6 +548,61 @@ describe("createCustomerPortalClient", () => {
 		);
 		expect(portal.getSnapshot().pending).toBeNull();
 		checkout.destroy();
+	});
+
+	it("opens a configured popup on the invoice token and sends only the hosted selection", async () => {
+		const selection = { type: "hosted" as const, id: "b".repeat(64) };
+		const { fetch, calls } = portalRoutes([
+			[
+				`POST ${PREFIX}/invoices/in_2/pay`,
+				{ status: 200, body: { token: "pay_popup" } },
+			],
+			[
+				`GET ${API}pay/pay_popup/payment_options`,
+				{
+					status: 200,
+					body: {
+						currency: "USD",
+						options: [{ ...selection, currency: "USD", label: "Card" }],
+					},
+				},
+			],
+			[
+				`POST ${API}pay/pay_popup`,
+				{
+					status: 202,
+					body: {
+						status: "pending",
+						next_action: {
+							type: "popup",
+							provider: "example",
+							access_code: "popup-session",
+						},
+					},
+				},
+			],
+		]);
+		const open = vi.fn(async () => {});
+		const portal = createCustomerPortalClient({
+			apiURL: API,
+			token: "cpt_token",
+			fetch,
+			popups: [{ id: "example", open }],
+		});
+		await settled(portal);
+		const checkout = await portal.invoiceCheckout("in_2");
+		await vi.waitFor(() =>
+			expect(checkout.getSnapshot().options.status).toBe("ready"),
+		);
+		const result = await checkout.transport.pay(
+			{ selection, idempotencyKey: "invoice-popup" },
+			new AbortController().signal,
+		);
+		expect(result.nextAction.type).toBe("processing");
+		expect(open).toHaveBeenCalledTimes(1);
+		expect(JSON.parse(String(calls.at(-1)?.init?.body))).toEqual({ selection });
+		checkout.destroy();
+		portal.destroy();
 	});
 
 	it("adds a number that needs no prompt and reloads the methods", async () => {

@@ -49,6 +49,7 @@ import {
 	portalPlanAction,
 	portalPlanActionAriaLabel,
 	portalPlanActionLabel,
+	planChangeTiming,
 	portalDrawerAction,
 	portalPlanPrice,
 	portalPrimaryPaymentMethod,
@@ -631,6 +632,22 @@ const canResume = computed(
 		canResumePortalSubscription(portalSubscription.value) &&
 		resumeAction.value !== undefined,
 );
+const offers = computed(() =>
+	props.client && !hasPlans.value && !props.onChangePlan
+		? clientData.value?.subscription?.planChanges
+		: undefined,
+);
+const reviewing = ref(false);
+const selectedOffer = shallowRef<NonNullable<typeof offers.value>[number]>();
+const choice = computed(() =>
+	offers.value?.find((offer) => offer === selectedOffer.value),
+);
+async function confirmChange() {
+	const target = clientData.value?.subscription;
+	if (!props.client || !target || !choice.value) return;
+	await props.client.changePlan(target.id, choice.value.priceId);
+	if (!props.client.getSnapshot().actionError) reviewing.value = false;
+}
 const canChangePlan = computed(
 	() => hasPlans.value || props.onChangePlan !== undefined,
 );
@@ -950,10 +967,21 @@ const onKeyDown = (event: KeyboardEvent) => {
 								<div
 									v-if="
 										portalSubscription &&
-										(canResume || canChangePlan || canCancel)
+										(canResume || canChangePlan || offers?.length || canCancel)
 									"
 									class="senly-customer-portal__actions"
 								>
+									<Button
+										v-if="offers?.length"
+										:aria-expanded="reviewing"
+										:disabled="!!pending"
+										@click="
+											reviewing = !reviewing;
+											selectedOffer = undefined;
+										"
+									>
+										{{ labels.changePlan }}
+									</Button>
 									<Button
 										v-if="canResume"
 										:disabled="pendingId('resume') !== undefined"
@@ -989,6 +1017,75 @@ const onKeyDown = (event: KeyboardEvent) => {
 								>
 									<Button @click="changePlan">{{ labels.choosePlan }}</Button>
 								</div>
+							</section>
+
+							<p
+								v-if="
+									portalSubscription?.scheduledPlan &&
+									!portalSubscription.cancelAtPeriodEnd
+								"
+								role="status"
+								class="senly-customer-portal__note"
+							>
+								{{ portalSubscription.scheduledPlan.name }} starts on
+								{{ portalSubscription.scheduledPlan.effectiveOn }} ·
+								{{ portalSubscription.scheduledPlan.amount }}
+								{{ portalBillingPeriod(portalSubscription, labels) }}
+							</p>
+							<section
+								v-if="reviewing && offers?.length && portalSubscription"
+								:aria-label="labels.changePlan"
+							>
+								<template v-if="choice">
+									<strong
+										>{{ choice.name }} · {{ choice.amount }}
+										{{
+											portalBillingPeriod(portalSubscription, labels)
+										}}</strong
+									>
+									<p role="status">{{ planChangeTiming(choice) }}</p>
+									<div class="senly-customer-portal__actions">
+										<Button
+											variant="outline"
+											:disabled="!!pending"
+											@click="selectedOffer = undefined"
+											>Back</Button
+										>
+										<Button :disabled="!!pending" @click="confirmChange"
+											>Confirm
+											{{
+												portalPlanActionLabel(labels, choice.kind).toLowerCase()
+											}}</Button
+										>
+									</div>
+								</template>
+								<ul v-else class="senly-customer-portal__plans">
+									<li
+										v-for="offer in offers"
+										:key="offer.priceId"
+										class="senly-customer-portal__summary-row"
+									>
+										<span
+											><strong>{{ offer.name }}</strong> · {{ offer.amount }}
+											{{
+												portalBillingPeriod(portalSubscription, labels)
+											}}</span
+										>
+										<Button
+											size="sm"
+											:aria-label="
+												portalPlanActionAriaLabel(
+													labels,
+													offer.kind,
+													offer.name,
+												)
+											"
+											@click="selectedOffer = offer"
+										>
+											{{ portalPlanActionLabel(labels, offer.kind) }}
+										</Button>
+									</li>
+								</ul>
 							</section>
 
 							<dl class="senly-customer-portal__facts">

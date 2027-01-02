@@ -8997,6 +8997,131 @@
 					}
 				]
 			},
+			"plan_changes": {
+				"items": {
+					"additionalProperties": false,
+					"properties": {
+						"apply_at": {
+							"enum": [
+								"now",
+								"period_end"
+							],
+							"type": "string"
+						},
+						"currency": {
+							"type": "string"
+						},
+						"from_price_id": {
+							"pattern": "^price_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+							"type": "string"
+						},
+						"kind": {
+							"enum": [
+								"upgrade",
+								"downgrade",
+								"switch"
+							],
+							"type": "string"
+						},
+						"period_end": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"price_id": {
+							"pattern": "^price_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+							"type": "string"
+						},
+						"product_name": {
+							"type": "string"
+						},
+						"quantity": {
+							"exclusiveMinimum": 0,
+							"maximum": 9007199254740991,
+							"type": "integer"
+						},
+						"unit_amount": {
+							"maximum": 9007199254740991,
+							"minimum": 0,
+							"type": "integer"
+						}
+					},
+					"required": [
+						"from_price_id",
+						"price_id",
+						"quantity",
+						"period_end",
+						"apply_at",
+						"product_name",
+						"unit_amount",
+						"currency",
+						"kind"
+					],
+					"type": "object"
+				},
+				"type": "array"
+			},
+			"scheduled_plan": {
+				"additionalProperties": false,
+				"properties": {
+					"apply_at": {
+						"enum": [
+							"now",
+							"period_end"
+						],
+						"type": "string"
+					},
+					"currency": {
+						"type": "string"
+					},
+					"from_price_id": {
+						"pattern": "^price_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+						"type": "string"
+					},
+					"kind": {
+						"enum": [
+							"upgrade",
+							"downgrade",
+							"switch"
+						],
+						"type": "string"
+					},
+					"period_end": {
+						"maximum": 9007199254740991,
+						"minimum": -9007199254740991,
+						"type": "integer"
+					},
+					"price_id": {
+						"pattern": "^price_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+						"type": "string"
+					},
+					"product_name": {
+						"type": "string"
+					},
+					"quantity": {
+						"exclusiveMinimum": 0,
+						"maximum": 9007199254740991,
+						"type": "integer"
+					},
+					"unit_amount": {
+						"maximum": 9007199254740991,
+						"minimum": 0,
+						"type": "integer"
+					}
+				},
+				"required": [
+					"from_price_id",
+					"price_id",
+					"quantity",
+					"period_end",
+					"apply_at",
+					"product_name",
+					"unit_amount",
+					"currency",
+					"kind"
+				],
+				"type": "object"
+			},
 			"status": {
 				"type": "string"
 			},

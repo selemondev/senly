@@ -170,6 +170,7 @@
 		portalPlanAction,
 		portalPlanActionAriaLabel,
 		portalPlanActionLabel,
+		planChangeTiming,
 		portalDrawerAction,
 		portalPlanPrice,
 		portalPrimaryPaymentMethod,
@@ -573,6 +574,16 @@
 	const canResume = $derived(
 		canResumePortalSubscription(subscription) && resumeSubscription !== undefined,
 	);
+	const offers = $derived(client && !hasPlans && !onChangePlan ? clientData?.subscription?.planChanges : undefined);
+	let reviewing = $state(false);
+	let selectedOffer = $state.raw<NonNullable<typeof offers>[number]>();
+	const choice = $derived(offers?.find((offer) => offer === selectedOffer));
+	async function confirmChange() {
+		const target = clientData?.subscription;
+		if (!client || !target || !choice) return;
+		await client.changePlan(target.id, choice.priceId);
+		if (!client.getSnapshot().actionError) reviewing = false;
+	}
 	const canChangePlan = $derived(hasPlans || onChangePlan !== undefined);
 	const canAddMethod = $derived(
 		onAddPaymentMethod !== undefined || onUpdatePaymentMethod !== undefined,
@@ -853,7 +864,7 @@
 				<p class="senly-customer-portal__hero-note">{labels.noPlanDescription}</p>
 			</div>
 		{/if}
-		{#if subscription && (canResume || canChangePlan || canCancel)}
+		{#if subscription && (canResume || canChangePlan || offers?.length || canCancel)}
 			<div class="senly-customer-portal__actions">
 				{#if canResume}
 					<Button
@@ -861,6 +872,12 @@
 						aria-busy={isPending("resume", subscriptionId) || undefined}
 						onclick={() => resumeSubscription?.()}>{labels.resumePlan}</Button
 					>
+				{/if}
+				{#if offers?.length}
+					<Button aria-expanded={reviewing} disabled={!!pending} onclick={() => {
+						reviewing = !reviewing;
+						selectedOffer = undefined;
+					}}>{labels.changePlan}</Button>
 				{/if}
 				{#if canChangePlan}
 					<Button variant={canResume ? "outline" : "default"} onclick={changePlan}>
@@ -888,6 +905,36 @@
 			</div>
 		{/if}
 	</section>
+
+	{#if subscription?.scheduledPlan && !subscription.cancelAtPeriodEnd}
+		<p role="status" class="senly-customer-portal__note">
+			{subscription.scheduledPlan.name} starts on {subscription.scheduledPlan.effectiveOn} ·
+			{subscription.scheduledPlan.amount} {portalBillingPeriod(subscription, labels)}
+		</p>
+	{/if}
+	{#if reviewing && offers?.length && subscription}
+		<section aria-label={labels.changePlan}>
+			{#if choice}
+				<strong>{choice.name} · {choice.amount} {portalBillingPeriod(subscription, labels)}</strong>
+				<p role="status">{planChangeTiming(choice)}</p>
+				<div class="senly-customer-portal__actions">
+					<Button variant="outline" disabled={!!pending} onclick={() => selectedOffer = undefined}>Back</Button>
+					<Button disabled={!!pending} onclick={confirmChange}>Confirm {portalPlanActionLabel(labels, choice.kind).toLowerCase()}</Button>
+				</div>
+			{:else}
+				<ul class="senly-customer-portal__plans">
+					{#each offers as offer (offer.priceId)}
+						<li class="senly-customer-portal__summary-row">
+							<span><strong>{offer.name}</strong> · {offer.amount} {portalBillingPeriod(subscription, labels)}</span>
+							<Button size="sm" aria-label={portalPlanActionAriaLabel(labels, offer.kind, offer.name)} onclick={() => selectedOffer = offer}>
+								{portalPlanActionLabel(labels, offer.kind)}
+							</Button>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</section>
+	{/if}
 
 	<dl class="senly-customer-portal__facts">
 		{#if !nextCharge && mobileMoney}

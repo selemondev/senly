@@ -43,6 +43,7 @@ const KNOWN_OPTIONS = {
 	testClocks: true,
 	billingTimeZone: true,
 	subscriptions: true,
+	customerPortal: true,
 	promptLimits: true,
 	dunning: true,
 	telemetry: true,
