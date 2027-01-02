@@ -149,32 +149,135 @@ export const lockfilePackages = (lock: Lockfile): Installed[] => [
 
 export const isMalware = (id: string): boolean => id.startsWith("MAL-");
 
+export interface OsvRecord {
+	id?: string;
+	summary?: string;
+	database_specific?: { severity?: string; github_reviewed?: boolean };
+	affected?: {
+		package?: { name?: string; ecosystem?: string };
+		versions?: string[];
+		ranges?: {
+			type: string;
+			events: { introduced?: string; fixed?: string }[];
+		}[];
+		database_specific?: { last_known_affected_version_range?: string };
+	}[];
+}
+
+const stableVersion = (value: unknown): value is string =>
+	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- OSV sends untyped JSON version fields.
+	typeof value === "string" &&
+	/^\d+\.\d+\.\d+$/.test(value) &&
+	value
+		.split(".")
+		.every(
+			(part) =>
+				Number.isSafeInteger(Number(part)) && String(Number(part)) === part,
+		);
+
+const patchedMajor = (pkg: Installed, record: OsvRecord): boolean => {
+	if (
+		record.database_specific?.github_reviewed !== true ||
+		!stableVersion(pkg.version) ||
+		!Array.isArray(record.affected)
+	)
+		return false;
+
+	const major = pkg.version.split(".")[0];
+	const start = `${major}.0.0`;
+	let older = false;
+	let patched = false;
+	for (const entry of record.affected) {
+		if (!entry?.package?.name || !entry.package.ecosystem) return false;
+		if (entry.package.ecosystem !== "npm" || entry.package.name !== pkg.name)
+			continue;
+		if (
+			entry.versions !== undefined ||
+			!Array.isArray(entry.ranges) ||
+			entry.ranges.length !== 1
+		)
+			return false;
+		const range = entry.ranges[0];
+		if (range?.type !== "SEMVER" || !Array.isArray(range.events)) return false;
+		const [first, last] = range.events;
+		const introduced = first?.introduced;
+		if (!first || !stableVersion(introduced) || Object.keys(first).length !== 1)
+			return false;
+		const limit = entry.database_specific?.last_known_affected_version_range;
+		if (
+			range.events.length === 1 &&
+			limit === `< ${start}` &&
+			Bun.semver.order(introduced, start) < 0
+		) {
+			older = true;
+		} else if (
+			range.events.length === 2 &&
+			limit === undefined &&
+			last &&
+			stableVersion(last.fixed) &&
+			Object.keys(last).length === 1 &&
+			Bun.semver.order(introduced, start) >= 0 &&
+			Bun.semver.order(introduced, last.fixed) < 0 &&
+			Bun.semver.order(last.fixed, pkg.version) <= 0
+		) {
+			patched = true;
+		} else return false;
+	}
+	return older && patched;
+};
+
+interface OsvQuery {
+	pkg: Installed;
+	token?: string;
+	seen: Set<string>;
+}
+
 const osvMatches = async (
 	installed: Installed[],
-): Promise<{ id: string; pkg: string }[]> => {
-	const matches: { id: string; pkg: string }[] = [];
+): Promise<{ id: string; pkg: Installed }[]> => {
+	const matches: { id: string; pkg: Installed }[] = [];
 	for (let start = 0; start < installed.length; start += 1000) {
-		const batch = installed.slice(start, start + 1000);
-		const response = await fetch("https://api.osv.dev/v1/querybatch", {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({
-				queries: batch.map(({ name, version }) => ({
-					package: { name, ecosystem: "npm" },
-					version,
-				})),
-			}),
-		});
-		if (!response.ok) throw new Error(`OSV answered ${response.status}`);
-		// SAFETY: querybatch returns one result per query, in query order.
-		const { results } = (await response.json()) as {
-			results: { vulns?: { id: string }[] }[];
-		};
-		for (const [index, result] of results.entries()) {
-			const pkg = batch[index];
-			for (const { id } of result.vulns ?? []) {
-				matches.push({ id, pkg: pkg ? `${pkg.name}@${pkg.version}` : "" });
+		let batch: OsvQuery[] = installed
+			.slice(start, start + 1000)
+			.map((pkg) => ({ pkg, seen: new Set<string>() }));
+		while (batch.length > 0) {
+			const response = await fetch("https://api.osv.dev/v1/querybatch", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({
+					queries: batch.map(({ pkg: { name, version }, token }) => ({
+						page_token: token,
+						package: { name, ecosystem: "npm" },
+						version,
+					})),
+				}),
+			});
+			if (!response.ok) throw new Error(`OSV answered ${response.status}`);
+			// SAFETY: querybatch returns one result per query, in query order.
+			const { results } = (await response.json()) as {
+				results: { vulns?: { id: string }[]; next_page_token?: string }[];
+			};
+			if (results.length !== batch.length)
+				throw new Error("OSV returned an incomplete batch");
+			const pending: OsvQuery[] = [];
+			for (const [index, query] of batch.entries()) {
+				const result = results[index];
+				if (!result) throw new Error("OSV omitted a query result");
+				const { pkg, seen } = query;
+				const token = result.next_page_token;
+				if (token) {
+					if (seen.has(token))
+						throw new Error(
+							`OSV repeated a page for ${pkg.name}@${pkg.version}`,
+						);
+					seen.add(token);
+					pending.push({ pkg, token, seen });
+				}
+				for (const { id } of result.vulns ?? []) {
+					matches.push({ id, pkg });
+				}
 			}
+			batch = pending;
 		}
 	}
 	return matches;
@@ -182,26 +285,36 @@ const osvMatches = async (
 
 export const osvAdvisories = async (
 	installed: Installed[],
-): Promise<Advisory[]> =>
-	Promise.all(
+): Promise<Advisory[]> => {
+	const advisories = await Promise.all(
 		(await osvMatches(installed)).map(async ({ id, pkg }) => {
 			const detail = await fetch(`https://api.osv.dev/v1/vulns/${id}`);
+			if (!detail.ok)
+				throw new Error(`OSV answered ${detail.status} for ${id}`);
 			// SAFETY: the vulns endpoint returns one OSV record.
-			const record = (await detail.json()) as {
-				summary?: string;
-				database_specific?: { severity?: string };
-			};
-			return {
-				source: "OSV" as const,
+			const record = (await detail.json()) as OsvRecord;
+			if (record.id !== id)
+				throw new Error(`OSV returned the wrong record for ${id}`);
+			const advisory: Advisory = {
+				source: "OSV",
 				id,
 				severity: isMalware(id)
 					? "malware"
 					: (record.database_specific?.severity ?? "unknown"),
 				title: record.summary ?? id,
-				pkg,
+				pkg: `${pkg.name}@${pkg.version}`,
 			};
+			if (
+				!failing(advisory) &&
+				id.startsWith("GHSA-") &&
+				patchedMajor(pkg, record)
+			)
+				return null;
+			return advisory;
 		}),
 	);
+	return advisories.filter((advisory) => advisory !== null);
+};
 
 const main = async (): Promise<void> => {
 	// SAFETY: bun writes bun.lock as JSONC with these top-level fields.
@@ -233,7 +346,7 @@ const main = async (): Promise<void> => {
 		`${everything.length} packages in bun.lock checked against OSV malware reports.`,
 	);
 	for (const { id, pkg } of malware) {
-		console.log(`FAIL  OSV malware  ${pkg}  ${id}`);
+		console.log(`FAIL  OSV malware  ${pkg.name}@${pkg.version}  ${id}`);
 	}
 	if (failures > 0 || malware.length > 0) {
 		console.error(

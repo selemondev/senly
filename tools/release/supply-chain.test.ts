@@ -2,13 +2,15 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { OFFICIAL_PACKAGES } from "../../packages/cli/src/core/official-packages.ts";
 import {
 	failing,
 	isMalware,
 	lockfilePackages,
+	osvAdvisories,
+	type OsvRecord,
 	runtimeClosure,
 } from "./audit-runtime.ts";
 import { contentProblems, pathProblems } from "./check-pack.ts";
@@ -622,6 +624,118 @@ describe("shipped dependency closure", () => {
 				(severity) => failing({ ...advisory, severity }),
 			),
 		).toEqual([false, false, false, true, true, true]);
+	});
+});
+
+describe("OSV version ranges", () => {
+	const id = "GHSA-96x6-fvhx-49hg";
+	const pkg = { name: "nuxt", ecosystem: "npm" };
+	const previous = {
+		package: pkg,
+		ranges: [{ type: "SEMVER", events: [{ introduced: "3.0.0" }] }],
+		database_specific: { last_known_affected_version_range: "< 4.0.0" },
+	};
+	const current = {
+		package: pkg,
+		ranges: [
+			{ type: "SEMVER", events: [{ introduced: "4.0.0" }, { fixed: "4.6.4" }] },
+		],
+	};
+	const record = {
+		id,
+		database_specific: { github_reviewed: true, severity: "MODERATE" },
+		affected: [current, previous],
+	};
+
+	const audit = async (versions: string[], detail: OsvRecord, match = id) => {
+		vi.stubGlobal("fetch", async (url: string) =>
+			url.endsWith("/querybatch")
+				? Response.json({
+						results: versions.map(() => ({ vulns: [{ id: match }] })),
+					})
+				: Response.json(detail),
+		);
+		try {
+			return await osvAdvisories(
+				versions.map((version) => ({ name: "nuxt", version })),
+			);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	};
+
+	it("keeps affected versions on both branches and clears the fixed release and later patches", async () => {
+		const results = await audit(["3.21.6", "4.6.3", "4.6.4", "4.7.1"], record);
+		expect(results.map((result) => result.pkg)).toEqual([
+			"nuxt@3.21.6",
+			"nuxt@4.6.3",
+		]);
+	});
+
+	it("keeps matches when the version ranges do not prove a fix for this package", async () => {
+		for (const affected of [
+			[
+				previous,
+				{ ...current, package: { ...pkg, name: "@nuxt/nitro-server" } },
+			],
+			[current, { ...previous, database_specific: {} }],
+			[current, previous, { ...current, versions: ["4.7.1"] }],
+			[
+				current,
+				previous,
+				{
+					...current,
+					ranges: [{ type: "SEMVER", events: [{ introduced: "4.7.0" }] }],
+				},
+			],
+		]) {
+			expect(await audit(["4.7.1"], { ...record, affected })).toHaveLength(1);
+		}
+	});
+
+	it("keeps prerelease and malware matches even with a fixed stable release", async () => {
+		expect(await audit(["4.7.1-beta.1"], record)).toHaveLength(1);
+		const malware = "MAL-2026-1";
+		expect(
+			await audit(["4.7.1"], { ...record, id: malware }, malware),
+		).toMatchObject([{ severity: "malware" }]);
+	});
+
+	it("keeps blocking matches even when the version data suggests a fix", async () => {
+		for (const severity of [undefined, "HIGH", "CRITICAL"]) {
+			const results = await audit(["4.7.1"], {
+				...record,
+				database_specific: { github_reviewed: true, severity },
+			});
+			expect(results.filter(failing)).toHaveLength(1);
+		}
+	});
+
+	it("follows the remaining pages for the right package", async () => {
+		vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+			if (!url.endsWith("/querybatch")) return Response.json(record);
+			const { queries } = await new Response(init.body).json();
+			if (queries.length === 2)
+				return Response.json({ results: [{}, { next_page_token: "next" }] });
+			if (queries[0]?.page_token !== "next" || queries[0]?.version !== "4.6.3")
+				return new Response(null, { status: 400 });
+			return Response.json({ results: [{ vulns: [{ id }] }] });
+		});
+		try {
+			const result = await osvAdvisories([
+				{ name: "nuxt", version: "4.7.1" },
+				{ name: "nuxt", version: "4.6.3" },
+			]);
+			expect(result.map((item) => item.pkg)).toEqual(["nuxt@4.6.3"]);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it("stops the audit if OSV sends a different advisory", async () => {
+		await expect(
+			audit(["4.7.1"], { ...record, id: "GHSA-other" }),
+		).rejects.toThrow(/wrong record/);
 	});
 });
 
