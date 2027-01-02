@@ -353,6 +353,27 @@ describe("trusted npm releases", () => {
 		}
 	});
 
+	it("keeps the package name in one path segment for both registry lookups", async () => {
+		const entry = {
+			name: "@senlys/provider/extra?query#fragment",
+			version: "0.3.0",
+			file: "senlys-provider-0.3.0.tgz",
+			integrity: "sha512-expected",
+		};
+		const urls: string[] = [];
+		await publishedOnNpm(entry, "latest", async (url) => {
+			urls.push(url);
+			return urls.length === 1
+				? new Response(null, { status: 404 })
+				: Response.json({ latest: "0.0.0-stage" });
+		});
+		const name = "%40senlys%2Fprovider%2Fextra%3Fquery%23fragment";
+		expect(urls).toEqual([
+			`https://registry.npmjs.org/${name}`,
+			`https://registry.npmjs.org/-/package/${name}/dist-tags`,
+		]);
+	});
+
 	it("allows the first publish only when npm confirms the staged placeholder", async () => {
 		const entry = {
 			name: "@senlys/provider",
@@ -364,7 +385,7 @@ describe("trusted npm releases", () => {
 			publishedOnNpm(entry, "latest", async (url) => {
 				if (
 					url ===
-					"https://registry.npmjs.org/-/package/@senlys%2fprovider/dist-tags"
+					"https://registry.npmjs.org/-/package/%40senlys%2Fprovider/dist-tags"
 				)
 					return tags;
 				return Response.json({ error: "Not found" }, { status: 404 });

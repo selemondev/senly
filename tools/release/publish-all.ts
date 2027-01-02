@@ -107,7 +107,7 @@ export const publishedOnNpm = async (
 	distTag: string,
 	request: (url: string, init: RequestInit) => Promise<Response> = fetch,
 ) => {
-	const name = entry.name.replace("/", "%2f");
+	const name = encodeURIComponent(entry.name);
 	const get = (path: string) =>
 		request(`${registry}/${path}`, {
 			signal: AbortSignal.timeout(15_000),
