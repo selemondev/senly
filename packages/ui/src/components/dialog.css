@@ -76,12 +76,14 @@
 
 :where(.senly-dialog__footer) {
 	display: flex;
+	flex-wrap: wrap;
 	justify-content: flex-end;
 	gap: 0.5rem;
 	margin-top: 1.5rem;
 }
 
 :where(.senly-dialog__title) {
+	overflow-wrap: anywhere;
 	margin: 0;
 	color: var(--senly-color-foreground, #131316);
 	font-size: var(--senly-text-lg, 1rem);

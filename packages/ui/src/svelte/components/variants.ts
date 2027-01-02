@@ -8,6 +8,8 @@ export type ButtonVariant =
 	| "secondary"
 	| "ghost"
 	| "destructive"
+	| "destructive-outline"
+	| "info"
 	| "link";
 
 export type ButtonSize =

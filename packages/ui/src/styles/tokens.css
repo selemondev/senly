@@ -42,7 +42,9 @@
 	--senly-color-warning-foreground: #131316;
 	--senly-color-warning-subtle: #fff4de;
 	--senly-color-warning-subtle-foreground: #955816;
-	--senly-color-info: #2563eb;
+	--senly-color-info-solid: #2563eb;
+	--senly-color-info-solid-hover: #1d4fc4;
+	--senly-color-info: var(--senly-color-info-solid);
 	--senly-color-info-subtle: #eaf1fe;
 	--senly-color-info-subtle-foreground: #1d4fc4;
 	--senly-color-border: rgb(19 19 22 / 8%);
