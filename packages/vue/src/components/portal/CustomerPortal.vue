@@ -51,6 +51,8 @@ import {
 	portalPlanAction,
 	portalPlanActionAriaLabel,
 	portalPlanActionLabel,
+	portalPlanConfirmationLabel,
+	portalScheduledPlanNote,
 	planChangeTiming,
 	portalDrawerAction,
 	portalPlanPrice,
@@ -1045,10 +1047,13 @@ const onKeyDown = (event: KeyboardEvent) => {
 								role="status"
 								class="senly-customer-portal__note"
 							>
-								{{ portalSubscription.scheduledPlan.name }} starts on
-								{{ portalSubscription.scheduledPlan.effectiveOn }} ·
-								{{ portalSubscription.scheduledPlan.amount }}
-								{{ portalBillingPeriod(portalSubscription, labels) }}
+								{{
+									portalScheduledPlanNote(
+										labels,
+										portalSubscription.scheduledPlan,
+										portalBillingPeriod(portalSubscription, labels),
+									)
+								}}
 							</p>
 							<section
 								v-if="reviewing && offers?.length && portalSubscription"
@@ -1061,20 +1066,20 @@ const onKeyDown = (event: KeyboardEvent) => {
 											portalBillingPeriod(portalSubscription, labels)
 										}}</strong
 									>
-									<p role="status">{{ planChangeTiming(choice) }}</p>
+									<p role="status">{{ planChangeTiming(choice, labels) }}</p>
 									<div class="senly-customer-portal__actions">
 										<Button
 											variant="outline"
 											:disabled="!!pending"
 											@click="selectedOffer = undefined"
-											>Back</Button
-										>
-										<Button :disabled="!!pending" @click="confirmChange"
-											>Confirm
-											{{
-												portalPlanActionLabel(labels, choice.kind).toLowerCase()
+											>{{
+												labels.planReviewBack ??
+												defaultCustomerPortalLabels.planReviewBack
 											}}</Button
 										>
+										<Button :disabled="!!pending" @click="confirmChange">{{
+											portalPlanConfirmationLabel(labels, choice.kind)
+										}}</Button>
 									</div>
 								</template>
 								<ul v-else class="senly-customer-portal__plans">

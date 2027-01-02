@@ -171,6 +171,8 @@
 		portalPlanAction,
 		portalPlanActionAriaLabel,
 		portalPlanActionLabel,
+		portalPlanConfirmationLabel,
+		portalScheduledPlanNote,
 		planChangeTiming,
 		portalDrawerAction,
 		portalPlanPrice,
@@ -924,18 +926,17 @@
 
 	{#if subscription?.scheduledPlan && !subscription.cancelAtPeriodEnd}
 		<p role="status" class="senly-customer-portal__note">
-			{subscription.scheduledPlan.name} starts on {subscription.scheduledPlan.effectiveOn} ·
-			{subscription.scheduledPlan.amount} {portalBillingPeriod(subscription, labels)}
+			{portalScheduledPlanNote(labels, subscription.scheduledPlan, portalBillingPeriod(subscription, labels))}
 		</p>
 	{/if}
 	{#if reviewing && offers?.length && subscription}
 		<section aria-label={labels.changePlan}>
 			{#if choice}
 				<strong>{choice.name} · {choice.amount} {portalBillingPeriod(subscription, labels)}</strong>
-				<p role="status">{planChangeTiming(choice)}</p>
+				<p role="status">{planChangeTiming(choice, labels)}</p>
 				<div class="senly-customer-portal__actions">
-					<Button variant="outline" disabled={!!pending} onclick={() => selectedOffer = undefined}>Back</Button>
-					<Button disabled={!!pending} onclick={confirmChange}>Confirm {portalPlanActionLabel(labels, choice.kind).toLowerCase()}</Button>
+					<Button variant="outline" disabled={!!pending} onclick={() => selectedOffer = undefined}>{labels.planReviewBack ?? defaultCustomerPortalLabels.planReviewBack}</Button>
+					<Button disabled={!!pending} onclick={confirmChange}>{portalPlanConfirmationLabel(labels, choice.kind)}</Button>
 				</div>
 			{:else}
 				<ul class="senly-customer-portal__plans">

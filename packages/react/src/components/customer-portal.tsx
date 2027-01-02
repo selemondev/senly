@@ -72,6 +72,7 @@ import {
 	portalPlanAction,
 	portalPlanActionAriaLabel,
 	portalPlanActionLabel,
+	portalScheduledPlanNote,
 	portalDrawerAction,
 	portalPlanFeatures,
 	portalPlanPrice,
@@ -1124,10 +1125,11 @@ function PortalContent({
 
 			{subscription?.scheduledPlan && !subscription.cancelAtPeriodEnd && (
 				<p role="status" className="senly-customer-portal__note">
-					{subscription.scheduledPlan.name} starts on{" "}
-					{subscription.scheduledPlan.effectiveOn} ·{" "}
-					{subscription.scheduledPlan.amount}{" "}
-					{portalBillingPeriod(subscription, labels)}
+					{portalScheduledPlanNote(
+						labels,
+						subscription.scheduledPlan,
+						portalBillingPeriod(subscription, labels),
+					)}
 				</p>
 			)}
 			<dl className="senly-customer-portal__facts">

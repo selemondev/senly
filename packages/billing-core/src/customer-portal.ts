@@ -66,14 +66,6 @@ export type CustomerPortalPlanChange = {
 	appliesAtNextCharge?: boolean;
 };
 
-export function planChangeTiming(plan: CustomerPortalPlanChange) {
-	return plan.effectiveOn
-		? "Starts on " +
-				plan.effectiveOn +
-				". Your current plan stays active until then."
-		: "Starts immediately. Any prorated charge is invoiced now.";
-}
-
 export type CustomerPortalSubscription<Node = string> = {
 	planChanges?: CustomerPortalPlanChange[];
 	scheduledPlan?: CustomerPortalPlanChange;
@@ -202,6 +194,15 @@ export type CustomerPortalLabels = {
 	upgrade: string;
 	downgrade: string;
 	switchPlan: string;
+	planActionTo?: string;
+	planReviewBack?: string;
+	closePlanReview?: string;
+	confirmUpgrade?: string;
+	confirmDowngrade?: string;
+	confirmSwitchPlan?: string;
+	planChangeNow?: string;
+	planChangeLater?: string;
+	scheduledPlanNote?: string;
 	upgradeNote: string;
 	downgradeNote: string;
 	switchNote: string;
@@ -366,6 +367,16 @@ export const defaultCustomerPortalLabels = {
 	upgrade: "Upgrade",
 	downgrade: "Downgrade",
 	switchPlan: "Switch plan",
+	planActionTo: "{action} to {plan}",
+	planReviewBack: "Back",
+	closePlanReview: "Close",
+	confirmUpgrade: "Confirm upgrade",
+	confirmDowngrade: "Confirm downgrade",
+	confirmSwitchPlan: "Confirm switch plan",
+	planChangeNow: "Starts immediately. Any prorated charge is invoiced now.",
+	planChangeLater:
+		"Starts on {date}. Your current plan stays active until then.",
+	scheduledPlanNote: "{plan} starts on {date} · {amount} {period}",
 	upgradeNote:
 		"Applies right away. Unused time on your current plan is credited toward the new plan.",
 	downgradeNote:
@@ -947,16 +958,61 @@ export function portalPlanActionAriaLabel(
 	kind: CustomerPortalPlanChangeKind,
 	planName: string,
 ): string {
+	return fill(labels.planActionTo ?? defaultCustomerPortalLabels.planActionTo, {
+		action: portalPlanActionLabel(labels, kind),
+		plan: planName,
+	});
+}
+
+export function portalPlanConfirmationLabel(
+	labels: CustomerPortalLabels,
+	kind: CustomerPortalPlanChange["kind"],
+): string {
 	switch (kind) {
 		case "upgrade":
-			return `${labels.upgrade} to ${planName}`;
+			return (
+				labels.confirmUpgrade ?? defaultCustomerPortalLabels.confirmUpgrade
+			);
 		case "downgrade":
-			return `${labels.downgrade} to ${planName}`;
+			return (
+				labels.confirmDowngrade ?? defaultCustomerPortalLabels.confirmDowngrade
+			);
 		case "switch":
-			return `${labels.switchPlan} to ${planName}`;
-		default:
-			return `${labels.subscribe} to ${planName}`;
+			return (
+				labels.confirmSwitchPlan ??
+				defaultCustomerPortalLabels.confirmSwitchPlan
+			);
 	}
+}
+
+export function planChangeTiming(
+	plan: CustomerPortalPlanChange,
+	labels: CustomerPortalLabels = defaultCustomerPortalLabels,
+) {
+	return plan.effectiveOn
+		? fill(
+				labels.planChangeLater ?? defaultCustomerPortalLabels.planChangeLater,
+				{
+					date: plan.effectiveOn,
+				},
+			)
+		: (labels.planChangeNow ?? defaultCustomerPortalLabels.planChangeNow);
+}
+
+export function portalScheduledPlanNote(
+	labels: CustomerPortalLabels,
+	plan: CustomerPortalPlanChange,
+	period: string,
+) {
+	return fill(
+		labels.scheduledPlanNote ?? defaultCustomerPortalLabels.scheduledPlanNote,
+		{
+			plan: plan.name,
+			date: plan.effectiveOn ?? "",
+			amount: plan.amount,
+			period,
+		},
+	);
 }
 
 export function portalPlanChangeNote(

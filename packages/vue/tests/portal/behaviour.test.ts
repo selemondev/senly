@@ -897,6 +897,54 @@ describe("CustomerPortal with a client", () => {
 		expect(client.changePlan).not.toHaveBeenCalled();
 	});
 
+	it("uses the merchant's timing and confirmation labels before and after scheduling", async () => {
+		const change = {
+			priceId: "price_starter",
+			name: "Starter",
+			kind: "downgrade" as const,
+			amount: "KES 1,000",
+			effectiveOn: "1 mars",
+		};
+		const { client, emit } = fakeClient({
+			status: "ready",
+			data: {
+				...portalData,
+				subscription: { ...portalData.subscription!, planChanges: [change] },
+			},
+			...idle,
+		});
+		const wrapper = mountClient(client);
+		await wrapper.setProps({
+			labels: {
+				planChangeLater: "À partir du {date}",
+				confirmDowngrade: "Confirmer la réduction",
+				planReviewBack: "Retour",
+				scheduledPlanNote: "Le {date} · {plan} · {amount} {period}",
+				perMonths: "pour {count} mois",
+			},
+		});
+		await wrapper
+			.findAll("button")
+			.find((button) => button.text() === "Change plan")!
+			.trigger("click");
+		await wrapper.get('[aria-label="Downgrade to Starter"]').trigger("click");
+		expect(wrapper.text()).toContain("À partir du 1 mars");
+		expect(wrapper.text()).toContain("Confirmer la réduction");
+		expect(wrapper.text()).toContain("Retour");
+		emit({
+			status: "ready",
+			data: {
+				...portalData,
+				subscription: { ...portalData.subscription!, scheduledPlan: change },
+			},
+			...idle,
+		});
+		await flushPromises();
+		expect(wrapper.text()).toContain(
+			"Le 1 mars · Starter · KES 1,000 pour 3 mois",
+		);
+	});
+
 	it("discards an invoice checkout that resolves after the client changes", async () => {
 		const ready: CustomerPortalClientSnapshot = {
 			status: "ready",

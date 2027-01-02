@@ -36,13 +36,21 @@ type DialogContentProps = ComponentPropsWithoutRef<
 	typeof DialogPrimitive.Popup
 > & {
 	showClose?: boolean;
+	closeLabel?: string;
 	/** Opens and closes with no animation, for surfaces summoned from the keyboard. */
 	instant?: boolean;
 };
 
 const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
 	function DialogContent(
-		{ className, children, showClose = true, instant = false, ...props },
+		{
+			className,
+			children,
+			showClose = true,
+			closeLabel = "Close",
+			instant = false,
+			...props
+		},
 		ref,
 	) {
 		return (
@@ -64,7 +72,7 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
 						<DialogPrimitive.Close
 							data-slot="dialog-close"
 							className="senly-dialog__close"
-							aria-label="Close"
+							aria-label={closeLabel}
 						>
 							<XIcon />
 						</DialogPrimitive.Close>

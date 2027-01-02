@@ -5,7 +5,9 @@ import {
 	type CustomerPortalLabels,
 	defaultCustomerPortalLabels,
 	planChangeTiming,
+	portalPlanActionAriaLabel,
 	portalPlanActionLabel,
+	portalPlanConfirmationLabel,
 } from "@senly/billing-core";
 import { Button } from "@senly/ui/react/button";
 import {
@@ -57,17 +59,17 @@ export function PortalPlanChange({
 			<DialogTrigger render={<Button size="sm" disabled={pending} />}>
 				{labels.changePlan}
 			</DialogTrigger>
-			<DialogContent>
+			<DialogContent closeLabel={labels.closePlanReview}>
 				<DialogHeader>
 					<DialogTitle>
 						{choice
-							? portalPlanActionLabel(labels, choice.kind) +
-								" to " +
-								choice.name
+							? portalPlanActionAriaLabel(labels, choice.kind, choice.name)
 							: labels.changePlan}
 					</DialogTitle>
 					<DialogDescription>
-						{choice ? planChangeTiming(choice) : "Current plan · " + current}
+						{choice
+							? planChangeTiming(choice, labels)
+							: labels.currentPlan + " · " + current}
 					</DialogDescription>
 				</DialogHeader>
 				{choice ? (
@@ -94,11 +96,11 @@ export function PortalPlanChange({
 								</div>
 								<Button
 									size="sm"
-									aria-label={
-										portalPlanActionLabel(labels, option.kind) +
-										" to " +
-										option.name
-									}
+									aria-label={portalPlanActionAriaLabel(
+										labels,
+										option.kind,
+										option.name,
+									)}
 									onClick={() => select(option)}
 								>
 									{portalPlanActionLabel(labels, option.kind)}
@@ -115,7 +117,8 @@ export function PortalPlanChange({
 							disabled={pending}
 							onClick={() => select(undefined)}
 						>
-							Back
+							{labels.planReviewBack ??
+								defaultCustomerPortalLabels.planReviewBack}
 						</Button>
 						<Button
 							disabled={pending}
@@ -124,7 +127,7 @@ export function PortalPlanChange({
 								if (await onConfirm(choice.priceId)) setOpen(false);
 							}}
 						>
-							Confirm {portalPlanActionLabel(labels, choice.kind).toLowerCase()}
+							{portalPlanConfirmationLabel(labels, choice.kind)}
 						</Button>
 					</DialogFooter>
 				)}

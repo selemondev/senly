@@ -323,6 +323,50 @@ describe("CustomerPortal client features", () => {
 		expect(button(document.body, "Confirm upgrade")).toBeDefined();
 	});
 
+	it("uses translated action names and complete plan review labels", async () => {
+		const { client } = ready({
+			...portalData,
+			subscription: {
+				...portalData.subscription!,
+				cancelAtPeriodEnd: false,
+				planChanges: [
+					{
+						priceId: "pro",
+						name: "Pro",
+						amount: "KES 6,000",
+						kind: "upgrade",
+						effectiveOn: null,
+					},
+				],
+			},
+		});
+		const host = renderPortal(
+			<CustomerPortal
+				client={client}
+				labels={{
+					currentPlan: "Forfait actuel",
+					upgrade: "Passer",
+					planActionTo: "{action} à {plan}",
+					closePlanReview: "Fermer",
+					planChangeNow: "Le changement prend effet immédiatement.",
+					planReviewBack: "Retour",
+					confirmUpgrade: "Valider le changement",
+				}}
+			/>,
+		);
+		await act(async () => button(host, "Change plan")!.click());
+		expect(document.body.textContent).toContain("Forfait actuel · Growth");
+		expect(document.querySelector('[aria-label="Fermer"]')).not.toBeNull();
+		const upgrade = button(document.body, "Passer")!;
+		expect(upgrade.getAttribute("aria-label")).toBe("Passer à Pro");
+		await act(async () => upgrade.click());
+		expect(document.body.textContent).toContain(
+			"Le changement prend effet immédiatement.",
+		);
+		expect(button(document.body, "Retour")).toBeDefined();
+		expect(button(document.body, "Valider le changement")).toBeDefined();
+	});
+
 	it("shows remaining credits and omits the pay action for uncollectible invoices", () => {
 		const { client } = ready({
 			...portalData,
