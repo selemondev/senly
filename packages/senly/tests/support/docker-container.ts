@@ -168,5 +168,5 @@ export const ensureSharedServer = (options: {
 			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
 		}
 	}
-	return { host: HOST, port: publishedPort(name, options.containerPort) };
+	return { name, host: HOST, port: publishedPort(name, options.containerPort) };
 };
