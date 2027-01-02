@@ -9,11 +9,12 @@ import { createFixturePortalClient } from "./demo-portal";
 import { createFixtureClient } from "./demo-transport";
 import { mountReactCheckout, mountReactPortal } from "./react-mount";
 import { mountSvelteCheckout, mountSveltePortal } from "./svelte-mount";
+import { mountUsageAlerts } from "./usage-alerts";
 import { mountVueCheckout, mountVuePortal } from "./vue-mount";
 import { createFixtureWallets } from "./wallets";
 
 type Framework = "react" | "vue" | "svelte";
-type Screen = "checkout" | "portal";
+type Screen = "checkout" | "portal" | "usage-alerts";
 type Theme = "light" | "dark";
 
 const FRAMEWORKS: readonly { id: Framework; label: string }[] = [
@@ -25,6 +26,7 @@ const FRAMEWORKS: readonly { id: Framework; label: string }[] = [
 const SCREENS: readonly { id: Screen; label: string }[] = [
 	{ id: "checkout", label: "Checkout" },
 	{ id: "portal", label: "Portal" },
+	{ id: "usage-alerts", label: "Usage alerts" },
 ];
 
 function resolveFramework(pathname: string): Framework {
@@ -34,6 +36,7 @@ function resolveFramework(pathname: string): Framework {
 }
 
 function resolveScreen(pathname: string): Screen {
+	if (pathname.startsWith("/usage-alerts/")) return "usage-alerts";
 	return pathname.startsWith("/portal") ? "portal" : "checkout";
 }
 
@@ -64,8 +67,10 @@ function mountPortal(
 	stage: HTMLElement,
 	client: CustomerPortalClient,
 ): () => void {
-	if (framework === "vue") return mountVuePortal(stage, client);
-	if (framework === "svelte") return mountSveltePortal(stage, client);
+	if (framework === "vue")
+		return mountVuePortal(stage, client, fixtureWallets.wallets);
+	if (framework === "svelte")
+		return mountSveltePortal(stage, client, fixtureWallets.wallets);
 	return mountReactPortal(stage, client, fixtureWallets.wallets);
 }
 
@@ -109,11 +114,18 @@ if (app) {
 	function render() {
 		activeUnmount?.();
 		activeClient?.destroy();
+		activeClient = null;
 		stage.innerHTML = "";
 		heading.textContent =
-			activeScreen === "portal" ? "Customer portal" : "Checkout";
+			activeScreen === "portal"
+				? "Customer portal"
+				: activeScreen === "usage-alerts"
+					? "Usage alerts"
+					: "Checkout";
 		const { search } = window.location;
-		if (activeScreen === "portal") {
+		if (activeScreen === "usage-alerts") {
+			activeUnmount = mountUsageAlerts(activeFramework, stage, search);
+		} else if (activeScreen === "portal") {
 			const client = createFixturePortalClient(search, (invoice) =>
 				createFixtureClient(search, fixtureWallets.log, false, invoice),
 			);
@@ -140,9 +152,9 @@ if (app) {
 			button.setAttribute("aria-pressed", String(id === activeScreen));
 		}
 		const path =
-			activeScreen === "portal"
-				? `/portal/${activeFramework}`
-				: `/${activeFramework}`;
+			activeScreen === "checkout"
+				? `/${activeFramework}`
+				: `/${activeScreen}/${activeFramework}`;
 		if (window.location.pathname !== path) {
 			window.history.replaceState(null, "", `${path}${window.location.search}`);
 		}

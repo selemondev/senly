@@ -1,9 +1,9 @@
 ---
 title: "Subscriptions"
-description: "Inspect subscription lifecycles, schedules, metered usage, and benefit grants, and pause, resume, or cancel plans in Studio."
+description: "Subscription renewals, usage, schedules and cancellations in Studio."
 ---
 
-The Subscriptions view (`G` then `S`) shows every customer subscription with its current billing period, plan pricing, collection method, and upcoming renewals.
+To investigate a renewal, start with the customer’s plan and the dates of the current billing period. Subscriptions (`G` then `S`) shows the price, collection method and upcoming renewals for each plan.
 
 ## Filter and inspect subscriptions
 
@@ -18,11 +18,25 @@ Filter the list by status (`ACTIVE`, `TRIALING`, `PAST_DUE`, `PAUSED`, `CANCELED
 
 ## Lifecycle actions
 
-When Studio starts without `--read-only`, the detail page and row menu show lifecycle actions for the current subscription state:
+If you started Studio without `--read-only`, the actions on each subscription depend on its status. For example, choose Pause subscription and decide what happens to open invoices. To keep them for later collection, select Hold open invoices until resumed. You must resume billing yourself.
+
+<a
+	href="/studio/shots/pause-subscription.png"
+	className="mx-auto block w-fit max-w-full"
+>
+	<img
+		src="/studio/shots/pause-subscription.png"
+		alt="Pause subscription with Hold open invoices until resumed selected."
+		width={416}
+		height={276}
+		loading="lazy"
+		className="h-auto max-w-full rounded-lg border bg-white"
+	/>
+</a>
 
 | Action              | Behavior                                                                                                                                                                                                                                                                            |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pause subscription  | Freezes billing until you resume it. For open invoices, leave them as draft, void them, or mark them uncollectible. You cannot undo void or mark uncollectible.                                                                                                                     |
+| Pause subscription  | Stops billing. You can hold open invoices, void them or mark them uncollectible. Only a hold is reversible.                                                                                                                                                                         |
 | Resume subscription | Reactivates a `PAUSED` subscription. Select Add the rest of this period to the next invoice to bill the remaining period days.                                                                                                                                                      |
 | Cancel subscription | Choose At period end to stay active until the period ends, or Now to end immediately. When canceling now, operators can credit unused time to the latest unpaid invoice (capped at what was actually billed and remains valid) and refund unused paid time to the payment provider. |
 | Keep subscription   | Removes a pending end-of-period cancellation so the subscription renews normally.                                                                                                                                                                                                   |

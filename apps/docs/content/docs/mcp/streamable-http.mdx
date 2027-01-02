@@ -1,13 +1,13 @@
 ---
 title: Streamable HTTP & embedding
-description: Serve @senlys/mcp over Web Standard Streamable HTTP or embed it directly in Hono, Next.js, Node.js, or Bun.
+description: "Host an MCP server or add an MCP endpoint to Hono or Next.js."
 ---
 
-`@senlys/mcp` implements the official MCP Streamable HTTP specification with `WebStandardStreamableHTTPServerTransport` from `@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js`. It requires Node.js `>=24` or Bun because its CLI runner and local workspace tools depend on `node:child_process` and `node:fs`.
+Streamable HTTP lets several clients connect to an MCP server by URL. Run the server on Bun or Node.js 24 and later. If each developer runs a separate local server, use [the editor setup](/docs/mcp/installation) instead.
 
 ## CLI HTTP server
 
-Start the built-in HTTP server with Bearer authentication:
+The example listens at `http://127.0.0.1:3845/mcp`. Replace the token with a private value and configure your client to send it as a bearer token. If you need live billing tools, also set `SENLY_URL` to your billing API address.
 
 ```bash tab="npm" tab-group="senly-pm"
 SENLY_MCP_SERVER_TOKEN="replace-with-strong-token" \
@@ -49,12 +49,12 @@ By default, HTTP mode operates statelessly with one isolated `McpServer` and tra
 
 ## Embedding in Web Standard frameworks
 
-Use `createSenlyMcpHttpHandler` to mount `@senlys/mcp` directly in any Web Standard `Request` or `Response` framework on Node.js `>=24` or Bun:
+For a server that accepts web `Request` objects and returns `Response` objects, create one handler and share it across requests. Set `SENLY_MCP_SERVER_TOKEN` for incoming clients and `SENLY_MCP_AGENT_TOKEN` for calls to the billing API. Replace the example host and origin with your own.
 
 ```ts title="src/mcp.ts"
 import { createSenlyMcpHttpHandler } from "@senlys/mcp";
 
-const mcpHandler = createSenlyMcpHttpHandler({
+export const mcpHandler = createSenlyMcpHttpHandler({
 	mode: "read-only",
 	baseUrl: process.env.SENLY_URL,
 	bearerToken: process.env.SENLY_MCP_AGENT_TOKEN,
@@ -75,6 +75,8 @@ const mcpHandler = createSenlyMcpHttpHandler({
 
 ### Hono
 
+In your Hono server, import `mcpHandler` from `./mcp` and register it on `/mcp`.
+
 ```ts title="src/server.ts"
 import type { Hono } from "hono";
 declare const app: Hono;
@@ -84,6 +86,8 @@ app.all("/mcp", (c) => mcpHandler.handleRequest(c.req.raw));
 ```
 
 ### Next.js App Router (`app/api/mcp/route.ts`)
+
+Import `mcpHandler` from your server module in this route. Set the MCP client URL to `/api/mcp` on your application host.
 
 ```ts title="app/api/mcp/route.ts"
 declare const mcpHandler: import("@senlys/mcp").SenlyMcpHttpHandler;

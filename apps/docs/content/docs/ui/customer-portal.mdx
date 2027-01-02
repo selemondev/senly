@@ -1,6 +1,6 @@
 ---
 title: "Customer portal"
-description: "Render customer subscriptions, saved payment methods, invoices, credit balances, and usage in one view."
+description: "Subscriptions, payment methods, invoices and customer balances."
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
@@ -8,12 +8,12 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="Portal UI"
 	headline="Self-service billing management in one view"
-	summary="`CustomerPortal` combines five views (`overview`, `plans`, `payment-methods`, `invoices`, and `usage`). It reports plan changes, cancellations, payment method updates, and invoice payments to your callbacks."
+	summary="Customers can review invoices, pay an open balance or change a subscription. Use a portal session to load their billing records, or supply the records and callbacks from your app."
 />
 
 ## Quick start
 
-Pass `customer`, optional `subscription`, `paymentMethods`, `invoices`, and callbacks for the actions you want to show:
+If your app already loads billing records, pass the customer’s details and invoices directly to `CustomerPortal`. The example sends cancellation and invoice payment requests to routes you provide.
 
 <include meta='tab="react" tab-group="senly-fw" title="src/billing-page.tsx"'>
 	../../../snippets/ui/react/customer-portal.tsx
@@ -27,18 +27,18 @@ Pass `customer`, optional `subscription`, `paymentMethods`, `invoices`, and call
 	../../../snippets/ui/svelte/CustomerPortal.svelte
 </include>
 
-Action controls (Cancel plan, Resume plan, Pay now, Remove, and Set default) render only when you pass their matching callback prop.
+When you supply the records, add a callback for each action you offer. For example, `onPayInvoice` receives the ID of the invoice the customer selects.
 
 To load data from a portal session instead, pass a `client` from `createCustomerPortalClient`. See [Portal sessions](/docs/ui/portal-sessions#render-the-portal-page).
 
 ## Subscription and invoice statuses
 
-`CustomerPortal` styles status pills with fixed status enums:
+Use these status values for the labels on subscriptions and invoices.
 
-| Field                 | Allowed values                               |
-| --------------------- | -------------------------------------------- |
-| Subscription `status` | `active`, `trialing`, `past_due`, `canceled` |
-| Invoice `status`      | `paid`, `open`, `overdue`, `void`            |
+| Field                 | Allowed values                                     |
+| --------------------- | -------------------------------------------------- |
+| Subscription `status` | `active`, `trialing`, `past_due`, `canceled`       |
+| Invoice `status`      | `paid`, `open`, `overdue`, `uncollectible`, `void` |
 
 When you pass `onCancelSubscription`, destructive cancellations use `HoldToConfirm`. The control requires a sustained press and gives the customer an undo window before committing.
 
@@ -57,7 +57,7 @@ You can pass an array of `{ currency, amount }` objects (`CustomerPortalBalance[
 
 ## Paying open invoices inline
 
-When you want Pay now on an `open` or `overdue` invoice to open `Checkout` in a drawer, pass `invoiceCheckout`:
+Pass the customer’s [portal session](/docs/ui/portal-sessions) token to `PortalWithInlinePay`. Replace the sample invoice with one from the same session. When the customer selects **Pay now**, `invoiceCheckout` requests a payment token for that invoice and opens checkout in a drawer.
 
 ```tsx title="src/billing-page.tsx"
 import { CustomerPortal, createCheckoutClient } from "@senlys/react";
@@ -71,7 +71,7 @@ export function PortalWithInlinePay({ token }: { token: string }) {
 					id: "in_open_1",
 					number: "INV-0047",
 					date: "Oct 1",
-					amount: 2500,
+					amount: "USD 25.00",
 					status: "open",
 				},
 			]}
@@ -80,9 +80,14 @@ export function PortalWithInlinePay({ token }: { token: string }) {
 					`/api/billing/customer_portal/${token}/invoices/${invoiceId}/pay`,
 					{
 						method: "POST",
+						credentials: "omit",
+						headers: { "Content-Type": "application/json" },
+						body: "{}",
 					},
 				);
+				if (!res.ok) throw new Error("Could not start invoice payment.");
 				const { token: payToken } = await res.json();
+				if (!payToken) throw new Error("Missing payment token.");
 				return createCheckoutClient({
 					apiURL: "/api/billing",
 					token: payToken,
@@ -94,7 +99,7 @@ export function PortalWithInlinePay({ token }: { token: string }) {
 }
 ```
 
-When you omit both `invoiceCheckout` and `onPayInvoice`, `CustomerPortal` hides the pay button.
+If you supply the invoices directly and omit both `invoiceCheckout` and `onPayInvoice`, the portal hides **Pay now**. A portal client supplies its own payment action by default.
 
 ## Navigating sections and plan checkout
 
@@ -107,7 +112,7 @@ When you omit both `invoiceCheckout` and `onPayInvoice`, `CustomerPortal` hides 
 <Cards>
 	<Card
 		title="Portal sessions"
-		description="Wire CustomerPortal to POST /customer_portal/sessions and /customer_portal/:token."
+		description="Create a temporary billing link for a signed-in customer and open their portal."
 		href="/docs/ui/portal-sessions"
 	/>
 	<Card

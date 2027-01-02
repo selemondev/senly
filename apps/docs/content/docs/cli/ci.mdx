@@ -1,6 +1,6 @@
 ---
 title: "Use the CLI in CI"
-description: "Apply database migrations, inspect setup diagnostics, use encrypted env files, and listen for events with timeouts in unattended CI/CD pipelines."
+description: "Database migrations, setup checks and webhook tests in CI."
 ---
 
 When `CI` is set to a truthy value, or when you pass `--non-interactive` or `--json`, the Senly CLI never prompts on stdin. Commands that modify files or drop data require explicit flags, or they exit with code `2` (`confirmation_required`).

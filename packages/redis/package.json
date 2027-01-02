@@ -1,6 +1,6 @@
 {
   "name": "@senly/redis",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Provider-neutral Redis contracts and client adapters for Senly.",
   "keywords": [
     "adapter",
@@ -83,6 +83,6 @@
   },
   "devDependencies": {
     "@types/bun": "^1.5.0",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }

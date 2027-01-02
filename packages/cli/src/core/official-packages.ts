@@ -11,6 +11,7 @@ export const OFFICIAL_PACKAGES = [
 	"@senly/redis",
 	"@senly/sandbox",
 	"@senly/schema",
+	"@senly/sms",
 	"@senly/studio",
 	"@senly/svelte",
 	"@senly/ui",

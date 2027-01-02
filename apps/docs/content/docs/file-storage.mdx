@@ -3,9 +3,11 @@ title: "File Storage"
 description: "Configure S3-compatible object storage for downloadable file benefits."
 ---
 
-The `storage` option backs `FILE_DOWNLOADS` benefits. Senly uploads files to your bucket and issues short-lived signed download URLs to entitled customers. Without `storage`, file uploads fail with `501` `STORAGE_NOT_CONFIGURED`.
+Use private file storage when a product includes a download, such as a PDF handbook. Senly stores the file in your bucket and gives each buyer with an active [download benefit](/docs/benefits/file-downloads) a temporary link to that file.
 
 ## Install
+
+Install the AWS client and URL signer on your [billing server](/docs/manual-setup) for Amazon S3, Cloudflare R2 or MinIO.
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @aws-sdk/client-s3 @aws-sdk/s3-request-presigner
@@ -27,9 +29,14 @@ Senly loads both packages at startup when `storage` uses `s3StorageAdapter`. Sta
 
 ## Configure
 
+Create a private bucket and give the server credentials that allow it to write, read and delete files. Choose your provider below and replace the example bucket name. The `s3StorageAdapter` function returns the adapter for the `storage` option in your existing billing configuration.
+
 ```ts title="src/billing.ts" tab="AWS S3"
 import { createSenly } from "@senlys/core";
 import { s3StorageAdapter } from "@senlys/core/storage";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
+
+import { pool, redis } from "./db";
 
 export const billing = createSenly({
 	version: "2026-12-27",
@@ -82,30 +89,34 @@ const config: Partial<import("@senlys/core").SenlyOptions> = {
 | Option           | Value                                                                                                  |
 | ---------------- | ------------------------------------------------------------------------------------------------------ |
 | `bucket`         | Bucket name. Required.                                                                                 |
-| `region`         | Bucket region.                                                                                         |
+| `region`         | Bucket region. Required.                                                                               |
 | `endpoint`       | Endpoint URL for S3-compatible providers such as R2, MinIO, or B2. Omit for AWS S3.                    |
 | `forcePathStyle` | Set to `true` for path-style URLs required by MinIO and some self-hosted gateways.                     |
 | `credentials`    | `{ accessKeyId, secretAccessKey, sessionToken? }`. Omit to use the AWS SDK's default credential chain. |
 | `keyPrefix`      | Prefix prepended to every object key, such as `"senly/"`.                                              |
 | `client`         | Existing `S3Client` instance to reuse instead of constructing a new one.                               |
 
-Keep the bucket private. Customers always download files through signed URLs rather than public object paths.
+To test the connection, [upload a PDF](/docs/benefits/file-downloads#upload-files) to a test product and complete a test purchase. Open the file from the buyer’s library and confirm that the downloaded PDF matches the original. This test writes an object to the configured bucket.
 
 ## Storage behavior
 
 - Uploaded objects use keys formatted as `benefits/<benefit id>/<random id>/<cleaned file name>`, prefixed by `keyPrefix`.
-- Maximum file size is 25 MB. Larger uploads fail with `413` `BENEFIT_FILE_TOO_LARGE`.
+- Keep the entire upload request, including the multipart form fields, within 25 MiB. Larger requests fail with `413 BENEFIT_FILE_TOO_LARGE`.
 - Requests to `GET /benefits/portal/:token/files/:fileId` return a signed `GET` URL valid for 5 minutes that triggers a download under the original filename.
 - Deleting a benefit file removes the object from the bucket. If the bucket rejects the deletion, Senly still removes the database record and logs the failure.
 
-See [Benefits](/docs/benefits) for uploading and granting files.
+If uploads return `501 STORAGE_NOT_CONFIGURED`, check that the server uses the billing configuration with the `storage` adapter.
 
 ## Memory storage
 
 Use `memoryStorageAdapter()` in tests and local development to keep files in process memory. Stored files clear on restart, and generated links use a `memory://` scheme that browsers cannot open.
 
 ```ts title="tests/billing.ts"
+import { createSenly } from "@senlys/core";
+import { ioRedisAdapter } from "@senlys/redis/ioredis-adapter";
 import { memoryStorageAdapter } from "@senlys/core/storage";
+
+import { pool, redis } from "../src/db";
 
 const storage = memoryStorageAdapter();
 

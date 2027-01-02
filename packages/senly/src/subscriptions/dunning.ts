@@ -36,6 +36,7 @@ import type {
 	PaymentIntentResponse,
 	SubscriptionResponse,
 } from "@/core/schemas";
+import { billingSmsEnabled, enqueueBillingSms } from "@/core/sms/billing";
 import type { PluginHookDeliveryRecord } from "@/core/types/context";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
@@ -693,24 +694,31 @@ export const runInvoicePaymentFailureEffects = async (
 	}
 
 	const queues = context.internalQueues;
-	if (!failure.dunningSubscriptionId || !queues) return;
-	await scheduleDunningFollowUps(
-		context,
-		queues,
-		failure.dunningSubscriptionId,
-		failure.invoice,
-	);
-	if (!failure.config.emails.paymentFailed) return;
+	if (!queues) return;
+	if (failure.dunningSubscriptionId)
+		await scheduleDunningFollowUps(
+			context,
+			queues,
+			failure.dunningSubscriptionId,
+			failure.invoice,
+		);
+	const email =
+		failure.config.emails.paymentFailed && failure.dunningSubscriptionId;
+	const sms = billingSmsEnabled(context, "invoicePaymentFailed");
+	if (!email && !sms) return;
 	const customer = await context.internalAdapter.findCustomerById(
 		failure.invoice.customer_id,
 	);
-	if (!customer?.email) return;
-	await enqueueEmail(queues, {
-		type: "invoice.payment_failed",
-		to: customer.email,
+	if (
+		!customer ||
+		(!(email && customer.email) && !(sms && customer.phone_number))
+	)
+		return;
+	const notice = {
+		type: "invoice.payment_failed" as const,
 		customer_id: failure.invoice.customer_id,
 		data: {
-			subscription_id: failure.dunningSubscriptionId,
+			subscription_id: failure.invoice.subscription_id,
 			invoice_id: failure.invoice.id,
 			invoice_number: finalizedInvoiceNumber(failure.invoice),
 			amount_due: failure.invoice.amount_due,
@@ -730,8 +738,70 @@ export const runInvoicePaymentFailureEffects = async (
 			episode_end: toUnixSeconds(failure.episodeEnd),
 			time_zone: failure.zone,
 		},
-	});
+	};
+	await Promise.all([
+		sms &&
+			enqueueBillingSms(
+				context,
+				notice,
+				`payment-failed-${failure.event.id}`,
+				customer,
+			),
+		email &&
+			customer.email &&
+			enqueueEmail(queues, {
+				...notice,
+				to: customer.email,
+				data: { ...notice.data, subscription_id: email },
+			}),
+	]);
 };
+
+export async function notifySubscriptionUnpaid(
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	invoice: InvoiceResponse,
+	subscriptionId: string,
+	maxAttempts: number,
+	email: boolean,
+) {
+	const sms = billingSmsEnabled(context, "subscriptionUnpaid");
+	if (!email && !sms) return;
+	const customer = await internalAdapter.findCustomerById(invoice.customer_id);
+	if (
+		!customer ||
+		(!(email && customer.email) && !(sms && customer.phone_number))
+	)
+		return;
+	const notice = {
+		type: "subscription.unpaid" as const,
+		customer_id: invoice.customer_id,
+		data: {
+			subscription_id: subscriptionId,
+			invoice_id: invoice.id,
+			invoice_number: finalizedInvoiceNumber(invoice),
+			amount_due: invoice.amount_due,
+			currency: invoice.currency,
+			payment_link:
+				invoice.status === InvoiceStatus.UNCOLLECTIBLE
+					? null
+					: await invoicePaymentLink(context, invoice.id),
+			max_attempts: maxAttempts,
+		},
+	};
+	const key = `sub-unpaid-${stripPrefix(subscriptionId)}-${stripPrefix(invoice.id)}`;
+	await Promise.all([
+		sms && enqueueBillingSms(context, notice, key, customer),
+		email &&
+			customer.email &&
+			enqueueEmail(
+				queues,
+				{ ...notice, to: customer.email },
+				{ jobId: `email-${key}` },
+			),
+	]);
+}
 
 export const restoreSubscriptionAfterPayment = async (
 	internalAdapter: InternalAdapter,

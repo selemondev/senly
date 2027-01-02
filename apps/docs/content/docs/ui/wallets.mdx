@@ -91,6 +91,37 @@ Wallet adapters build and send only the token transfer transaction. Senly never 
 | `outcome_unknown`            | Broadcast status is uncertain. `Checkout` continues polling the server. |
 | `unknown`                    | Unexpected connector error.                                             |
 
+## Offer funding help after a token shortfall
+
+If the wallet reports `insufficient_funds` after the buyer selects **Pay**, Checkout can show a link to a funding page you trust. Pass `fundingLinks` to choose a page for each network and token. To warn the buyer before they select **Pay**, set `checkWalletBalance` to `true`. You can use either option on its own.
+
+In the example above, replace `CheckoutPage` with the following function to offer funding help for USDC on Base. Replace the example URL with your HTTPS page.
+
+```tsx title="src/checkout-page.tsx"
+const fundingLinks = {
+	base: { USDC: "https://example.com/fund" },
+};
+
+export function CheckoutPage({ client }: { client: CheckoutClient }) {
+	return (
+		<Checkout
+			client={client}
+			wallets={wallets}
+			checkWalletBalance
+			fundingLinks={fundingLinks}
+		/>
+	);
+}
+```
+
+In Vue, pass `check-wallet-balance` and `:funding-links="fundingLinks"`. In Svelte, pass `checkWalletBalance` and `{fundingLinks}`.
+
+**How Checkout checks the balance.** The check is off by default. When a buyer connects a browser extension wallet on the selected EVM network, Checkout asks that wallet for the token balance. If the wallet holds 6 USDC and the buyer still owes 10.354213 USDC, Checkout shows the balance and the 4.354213 USDC shortfall. It checks again when the buyer changes accounts or returns to the checkout tab. The check requires no signature and excludes network fees. Pay stays available even if the check fails. The built-in WalletConnect, Solana and Tron adapters skip this check.
+
+**How Checkout chooses a link.** Use a symbol such as `USDC` when it identifies one built-in token on that network. For custom tokens, copy the exact `assetId` from the checkout options, including its prefix and letter case. An exact ID takes priority over the symbol. For example, the built-in Base USDC ID is `eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913`.
+
+Keep credentials and customer data out of the URL. Checkout shows the hostname and opens the page in a new tab without a referrer or added payment details. Only an active, unsent reservation with a token shortfall can show the link. Fee shortfalls, declined transfers and uncertain broadcasts show no link. After funding the wallet, the buyer reviews the amount and selects **Pay** or **Retry payment**. If the reservation expired, the buyer starts again.
+
 ## Next steps
 
 <Cards>

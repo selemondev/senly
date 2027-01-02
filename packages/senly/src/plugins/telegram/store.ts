@@ -4,8 +4,9 @@ import * as z from "zod";
 
 import { getCurrentAdapter, runInSavepoint } from "@/core/context";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
-import type { DBAdapter } from "@/core/types/db/adapter";
+import type { DBAdapter, Where } from "@/core/types/db/adapter";
 
+import { telegramErrors } from "./errors";
 import type {
 	TelegramChannelBinding,
 	TelegramChannelGrant,
@@ -173,58 +174,62 @@ export const findTelegramLinkByUser = async (
 	return row ? mapLinkRow(row) : null;
 };
 
-export const upsertTelegramCustomerLink = async (
+interface TelegramLinkInput {
+	customerId: string;
+	telegramUserId: string;
+	username?: string | null | undefined;
+	phoneNumber?: string | null | undefined;
+}
+
+const currentLink = (link: TelegramCustomerLink): Where[] => [
+	{ field: "id", value: link.id },
+	{ field: "customer_id", value: link.customerId },
+	{ field: "telegram_user_id", value: link.telegramUserId },
+];
+
+const writeTelegramCustomerLink = async (
 	adapter: DBAdapter,
-	input: {
-		customerId: string;
-		telegramUserId: string;
-		username?: string | null | undefined;
-		phoneNumber?: string | null | undefined;
-	},
+	input: TelegramLinkInput,
 	now: Date,
-): Promise<TelegramCustomerLink> => {
+	source: "automatic" | "explicit",
+): Promise<TelegramCustomerLink | null> => {
 	const db = await getCurrentAdapter(adapter);
-	const rawByCustomer = await db.findOne({
-		model: LINKS_MODEL,
-		where: [{ field: "customer_id", value: input.customerId }],
-	});
-	const rawByUser = await db.findOne({
-		model: LINKS_MODEL,
-		where: [{ field: "telegram_user_id", value: input.telegramUserId }],
-	});
-
-	const byCustomer = rawByCustomer ? linkRowSchema.parse(rawByCustomer) : null;
-	const byUser = rawByUser ? linkRowSchema.parse(rawByUser) : null;
-
-	if (byUser && byCustomer && byUser.id !== byCustomer.id) {
-		await db.delete({
-			model: LINKS_MODEL,
-			where: [{ field: "id", value: byUser.id }],
-		});
-	}
-
+	const byCustomer = await findTelegramLinkByCustomer(
+		adapter,
+		input.customerId,
+	);
+	const byUser = await findTelegramLinkByUser(adapter, input.telegramUserId);
 	const target = byCustomer ?? byUser;
 	if (target) {
+		const changed =
+			target.customerId !== input.customerId ||
+			target.telegramUserId !== input.telegramUserId;
+		if (source === "automatic" && changed) return null;
+		if (byUser && byCustomer && byUser.id !== byCustomer.id) {
+			if (source === "automatic") return null;
+			await db.delete({
+				model: LINKS_MODEL,
+				where: currentLink(byUser),
+			});
+		}
 		const update: TelegramLinkUpdate = {
 			customer_id: input.customerId,
 			telegram_user_id: input.telegramUserId,
 			updated_at: now,
 		};
-		if (input.username !== undefined) {
-			update.username = input.username;
-		}
 		if (
-			input.phoneNumber !== undefined ||
-			target.telegram_user_id !== input.telegramUserId
-		) {
+			input.username !== undefined ||
+			target.telegramUserId !== input.telegramUserId
+		)
+			update.username = input.username ?? null;
+		if (input.phoneNumber !== undefined || changed)
 			update.phone_number = input.phoneNumber ?? null;
-		}
 		const updated = await db.update({
 			model: LINKS_MODEL,
-			where: [{ field: "id", value: target.id }],
+			where: currentLink(target),
 			update,
 		});
-		return mapLinkRow(updated ?? target);
+		return updated ? mapLinkRow(updated) : null;
 	}
 
 	try {
@@ -245,40 +250,26 @@ export const upsertTelegramCustomerLink = async (
 		);
 		return mapLinkRow(created);
 	} catch (error) {
-		if (isUniqueConstraintViolation(error)) {
-			const racedRaw =
-				(await db.findOne({
-					model: LINKS_MODEL,
-					where: [{ field: "customer_id", value: input.customerId }],
-				})) ??
-				(await db.findOne({
-					model: LINKS_MODEL,
-					where: [{ field: "telegram_user_id", value: input.telegramUserId }],
-				}));
-			if (racedRaw) {
-				const raced = linkRowSchema.parse(racedRaw);
-				const update: TelegramLinkUpdate = {
-					customer_id: input.customerId,
-					telegram_user_id: input.telegramUserId,
-					updated_at: now,
-				};
-				if (input.username !== undefined) update.username = input.username;
-				if (
-					input.phoneNumber !== undefined ||
-					raced.telegram_user_id !== input.telegramUserId
-				) {
-					update.phone_number = input.phoneNumber ?? null;
-				}
-				const updated = await db.update({
-					model: LINKS_MODEL,
-					where: [{ field: "id", value: raced.id }],
-					update,
-				});
-				return mapLinkRow(updated ?? raced);
-			}
-		}
-		throw error;
+		if (!isUniqueConstraintViolation(error)) throw error;
+		const raced = await findTelegramLinkByCustomer(adapter, input.customerId);
+		return raced?.telegramUserId === input.telegramUserId ? raced : null;
 	}
+};
+
+export const autoLinkTelegramCustomer = (
+	adapter: DBAdapter,
+	input: TelegramLinkInput,
+	now: Date,
+) => writeTelegramCustomerLink(adapter, input, now, "automatic");
+
+export const upsertTelegramCustomerLink = async (
+	adapter: DBAdapter,
+	input: TelegramLinkInput,
+	now: Date,
+): Promise<TelegramCustomerLink> => {
+	const link = await writeTelegramCustomerLink(adapter, input, now, "explicit");
+	if (!link) throw telegramErrors.linkNotFound();
+	return link;
 };
 
 export const updateTelegramLinkPhone = async (
@@ -289,12 +280,8 @@ export const updateTelegramLinkPhone = async (
 	now: Date,
 ): Promise<TelegramCustomerLink | null> => {
 	const db = await getCurrentAdapter(adapter);
-	const raw = await db.findOne({
-		model: LINKS_MODEL,
-		where: [{ field: "telegram_user_id", value: telegramUserId }],
-	});
-	if (!raw) return null;
-	const existing = linkRowSchema.parse(raw);
+	const existing = await findTelegramLinkByUser(adapter, telegramUserId);
+	if (!existing) return null;
 
 	const update: TelegramLinkUpdate = {
 		phone_number: phoneNumber,
@@ -305,10 +292,11 @@ export const updateTelegramLinkPhone = async (
 	}
 	const updated = await db.update({
 		model: LINKS_MODEL,
-		where: [{ field: "id", value: existing.id }],
+		where: currentLink(existing),
 		update,
 	});
-	return mapLinkRow(updated ?? existing);
+	if (!updated) throw telegramErrors.linkNotFound();
+	return mapLinkRow(updated);
 };
 
 export const deleteTelegramLinkByCustomer = async (
@@ -316,15 +304,11 @@ export const deleteTelegramLinkByCustomer = async (
 	customerId: string,
 ): Promise<boolean> => {
 	const db = await getCurrentAdapter(adapter);
-	const raw = await db.findOne({
-		model: LINKS_MODEL,
-		where: [{ field: "customer_id", value: customerId }],
-	});
-	if (!raw) return false;
-	const existing = linkRowSchema.parse(raw);
+	const existing = await findTelegramLinkByCustomer(adapter, customerId);
+	if (!existing) return false;
 	await db.delete({
 		model: LINKS_MODEL,
-		where: [{ field: "id", value: existing.id }],
+		where: currentLink(existing),
 	});
 	return true;
 };

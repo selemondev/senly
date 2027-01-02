@@ -1,7 +1,20 @@
 import {
 	buildOpenApiDocument,
 	type OpenApiDocument,
+	type OpenApiRouter,
+	readVersionedSchema,
+	toOpenApiPathTemplate,
 } from "@senly/core/openapi";
+import { z } from "zod";
+
+import { exampleVersion } from "../src/lib/regional-examples";
+import { operationDescription } from "./api-descriptions";
+import {
+	checkoutBaseURL,
+	checkoutExample,
+	isExampleObject,
+	requestExample,
+} from "./api-examples";
 
 export interface ApiReferenceFile {
 	path: string;
@@ -9,7 +22,10 @@ export interface ApiReferenceFile {
 }
 
 type JsonPrimitive = string | number | boolean | null;
-type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
+export type JsonValue =
+	| JsonPrimitive
+	| JsonValue[]
+	| { [key: string]: JsonValue };
 
 interface OpenApiSchema {
 	$ref?: string;
@@ -27,6 +43,7 @@ interface OpenApiSchema {
 	enum?: JsonValue[];
 	example?: JsonValue;
 	default?: JsonValue;
+	allOf?: OpenApiSchema[];
 	anyOf?: OpenApiSchema[];
 	oneOf?: OpenApiSchema[];
 	items?: OpenApiSchema;
@@ -50,6 +67,7 @@ interface OpenApiResponse {
 }
 
 interface OpenApiOperation {
+	"x-senly-server-only"?: boolean;
 	operationId?: string;
 	summary?: string;
 	description?: string;
@@ -91,77 +109,77 @@ const METHOD_ORDER = ["get", "post", "put", "patch", "delete"] as const;
 
 const TAG_DESCRIPTIONS = {
 	Agents:
-		"Register autonomous agents, set per-currency spend mandates, issue scoped keys, and track agent-initiated charges.",
+		"An agent places orders on a customer’s behalf. Its authorization policy sets a spending limit for each currency.",
 	Benefits:
-		"Define reusable entitlements (feature flags, seat pools, license keys, or custom grants) and attach them to products.",
+		"A benefit gives a customer access to a purchase, such as a file or a license. Each grant records who has access.",
 	"Checkout Sessions":
-		"Create hosted or embedded checkout flows for one-time payments, subscriptions, and trial signups.",
+		"A checkout session holds the items a customer wants to buy and the payment options available for that purchase.",
 	"Credit Notes":
-		"Adjust finalized invoices by issuing credit back to a customer balance or original payment method in the invoice currency.",
+		"A credit note reduces the amount due on an invoice or records a credit or refund after payment.",
 	"Customer Balance Transactions":
-		"Inspect and adjust per-currency credit or debit balance entries for a customer.",
+		"Each balance transaction records a credit or debit in one currency on a customer’s account.",
 	"Customer Portal":
-		"Create authenticated self-service portal sessions so customers can manage subscriptions, payment methods, and invoices.",
+		"A portal session lets one customer view invoices, manage payment methods and change subscriptions.",
 	Customers:
-		"Create, update, export, and inspect billing customers along with their per-currency balances and subscription state.",
+		"A customer record connects a person or business to their invoices, subscriptions and balances.",
 	Discounts:
-		"Configure percentage or fixed-amount coupons and promotion codes scoped to products, currencies, or redemption limits.",
+		"A discount reduces the price by a percentage or a fixed amount. Promotion codes let customers apply it at checkout.",
 	Events:
-		"Query the immutable billing event stream for audit trails, analytics, and webhook replay.",
+		"An event records a billing change, such as an invoice payment or a subscription cancellation.",
 	"Invoice Items":
-		"Add, update, or remove standalone line items queued for a customer's next invoice.",
+		"An invoice item describes one charge, including its quantity, unit price and currency.",
 	Invoices:
-		"Create draft invoices, finalize charges, trigger collection, void unpaid drafts, and download PDFs.",
+		"An invoice lists the charges a customer owes. Finalizing a draft assigns its invoice number and makes the balance payable.",
 	Ledger:
-		"Inspect double-entry accounting entries and per-currency account balances recorded for every money movement.",
+		"The ledger records debits and credits for each transaction, with separate balances for each currency.",
 	"License Keys":
-		"Issue, validate, activate, and revoke software license keys tied to purchases or active subscriptions.",
-	Logs: "Query structured HTTP request logs for debugging API integrations and payment provider calls.",
+		"A license key gives a customer access to software. Validation checks the key and its usage limits.",
+	Logs: "The log stream shows HTTP requests as they reach your billing server.",
 	Meters:
-		"Define usage meters with aggregation rules (sum, count, last, max) for metered billing.",
+		"A meter combines usage events into a billable quantity, such as the number of API requests a customer made this month.",
 	"Operator Approvals":
-		"Review, approve, or reject human-in-the-loop spend requests triggered when an agent exceeds its mandate.",
-	Pay: "Execute direct one-step payment flows and provider handoffs under the configured billing mount.",
+		"An operator approval records a request for a person to review a pending action before it proceeds.",
+	Pay: "An invoice payment link gives the customer access to payment options, the latest attempt and the receipt after payment.",
 	"Payment Intents":
-		"Track the full lifecycle of a payment attempt from creation through authorization, capture, or cancellation.",
+		"A payment intent records how much to collect from a customer and tracks the payment through confirmation or cancellation.",
 	"Payment Links":
-		"Generate shareable checkout URLs for fixed or customer-chosen amounts without writing a custom checkout page.",
+		"A payment link lets customers start checkout from a shared URL. Each visit can create a separate checkout session.",
 	"Payment Methods":
-		"Attach, list, set defaults, and detach customer payment methods across configured providers.",
+		"A payment method stores the details a customer uses to pay, such as a mobile money phone number.",
 	"Payment Receipts":
-		"Retrieve and resend finalized payment receipts for completed transactions.",
+		"A payment receipt records an incoming payment. If the payment has no match, you can assign it to a payment attempt or credit a customer.",
 	Payouts:
-		"Initiate and track merchant or connected-account payouts in their settlement currency.",
+		"A payout records money leaving your account. You can check your balance, review a payout or cancel a pending payout.",
 	"Price Tiers":
-		"Manage graduated or volume pricing tiers attached to tiered prices.",
+		"Each tier sets the price for a range of quantities, such as the first 100 units of a product.",
 	Prices:
-		"Define recurring, one-time, or metered prices in integer minor units paired with an ISO currency.",
+		"A price sets the amount and currency for a product, along with how often the customer pays.",
 	Products:
-		"Manage sellable plans, add-ons, and one-time items that group one or more prices.",
+		"A product describes what you sell, such as a plan or an add-on. Its prices specify what customers pay.",
 	Refunds:
-		"Issue full or partial refunds in the original charge currency and inspect refund settlement status.",
+		"A refund returns all or part of a payment in the original currency. Creating a refund and processing it are separate operations.",
 	Reports:
-		"Generate currency-native revenue, aging, tax, and reconciliation summaries.",
+		"Billing reports show revenue, monthly recurring revenue, churn and usage revenue. Each report also has a CSV export.",
 	"Subscription Items":
-		"Add, update quantities, or remove individual price items on an active subscription.",
+		"A subscription item pairs a price with a quantity, such as five seats on a monthly plan.",
 	"Subscription Schedules":
-		"Schedule multi-phase subscription changes such as introductory discounts, upgrades, or planned cancellations.",
+		"A schedule divides a subscription into phases, such as an introductory period followed by the regular plan.",
 	"Subscription Seats":
-		"Assign, list, and revoke individual seat allocations on seat-based subscriptions.",
+		"A seat assigns one unit of a subscription item to a user in your application.",
 	Subscriptions:
-		"Start, upgrade, pause, resume, and cancel recurring subscriptions with optional proration and trials.",
+		"A subscription groups the items a customer pays for on a recurring basis and tracks their renewal dates.",
 	"Test Clocks":
-		"Advance simulated time in test environments to verify renewals, trials, dunning retries, and schedules.",
+		"A test clock moves a group of test customers through renewals, trials and payment retries without waiting for the dates to pass.",
 	"Usage Alerts":
-		"Create per-meter threshold rules that notify an application when customer usage crosses a cap.",
+		"A usage alert notifies you when a customer reaches a threshold, such as 80% of a monthly request limit.",
 	"Usage Records":
-		"Ingest metered usage events with idempotency keys for accurate end-of-cycle invoicing.",
+		"A usage record adds a quantity to a subscription item for billing, such as the number of messages sent.",
 	"Webhook Deliveries":
-		"Inspect outbound webhook delivery attempts, HTTP status codes, and retry schedules.",
+		"A delivery records an attempt to send an event to a webhook endpoint, including the response and retry schedule.",
 	"Webhook Endpoints":
-		"Register, update, disable, test, replay, and rotate signing secrets on outbound webhook endpoints, including `api_version` and `event_shape` (`snapshot` or `thin`).",
+		"A webhook endpoint is a URL on your server that receives the billing events you select.",
 	"x402 Payments":
-		"Verify and settle HTTP 402 pay-per-request payments for APIs and agent endpoints.",
+		"An x402 payment records a customer’s payment for an HTTP request. You can review the payment if the customer did not receive the response.",
 } satisfies Record<string, string>;
 
 const describeTag = (title: string): string | undefined =>
@@ -308,11 +326,10 @@ const normalizeProse = (value: string): string =>
 		.replaceAll(/\bshilling payments?\b/gi, "payments")
 		.replaceAll(/\bcovers it\b/gi, "pays it in full")
 		.replaceAll(/\bcovers at most\b/gi, "spans at most")
-		.replaceAll(/\bcovers\b/gi, "documents")
 		.replaceAll(/\bin order to\b/gi, "to")
 		.replaceAll(/\bcleanly\b/gi, "")
-		.replaceAll(/\bholds\b/gi, "contains")
-		.replaceAll(/\bhold\b/gi, "keep")
+		.replaceAll(/\bcan\x27t\b/gi, "cannot")
+		.replaceAll(/\bit\x27s\b/gi, "it is")
 		.replaceAll(/\breads\b/gi, "inspects")
 		.replaceAll(/\s*—\s*/g, ", ")
 		.replaceAll("example.co.ke", "example.com")
@@ -365,6 +382,9 @@ const formatTagTitle = (tag: string): string => {
 };
 
 interface EndpointEntry {
+	serverOnly: boolean;
+	routeName: string;
+	bodyValidator?: z.ZodType;
 	method: string;
 	path: string;
 	operationId: string;
@@ -391,6 +411,22 @@ const resolveSchema = (
 	const refName = schemaRefName(schema);
 	if (refName !== null) {
 		return resolveSchema(components.schemas[refName], components, depth + 1);
+	}
+	if (schema.allOf) {
+		const properties: Record<string, OpenApiSchema> = {};
+		const required = new Set(schema.required);
+		for (const part of schema.allOf) {
+			const resolved = resolveSchema(part, components, depth + 1);
+			if (!resolved?.properties) return schema;
+			Object.assign(properties, resolved.properties);
+			for (const field of resolved.required ?? []) required.add(field);
+		}
+		return {
+			...schema,
+			type: "object",
+			properties: { ...properties, ...schema.properties },
+			required: [...required],
+		};
 	}
 	return schema;
 };
@@ -518,31 +554,31 @@ const OBJECT_ID_PREFIXES = {
 	agent_identity: "agi",
 	agent_order: "ago",
 	agent_quote: "agq",
-	audit_log: "aud",
+	audit_log: "al",
 	benefit: "ben",
-	benefit_fulfillment: "bfu",
-	benefit_grant: "bg",
+	benefit_fulfillment: "bfl",
+	benefit_grant: "bgr",
 	checkout_session: "cs",
 	credit_note: "cn",
 	customer: "cus",
 	customer_balance_transaction: "cbt",
 	customer_portal_session: "cps",
-	discount: "disc",
-	entitlement_override: "eo",
+	discount: "di",
+	entitlement_override: "eov",
 	event: "evt",
 	invoice: "in",
-	invoice_item: "ii",
+	invoice_item: "il",
 	ledger_entry: "le",
-	ledger_finding: "lf",
+	ledger_finding: "lfd",
 	license_key: "lk",
 	log: "log",
 	meter: "mtr",
-	operator_approval: "oa",
-	payment_attempt: "pa",
+	operator_approval: "oap",
+	payment_attempt: "pat",
 	payment_intent: "pi",
 	payment_link: "plink",
 	payment_method: "pm",
-	payment_receipt: "pr",
+	payment_receipt: "rcpt",
 	payout: "po",
 	price: "price",
 	price_tier: "pt",
@@ -550,12 +586,12 @@ const OBJECT_ID_PREFIXES = {
 	refund: "ref",
 	subscription: "sub",
 	subscription_item: "si",
-	subscription_schedule: "sub_sched",
+	subscription_schedule: "ss",
 	subscription_seat: "seat",
 	test_clock: "clock",
 	transaction: "txn",
 	usage_alert: "ua",
-	usage_record: "ur",
+	usage_record: "mbur",
 	webhook_delivery: "whd",
 	webhook_endpoint: "we",
 	x402_payment: "x402",
@@ -596,6 +632,20 @@ const sampleStringForField = (
 	if (format === "email" || key.includes("email")) return "elena@acme.test";
 	if (format === "date-time" || key === "timestamp")
 		return `${version}T09:00:00Z`;
+	if (objectHint === "checkout_session" || objectHint === "payment_link") {
+		const session = objectHint === "checkout_session";
+		const token = session
+			? "cs_pub_9Vk2sQ7pXn4TzL8mCbR1dHwYqF3jN0aE"
+			: "plink_pub_Qx7mN2pV9kLr4TzB8cWd1HsYf3jA0eGu";
+		const path = `/${session ? "checkout" : "buy"}/${token}`;
+		if (key === "public_token" || key === "token") return token;
+		if (key === "path") return path;
+		if (key === "url") return checkoutBaseURL + path;
+		if (key === "success_url")
+			return session ? "/billing/success" : "/checkout/success";
+		if (key === "cancel_url")
+			return session ? "/billing/cancel" : "/checkout/cancel";
+	}
 	if (format === "uri" || key.includes("url"))
 		return "https://hooks.example.com/senly";
 	if (key === "api_version") return version;
@@ -678,6 +728,7 @@ const synthesizeExample = (
 	onlyRequired = false,
 	maxFields = 24,
 	objectHint?: string,
+	method?: string,
 ): JsonValue | undefined => {
 	const resolved = resolveSchema(schema, components, depth);
 	if (!resolved || depth > 4) return undefined;
@@ -693,6 +744,12 @@ const synthesizeExample = (
 	if (resolved.example !== undefined) return resolved.example;
 	if (resolved.default !== undefined) return resolved.default;
 	if (Array.isArray(resolved.enum) && resolved.enum.length > 0) {
+		if (components.version === exampleVersion) {
+			if (fieldName === "currency" && resolved.enum.includes("USD"))
+				return "USD";
+			if (fieldName === "alternate_currencies" && resolved.enum.includes("KES"))
+				return "KES";
+		}
 		return resolved.enum[0];
 	}
 
@@ -708,6 +765,7 @@ const synthesizeExample = (
 			onlyRequired,
 			maxFields,
 			objectHint,
+			method,
 		);
 	}
 
@@ -720,6 +778,7 @@ const synthesizeExample = (
 			onlyRequired,
 			maxFields,
 			objectHint,
+			method,
 		);
 	}
 
@@ -776,9 +835,20 @@ const synthesizeExample = (
 		const picked = onlyRequired
 			? entries.filter(([k]) => required.has(k))
 			: entries;
-		const limit = onlyRequired ? Math.min(maxFields, 8) : maxFields;
+		const completeCheckout =
+			(depth === 0 && detectedObject === "checkout_session") ||
+			detectedObject === "checkout_session_line_item";
+		const limit = onlyRequired
+			? Math.min(maxFields, 8)
+			: completeCheckout
+				? picked.length
+				: maxFields;
 		const finalEntries =
-			picked.length > 0 ? picked.slice(0, limit) : entries.slice(0, 6);
+			picked.length > 0
+				? picked.filter(
+						([key], index) => index < limit || key.startsWith("has_more_"),
+					)
+				: entries.slice(0, 6);
 		const obj: Record<string, JsonValue> = {};
 		for (const [k, prop] of finalEntries) {
 			const childHint =
@@ -794,7 +864,10 @@ const synthesizeExample = (
 			);
 			if (val !== undefined) obj[k] = val;
 		}
-		return obj;
+		if (detectedObject === "event" && isStringValue(obj.timestamp)) {
+			obj.created_at = Date.parse(obj.timestamp) / 1000;
+		}
+		return checkoutExample(obj, method);
 	}
 
 	return undefined;
@@ -853,7 +926,7 @@ const extractSchemaProperties = (
 
 	for (const [name, prop] of Object.entries(resolved.properties)) {
 		const fullName = prefix ? `${prefix}.${name}` : name;
-		const propRef = schemaRefName(prop);
+		const propRef = schemaRefName(prop) ?? schemaRefName(prop.allOf?.[0]);
 		const propResolved = unwrapNonNullBranch(prop, components);
 		const nullable = isSchemaNullable(prop, components);
 		const linked =
@@ -884,6 +957,19 @@ const extractSchemaProperties = (
 			description: desc,
 		});
 
+		if (linked && prop.allOf) {
+			for (const part of prop.allOf) {
+				if (!part.properties) continue;
+				rows.push(
+					...extractSchemaProperties(part, components, {
+						prefix: fullName,
+						depth: depth + 1,
+						maxDepth,
+						stopAtLinkedSchemas,
+					}),
+				);
+			}
+		}
 		if (linked || depth >= maxDepth) continue;
 		if (propRef !== null && visitedRefs.has(propRef)) continue;
 
@@ -1099,6 +1185,94 @@ const findPrimaryResourceSchema = (
 	return null;
 };
 
+const sdkName = (entry: EndpointEntry) =>
+	entry.routeName === "benefits.files.upload"
+		? "billing.$api.benefits.files.upload"
+		: `billing.${entry.routeName}`;
+
+const accessLabel = (entry: EndpointEntry) =>
+	entry.serverOnly
+		? "Server SDK"
+		: entry.path.startsWith("/test_clocks")
+			? "Test HTTP"
+			: "HTTP";
+
+const renderSdkExample = (
+	entry: EndpointEntry,
+	method: string,
+	body: JsonValue | undefined,
+): string => {
+	const input: Record<string, JsonValue> = {};
+	for (const param of entry.parameters) {
+		if (
+			!param.name ||
+			!param.required ||
+			(param.in !== "path" && param.in !== "query")
+		)
+			continue;
+		input[param.name] =
+			param.schema?.example ??
+			(param.name === "period_start"
+				? "2026-12-01T00:00:00Z"
+				: param.name === "period_end"
+					? "2027-01-01T00:00:00Z"
+					: param.name === "key"
+						? "api-requests"
+						: param.schema?.pattern?.startsWith("^il_")
+							? "il_1"
+							: sampleStringForField(
+									param.name,
+									"",
+									param.schema?.format,
+									param.schema?.pattern,
+								));
+	}
+	if (body instanceof Object) Object.assign(input, body);
+	if (method === "benefits.files.upload") {
+		return [
+			"An upload needs the original multipart request. After checking that the user can edit this benefit, pass the request to `billing.$api` with the benefit ID. The request needs a `file` field and a `Content-Length` header.",
+			"",
+			'```ts title="src/upload.ts"',
+			'import { billing } from "./billing";',
+			"",
+			"export async function uploadFile(request: Request, id: string) {",
+			"  return billing.$api.benefits.files.upload({ params: { id }, request });",
+			"}",
+			"```",
+		].join("\n");
+	}
+	const fields = Object.entries(input).map(([key, value]) => {
+		let expression = JSON.stringify(value, null, 2).replaceAll("\n", "\n  ");
+		if (
+			method === "meters.usage" &&
+			(key === "period_start" || key === "period_end")
+		) {
+			expression = `new Date(${expression})`;
+		}
+		if (method === "meters.create" && key === "aggregation")
+			expression = `shared.UsageAggregation.${value}`;
+		if (method === "creditNotes.create" && key === "outcome")
+			expression = `shared.CreditNoteOutcome.${value}`;
+		return `  ${key}: ${expression},`;
+	});
+	const args = [fields.length ? `{\n${fields.join("\n")}\n}` : "{}"];
+	if (["post", "put", "patch"].includes(entry.method)) {
+		args.push(
+			`{ idempotencyKey: "${slugify(method.replaceAll(".", "-"))}-01" }`,
+		);
+	}
+	return [
+		'```ts title="src/example.ts"',
+		...(fields.some((field) => field.includes("shared."))
+			? ['import { shared } from "@senlys/core";']
+			: []),
+		'import { billing } from "./billing";',
+		"",
+		`const result = await billing.${method}(${args.join(", ")});`,
+		"```",
+	].join("\n");
+};
+
 const renderRequestExamples = (
 	entry: EndpointEntry,
 	components: ReferenceComponents,
@@ -1115,7 +1289,7 @@ const renderRequestExamples = (
 			(variant) =>
 				variant.properties?.selection?.properties?.type?.const === "hosted",
 		);
-	const sampleBody =
+	const generatedBody =
 		entry.operationId === "payCheckoutSessionByToken" &&
 		body?.properties?.phone_number
 			? {
@@ -1125,6 +1299,15 @@ const renderRequestExamples = (
 					),
 				}
 			: synthesizeExample(hosted ?? body, components, "", 0, true);
+	const sampleBody = requestExample(entry.routeName, generatedBody);
+	const validation = entry.bodyValidator?.safeParse(sampleBody);
+	if (validation && !validation.success) {
+		throw new Error(
+			`${components.version} ${entry.routeName}: ${validation.error.message}`,
+		);
+	}
+	if (entry.serverOnly)
+		return renderSdkExample(entry, entry.routeName, sampleBody);
 	const hasBody = sampleBody !== undefined;
 	const bodyJson = hasBody ? JSON.stringify(sampleBody, null, 2) : "";
 
@@ -1171,7 +1354,12 @@ const renderRequestExamples = (
 		}
 		tsLines.push(`});`);
 	}
-	tsLines.push(`const data = await response.json();`);
+	if (entry.path.endsWith(".pdf") || entry.path.endsWith("/pdf")) {
+		curlLines[0] += " --output document.pdf";
+		tsLines.push("const pdf = await response.blob();");
+	} else if (!entry.responses["204"]) {
+		tsLines.push("const data = await response.json();");
+	}
 
 	return [
 		'<CodeBlockTabs groupId="api-lang" persist defaultValue="curl">',
@@ -1181,20 +1369,50 @@ const renderRequestExamples = (
 		"</CodeBlockTabsList>",
 		'<CodeBlockTab value="curl">',
 		"",
-		"```bash",
+		'```bash title="Terminal"',
 		...curlLines,
 		"```",
 		"",
 		"</CodeBlockTab>",
 		'<CodeBlockTab value="ts">',
 		"",
-		"```ts",
+		'```ts title="request.ts"',
 		...tsLines,
 		"```",
 		"",
 		"</CodeBlockTab>",
 		"</CodeBlockTabs>",
 	].join("\n");
+};
+
+const exampleNotes = (entry: EndpointEntry): string[] => {
+	if (entry.serverOnly) return [];
+	const values = entry.parameters
+		.filter((p) => p.in === "path")
+		.map((p) => "`:" + p.name + "`");
+	const notes: string[] = [];
+	if (values.length) {
+		const source = entry.path.startsWith("/test_clocks")
+			? "the test clock ID"
+			: entry.path.startsWith("/pay/")
+				? "the token from the invoice payment link"
+				: entry.path.startsWith("/payment_links/")
+					? "the public token from the payment link"
+					: entry.path.startsWith("/checkout/")
+						? "the checkout session’s public token"
+						: "the portal session token";
+		notes.push(
+			`Replace ${values.join(" and ")} with ${source}${values.length > 1 ? " and the corresponding record ID" : ""}.`,
+		);
+	}
+	if (
+		entry.routeName.endsWith("reportTransaction") ||
+		entry.routeName.endsWith("reportTransactionByPublicToken")
+	)
+		notes.push("Use the transaction ID from the customer’s transfer.");
+	if (entry.routeName === "checkout.sessions.payByPublicToken")
+		notes.push("Use the selection from the payment options for this session.");
+	return notes.length ? [notes.join(" "), ""] : [];
 };
 
 const renderEndpointSection = (
@@ -1211,14 +1429,35 @@ const renderEndpointSection = (
 	const parts: string[] = [
 		`## ${escapeMdxText(heading)}`,
 		"",
-		`<ApiEndpoint method="${upper}" path="${entry.path}" />`,
+		entry.serverOnly
+			? `**Server SDK** · \`${sdkName(entry)}()\``
+			: `<ApiEndpoint method="${upper}" path="${entry.path}" />`,
 	];
 
 	if (entry.description && entry.description !== entry.summary) {
-		parts.push("", escapeMdxText(entry.description));
+		for (const paragraph of operationDescription(
+			entry.routeName,
+			entry.description,
+		)) {
+			const text = entry.serverOnly
+				? paragraph
+						.replaceAll(
+							"Requires an Idempotency-Key header.",
+							"Pass `idempotencyKey` in the second argument.",
+						)
+						.replaceAll(
+							"Accepts an Idempotency-Key header",
+							"You can pass `idempotencyKey` in the second argument",
+						)
+						.replaceAll("an Idempotency-Key header", "an idempotency key")
+						.replaceAll("Idempotency-Key", "idempotency key")
+				: paragraph;
+			parts.push("", escapeMdxText(text));
+		}
 	}
 
-	if (entry.parameters.length > 0) {
+	const parameters = entry.parameters;
+	if (parameters.length > 0) {
 		parts.push(
 			"",
 			"### Parameters",
@@ -1226,12 +1465,25 @@ const renderEndpointSection = (
 			"| Name | In | Type | Required | Description |",
 			"| --- | --- | --- | --- | --- |",
 		);
-		for (const param of entry.parameters) {
-			const name = param.name ?? "";
-			const location = param.in ?? "";
-			const type = describeType(param.schema, components);
+		for (const param of parameters) {
+			const keyOption = entry.serverOnly && param.name === "Idempotency-Key";
+			const name = keyOption ? "idempotencyKey" : (param.name ?? "");
+			const location = entry.serverOnly
+				? keyOption
+					? "options"
+					: "input"
+				: (param.in ?? "");
+			const type =
+				entry.routeName === "meters.usage" &&
+				(name === "period_start" || name === "period_end")
+					? "Date"
+					: describeType(param.schema, components);
 			const required = param.required === true ? "**Required**" : "Optional";
-			const desc = param.description ? escapeMdxText(param.description) : "";
+			const desc = keyOption
+				? "Reuse this key when retrying the same operation."
+				: param.description
+					? escapeMdxText(param.description)
+					: "";
 			parts.push(
 				`| \`${name}\` | \`${location}\` | \`${escapeMdxCodeCell(type)}\` | ${required} | ${desc} |`,
 			);
@@ -1251,6 +1503,7 @@ const renderEndpointSection = (
 		"",
 		"### Example request",
 		"",
+		...exampleNotes(entry),
 		renderRequestExamples(entry, components),
 	);
 
@@ -1276,7 +1529,16 @@ const renderEndpointSection = (
 			}
 		}
 
-		const sampleRes = synthesizeExample(schema, components, "", 0, false, 24);
+		const sampleRes = synthesizeExample(
+			schema,
+			components,
+			"",
+			0,
+			false,
+			24,
+			undefined,
+			entry.routeName,
+		);
 		if (sampleRes !== undefined) {
 			parts.push(
 				"",
@@ -1321,8 +1583,7 @@ const renderTagPage = (
 	} | null,
 ): string => {
 	const overview =
-		describeTag(title) ??
-		`HTTP endpoints for ${title}, mounted under the configured base path (default \`/api/billing\`).`;
+		describeTag(title) ?? `Operations and response fields for ${title}.`;
 
 	const frontmatter = [
 		"---",
@@ -1335,7 +1596,10 @@ const renderTagPage = (
 		const upper = entry.method.toUpperCase();
 		const heading = escapeMdxText(entry.summary || `${upper} ${entry.path}`);
 		const anchor = headingAnchor(heading);
-		return `| <ApiMethodBadge method="${upper}" /> | \`${entry.path}\` | [${heading}](#${anchor}) |`;
+		const method = entry.serverOnly
+			? `\`${sdkName(entry)}\``
+			: `<ApiMethodBadge method="${upper}" /> \`${entry.path}\``;
+		return `| ${accessLabel(entry)} | ${method} | [${heading}](#${anchor}) |`;
 	});
 
 	const objectSection: string[] = [];
@@ -1388,9 +1652,15 @@ const renderTagPage = (
 		"",
 		overview,
 		"",
-		"All endpoints mount under the configured base path (default `/api/billing`).",
+		endpoints.every((entry) => entry.serverOnly)
+			? "Use the `billing` object from [manual setup](/docs/manual-setup) in your server code. Replace sample IDs with your own records and use a new idempotency key for each new write."
+			: endpoints.some((entry) => entry.path.startsWith("/test_clocks"))
+				? "Set `NODE_ENV=development` and `testClocks: true` to try these routes with a [test clock](/docs/test-clocks)."
+				: endpoints.some((entry) => entry.serverOnly)
+					? "Use the [server SDK](/docs/api#base-url-and-conventions) for methods on `billing`. For HTTP requests, append the listed path to `/api/billing`."
+					: "Send these HTTP requests to your billing server under `/api/billing`.",
 		"",
-		"| Method | Path | Endpoint |",
+		"| Access | Method or path | Operation |",
 		"| --- | --- | --- |",
 		...summaryRows,
 		"",
@@ -1399,6 +1669,90 @@ const renderTagPage = (
 	].join("\n");
 };
 
+const eventDescriptions = new Map<string, string>([
+	[
+		"checkout_session.completed",
+		"The buyer completed checkout after payment settled or with nothing due.",
+	],
+	[
+		"checkout_session.expired",
+		"The session closed before the buyer completed checkout.",
+	],
+	[
+		"checkout_session.updated",
+		"The buyer applied a promotion code or changed the session currency.",
+	],
+	["discount.max_uses_reached", "The discount reached its redemption limit."],
+	["discount.redeemed", "Senly recorded a use of the discount."],
+	["operator_approval.created", "An action needs approval from an operator."],
+	["operator_approval.approved", "An operator approved the requested action."],
+	["operator_approval.canceled", "An operator canceled the approval request."],
+	["benefit_grant.granted", "The customer gained access to the benefit."],
+	["invoice.vat_relief_recorded", "Senly recorded VAT relief on the invoice."],
+	["invoice.paid", "The invoice balance reached zero."],
+	[
+		"invoice.payment_reminder",
+		"A payment reminder is due for an unpaid invoice.",
+	],
+	["invoice.payment_failed", "A payment attempt for the invoice failed."],
+	["invoice.payment_succeeded", "A payment toward the invoice succeeded."],
+	[
+		"invoice.payment_retry_upcoming",
+		"The next scheduled payment retry is approaching.",
+	],
+	["invoice.upcoming", "A subscription renewal is approaching."],
+	[
+		"invoice.marked_uncollectible",
+		"Senly marked the unpaid invoice as uncollectible.",
+	],
+	[
+		"subscription.trial_will_end",
+		"The subscription is approaching the end of its trial.",
+	],
+	["payment_receipt.credited", "The payment increased the customer’s balance."],
+	[
+		"payment_receipt.unmatched",
+		"Senly received a payment without a matching payment attempt.",
+	],
+	[
+		"payment_receipt.needs_review",
+		"An operator needs to review the payment before Senly can apply it.",
+	],
+	[
+		"payment_intent.requires_reconciliation",
+		"The payment needs review before Senly can confirm its outcome.",
+	],
+	[
+		"benefit_grant.manual_revocation_required",
+		"An operator needs to remove the customer’s access.",
+	],
+	[
+		"webhook_endpoint.delivery_failing",
+		"Repeated deliveries to the endpoint failed.",
+	],
+	["webhook_endpoint.test", "Senly sent a test event to the endpoint."],
+	["customer.state_changed", "The customer’s billing or access state changed."],
+	[
+		"meter.threshold_reached",
+		"Usage on the meter reached a configured threshold.",
+	],
+	["ledger.finding_detected", "A ledger check found an inconsistency."],
+	["provider.account_changed", "The provider account changed."],
+	["provider.network_recovered", "The payment network recovered."],
+	[
+		"provider.network_unhealthy",
+		"The payment network failed its health check.",
+	],
+	[
+		"x402_payment.delivery_lost",
+		"The transfer failed after the server delivered the paid response.",
+	],
+	[
+		"x402_payment.undelivered",
+		"The transfer settled without a record of delivery for the paid response.",
+	],
+]);
+
 const humanizeEventDescription = (
 	eventName: string,
 	summary: string,
@@ -1406,12 +1760,18 @@ const humanizeEventDescription = (
 	if (summary && summary.trim() !== eventName) {
 		return summary;
 	}
+	const description = eventDescriptions.get(eventName);
+	if (description) return description;
 	const [rawResource = "resource", rawAction = "updated"] =
 		eventName.split(".");
 	const resource = rawResource.replaceAll("_", " ");
 	const action = rawAction.replaceAll("_", " ");
-	const article = /^[aeiou]/i.test(resource) ? "an" : "a";
-	return `Emitted when ${article} ${resource} event occurs (${action}).`;
+	if (action === "review required") return `The ${resource} needs review.`;
+	if (action === "processing" || action === "advancing" || action === "ready")
+		return `The ${resource} is ${action}.`;
+	if (action === "succeeded" || action === "failed" || action === "expired")
+		return `The ${resource} ${action}.`;
+	return `The ${resource} was ${action}.`;
 };
 
 const ENVELOPE_DESCRIPTIONS = {
@@ -1537,6 +1897,41 @@ const WEBHOOK_EVENT_DOMAINS = [
 	},
 ] as const;
 
+const snapshotStatuses = new Map<string, string>([
+	["benefit_fulfillment.delivered", "DELIVERED"],
+	["benefit_grant.failed", "FAILED"],
+	["checkout_session.completed", "COMPLETE"],
+	["payment_receipt.credited", "credited"],
+	["x402_payment.delivery_lost", "DELIVERY_LOST"],
+]);
+
+const snapshotFields = (sample: JsonValue, event: string, prefix: string) => {
+	if (!isExampleObject(sample)) return sample;
+	const data = sample.data;
+	if (!isExampleObject(data)) return sample;
+	const resource = data.object === prefix ? data : data[prefix];
+	if (!isExampleObject(resource)) return sample;
+	const status = snapshotStatuses.get(event) ?? resource.status;
+	const fields = Object.fromEntries(
+		Object.entries(resource).filter(
+			([key]) =>
+				[
+					"id",
+					"object",
+					"currency",
+					"customer_id",
+					"status",
+					"frozen_time",
+				].includes(key) || key.startsWith("has_more_"),
+		),
+	);
+	const excerpt = { ...fields, status };
+	return {
+		...sample,
+		data: resource === data ? excerpt : { [prefix]: excerpt },
+	};
+};
+
 const renderWebhookDomainPage = (
 	domain: (typeof WEBHOOK_EVENT_DOMAINS)[number],
 	domainGroups: Array<[string, WebhookEntry[]]>,
@@ -1561,7 +1956,7 @@ const renderWebhookDomainPage = (
 				? Object.keys(resolvedData.properties)
 						.map((k) => `\`${k}\``)
 						.join(", ")
-				: "—";
+				: "None";
 			const desc = escapeMdxText(
 				humanizeEventDescription(entry.event, entry.summary),
 			);
@@ -1571,7 +1966,10 @@ const renderWebhookDomainPage = (
 		}
 		sections.push("");
 
-		const sampleEvent = groupEntries[0];
+		const sampleEvent =
+			groupEntries.find((entry) => snapshotStatuses.has(entry.event)) ??
+			groupEntries.find((entry) => entry.event === `${prefix}.created`) ??
+			groupEntries[0];
 		if (sampleEvent?.envelopeSchema) {
 			const sampleJson = synthesizeExample(
 				sampleEvent.envelopeSchema,
@@ -1585,10 +1983,14 @@ const renderWebhookDomainPage = (
 			if (sampleJson !== undefined) {
 				sections.push(
 					`<details>`,
-					`<summary>Example snapshot payload (\`${sampleEvent.event}\`)</summary>`,
+					`<summary>Example snapshot fields (\`${sampleEvent.event}\`)</summary>`,
 					"",
 					"```json",
-					JSON.stringify(sampleJson, null, 2),
+					JSON.stringify(
+						snapshotFields(sampleJson, sampleEvent.event, prefix),
+						null,
+						2,
+					),
 					"```",
 					"",
 					`</details>`,
@@ -1621,7 +2023,7 @@ const renderWebhookDomainPage = (
 		`description: ${JSON.stringify(domain.description)}`,
 		"---",
 		"",
-		`Payload schemas for **${eventCount} webhook events** across **${domainGroups.length} resource groups**. See [Webhook Events](${REFERENCE_URL}/webhook-events) for delivery headers, the 11-field envelope (\`snapshot\` vs \`thin\`), and the full event index.`,
+		`These ${eventCount} events cover ${domainGroups.length} resource groups. Find the event name in the delivery’s \`type\` field, then check its fields below. See [Webhook Events](${REFERENCE_URL}/webhook-events) for delivery headers and message formats.`,
 		"",
 		...sections,
 	].join("\n");
@@ -1808,10 +2210,12 @@ const renderWebhookEventFiles = (
 	const indexContent = [
 		"---",
 		`title: "Webhook Events"`,
-		`description: ${JSON.stringify(`Catalog of all ${entries.length} webhook events, delivery headers, snapshot vs thin envelopes, and payload schemas emitted by Senly.`)}`,
+		`description: ${JSON.stringify(`Delivery headers, snapshot and thin payloads, and fields for ${entries.length} webhook events.`)}`,
 		"---",
 		"",
-		`Senly emits **${entries.length} core webhook events** across **${groups.size} resource groups**. Configure endpoints, \`api_version\`, and \`event_shape\` (\`snapshot\` or \`thin\`) through the [Webhook Endpoints API](${REFERENCE_URL}/webhook-endpoints), and verify every delivery signature as described in [Webhooks](/docs/webhooks).`,
+		"A webhook delivers a billing event to your server in a signed HTTP request. For example, `invoice.paid` tells your application that an invoice is paid.",
+		"",
+		`Choose the events you want on a [webhook endpoint](${REFERENCE_URL}/webhook-endpoints), then [verify the signature](/docs/webhooks#verify-the-delivery) before processing each delivery. This reference lists ${entries.length} events across ${groups.size} resource groups.`,
 		"",
 		"## Delivery headers",
 		"",
@@ -1824,7 +2228,7 @@ const renderWebhookEventFiles = (
 		"## Event envelope (`snapshot` vs `thin`)",
 		"",
 		'- **`event_shape: "snapshot"` (default):** Delivers the full `data` object with the event snapshot. Nested arrays (`lines`, `items`, `line_items`) stop at 10 entries and include a `has_more_<name>` boolean flag.',
-		'- **`event_shape: "thin"`:** Omits `data` whenever `object_type` and `object_id` are present so receivers fetch the current resource state from the HTTP API.',
+		'- **`event_shape: "thin"`:** When the event includes `object_type` and `object_id`, use the server SDK to retrieve that record. The event omits `data` in this case.',
 		`- **\`api_version\`:** Endpoints store a shipped API version (such as \`${doc.info.version}\`). Deliveries carry the event's own \`api_version\` in the JSON body and in the \`senly-version\` header.`,
 		"",
 		"| Field | Type | Required | Description |",
@@ -1869,9 +2273,17 @@ const renderWebhookEventFiles = (
 
 const renderIndexPage = (
 	doc: OpenApiDocument,
-	tagGroups: Array<{ slug: string; title: string; count: number }>,
-	totalEndpoints: number,
+	tagGroups: Array<{ slug: string; title: string; endpoints: EndpointEntry[] }>,
+	components: ReferenceComponents,
 ): string => {
+	const operations = tagGroups.flatMap((group) => group.endpoints);
+	const link = operations.find(
+		(entry) =>
+			entry.routeName === "paymentLinks.retrieveByPublicToken" &&
+			!entry.serverOnly,
+	);
+	if (!link)
+		throw new Error("The API overview requires a public payment link lookup");
 	const bySlug = new Map(tagGroups.map((g) => [g.slug, g]));
 	const placed = new Set<string>();
 	const categorySections: string[] = [];
@@ -1884,19 +2296,19 @@ const renderIndexPage = (
 			placed.add(slug);
 			const desc = describeTag(group.title) ?? "";
 			rows.push(
-				`| [${group.title}](${REFERENCE_URL}/${group.slug}) | ${group.count} | ${escapeMdxText(desc)} |`,
+				`| [${group.title}](${REFERENCE_URL}/${group.slug}) | ${group.endpoints.length} | ${escapeMdxText(desc)} |`,
 			);
 		}
 		if (cat.title === "Agents & Operations") {
 			rows.push(
-				`| [Webhook Events](${REFERENCE_URL}/webhook-events) | ${Object.keys(doc.webhooks).length} events | Complete catalog of outbound webhook event types, delivery headers, snapshot vs thin envelopes, and payload schemas. |`,
+				`| [Webhook Events](${REFERENCE_URL}/webhook-events) | ${Object.keys(doc.webhooks).length} events | A webhook event tells your application about a billing change, such as a paid invoice. |`,
 			);
 		}
 		if (rows.length > 0) {
 			categorySections.push(
 				`### ${cat.title}`,
 				"",
-				"| Resource | Endpoints | Summary |",
+				"| Resource | Count | Summary |",
 				"| --- | --- | --- |",
 				...rows,
 				"",
@@ -1909,11 +2321,11 @@ const renderIndexPage = (
 		categorySections.push(
 			"### Other",
 			"",
-			"| Resource | Endpoints | Summary |",
+			"| Resource | Count | Summary |",
 			"| --- | --- | --- |",
 			...remaining.map(
 				(g) =>
-					`| [${g.title}](${REFERENCE_URL}/${g.slug}) | ${g.count} | ${escapeMdxText(describeTag(g.title) ?? "")} |`,
+					`| [${g.title}](${REFERENCE_URL}/${g.slug}) | ${g.endpoints.length} | ${escapeMdxText(describeTag(g.title) ?? "")} |`,
 			),
 			"",
 		);
@@ -1922,56 +2334,50 @@ const renderIndexPage = (
 	return [
 		"---",
 		`title: "API Reference"`,
-		`description: ${JSON.stringify(`HTTP API reference for Senly (${totalEndpoints} endpoints across ${tagGroups.length} resource groups, API version ${doc.info.version}).`)}`,
+		'description: "Server SDK methods, HTTP routes and webhook events for billing integrations."',
 		"---",
 		"",
-		`Senly exposes **${totalEndpoints} HTTP endpoints** across **${tagGroups.length} resource groups** and **${Object.keys(doc.webhooks).length} webhook events** (API version \`${doc.info.version}\`).`,
+		"The Senly API includes a TypeScript SDK for server operations and HTTP routes for customer actions. For example, your server creates a [payment link](/docs/api/payment-links) with the SDK, and the customer opens that link over HTTP to start checkout.",
+		"",
+		`API version \`${doc.info.version}\` covers ${operations.length} operations in ${tagGroups.length} resource groups and [${Object.keys(doc.webhooks).length} webhook events](/docs/api/webhook-events).`,
 		"",
 		"## Base URL and conventions",
 		"",
-		"- **Base path:** Mounted at `/api/billing` by default (`http://localhost:3000/api/billing` locally, `https://<domain>/api/billing` in production).",
-		"- **Content type:** Send and receive JSON with `content-type: application/json`.",
-		'- **Idempotency:** Pass `Idempotency-Key: <unique-key>` on write requests (`POST`, `PUT`, `PATCH`) so retries return the original result. Reusing a key with a different body returns <ApiStatusBadge status="422" /> **`IDEMPOTENCY_KEY_REUSE`**.',
-		'- **Pagination:** List endpoints accept cursor parameters `limit`, `starting_after`, and `ending_before` and return `{ object: "list", data, has_more, url }`.',
-		"- **Currency-native amounts:** Every amount is an integer in minor units paired with its ISO currency code (for example, `150000` with `KES` represents `KES 1,500.00`, and `1200` with `USD` represents `12.00 USDC/USDT`). Senly never converts currencies automatically.",
-		"- **Errors:** Every error returns a structured JSON envelope documented in [Errors](/docs/errors).",
+		"| Access | Where to use it |",
+		"| --- | --- |",
+		"| Server SDK | Call the method on `billing`, the object returned by [`createSenly`](/docs/manual-setup). Direct HTTP requests to these operations return `404` by default. |",
+		"| HTTP | Send the request to the server running `billing.handler`. The default base path is `/api/billing`, and the examples use `http://localhost:3000`. |",
+		"| Test HTTP | [Test clocks](/docs/test-clocks) require `NODE_ENV=development` and `testClocks: true`. |",
 		"",
 		"## Quick example",
 		"",
-		'<CodeBlockTabs groupId="api-lang" persist defaultValue="curl">',
-		"<CodeBlockTabsList>",
-		'\t<CodeBlockTabsTrigger value="curl">cURL</CodeBlockTabsTrigger>',
-		'\t<CodeBlockTabsTrigger value="ts">TypeScript</CodeBlockTabsTrigger>',
-		"</CodeBlockTabsList>",
-		'<CodeBlockTab value="curl">',
+		"Pass the customer’s name and email to [`customers.create`](/docs/api/customers#create-a-customer). An [idempotency key](/docs/concepts/idempotency) identifies this request, so retrying it with the same key returns the same customer.",
 		"",
-		"```bash",
-		"curl -X POST http://localhost:3000/api/billing/customers \\",
-		'  -H "Idempotency-Key: req_customer_01" \\',
-		'  -H "content-type: application/json" \\',
-		`  -d '{"first_name":"Elena","email":"elena@acme.test"}'`,
+		'```ts title="src/create-customer.ts"',
+		'import { billing } from "./billing";',
+		"",
+		"const customer = await billing.customers.create(",
+		'  { first_name: "Elena", email: "elena@acme.test" },',
+		'  { idempotencyKey: "create-customer-user-42" },',
+		");",
+		"console.log(customer.id);",
 		"```",
 		"",
-		"</CodeBlockTab>",
-		'<CodeBlockTab value="ts">',
+		"Save `customer.id` with the user’s account. Choose a new key for each new customer, since reusing a key with a different request body returns `422 IDEMPOTENCY_KEY_REUSE`.",
 		"",
-		"```ts",
-		'const response = await fetch("http://localhost:3000/api/billing/customers", {',
-		'\tmethod: "POST",',
-		"\theaders: {",
-		'\t\t"content-type": "application/json",',
-		'\t\t"Idempotency-Key": "req_customer_01",',
-		"\t},",
-		"\tbody: JSON.stringify({",
-		'\t\tfirst_name: "Elena",',
-		'\t\temail: "elena@acme.test",',
-		"\t}),",
-		"});",
-		"const customer = await response.json();",
-		"```",
+		"For HTTP requests with a JSON body, set `Content-Type` to `application/json`. Where an operation accepts an idempotency key, send it in the `Idempotency-Key` header.",
 		"",
-		"</CodeBlockTab>",
-		"</CodeBlockTabs>",
+		"### Read a payment link over HTTP",
+		"",
+		"To display a payment link before checkout, replace `:token` with the public token from an existing [payment link](/docs/api/payment-links#retrieve-a-link-by-token). The response includes the items the customer can buy.",
+		"",
+		renderRequestExamples(link, components),
+		"",
+		"### Reading results",
+		"",
+		"- **Lists** return up to `limit` records in `data`. When `has_more` is true, pass the last ID as `starting_after` for the next page. Use `ending_before` to page backwards.",
+		'- **Amounts** use the currency’s minor units. For example, `{ amount: 150000, currency: "KES" }` represents KES 1,500.00.',
+		"- **[Error codes](/docs/errors)** identify why a request failed and what to check before retrying.",
 		"",
 		"## Resource groups",
 		"",
@@ -2012,7 +2418,38 @@ export const buildApiReference = async (
 		schemas: doc.components.schemas as Record<string, OpenApiSchema>,
 	};
 
+	const router = new URL(
+		"../../../packages/senly/src/api/index.ts",
+		import.meta.url,
+	);
+	const { getRouterEndpoints }: OpenApiRouter = await import(router.href);
+	const routes = new Map<string, { name: string; bodyValidator?: z.ZodType }>();
+	const metadata = z.object({
+		senly: z.object({ bodySchemaName: z.string().optional() }).optional(),
+	});
+	for (const [name, endpoint] of Object.entries(getRouterEndpoints(ctx))) {
+		if (!endpoint.path) continue;
+		const { template } = toOpenApiPathTemplate(endpoint.path);
+		const options = endpoint.options;
+		const methods = options?.method;
+		const bodyName = metadata.safeParse(options?.metadata).data?.senly
+			?.bodySchemaName;
+		// SAFETY: The document builder resolves the version and the router registers body names from the same schema registry.
+		const validator = bodyName
+			? readVersionedSchema(
+					doc.info.version as Parameters<typeof readVersionedSchema>[0],
+					bodyName as Parameters<typeof readVersionedSchema>[1],
+				)
+			: options?.body;
+		const bodyValidator =
+			validator instanceof z.ZodType ? validator : undefined;
+		for (const method of Array.isArray(methods) ? methods : [methods]) {
+			routes.set(`${method} ${template}`, { name, bodyValidator });
+		}
+	}
+
 	const byTag = new Map<string, EndpointEntry[]>();
+	const sdkReferences = new Map<string, string>();
 
 	for (const [pathTemplate, pathItem] of Object.entries(docPaths)) {
 		if (!pathItem) continue;
@@ -2021,7 +2458,6 @@ export const buildApiReference = async (
 			if (!op) continue;
 			const tags = op.tags && op.tags.length > 0 ? op.tags : ["General"];
 			const primaryTag = tags[0] ?? "General";
-			if (EXCLUDED_TAGS.has(primaryTag)) continue;
 
 			const requestBodySchema =
 				op.requestBody?.content?.["application/json"]?.schema ?? null;
@@ -2029,7 +2465,15 @@ export const buildApiReference = async (
 			const responses: Record<string, OpenApiResponse> = op.responses ?? {};
 
 			const list = byTag.get(primaryTag) ?? [];
+			const route = `${method.toUpperCase()} ${pathTemplate}`;
+			const registered = routes.get(route);
+			if (!registered) throw new Error(`Missing route name for ${route}`);
+			if (op["x-senly-server-only"]) sdkReferences.set(route, registered.name);
+			if (EXCLUDED_TAGS.has(primaryTag)) continue;
 			list.push({
+				routeName: registered.name,
+				bodyValidator: registered.bodyValidator,
+				serverOnly: op["x-senly-server-only"] === true,
 				method,
 				path: pathTemplate,
 				operationId: op.operationId ?? "",
@@ -2086,11 +2530,6 @@ export const buildApiReference = async (
 		}
 	}
 
-	const totalEndpoints = sortedTags.reduce(
-		(sum, group) => sum + group.endpoints.length,
-		0,
-	);
-
 	const availableSlugs = new Set(sortedTags.map((t) => t.slug));
 	const metaPages: string[] = ["index"];
 	const placedInMeta = new Set<string>();
@@ -2121,15 +2560,7 @@ export const buildApiReference = async (
 		},
 		{
 			path: `${REFERENCE_DIR}/index.mdx`,
-			content: renderIndexPage(
-				doc,
-				sortedTags.map(({ slug, title, endpoints }) => ({
-					slug,
-					title,
-					count: endpoints.length,
-				})),
-				totalEndpoints,
-			),
+			content: renderIndexPage(doc, sortedTags, componentSchemas),
 		},
 		...renderWebhookEventFiles(doc, componentSchemas, linkedSchemas),
 	];
@@ -2142,6 +2573,15 @@ export const buildApiReference = async (
 				group.endpoints,
 				componentSchemas,
 				primaryObjects.get(group.slug) ?? null,
+			).replaceAll(
+				/\b(GET|POST|PUT|PATCH|DELETE) (\/[\w/:{}\\-]+)/g,
+				(text, verb: string, path: string) => {
+					const template = toOpenApiPathTemplate(
+						path.replaceAll("\\", ""),
+					).template;
+					const name = sdkReferences.get(`${verb} ${template}`);
+					return name ? `\`billing.${name}\`` : text;
+				},
 			),
 		});
 	}

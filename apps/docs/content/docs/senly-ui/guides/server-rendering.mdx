@@ -1,9 +1,9 @@
 ---
 title: Server Rendering
-description: Use Senly UI safely in Next.js App Router, Nuxt, SvelteKit, and other SSR frameworks.
+description: "Server rendering and dark mode in Next.js, Nuxt and SvelteKit."
 ---
 
-Senly UI components render clean HTML on the server and hydrate without layout flicker. Styles ship as plain CSS files wrapped in `:where(...)`. There is no runtime style injection and no CSS-in-JS hydration mismatch.
+For a server-rendered page, load the theme in the root layout. This makes the colors and fonts available when the browser first displays the page, before it attaches event handlers.
 
 ## Load tokens once in your root layout
 
@@ -17,21 +17,23 @@ Import `@senlys/ui/tokens.css` at the top of your root layout or entry styleshee
 </CodeBlockTabsList>
 <CodeBlockTab value="react">
 
-```tsx
-// app/layout.tsx
+```tsx title="app/layout.tsx"
 import "@senlys/ui/tokens.css";
 import type { ReactNode } from "react";
 
 export default function RootLayout({ children }: { children: ReactNode }) {
-	return <>{children}</>;
+	return (
+		<html lang="en">
+			<body>{children}</body>
+		</html>
+	);
 }
 ```
 
 </CodeBlockTab>
 <CodeBlockTab value="vue">
 
-```ts
-// nuxt.config.ts
+```ts title="nuxt.config.ts"
 export default {
 	css: ["@senlys/ui/tokens.css"],
 };
@@ -40,8 +42,7 @@ export default {
 </CodeBlockTab>
 <CodeBlockTab value="svelte">
 
-```svelte
-<!-- src/routes/+layout.svelte -->
+```svelte title="src/routes/+layout.svelte"
 <script lang="ts">
 import "@senlys/ui/tokens.css";
 
@@ -56,9 +57,9 @@ let { children } = $props();
 
 ## React Server Components
 
-Interactive components (`Dialog`, `Popover`, `Select`, `Tabs`, `Toast`, `Sidebar`, and controlled form inputs) depend on React hooks and browser events. Every interactive React subpath in `@senlys/ui/react/*` includes the `"use client"` directive. You can import them directly inside Server Components without wrapper files.
+Interactive components (`Dialog`, `Popover`, `Select`, `Tabs`, `Toaster`, `Sidebar`, and controlled form inputs) depend on React hooks and browser events. Every interactive React subpath in `@senlys/ui/react/*` includes the `"use client"` directive. You can import them directly inside Server Components without wrapper files.
 
-If your component adds state or event handlers in Next.js App Router, add `"use client"` at the top:
+If your component adds state or event handlers in Next.js App Router, add `"use client"` at the top. This example opens and closes a dialog. To issue a refund, call your server from the confirmation handler.
 
 ```tsx title="app/refund-modal.tsx"
 "use client";
@@ -98,10 +99,10 @@ export function RefundModal() {
 
 ## Avoiding dark-mode flash
 
-Set `data-theme="dark"` or the `.dark` class on `<html>` to turn on dark mode. To prevent a flash of the wrong theme during SSR:
+Set `data-senly-theme="dark"` or the `.dark` class on `<html>` to turn on dark mode. To prevent a flash of the wrong theme during SSR:
 
 1. Store the user preference in a cookie, or read it in a small inline `<script>` inside `<head>` before stylesheets paint.
-2. If the saved preference or `prefers-color-scheme: dark` matches, set `data-theme="dark"` on `document.documentElement` immediately.
+2. If the saved preference or `prefers-color-scheme: dark` matches, set `data-senly-theme="dark"` on `document.documentElement` immediately.
 3. Keep your theme toggle component synced with that attribute after hydration.
 
 ## Portals and overlays

@@ -1,11 +1,11 @@
 ---
 title: Create a custom payment provider
-description: "Create and verify a custom payment adapter that handles hosted checkout, signed webhooks, refunds and payouts with Senly."
+description: "Custom payment adapters for hosted checkout, signed webhooks, refunds and payouts."
 ---
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-A payment adapter translates between Senly and your payment gateway for hosted checkout, where you provide `collect.send()` to start a payment and `collect.query()` to check whether the customer paid.
+A payment adapter connects Senly to a gateway that hosts its own payment page. Implement `collect.send()` to start a payment and `collect.query()` to check whether the customer paid.
 
 This guide uses Node.js or Bun with a local sandbox to simulate a KES 1,500 card payment. You need a database and Redis only when you [register the provider](#register-the-provider) with a billing server.
 
@@ -57,7 +57,7 @@ Save the following code as `src/demo-provider.ts`, which imports the webhook tha
 	../../../snippets/demo-provider.ts
 </include>
 
-Because the sandbox stores payments in memory and returns a sample URL, you can run the adapter test without opening that URL.
+The sandbox stores payments in memory. Its checkout URL is an example, so you can complete the test without opening it.
 
 </Step>
 <Step>
@@ -70,9 +70,9 @@ Save the code below as `src/demo-webhook.ts` for the test gateway, which signs t
 	../../../snippets/demo-webhook.ts
 </include>
 
-Because Senly runs `verify()` before `handle()`, returning `false` from `verify()` causes Senly to reject the event as `untrusted`. If a request has a valid signature and a malformed body, it receives an HTTP `400` response.
+Senly calls `verify()` before `handle()`. If verification returns `false`, Senly rejects the event as `untrusted`. A valid signature with a malformed body returns HTTP `400`.
 
-When an event is valid, `attempt_hint` tells Senly which payment to check because only the gateway lookup can confirm payment. When you adapt this code, follow the signature format and verification steps from your gateway documentation.
+For a valid event, `attempt_hint` identifies the payment to look up. Only the gateway lookup confirms the payment. Follow your gateway’s signature format and verification steps when adapting the example.
 
 </Step>
 <Step>
@@ -131,7 +131,7 @@ Replace `https://shop.example.com` with the public HTTPS origin of your billing 
 
 ## Connect a gateway
 
-Replace both `sandbox.collect` calls with requests to your gateway test API. Swap the `shop_test` check for logic confirming that the credentials belong to the configured account and mode, and implement [webhook verification](/docs/payments/provider-api#callbacks) using the rules from your gateway.
+Replace both `sandbox.collect` calls with requests to your gateway’s test API. In place of the `shop_test` check, verify that the credentials belong to the configured account and mode. Follow the gateway’s rules for [webhook verification](/docs/payments/provider-api#callbacks).
 
 ### Start the payment
 

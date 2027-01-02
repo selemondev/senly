@@ -17,7 +17,6 @@ const omit = new Set([
 	"PreviewGrid",
 	"SecretGenerator",
 	"X402RouteDemo",
-	"picture",
 ]);
 
 function feature({ attributes }: PlaceholderData) {
@@ -44,7 +43,16 @@ const components = {
 		`**${attributes.value}**\n\n${children}`,
 	StepItem: section,
 	Accordion: section,
-	a: ({ attributes, children }) => `[${children}](${attributes.href})`,
+	a: ({ attributes, children }) => {
+		const label = children.trim();
+		const theme = String(attributes.className)
+			.split(/\s+/)
+			.includes("dark:block")
+			? " (dark theme)"
+			: "";
+		return `[${label}${theme}](${attributes.href})`;
+	},
+	img: ({ attributes }) => String(attributes.alt ?? ""),
 	code: ({ children }) => `\`${children}\``,
 } satisfies Record<string, (data: PlaceholderData) => string>;
 

@@ -1,17 +1,17 @@
 ---
 title: "Agent identities"
-description: "Create, retrieve, list, and revoke identities for autonomous agents in Senly."
+description: "Registration, revocation and reactivation of buying agents."
 ---
 
 <DocsHero
 	eyebrow="Identities"
 	headline="Register and revoke autonomous buyer identities"
-	summary="An agent identity (`agi_...`) represents an agent that creates quotes, places orders, or pays x402 routes. Every policy, order, and audit log links back to an identity."
+	summary="An agent identity links a buying agent to its spending policies, quotes and orders. Revoke it to stop the agent from starting new purchases."
 />
 
 ## Create an identity
 
-Call `billing.agents.identities.create()` to register a new agent. Each identity starts with status `ACTIVE`.
+Call `billing.agents.identities.create()` with a name your reviewers can recognize. If you already track the agent in your application, pass its ID as `external_id`.
 
 ```ts title="scripts/identities.ts"
 import { billing } from "../src/billing";
@@ -29,7 +29,7 @@ const agent = await billing.agents.identities.create({
 | `external_id` | No       | Unique external identifier in your application, 1 to 255 characters. |
 | `metadata`    | No       | Key-value metadata stored on the identity.                           |
 
-If you pass an `external_id` that another identity already uses, Senly fails with `409` `AGENT_IDENTITY_ALREADY_EXISTS`.
+Save `agent.id` for the [spend policy](/docs/agents/policies). The identity starts with status `ACTIVE`. If you pass an `external_id` that another identity already uses, Senly fails with `409` `AGENT_IDENTITY_ALREADY_EXISTS`.
 
 ## Retrieve and list identities
 

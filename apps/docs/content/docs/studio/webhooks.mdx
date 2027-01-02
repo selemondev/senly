@@ -1,13 +1,27 @@
 ---
 title: "Webhook deliveries"
-description: "Inspect webhook endpoints, reveal or rotate signing secrets, send test events, and replay failed webhook deliveries in Studio."
+description: "Webhook endpoint status, delivery failures and retries in Studio."
 ---
 
-The Webhooks section (`G` then `W`) combines endpoint health and delivery debugging in two views: Endpoints (`/webhooks`) and Deliveries (`/webhook-deliveries`).
+If a customer paid but your application still shows an open invoice, Webhooks (`G` then `W`) can help trace the missing update. Endpoints lists subscriptions to events. Deliveries shows the request and response for each attempt.
 
 ## Inspect webhook endpoints
 
-In the Endpoints tab, each row shows the endpoint host, status, last delivery result, 24-hour failure ratio (`failed / total`), and pending retry count. Open an endpoint (`/webhooks/$id`) to inspect four areas:
+In Endpoints, check the last result, the number of pending retries and the share of deliveries that failed in the past 24 hours. Open the analytics endpoint to inspect its status. Active means the endpoint can receive events, even if its most recent delivery failed.
+
+<a
+	href="/studio/shots/webhook-endpoint.png"
+	className="mx-auto block w-fit max-w-full"
+>
+	<img
+		src="/studio/shots/webhook-endpoint.png"
+		alt="The active analytics endpoint has Rotate secret and Send test event controls."
+		width={984}
+		height={57}
+		loading="lazy"
+		className="h-auto max-w-full rounded-lg border bg-white"
+	/>
+</a>
 
 | Area                             | Details                                                                                                                                                                            |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -18,7 +32,21 @@ In the Endpoints tab, each row shows the endpoint host, status, last delivery re
 
 ## Debug and replay deliveries
 
-Open Deliveries or select a delivery ID (`whd_...`) to inspect the delivery at `/webhook-deliveries/$id`:
+In Deliveries, open the `invoice.created` attempt for the [analytics endpoint](/docs/studio/events#billing-events). An HTTP `503` response with status Retrying means Senly has scheduled another attempt. Check the endpoint before you select Retry delivery to send the event again.
+
+<a
+	href="/studio/shots/webhook-delivery.png"
+	className="mx-auto block w-fit max-w-full"
+>
+	<img
+		src="/studio/shots/webhook-delivery.png"
+		alt="The invoice.created delivery shows HTTP 503, Retrying and the Retry delivery button."
+		width={984}
+		height={57}
+		loading="lazy"
+		className="h-auto max-w-full rounded-lg border bg-white"
+	/>
+</a>
 
 | Section or action | Behavior                                                                                                                                                                                              |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

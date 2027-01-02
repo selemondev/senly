@@ -11,7 +11,7 @@ Pick a schema with the Schema picker, filter by Senly or application tables, or 
 
 ## Inspect a table diagram
 
-Select `invoices` in the table list to focus the diagram on that table. Studio shows each column type with primary (`PK`) and foreign (`FK`) key badges. Select Keys only to show only key columns.
+With `invoices` selected, the diagram shows the column types and marks primary keys with `PK` and foreign keys with `FK`. **Keys only** hides the other columns.
 
 <a
 	href="/studio/shots/schema-diagram.webp"
@@ -57,7 +57,7 @@ Select `invoices` in the table list to focus the diagram on that table. Studio s
 	</picture>
 </a>
 
-Declared foreign keys appear in one list, with a direction label on each row. Follow the arrow on each row from the foreign key column to the referenced column.
+Each arrow points from the foreign key to the column it references. For example, the arrow from `invoices.customer_id` to `customers.id` shows which customer owns the invoice.
 
 - References marks an outgoing link, such as `invoices.customer_id` to `customers.id`.
 - Referenced by marks an incoming link, such as `invoice_line_items.invoice_id` to `invoices.id`.

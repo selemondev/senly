@@ -4,6 +4,8 @@
     "./scripts/check-mpesa-certificates.ts",
     "./src",
     "./tests/types",
+    "./tests/sms",
+    "./tests/metering/usage-alert-plugins.integration.test.ts",
     "./tests/emails/sendy.integration.test.ts",
     "./tests/payments/refund-reversal-claim.test.ts",
     "./tests/api/routes/checkout-sessions/checkout-session-pay.integration.test.ts",

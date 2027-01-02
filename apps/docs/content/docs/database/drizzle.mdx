@@ -1,6 +1,6 @@
 ---
 title: "Drizzle"
-description: "Use Senly alongside Drizzle ORM by sharing a PostgreSQL or MySQL connection pool."
+description: "Integrate Senly with Drizzle ORM."
 ---
 
 An application that uses Drizzle ORM can share its PostgreSQL or MySQL pool with Senly. Your application queries its own tables through Drizzle, and Senly queries its billing tables through the same pool.
@@ -8,6 +8,8 @@ An application that uses Drizzle ORM can share its PostgreSQL or MySQL pool with
 `createSenly()` does not accept a Drizzle `db` instance. Pass the `pg` or `mysql2` pool that Drizzle wraps.
 
 ## Install
+
+If you already use Drizzle, keep your existing driver. The commands below use PostgreSQL. For MySQL, replace `pg` with `mysql2` before installing.
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install drizzle-orm pg
@@ -25,11 +27,9 @@ yarn add drizzle-orm pg
 bun add drizzle-orm pg
 ```
 
-On MySQL, install `mysql2` instead of `pg`.
-
 ## Share the pool
 
-Create the connection pool once, then pass it to both Drizzle and `createSenly()`:
+Set `DATABASE_URL` to your application database and choose the matching driver. If you already export a pool, reuse it in the [billing configuration](/docs/manual-setup#create-billing).
 
 ```ts title="src/db.ts" tab="PostgreSQL"
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -67,7 +67,7 @@ export const billing = createSenly({
 
 ## Tables and migrations
 
-`senly migrate` manages Senly's tables, not `drizzle-kit`. Keep Senly's tables out of your Drizzle schema files.
+Keep your application tables in the Drizzle schema and use the Senly CLI to create and migrate billing tables. When the database matches your billing configuration, the CLI prints `Database is up to date`.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli migrate
@@ -85,7 +85,7 @@ yarn dlx @senlys/cli migrate
 bunx @senlys/cli migrate
 ```
 
-If you use a single migration pipeline, run `senly generate` to export Senly's SQL changes. See [Migrations](/docs/database/migrations).
+If you manage all migrations together, [export the billing changes as SQL](/docs/database/migrations#generate-sql-files) and review any pending data migrations.
 
 ## Startup checks
 

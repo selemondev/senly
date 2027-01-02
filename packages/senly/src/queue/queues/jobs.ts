@@ -11,6 +11,7 @@ import {
 	RECEIPT_RECHECK_AFTER_MS,
 } from "@/core/payments/observe/thresholds";
 import type { WebhookDeliveryResponse } from "@/core/schemas";
+import type { SmsQueueData } from "@/core/sms/sender";
 import type {
 	AttemptCheckJobData,
 	AttemptExpireJobData,
@@ -410,6 +411,15 @@ export const enqueueEmail = async (
 		jobId: `email-${data.type}-${data.customer_id}-${randomUUID()}`,
 		...opts,
 	});
+};
+
+export const enqueueSms = async (
+	queues: InternalQueues,
+	data: SmsQueueData,
+	jobId: string,
+) => {
+	if (!queues.sms) return null;
+	return queues.sms.add(`sms:${data.type}`, data, { jobId });
 };
 
 const onTestClock = () => currentClock().testClockId !== null;

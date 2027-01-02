@@ -13,6 +13,7 @@ import {
 	type WalletInfo,
 } from "@senly/react";
 
+import { landingPrices, type LandingCurrency } from "../../lib/landing-prices";
 import COINBASE_ICON from "./wallet-icons/coinbase-wallet.svg?inline";
 import METAMASK_ICON from "./wallet-icons/metamask.svg?inline";
 import PHANTOM_ICON from "./wallet-icons/phantom.svg?inline";
@@ -84,66 +85,69 @@ const SOLANA_NETWORK: StablecoinNetworkOption = {
 	walletConnectProjectId: "demo",
 };
 
-const OPTIONS: readonly CheckoutPaymentOption[] = [
-	{
-		type: "mobile_money",
-		currency: "KES",
-		networks: [{ id: "mpesa", name: "M-Pesa" }],
-	},
-	{
-		type: "stablecoin",
-		currency: "USD",
-		networks: [
-			evmNetwork(
-				"base",
-				"8453",
-				"Base",
-				"ETH",
-				"Basescan",
-				"basescan.org",
-				false,
-			),
-			evmNetwork(
-				"ethereum",
-				"1",
-				"Ethereum",
-				"ETH",
-				"Etherscan",
-				"etherscan.io",
-				true,
-			),
-			evmNetwork(
-				"polygon",
-				"137",
-				"Polygon",
-				"POL",
-				"Polygonscan",
-				"polygonscan.com",
-				false,
-			),
-			evmNetwork(
-				"arbitrum",
-				"42161",
-				"Arbitrum",
-				"ETH",
-				"Arbiscan",
-				"arbiscan.io",
-				false,
-			),
-			evmNetwork(
-				"optimism",
-				"10",
-				"Optimism",
-				"ETH",
-				"Optimistic Etherscan",
-				"optimistic.etherscan.io",
-				false,
-			),
-			SOLANA_NETWORK,
-		],
-	},
-];
-
+function optionsFor(currency: DemoCurrency): readonly CheckoutPaymentOption[] {
+	return [
+		currency === "KES"
+			? {
+					type: "mobile_money",
+					currency: "KES",
+					networks: [{ id: "mpesa", name: "M-Pesa" }],
+				}
+			: { type: "hosted", id: "card", label: "Card", currency },
+		{
+			type: "stablecoin",
+			currency: "USD",
+			networks: [
+				evmNetwork(
+					"base",
+					"8453",
+					"Base",
+					"ETH",
+					"Basescan",
+					"basescan.org",
+					false,
+				),
+				evmNetwork(
+					"ethereum",
+					"1",
+					"Ethereum",
+					"ETH",
+					"Etherscan",
+					"etherscan.io",
+					true,
+				),
+				evmNetwork(
+					"polygon",
+					"137",
+					"Polygon",
+					"POL",
+					"Polygonscan",
+					"polygonscan.com",
+					false,
+				),
+				evmNetwork(
+					"arbitrum",
+					"42161",
+					"Arbitrum",
+					"ETH",
+					"Arbiscan",
+					"arbiscan.io",
+					false,
+				),
+				evmNetwork(
+					"optimism",
+					"10",
+					"Optimism",
+					"ETH",
+					"Optimistic Etherscan",
+					"optimistic.etherscan.io",
+					false,
+				),
+				SOLANA_NETWORK,
+			],
+		},
+	];
+}
 function delay(ms: number, signal?: AbortSignal): Promise<void> {
 	return new Promise((resolve, reject) => {
 		if (signal?.aborted) {
@@ -162,12 +166,7 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
 	});
 }
 
-const DEMO_PRICES = {
-	KES: { plan: 250_000, seats: 100_000, discount: 70_000 },
-	USD: { plan: 1_925, seats: 770, discount: 539 },
-} as const;
-
-export type DemoCurrency = keyof typeof DEMO_PRICES;
+export type DemoCurrency = LandingCurrency;
 
 export const DEMO_PLAN_PRICE = "price_acme_pro";
 export const DEMO_SEAT_PRICE = "price_extra_seat";
@@ -176,7 +175,7 @@ function demoTotals(
 	currency: DemoCurrency,
 	discounted: boolean,
 ): CheckoutSessionTotals {
-	const prices = DEMO_PRICES[currency];
+	const prices = landingPrices(currency);
 	const subtotal = prices.plan + prices.seats;
 	const discount = discounted ? prices.discount : 0;
 	return {
@@ -211,6 +210,7 @@ export interface DemoCheckout {
 
 export function createDemoCheckout(input: {
 	currency: DemoCurrency;
+	primary?: DemoCurrency;
 	discounted: boolean;
 }): DemoCheckout {
 	let attempt: StablecoinAttemptView | null = null;
@@ -219,6 +219,8 @@ export function createDemoCheckout(input: {
 	let sentAt: number | null = null;
 	let manualTimer: number | undefined;
 	let currency: DemoCurrency = input.currency;
+	const primary = input.primary ?? input.currency;
+	const options = optionsFor(primary);
 
 	function markSent(txId: string) {
 		if (!attempt || sentAt !== null) return;
@@ -240,15 +242,17 @@ export function createDemoCheckout(input: {
 		async paymentOptions() {
 			return {
 				currency,
-				options: OPTIONS,
+				options,
 				totals: demoTotals(currency, input.discounted),
 			};
 		},
 		async switchCurrency(next) {
-			currency = next === "USD" ? "USD" : "KES";
+			currency = next === "USD" ? "USD" : primary;
 			return demoTotals(currency, input.discounted);
 		},
 		async pay({ selection }) {
+			if ("type" in selection && selection.type === "hosted")
+				return { nextAction: { type: "complete" } };
 			if (!("type" in selection) || selection.type === "mobile_money") {
 				attempt = null;
 				mobileMoney = {
@@ -403,7 +407,7 @@ export function createDemoCheckout(input: {
 			transport,
 			initialPaymentOptions: {
 				currency,
-				options: OPTIONS,
+				options,
 				totals: demoTotals(currency, input.discounted),
 			},
 		}),

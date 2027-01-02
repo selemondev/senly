@@ -115,13 +115,8 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				pg: { adapter: pg.adapter, internal: pg.internalAdapter },
 				mysql: await bind(mysql.pool),
 			};
-			const { host, port, user, password, database } = mysql.connection.config;
 			shortWaitPool = createPool({
-				host,
-				port,
-				user,
-				password,
-				database,
+				...mysql.connectionOptions,
 				connectionLimit: 5,
 			});
 			shortWaitPool.pool.on("connection", (connection) => {

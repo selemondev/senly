@@ -415,8 +415,7 @@ describe("Checkout mobile money through a client", () => {
 });
 
 describe("Checkout stablecoin wallet path", () => {
-	function walletSetup() {
-		const transport = simulatedTransport();
+	function walletSetup(transport = simulatedTransport()) {
 		const connector = simulatedConnector({
 			wallets: [SIMULATED_INJECTED_WALLET],
 		});
@@ -426,6 +425,42 @@ describe("Checkout stablecoin wallet path", () => {
 			family: simulatedFamilyClient(connector),
 		};
 	}
+
+	it("keeps Continue in place, delays progress and restores the choice on a failed reservation", async () => {
+		const { transport, family } = walletSetup();
+		transport.gates.pay.hold();
+		const host = await renderCheckout(transport, { wallets: [family] });
+		const button = control(host, C.continueLabel);
+		const choice = Array.from(
+			host.querySelectorAll<HTMLInputElement>('input[type="radio"]'),
+		).find((option) => option.value === "polygon");
+		if (!choice) throw new Error("Missing Polygon option");
+		choice.click();
+		await flush();
+		await press(host, C.continueLabel);
+		expect(button.getAttribute("aria-disabled")).toBe("true");
+		expect(choice.closest("fieldset")?.disabled).toBe(true);
+		await flush(149);
+		expect(button.textContent).toBe(C.continueLabel);
+		expect(button.hasAttribute("data-pending")).toBe(false);
+		await flush(1);
+		expect(control(host, "Reserving amount…")).toBe(button);
+		expect(button.getAttribute("aria-busy")).toBe("true");
+		expect(button.hasAttribute("data-pending")).toBe(true);
+		await press(host, "Reserving amount…");
+		expect(transport.gates.pay.calls).toHaveLength(1);
+		transport.gates.pay.reject(new Error("connection lost"));
+		await flush();
+		expect(control(host, C.continueLabel)).toBe(button);
+		expect(button.getAttribute("aria-disabled")).not.toBe("true");
+		expect(choice.checked).toBe(true);
+		expect(choice.closest("fieldset")?.disabled).toBe(false);
+		expect(host.textContent).toContain(C.reserveFailedNote);
+		transport.gates.pay.release();
+		await press(host, C.continueLabel);
+		expect(transport.gates.pay.calls).toHaveLength(2);
+		expect(control(host, C.connectWalletLabel)).toBeTruthy();
+	});
 
 	it("continues without payment details, a transfer or more polling when nothing is due", async () => {
 		const { transport, connector, family } = walletSetup();
@@ -520,7 +555,7 @@ describe("Checkout stablecoin wallet path", () => {
 		await flush();
 		await press(host, "Pay 10.354213 USDC");
 		await flush(300);
-		expect(title(host)).toBe(C.sentUnknownTitle);
+		expect(title(host)).toBe("Checking for payment on Base");
 		expect(
 			host.querySelectorAll(
 				'.senly-checkout__progress-stop[data-state="done"]',
@@ -540,18 +575,111 @@ describe("Checkout stablecoin wallet path", () => {
 		expect(title(host)).toBe("Transfer seen");
 	});
 
-	async function payFromKeyboard(host: HTMLElement) {
+	async function toReview(host: HTMLElement) {
 		await press(host, C.continueLabel);
 		await press(host, C.connectWalletLabel);
 		await flush(500);
 		await press(host, fill(C.installedWalletName, { wallet: "MetaMask" }));
 		await flush();
+	}
+	async function payFromKeyboard(host: HTMLElement) {
+		await toReview(host);
 		const pay = control(host, "Pay 10.354213 USDC");
 		pay.focus();
 		expect(document.activeElement).toBe(pay);
 		pay.click();
 		await flush();
 	}
+
+	it("checks once before payment and clears the shortfall on return from funding", async () => {
+		const { transport, connector, family } = walletSetup();
+		let amount = "6000000";
+		const getBalance = vi.fn(async () => ({
+			assetId: BASE.assets[0]!.assetId,
+			amount,
+			decimals: 6,
+		}));
+		family.connector.getBalance = getBalance;
+		const host = await renderCheckout(transport, {
+			wallets: [family],
+			checkWalletBalance: true,
+			fundingLinks: { base: { USDC: "https://example.com/fund" } },
+		});
+		expect(getBalance).not.toHaveBeenCalled();
+		await toReview(host);
+		await flush(3000);
+		expect(getBalance).toHaveBeenCalledTimes(1);
+		expect(host.textContent).toContain("4.354213 more USDC needed on Base");
+		expect(host.textContent).toContain("This wallet holds 6 USDC.");
+		expect(
+			host.querySelector(".senly-checkout__funding-link")?.getAttribute("href"),
+		).toBe("https://example.com/fund");
+		expect(control(host, "Pay 10.354213 USDC").hasAttribute("disabled")).toBe(
+			false,
+		);
+		amount = "10354213";
+		window.dispatchEvent(new Event("focus"));
+		await flush();
+		expect(getBalance).toHaveBeenCalledTimes(2);
+		expect(host.querySelector(".senly-checkout__shortfall")).toBeNull();
+		expect(connector.gates.send.calls).toHaveLength(0);
+	});
+
+	it("offers the configured funding page after a shortfall until the reservation expires", async () => {
+		const { transport, connector, family } = walletSetup(
+			simulatedTransport({
+				attempt: {
+					serverTime: "2026-11-18T12:00:00.000Z",
+					expiresAt: "2026-11-18T12:00:02.000Z",
+				},
+			}),
+		);
+		const href = "https://funding.example/base/usdc";
+		const host = await renderCheckout(transport, {
+			wallets: [family],
+			fundingLinks: { [BASE.id]: { [BASE.assets[0]!.assetId]: href } },
+		});
+		connector.gates.send.failNext(
+			new WalletConnectorError("insufficient_funds"),
+		);
+		await payFromKeyboard(host);
+		const link = control(
+			host,
+			fill(C.fundingLinkLabel, { host: "funding.example" }),
+		);
+		expect(host.querySelector(".senly-checkout__funding-link")).toBe(link);
+		expect(link.tagName).toBe("A");
+		const warning = link.closest('[role="alert"]');
+		expect(warning?.textContent).toContain("Not enough USDC on Base");
+		expect(warning?.textContent).toContain(
+			"Nothing was sent. Add USDC to this wallet, then try again.",
+		);
+		expect(warning?.querySelector("bdi")?.textContent).toBe(
+			new URL(link.getAttribute("href")!).hostname,
+		);
+		expect(control(host, "Retry payment · 10.354213 USDC")).toBeTruthy();
+		expect(link.getAttribute("href")).toBe(href);
+		expect(link.getAttribute("target")).toBe("_blank");
+		expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+		expect(link.getAttribute("referrerpolicy")).toBe("no-referrer");
+		await flush(2000);
+		expect(host.querySelector(".senly-checkout__funding-link")).toBeNull();
+		expect(transport.gates.pay.calls).toHaveLength(1);
+		expect(connector.gates.send.calls).toHaveLength(1);
+	});
+
+	it("keeps the shortfall notice without a funding link by default", async () => {
+		const { transport, connector, family } = walletSetup();
+		const host = await renderCheckout(transport, { wallets: [family] });
+		connector.gates.send.failNext(
+			new WalletConnectorError("insufficient_funds"),
+		);
+		await payFromKeyboard(host);
+		expect(host.textContent).toContain(
+			fill(C.fundsNote, { asset: "USDC", network: BASE.name }),
+		);
+		expect(host.querySelector(".senly-checkout__funding-link")).toBeNull();
+	});
 
 	async function succeed(transport: SimulatedTransport) {
 		transport.update({
@@ -976,13 +1104,27 @@ describe("Checkout stablecoin panel lifecycle", () => {
 		expect(payButton(host)).toBeNull();
 	});
 
-	it("disconnects the wallet when Checkout unmounts", async () => {
+	it("cancels the pending balance read and disconnects the wallet on unmount", async () => {
 		const transport = simulatedTransport();
 		const connector = simulatedConnector({
 			wallets: [SIMULATED_INJECTED_WALLET],
 		});
+		const family = simulatedFamilyClient(connector);
+		const aborted = vi.fn();
+		family.connector.getBalance = (_, signal) =>
+			new Promise((_, reject) => {
+				signal.addEventListener(
+					"abort",
+					() => {
+						aborted();
+						reject(signal.reason);
+					},
+					{ once: true },
+				);
+			});
 		const host = await renderCheckout(transport, {
-			wallets: [simulatedFamilyClient(connector)],
+			checkWalletBalance: true,
+			wallets: [family],
 		});
 		await press(host, C.continueLabel);
 		await press(host, C.connectWalletLabel);
@@ -993,6 +1135,7 @@ describe("Checkout stablecoin panel lifecycle", () => {
 		unmount?.();
 		unmount = null;
 		await flush();
+		expect(aborted).toHaveBeenCalledTimes(1);
 		expect(connector.gates.disconnect.calls).toHaveLength(1);
 	});
 

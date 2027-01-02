@@ -1,34 +1,31 @@
 ---
 title: With Billing Components
-description: Share one theme and token system between Senly UI primitives and Senly's prebuilt billing components.
+description: "Use the same theme for app controls and billing screens."
 ---
 
-Senly builds its prebuilt billing packages (`@senlys/react`, `@senlys/vue`, and `@senlys/svelte`) directly on top of Senly UI. Both layers read the exact same `--senly-*` CSS custom properties from `@senlys/ui/tokens.css`. Customize your tokens once to style both your application chrome and embedded billing widgets together.
+Senly UI and the [billing components](/docs/ui) share colors, fonts and spacing. In this example, the customer can switch between a plan summary and an invoice list without leaving the billing page.
 
 ## Shared token cascade
 
-Override tokens once in your application stylesheet. Buttons, cards, tables, checkout forms, invoice lists, and customer portals pick up the changes automatically.
+Load [the stylesheet for your billing package](/docs/ui/styles) before your overrides. The example changes the primary button color and the corner radius of controls and cards.
 
 ```css title="src/app.css"
-/* app.css */
-@import "@senlys/ui/tokens.css";
-
 :root {
-	--senly-primary: #0f766e;
-	--senly-primary-foreground: #ffffff;
-	--senly-radius-md: 0.5rem;
-	--senly-radius-lg: 0.75rem;
+	--senly-color-primary: #0f766e;
+	--senly-color-primary-foreground: #ffffff;
+	--senly-radius-control: 0.5rem;
+	--senly-radius-large: 0.75rem;
 }
 
-[data-theme="dark"] {
-	--senly-primary: #14b8a6;
-	--senly-primary-foreground: #042f2e;
+[data-senly-theme="dark"] {
+	--senly-color-primary: #14b8a6;
+	--senly-color-primary-foreground: #042f2e;
 }
 ```
 
 ## Composing app UI around billing views
 
-Frame your billing views with `Sidebar`, `Card`, `Tabs`, `Dialog`, `Sheet`, and `Toast` to match typography, borders, and spacing.
+Install [Senly UI](/docs/senly-ui/installation) and the [billing package for your framework](/docs/ui/installation). Select **Invoices** to see invoice INV-0047 with a **Paid** label.
 
 <CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
 <CodeBlockTabsList>
@@ -38,7 +35,8 @@ Frame your billing views with `Sidebar`, `Card`, `Tabs`, `Dialog`, `Sheet`, and 
 </CodeBlockTabsList>
 <CodeBlockTab value="react">
 
-```tsx
+```tsx title="src/BillingSettingsLayout.tsx"
+import { InvoiceList, type InvoiceSummary } from "@senlys/react";
 import {
 	Card,
 	CardContent,
@@ -52,6 +50,16 @@ import {
 	TabsTrigger,
 } from "@senlys/ui/react/tabs";
 
+const invoices: InvoiceSummary[] = [
+	{
+		id: "inv_47",
+		number: "INV-0047",
+		date: "Oct 1",
+		amount: "USD 25.00",
+		status: "paid",
+	},
+];
+
 export function BillingSettingsLayout() {
 	return (
 		<Tabs defaultValue="plan">
@@ -64,9 +72,7 @@ export function BillingSettingsLayout() {
 					<CardHeader>
 						<CardTitle>Current subscription</CardTitle>
 					</CardHeader>
-					<CardContent>
-						Mount your Senly pricing table or subscription card here.
-					</CardContent>
+					<CardContent>Pro plan, USD 25.00 per month.</CardContent>
 				</Card>
 			</TabsContent>
 			<TabsContent value="invoices">
@@ -75,7 +81,7 @@ export function BillingSettingsLayout() {
 						<CardTitle>Invoice history</CardTitle>
 					</CardHeader>
 					<CardContent>
-						Mount your Senly invoice list or customer portal here.
+						<InvoiceList invoices={invoices} />
 					</CardContent>
 				</Card>
 			</TabsContent>
@@ -87,10 +93,21 @@ export function BillingSettingsLayout() {
 </CodeBlockTab>
 <CodeBlockTab value="vue">
 
-```vue
+```vue title="src/components/BillingSettingsLayout.vue"
 <script setup lang="ts">
+import { InvoiceList, type InvoiceSummary } from "@senlys/vue";
 import { Card, CardContent, CardHeader, CardTitle } from "@senlys/ui/vue/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senlys/ui/vue/tabs";
+
+const invoices: InvoiceSummary[] = [
+	{
+		id: "inv_47",
+		number: "INV-0047",
+		date: "Oct 1",
+		amount: "USD 25.00",
+		status: "paid",
+	},
+];
 </script>
 
 <template>
@@ -104,9 +121,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senlys/ui/vue/tabs";
 				<CardHeader>
 					<CardTitle>Current subscription</CardTitle>
 				</CardHeader>
-				<CardContent>
-					Mount your Senly pricing table or subscription card here.
-				</CardContent>
+				<CardContent> Pro plan, USD 25.00 per month. </CardContent>
 			</Card>
 		</TabsContent>
 		<TabsContent value="invoices">
@@ -115,7 +130,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senlys/ui/vue/tabs";
 					<CardTitle>Invoice history</CardTitle>
 				</CardHeader>
 				<CardContent>
-					Mount your Senly invoice list or customer portal here.
+					<InvoiceList :invoices="invoices" />
 				</CardContent>
 			</Card>
 		</TabsContent>
@@ -126,10 +141,21 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senlys/ui/vue/tabs";
 </CodeBlockTab>
 <CodeBlockTab value="svelte">
 
-```svelte
+```svelte title="src/lib/BillingSettingsLayout.svelte"
 <script lang="ts">
+import { InvoiceList, type InvoiceSummary } from "@senlys/svelte";
 import { Card, CardContent, CardHeader, CardTitle } from "@senlys/ui/svelte/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senlys/ui/svelte/tabs";
+
+const invoices: InvoiceSummary[] = [
+	{
+		id: "inv_47",
+		number: "INV-0047",
+		date: "Oct 1",
+		amount: "USD 25.00",
+		status: "paid",
+	},
+];
 </script>
 
 <Tabs value="plan">
@@ -143,7 +169,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senlys/ui/svelte/tabs
 				<CardTitle>Current subscription</CardTitle>
 			</CardHeader>
 			<CardContent>
-				Mount your Senly pricing table or subscription card here.
+				Pro plan, USD 25.00 per month.
 			</CardContent>
 		</Card>
 	</TabsContent>
@@ -153,7 +179,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senlys/ui/svelte/tabs
 				<CardTitle>Invoice history</CardTitle>
 			</CardHeader>
 			<CardContent>
-				Mount your Senly invoice list or customer portal here.
+				<InvoiceList {invoices} />
 			</CardContent>
 		</Card>
 	</TabsContent>
@@ -165,7 +191,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senlys/ui/svelte/tabs
 
 ## Scoping overrides to one section
 
-Every token is a standard CSS custom property. You can override `--senly-primary` or `--senly-surface` on a single wrapper container, such as a branded checkout modal. The rest of your dashboard stays unchanged.
+Every token is a standard CSS custom property. You can override `--senly-color-primary` or `--senly-color-card` on a single wrapper container, such as a branded checkout modal. The rest of your dashboard stays unchanged.
 
 ## Next steps
 

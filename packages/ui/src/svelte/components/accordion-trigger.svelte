@@ -19,7 +19,7 @@
 
 <Accordion.Header>
 	{#snippet child({ props: headerProps })}
-		{@const headerOpen = headerProps["data-state"] === "open"}
+		{const headerOpen = $derived(headerProps["data-state"] === "open")}
 		<h3
 			{...headerProps}
 			role={undefined}
@@ -31,7 +31,7 @@
 		>
 			<Accordion.Trigger bind:ref id={ids.trigger} {...rest}>
 				{#snippet child({ props })}
-					{@const open = props["aria-expanded"] === "true"}
+					{const open = $derived(props["aria-expanded"] === "true")}
 					<button
 						type="button"
 						{...props}

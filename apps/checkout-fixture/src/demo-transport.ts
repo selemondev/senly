@@ -12,6 +12,7 @@ import { transferLanded } from "./anvil";
 import type { FixtureWalletLog } from "./wallets";
 
 export const FIXTURE_WALLETCONNECT_PROJECT_ID = "senly-fixture-project";
+export const BASE_USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 
 export type FixtureInvoice = {
 	currency: "KES" | "USD";
@@ -74,12 +75,7 @@ const STABLECOIN_OPTION: StablecoinOption = {
 			"ETH",
 			{ name: "Basescan", host: "basescan.org" },
 			20,
-			[
-				{
-					symbol: "USDC",
-					contract: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-				},
-			],
+			[{ symbol: "USDC", contract: BASE_USDC }],
 			FIXTURE_WALLETCONNECT_PROJECT_ID,
 		),
 		evmNetwork(
@@ -382,6 +378,21 @@ function readStored(persist: boolean): StoredState | null {
 	return JSON.parse(raw) as StoredState;
 }
 
+function delayReservation(signal: AbortSignal) {
+	signal.throwIfAborted();
+	return new Promise<void>((resolve, reject) => {
+		const timer = setTimeout(() => {
+			signal.removeEventListener("abort", cancel);
+			resolve();
+		}, 1500);
+		function cancel() {
+			clearTimeout(timer);
+			reject(signal.reason);
+		}
+		signal.addEventListener("abort", cancel, { once: true });
+	});
+}
+
 function createDemoTransport(
 	params: URLSearchParams,
 	walletLog: FixtureWalletLog,
@@ -525,7 +536,7 @@ function createDemoTransport(
 			store();
 			return DEMO_TOTALS.get(currency);
 		},
-		async pay(input) {
+		async pay(input, signal) {
 			if (
 				renewal &&
 				(!("id" in input.selection) ||
@@ -551,6 +562,12 @@ function createDemoTransport(
 					},
 				};
 			}
+			if (
+				params.get("reservation") === "slow" &&
+				"type" in input.selection &&
+				input.selection.type === "stablecoin"
+			)
+				await delayReservation(signal);
 			const cached = attemptsByKey.get(input.idempotencyKey);
 			if (cached?.type === "stablecoin") {
 				currentAttempt = cached;

@@ -14,6 +14,7 @@ import type { InternalAdapter } from "@/core/types/context";
 
 type IdempotencyMethodKeys =
 	| "findEventByIdempotencyKey"
+	| "findEventObjectIdsByIdempotencyKeys"
 	| "createIdempotencyRecord"
 	| "findIdempotencyRecord"
 	| "updateIdempotencyRecord"
@@ -34,6 +35,20 @@ export const createIdempotencyMethods = (
 			]);
 			if (!result) return null;
 			return eventResponse(result);
+		},
+
+		findEventObjectIdsByIdempotencyKeys: async (keys) => {
+			const objects = new Map<string, string | null>();
+			if (!keys.length) return objects;
+			const distinct = [...new Set(keys)];
+			const events = await findMany(
+				"events",
+				[{ field: "idempotency_key", operator: "in", value: distinct }],
+				{ limit: distinct.length, select: ["idempotency_key", "object_id"] },
+			);
+			for (const event of events)
+				objects.set(event.idempotency_key, event.object_id);
+			return objects;
 		},
 
 		createIdempotencyRecord: async (record) => {

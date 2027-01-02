@@ -178,12 +178,13 @@ type Tip6963Info = {
 type InjectedWallet = {
 	info: WalletInfo;
 	provider: TronLinkProvider;
+	legacy?: true;
 };
 
 type Link = {
 	walletId: string;
 	provider: TronLinkProvider;
-	account: string;
+	account: string | null;
 	listeners: Set<() => void>;
 };
 
@@ -200,6 +201,8 @@ const BROWSER_WALLET_ID = "browser";
 const BROWSER_WALLET_NAME = "Browser wallet";
 const ANNOUNCE_EVENT = "TIP6963:announceProvider";
 const REQUEST_EVENT = "TIP6963:requestProvider";
+const TRON_WEB_POLL_MS = 50;
+const TRON_WEB_TIMEOUT_MS = 1_000;
 const TRANSFER_SELECTOR = "transfer(address,uint256)";
 // A fixed cap keeps the send to one wallet request; it can exceed what a transfer burns, and only the burned TRX is charged.
 const FEE_LIMIT_SUN = 100_000_000;
@@ -345,15 +348,43 @@ function legacyTronLink(page: TronPage | undefined): InjectedWallet | null {
 				);
 			if (answer.code !== 200)
 				throw new WalletRpcError(answer.message, answer.code);
-			const web = tronWeb();
-			const account = web ? web.defaultAddress?.base58 : false;
-			return account ? [account] : [];
+			return null;
 		},
 		on: (event, listener) => legacy?.on?.(event, listener),
 		removeListener: (event, listener) =>
 			legacy?.removeListener?.(event, listener),
 	};
-	return { info: TRONLINK_WALLET, provider };
+	return { info: TRONLINK_WALLET, provider, legacy: true };
+}
+
+async function approvedAccount(
+	wallet: InjectedWallet,
+	signal: AbortSignal,
+): Promise<string> {
+	const accounts = await untilAborted(
+		wallet.provider.request({ method: "eth_requestAccounts" }),
+		signal,
+	);
+	const approved = accounts?.[0];
+	if (!wallet.legacy && !approved)
+		throw new WalletConnectorError("wallet_unavailable");
+	const deadline = Date.now() + TRON_WEB_TIMEOUT_MS;
+	while (true) {
+		signal.throwIfAborted();
+		const web = wallet.provider.tronWeb;
+		const account = web && (approved ?? web.defaultAddress?.base58);
+		if (account) {
+			if (!TRON_ADDRESS.test(account))
+				throw new WalletConnectorError("wallet_unavailable");
+			return account;
+		}
+		if (Date.now() >= deadline)
+			throw new WalletConnectorError("wallet_unavailable");
+		await untilAborted(
+			new Promise<void>((resolve) => setTimeout(resolve, TRON_WEB_POLL_MS)),
+			signal,
+		);
+	}
 }
 
 async function walletChain(
@@ -433,14 +464,9 @@ export function tronWallets(): StablecoinFamilyClient {
 			);
 			if (!wallet) throw new WalletConnectorError("wallet_unavailable");
 			try {
-				const accounts = await untilAborted(
-					wallet.provider.request({ method: "eth_requestAccounts" }),
-					signal,
-				);
-				const account = accounts?.[0];
-				if (account === undefined || !TRON_ADDRESS.test(account))
-					throw new WalletConnectorError("wallet_unavailable");
+				const account = await approvedAccount(wallet, signal);
 				const chainId = caip2Of(await walletChain(wallet.provider, signal));
+				signal.throwIfAborted();
 				link = {
 					walletId: input.walletId,
 					provider: wallet.provider,
@@ -464,20 +490,22 @@ export function tronWallets(): StablecoinFamilyClient {
 				onEvent({ type: "network", chainId: caip2Of(chainId) });
 			const onAccounts = (accounts: readonly string[]) => {
 				const [account] = accounts;
-				if (account === undefined) return onEvent({ type: "ended" });
+				if (!account || !TRON_ADDRESS.test(account)) {
+					current.account = null;
+					return onEvent({ type: "ended" });
+				}
 				current.account = account;
 				onEvent({ type: "account", account });
 			};
 			current.provider.on("chainChanged", onChain);
 			current.provider.on("accountsChanged", onAccounts);
 			const stop = () => {
-				current.provider.removeListener("chainChanged", onChain);
-				current.provider.removeListener("accountsChanged", onAccounts);
+				current.provider.removeListener?.("chainChanged", onChain);
+				current.provider.removeListener?.("accountsChanged", onAccounts);
 			};
 			current.listeners.add(stop);
 			return () => {
-				current.listeners.delete(stop);
-				stop();
+				if (current.listeners.delete(stop)) stop();
 			};
 		},
 		ensureNetwork: async ({ session, network }, signal) => {
@@ -486,7 +514,11 @@ export function tronWallets(): StablecoinFamilyClient {
 			const target = tronHexChainId(network.chainId);
 			if (target === null)
 				throw new WalletConnectorError("network_not_supported");
-			if ((await walletChain(current.provider, signal)) === target) return;
+			const chain = await walletChain(current.provider, signal);
+			signal.throwIfAborted();
+			if (link !== current)
+				throw new WalletConnectorError("wallet_unavailable");
+			if (chain === target) return;
 			try {
 				await untilAborted(
 					current.provider.request({
@@ -495,6 +527,9 @@ export function tronWallets(): StablecoinFamilyClient {
 					}),
 					signal,
 				);
+				signal.throwIfAborted();
+				if ((await walletChain(current.provider, signal)) !== target)
+					throw new WalletConnectorError("network_switch_unavailable");
 			} catch (error) {
 				if (signal.aborted) throw error;
 				throw connectorError(
@@ -506,7 +541,31 @@ export function tronWallets(): StablecoinFamilyClient {
 		send: async ({ session, network, assetId, to, amount }, signal) => {
 			signal.throwIfAborted();
 			const current = linkFor(session);
-			let handed = false;
+			const { account } = session;
+			let changed: WalletConnectorErrorCode | null = null;
+			const stop = connector.watch(session, (event) => {
+				if (event.type === "network") {
+					if (event.chainId !== network.chainId)
+						changed = "network_not_supported";
+				} else if (event.type === "ended" || event.account !== account) {
+					changed = "wallet_unavailable";
+				}
+			});
+			const activeWallet = () => {
+				signal.throwIfAborted();
+				if (changed) throw new WalletConnectorError(changed);
+				const web = current.provider.tronWeb;
+				if (
+					!web ||
+					link !== current ||
+					current.account !== account ||
+					(web.defaultAddress && web.defaultAddress.base58 !== account)
+				)
+					throw new WalletConnectorError("wallet_unavailable");
+				return web;
+			};
+			let stage: "building" | "awaiting_signature" | "broadcasting" =
+				"building";
 			try {
 				const contract = tokenContract(network, assetId);
 				if (!TRON_ADDRESS.test(to) || !BASE_UNITS.test(amount))
@@ -517,9 +576,7 @@ export function tronWallets(): StablecoinFamilyClient {
 					(await walletChain(current.provider, signal)) !== target
 				)
 					throw new WalletConnectorError("network_not_supported");
-				const tronWeb = current.provider.tronWeb;
-				if (tronWeb === false)
-					throw new WalletConnectorError("wallet_unavailable");
+				const tronWeb = activeWallet();
 				const built = await untilAborted(
 					tronWeb.transactionBuilder.triggerSmartContract(
 						contract,
@@ -529,7 +586,7 @@ export function tronWallets(): StablecoinFamilyClient {
 							{ type: "address", value: to },
 							{ type: "uint256", value: amount },
 						],
-						current.account,
+						account,
 					),
 					signal,
 				);
@@ -539,13 +596,16 @@ export function tronWallets(): StablecoinFamilyClient {
 							? "insufficient_fee_funds"
 							: "wallet_unavailable",
 					);
-				handed = true;
+				const signer = activeWallet();
+				stage = "awaiting_signature";
 				const signed = await untilAborted(
-					tronWeb.trx.sign(built.transaction),
+					signer.trx.sign(built.transaction),
 					signal,
 				);
+				const broadcaster = activeWallet();
+				stage = "broadcasting";
 				const broadcast = await untilAborted(
-					tronWeb.trx.sendRawTransaction(signed),
+					broadcaster.trx.sendRawTransaction(signed),
 					signal,
 				);
 				if (broadcast.result !== true)
@@ -556,14 +616,18 @@ export function tronWallets(): StablecoinFamilyClient {
 				return { txId: broadcast.txid ?? signed.txID };
 			} catch (error) {
 				if (error instanceof WalletConnectorError) throw error;
-				if (!handed && signal.aborted) throw error;
+				if (stage === "building" && signal.aborted) throw error;
 				const failure = walletFailure(error);
-				if (!handed) throw connectorError("wallet_unavailable", failure);
-				if (signal.aborted) throw connectorError("outcome_unknown", failure);
+				if (stage === "building")
+					throw connectorError("wallet_unavailable", failure);
+				if (signal.aborted || stage === "broadcasting")
+					throw connectorError("outcome_unknown", failure);
 				throw connectorError(
 					rejected(failure) ? "user_rejected" : "outcome_unknown",
 					failure,
 				);
+			} finally {
+				stop();
 			}
 		},
 		disconnect: async (session) => {

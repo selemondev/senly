@@ -1,6 +1,6 @@
 ---
 title: "generateTriggers"
-description: "Emit mutation-guard triggers for immutable, undeletable, and freezeWhen tables with generateTriggers()."
+description: "SQL triggers that restrict changes to existing rows."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
@@ -20,7 +20,7 @@ declare function generateTriggers(input: {
 
 ## Violation contract
 
-Every guard violation raises the same stable SQLSTATE and message prefix on both PostgreSQL and MySQL:
+When a guard trigger rejects an operation, you can identify the error by its SQLSTATE and message prefix. On MySQL, a foreign key blocks `TRUNCATE` before a trigger can run, so that operation returns a database error.
 
 | Constant                        | Value                                                                                                              |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------ |

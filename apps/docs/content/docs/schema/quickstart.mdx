@@ -1,19 +1,21 @@
 ---
 title: "Quickstart"
-description: "Define a portable table in TypeScript, infer its row types, compile the schema, and generate SQL and migration plans."
+description: "Create related tables and preview a PostgreSQL migration."
 ---
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 import { Card, Cards } from "fumadocs-ui/components/card";
 
-Go from an empty TypeScript file to compiled PostgreSQL and MySQL DDL in four steps.
+A foreign key links each entry to a customer. In this example you define both tables in TypeScript, inspect the SQL that creates them and compare the result with a PostgreSQL database.
+
+[Install Senly Schema](/docs/schema/installation) before you start. You can complete the first three steps without a database.
 
 <Steps>
 <Step>
 
-### Define tables and row types
+### Define Tables and Row Types
 
-Import `column`, `defineTable`, and constraints from `@senlys/schema`. Each object key is the TypeScript property name, and the string passed to each column builder is the physical SQL column name.
+Each entry stores a positive amount in minor units and its currency. The property `customerId` maps to the SQL column `customer_id`. With this foreign key, you can delete a customer only when no entries reference that customer.
 
 ```ts title="src/schema.ts"
 import {
@@ -65,9 +67,9 @@ export type NewLedgerEntry = InferInsert<typeof ledgerEntries>;
 </Step>
 <Step>
 
-### Compile the schema once
+### Compile the Schema Once
 
-Pass your tables to `buildSchema` from `@senlys/schema/engine`. Compilation resolves foreign keys, inspects identifier limits, and enforces cross-dialect rules.
+Pass both tables to `buildSchema` together. The compiler checks that `customer_id` can reference the customer’s `id` and that both definitions work on PostgreSQL and MySQL.
 
 ```ts title="src/compiled.ts"
 // @filename: src/schema.ts
@@ -94,9 +96,9 @@ Export the compiled `schema` and reuse it across generators so compilation happe
 </Step>
 <Step>
 
-### Generate SQL and mutation guards
+### Generate SQL and Mutation Guards
 
-Pass the compiled schema to `generateSQL` and `generateTriggers`. Both are pure functions and never connect to a database.
+A mutation guard restricts updates or deletions. If a table has guards, `generateTriggers` returns SQL for the triggers that enforce them. These tables only need the constraints from `generateSQL`.
 
 ```ts title="scripts/generate-ddl.ts"
 // @filename: src/compiled.ts
@@ -123,14 +125,14 @@ for (const statement of [...ddl.sql, ...guards.sql]) {
 }
 ```
 
-Always apply every statement from `generateSQL` before applying statements from `generateTriggers`.
+Look for the `customers` and `ledger_entries` tables followed by the `ledger_entries_customer_fk` foreign key. The script prints the SQL without applying it. To inspect MySQL output, set `dialect` to `"mysql"` in both calls.
 
 </Step>
 <Step>
 
-### Plan a migration against a live database
+### Plan a Migration Against a Live Database
 
-Use `introspect` to inspect your live database and `diffSchema` to compute an ordered migration plan.
+For this step, [install the PostgreSQL driver](/docs/database/postgresql) and set `DATABASE_URL` to a test database. Pass the current table definitions from `introspect` to `diffSchema` to see the proposed changes.
 
 ```ts title="scripts/migrate.ts"
 // @filename: src/compiled.ts
@@ -152,32 +154,20 @@ import { schema } from "../src/compiled";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
-const live = await introspect({
-	dialect: "postgres",
-	query: (sql, params) => pool.query(sql, params),
-});
+try {
+	const live = await introspect({
+		dialect: "postgres",
+		query: (sql, params) => pool.query(sql, params),
+	});
+	const plan = diffSchema({ dialect: "postgres", schema, live });
 
-const plan = diffSchema({
-	dialect: "postgres",
-	schema,
-	live,
-	acceptDataLoss: false,
-});
-
-if (plan.refusals.length > 0) {
-	for (const refusal of plan.refusals) {
-		console.error(refusal.table, refusal.column, refusal.reason);
-	}
-	process.exit(1);
-}
-
-for (const setting of plan.session) {
-	await pool.query(setting);
-}
-for (const statement of plan.statements) {
-	await pool.query(statement.sql);
+	console.log(plan.statements, plan.refusals, plan.upToDate);
+} finally {
+	await pool.end();
 }
 ```
+
+On an empty database, `plan.statements` includes both tables. If the database already matches the schema, `plan.upToDate` is `true`. Review the statements and resolve any blocked changes in `plan.refusals` before you [apply the migration](/docs/schema/guides/migrations).
 
 </Step>
 </Steps>

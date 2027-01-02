@@ -3,21 +3,15 @@
 import {
 	CustomerPortal,
 	MpesaLogo,
-	type AnimatedNumberFormat,
 	type CustomerPortalPaymentMethod,
 	type CustomerPortalSubscription,
 	type PricingInterval,
 } from "@senly/react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+
+import { useLandingPrices } from "../landing/use-landing-prices";
 
 const ignore = () => {};
-
-const KES_FORMAT: AnimatedNumberFormat = {
-	style: "currency",
-	currency: "KES",
-	currencyDisplay: "code",
-	maximumFractionDigits: 0,
-};
 
 const CORE_FEATURES = [
 	"Hosted checkout",
@@ -31,89 +25,97 @@ const GROWTH_FEATURES = [
 	"Discount codes",
 ];
 
-const PLANS = [
-	{
-		id: "starter",
-		name: "Starter",
-		description: "For your first customers.",
-		price: { monthly: 1000, yearly: 10000 },
-		features: CORE_FEATURES,
-	},
-	{
-		id: "pro",
-		name: "Pro",
-		description: "For teams billing every month.",
-		price: { monthly: 2500, yearly: 25000 },
-		features: [...CORE_FEATURES, ...GROWTH_FEATURES],
-		badge: "Most popular",
-		highlighted: true,
-	},
-	{
-		id: "scale",
-		name: "Scale",
-		description: "For high volume teams.",
-		price: { monthly: 7500, yearly: 75000 },
-		features: [
-			...CORE_FEATURES,
-			...GROWTH_FEATURES,
-			"Agent payments",
-			"Custom invoice branding",
-			"Priority support",
-		],
-	},
-];
+function portalData({
+	pricing,
+	label,
+	seats,
+	seat,
+}: ReturnType<typeof useLandingPrices>) {
+	const plans = [
+		{
+			id: "starter",
+			name: "Starter",
+			description: "For your first customers.",
+			price: pricing.starter,
+			features: CORE_FEATURES,
+		},
+		{
+			id: "pro",
+			name: "Pro",
+			description: "For teams billing every month.",
+			price: pricing.pro,
+			features: [...CORE_FEATURES, ...GROWTH_FEATURES],
+			badge: "Most popular",
+			highlighted: true,
+		},
+		{
+			id: "scale",
+			name: "Scale",
+			description: "For high volume teams.",
+			price: pricing.scale,
+			features: [
+				...CORE_FEATURES,
+				...GROWTH_FEATURES,
+				"Agent payments",
+				"Custom invoice branding",
+				"Priority support",
+			],
+		},
+	];
 
-const INVOICES = [
-	{
-		id: "inv_47",
-		number: "ACME-0047",
-		date: "Oct 1",
-		dueDate: "Oct 15",
-		amount: "KES 1,000 / 8 USDC",
-		status: "open" as const,
-	},
-	{
-		id: "inv_46",
-		number: "ACME-0046",
-		date: "Sep 1",
-		dueDate: "Sep 15",
-		amount: "KES 1,500 / 12 USDC",
-		status: "paid" as const,
-	},
-	{
-		id: "inv_45",
-		number: "ACME-0045",
-		date: "Aug 1",
-		dueDate: "Aug 15",
-		amount: "KES 1,000 / 8 USDC",
-		status: "paid" as const,
-	},
-	{
-		id: "inv_44",
-		number: "ACME-0044",
-		date: "Jul 1",
-		dueDate: "Jul 15",
-		amount: "KES 1,000 / 8 USDC",
-		status: "paid" as const,
-	},
-	{
-		id: "inv_43",
-		number: "ACME-0043",
-		date: "Jun 1",
-		dueDate: "Jun 15",
-		amount: "KES 1,000 / 8 USDC",
-		status: "paid" as const,
-	},
-	{
-		id: "inv_42",
-		number: "ACME-0042",
-		date: "May 1",
-		dueDate: "May 15",
-		amount: "KES 1,000 / 8 USDC",
-		status: "paid" as const,
-	},
-];
+	const invoices = [
+		{
+			id: "inv_47",
+			number: "ACME-0047",
+			date: "Oct 1",
+			dueDate: "Oct 15",
+			amount: label(seats) + " / 8 USDC",
+			status: "open" as const,
+		},
+		{
+			id: "inv_46",
+			number: "ACME-0046",
+			date: "Sep 1",
+			dueDate: "Sep 15",
+			amount: label(seats + seat) + " / 12 USDC",
+			status: "paid" as const,
+		},
+		{
+			id: "inv_45",
+			number: "ACME-0045",
+			date: "Aug 1",
+			dueDate: "Aug 15",
+			amount: label(seats) + " / 8 USDC",
+			status: "paid" as const,
+		},
+		{
+			id: "inv_44",
+			number: "ACME-0044",
+			date: "Jul 1",
+			dueDate: "Jul 15",
+			amount: label(seats) + " / 8 USDC",
+			status: "paid" as const,
+		},
+		{
+			id: "inv_43",
+			number: "ACME-0043",
+			date: "Jun 1",
+			dueDate: "Jun 15",
+			amount: label(seats) + " / 8 USDC",
+			status: "paid" as const,
+		},
+		{
+			id: "inv_42",
+			number: "ACME-0042",
+			date: "May 1",
+			dueDate: "May 15",
+			amount: label(seats) + " / 8 USDC",
+			status: "paid" as const,
+		},
+	];
 
+	return { plans, invoices };
+}
 const METERS = [
 	{ id: "calls", name: "API calls", used: 48210, limit: 100000, unit: "calls" },
 	{ id: "seats", name: "Seats", used: 8, limit: 10, unit: "seats" },
@@ -130,7 +132,7 @@ const USAGE = [
 	{ date: "Oct 4", calls: 11000 },
 ];
 
-const INITIAL_METHODS: CustomerPortalPaymentMethod[] = [
+const MOBILE_METHODS: CustomerPortalPaymentMethod[] = [
 	{
 		id: "pm_1",
 		network: { label: "M-Pesa", logo: <MpesaLogo /> },
@@ -144,14 +146,22 @@ const INITIAL_METHODS: CustomerPortalPaymentMethod[] = [
 	},
 ];
 
-const INITIAL_SUBSCRIPTION: CustomerPortalSubscription = {
-	planName: "Starter",
-	status: "active",
-	amount: 1000,
-	interval: "month",
-	renewsOn: "Nov 1, 2026",
-};
+const CARDS: CustomerPortalPaymentMethod[] = [
+	{ id: "pm_1", label: "Visa", detail: "•••• 4214", isDefault: true },
+	{ id: "pm_2", label: "Mastercard", detail: "•••• 5678" },
+];
 
+function starter(
+	amount: number,
+): CustomerPortalSubscription & { amount: number } {
+	return {
+		planName: "Starter",
+		status: "active",
+		amount,
+		interval: "month",
+		renewsOn: "Nov 1, 2026",
+	};
+}
 const ACCESS = {
 	licenseKeys: [
 		{
@@ -175,16 +185,24 @@ const ACCESS = {
 };
 
 export function PortalDemo() {
-	const [methods, setMethods] = useState(INITIAL_METHODS);
-	const [subscription, setSubscription] = useState(INITIAL_SUBSCRIPTION);
+	const prices = useLandingPrices("KES");
+	const { currency, format, pricing, seat, plan } = prices;
+	const { plans, invoices } = useMemo(() => portalData(prices), [prices]);
+	const [methods, setMethods] = useState(
+		currency === "KES" ? MOBILE_METHODS : CARDS,
+	);
+	const [subscription, setSubscription] = useState(() =>
+		starter(pricing.starter.monthly),
+	);
 	const [checkoutPlanId, setCheckoutPlanId] = useState<string | null>(null);
 
 	const subscribe = (planId: string, interval: PricingInterval) => {
-		const plan = PLANS.find((candidate) => candidate.id === planId);
+		const plan = plans.find((candidate) => candidate.id === planId);
 		if (!plan) return;
 		const yearly = interval === "yearly";
 		setSubscription({
-			...INITIAL_SUBSCRIPTION,
+			...subscription,
+			cancelAtPeriodEnd: false,
 			planName: plan.name,
 			amount: yearly ? plan.price.yearly : plan.price.monthly,
 			interval: yearly ? "year" : "month",
@@ -199,13 +217,13 @@ export function PortalDemo() {
 			subscription={subscription}
 			upcomingInvoice={{
 				date: "Nov 1, 2026",
-				amount: 1500,
+				amount: subscription.amount + seat / 100,
 				lines: [
 					{
 						label: `${subscription.planName} plan`,
 						amount: subscription.amount,
 					},
-					{ label: "Extra seats (2)", amount: 500 },
+					{ label: "Extra seat", amount: seat / 100 },
 				],
 			}}
 			paymentMethods={methods}
@@ -215,7 +233,7 @@ export function PortalDemo() {
 				phone: "0712 345 678",
 				address: "4 Riverside Drive",
 			}}
-			plans={PLANS}
+			plans={plans}
 			plansNote="Changes apply right away. Unused time is credited to your next invoice."
 			usage={METERS}
 			usagePeriod="Oct 1 to Oct 31"
@@ -223,12 +241,16 @@ export function PortalDemo() {
 				data: USAGE,
 				series: [{ key: "calls", label: "API calls" }],
 			}}
-			usageCharges={480}
+			usageCharges={seat / 100}
 			access={ACCESS}
-			invoices={INVOICES}
-			invoiceSummary={{ paidThisYear: 12500, paidCount: 9, outstanding: 1000 }}
-			format={KES_FORMAT}
-			locales="en-KE"
+			invoices={invoices}
+			invoiceSummary={{
+				paidThisYear: (plan * 5) / 100,
+				paidCount: 9,
+				outstanding: pricing.starter.monthly,
+			}}
+			format={format}
+			locales="en-US"
 			defaultSection="overview"
 			checkoutPlanId={checkoutPlanId}
 			onCheckoutPlanIdChange={setCheckoutPlanId}

@@ -267,19 +267,37 @@ test("the payment providers guide keeps the package choice for the adapter test"
 	await expect(article).toContainText("collect.query(input, signal)");
 });
 
-test("the Docs menu opens the API reference", async ({
+test("the API reference keeps long webhook names and their anchor links on screen", async ({
 	app,
-	screen,
 	browser,
 }) => {
-	await app.open("/");
-	await screen.getByRole("button", "Docs", { exact: true }).first().tap();
-	await screen
-		.getByRole("list", "Reference")
-		.getByRole("link", /^API reference\b/)
-		.tap();
-	await expect(browser).toHaveURL("/docs/api");
+	await browser.setViewport({ width: 390, height: 844 });
+	await app.open("/docs/api/webhook-events/payments-and-checkout");
+	await expect(
+		browser.locator("#payment_intentrequires_reconciliation"),
+	).toContainText("payment_intent.requires_reconciliation");
+	const overflow = await browser.evaluate(
+		() =>
+			document.documentElement.scrollWidth -
+			document.documentElement.clientWidth,
+	);
+	expect(overflow).toBeLessThanOrEqual(0);
 });
+
+for (const [label, url] of [
+	["API reference", "/docs/api"],
+	["Provider API", "/docs/payments/provider-api"],
+] as const) {
+	test(`the Docs menu opens ${label}`, async ({ app, screen, browser }) => {
+		await app.open("/");
+		await screen.getByRole("button", "Docs", { exact: true }).first().tap();
+		await screen
+			.getByRole("list", "Reference")
+			.getByRole("link", new RegExp(`^${label}\\b`))
+			.tap();
+		await expect(browser).toHaveURL(url);
+	});
+}
 
 test("the mobile menu closes when a visitor jumps to Plugins", async ({
 	app,
@@ -320,6 +338,25 @@ test("Configure email opens the email overview and its provider guides", async (
 	await expect(browser).toHaveURL("/docs/email/sendy");
 	await expect(
 		screen.getByRole("heading", "Sendy", { level: 1 }),
+	).toBeVisible();
+});
+
+test("the Integrations menu opens SMS providers and the Twilio guide", async ({
+	app,
+	screen,
+	browser,
+}) => {
+	await app.open("/");
+	await screen.getByRole("button", "Integrations", { exact: true }).tap();
+	await screen
+		.getByRole("list", "Services")
+		.getByRole("link", /^SMS providers\b/)
+		.tap();
+	await expect(browser).toHaveURL("/docs/sms");
+	await screen.getByRole("table").getByRole("link", "Twilio").tap();
+	await expect(browser).toHaveURL("/docs/sms/twilio");
+	await expect(
+		screen.getByRole("heading", "Twilio", { level: 1 }),
 	).toBeVisible();
 });
 
@@ -608,20 +645,89 @@ test("the API version scopes the Markdown directory and the full document", asyn
 	);
 });
 
-test("the footer opens entitlement management from the homepage", async ({
+test("the homepage footer links to the project and opens Quickstart", async ({
 	app,
 	browser,
 	screen,
 }) => {
 	await app.open("/");
 	const footer = screen.getByRole("navigation", "Footer");
-	await expect(footer.getByRole("link", "Senly CLI")).toHaveAttribute(
+	for (const title of ["Developer tools", "Billing", "Resources", "Project"]) {
+		await expect(
+			footer.getByRole("heading", title, { exact: true }),
+		).toBeVisible();
+	}
+	for (const [name, path] of [
+		["Senly Schema", "/schema"],
+		["Subscriptions", "/docs/subscriptions"],
+		["RSS feed for Senly updates", "/changelog.xml"],
+	] as const) {
+		await expect(footer.getByRole("link", name)).toHaveAttribute("href", path);
+	}
+	await expect(footer.getByRole("link", "GitHub")).toHaveAttribute(
 		"href",
-		"/cli",
+		"https://github.com/selemondev/senly",
 	);
-	await footer.getByRole("link", "Entitlement management").tap();
-	await expect(browser).toHaveURL("/docs/entitlements");
+	await expect(footer.getByRole("link", "Changelog")).toHaveAttribute(
+		"href",
+		"/changelog",
+	);
 	await expect(
-		screen.getByRole("heading", "Entitlements & Seats", { level: 1 }),
+		footer.getByRole("link", "Report a vulnerability"),
+	).toHaveAttribute(
+		"href",
+		"https://github.com/selemondev/senly/security/advisories/new",
+	);
+	await footer.getByRole("link", "Docs", { exact: true }).tap();
+	await expect(browser).toHaveURL("/docs");
+	await expect(
+		screen.getByRole("heading", "Quickstart", { level: 1 }),
 	).toBeVisible();
+});
+
+test("regional examples match Markdown after navigating between guides", async ({
+	app,
+	browser,
+	screen,
+}) => {
+	const response = await fetch(new URL("/docs/catalog.md", app.baseUrl));
+	const catalog = await response.text();
+	const price = /The monthly plan costs ([A-Z]{3} [\d,.]+)/.exec(catalog)?.[1];
+	const amount = /unit_amount: (\d+)/.exec(catalog)?.[1];
+	if (!price || !amount)
+		throw new Error("Missing monthly price in catalog Markdown");
+
+	const article = browser.locator("#nd-page");
+	await app.open("/docs/concepts");
+	await expect(article).toContainText(`The Pro plan costs ${price}`);
+	await screen.getByRole("link", "create a replacement price").tap();
+	await expect(browser).toHaveURL("/docs/catalog");
+	await expect(article).toContainText(`The monthly plan costs ${price}`);
+	await expect(article).toContainText(`unit_amount: ${amount},`);
+	await screen.getByRole("link", "minor units", { exact: true }).tap();
+	await expect(browser).toHaveURL("/docs/concepts/money");
+	await expect(article).toContainText(
+		`An invoice for ${price} stores the amount as ${amount}`,
+	);
+	await expect(article).toContainText(
+		`money(${amount}, "${price.slice(0, 3)}")`,
+	);
+});
+
+test("regional examples keep the guide's currency through a policy refusal", async ({
+	app,
+	browser,
+	screen,
+}) => {
+	const guide = await fetch(new URL("/docs/agents.md", app.baseUrl));
+	const currency = /currency: "([A-Z]{3})", max_amount: 500000/.exec(
+		await guide.text(),
+	)?.[1];
+	if (!currency) throw new Error("Missing spend cap in the agent guide");
+	await app.open("/docs/agents");
+	await screen.getByText("Commercial Solar Pack", { exact: true }).tap();
+	await screen.getByRole("button", "Create quote").tap();
+	await expect(browser.locator("#nd-page")).toContainText(
+		`${currency} 8,500.00 is over the ${currency} 5,000.00 cap`,
+	);
 });

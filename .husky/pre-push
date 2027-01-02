@@ -3,6 +3,10 @@ base=$(git merge-base HEAD origin/dev)
 changed=$(git diff --name-only --no-renames "$base"...HEAD)
 [ -z "$changed" ] && exit 0
 
+if printf '%s\n' "$changed" | grep -Eq '(^|/)(package\.json|bun\.lock)$|^packages/cli/upgrades/'; then
+	BASE_SHA="$base" bun tools/ci/dependency-compatibility.ts || exit 1
+fi
+
 lintable=$(git diff --name-only --diff-filter=ACMR "$base"...HEAD | grep -E '\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|vue|svelte)$' || true)
 if [ -n "$lintable" ]; then
 	printf '%s\n' "$lintable" | xargs bunx oxlint || exit 1

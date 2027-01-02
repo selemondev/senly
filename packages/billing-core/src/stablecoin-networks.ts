@@ -1,3 +1,4 @@
+import { networkBrandId } from "./funding-assets";
 import type { NetworkLogo } from "./networks";
 
 const ETHEREUM_MARK: NetworkLogo = {
@@ -247,7 +248,7 @@ const ASSET_LOGO_BY_SYMBOL = new Map(Object.entries(STABLECOIN_ASSET_LOGOS));
 
 /** Returns the network mark for a stablecoin network id, or null when unknown. */
 export function stablecoinNetworkLogo(id: string): NetworkLogo | null {
-	return NETWORK_LOGO_BY_ID.get(id) ?? null;
+	return NETWORK_LOGO_BY_ID.get(networkBrandId(id)) ?? null;
 }
 
 /** Returns the token mark for a stablecoin symbol, or null when unknown. */
@@ -273,6 +274,17 @@ const NETWORK_COLOR_BY_ID = new Map<string, string>([
 	["tron", "#EA0029"],
 ]);
 
+const NETWORK_COLOR_BY_LOGO = new Map(
+	Array.from(
+		NETWORK_LOGO_BY_ID,
+		([id, logo]) => [logo, NETWORK_COLOR_BY_ID.get(id)] as const,
+	),
+);
+
+export function networkLogoColor(logo: NetworkLogo) {
+	return NETWORK_COLOR_BY_LOGO.get(logo);
+}
+
 const ASSET_COLOR_BY_SYMBOL = new Map<string, string>([
 	["USDC", "#2775CA"],
 	["USDT", "#26A17B"],
@@ -280,7 +292,7 @@ const ASSET_COLOR_BY_SYMBOL = new Map<string, string>([
 
 /** Returns the brand colour for a stablecoin network id, or a neutral grey when unknown. */
 export function stablecoinNetworkColor(id: string): string {
-	return NETWORK_COLOR_BY_ID.get(id) ?? NEUTRAL_BRAND_COLOR;
+	return NETWORK_COLOR_BY_ID.get(networkBrandId(id)) ?? NEUTRAL_BRAND_COLOR;
 }
 
 /** Returns the brand colour for a stablecoin symbol, or a neutral grey when unknown. */

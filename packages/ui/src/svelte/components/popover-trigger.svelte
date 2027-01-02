@@ -13,13 +13,13 @@
 
 <Popover.Trigger bind:ref {...rest}>
 	{#snippet child({ props })}
-		{@const merged = {
+		{const merged = $derived({
 			type: "button" as const,
 			tabindex: 0,
 			...props,
 			"data-slot": "popover-trigger",
 			"data-popup-open": popupOpen(props["data-state"]),
-		}}
+		})}
 		{#if render}
 			{@render render({ props: merged })}
 		{:else}

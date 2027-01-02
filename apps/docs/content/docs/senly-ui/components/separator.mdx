@@ -3,7 +3,7 @@ title: Separator
 description: Horizontal or vertical hairline divider between sections of content.
 ---
 
-`Separator` draws a 1px divider with `--senly-border` to separate groups of content, toolbar controls, or menu items.
+Use `Separator` between groups of controls or sections of an invoice. It draws a line in the theme’s `--senly-color-border` color.
 
 <ComponentPlayground name="separator" />
 
@@ -17,16 +17,16 @@ description: Horizontal or vertical hairline divider between sections of content
 </CodeBlockTabsList>
 <CodeBlockTab value="react">
 
-```tsx
+```tsx title="src/SummaryDivider.tsx"
 import { Card, CardContent } from "@senlys/ui/react/card";
 import { Separator } from "@senlys/ui/react/separator";
 
 export function SummaryDivider() {
 	return (
 		<Card>
-			<CardContent>Subtotal: $48.00</CardContent>
+			<CardContent>Subtotal: USD 48.00</CardContent>
 			<Separator />
-			<CardContent>Total due: $48.00</CardContent>
+			<CardContent>Total due: USD 48.00</CardContent>
 		</Card>
 	);
 }
@@ -35,7 +35,7 @@ export function SummaryDivider() {
 </CodeBlockTab>
 <CodeBlockTab value="vue">
 
-```vue
+```vue title="src/components/SummaryDivider.vue"
 <script setup lang="ts">
 import { Card, CardContent } from "@senlys/ui/vue/card";
 import { Separator } from "@senlys/ui/vue/separator";
@@ -43,9 +43,9 @@ import { Separator } from "@senlys/ui/vue/separator";
 
 <template>
 	<Card>
-		<CardContent>Subtotal: $48.00</CardContent>
+		<CardContent>Subtotal: USD 48.00</CardContent>
 		<Separator />
-		<CardContent>Total due: $48.00</CardContent>
+		<CardContent>Total due: USD 48.00</CardContent>
 	</Card>
 </template>
 ```
@@ -53,16 +53,16 @@ import { Separator } from "@senlys/ui/vue/separator";
 </CodeBlockTab>
 <CodeBlockTab value="svelte">
 
-```svelte
+```svelte title="src/lib/SummaryDivider.svelte"
 <script lang="ts">
 import { Card, CardContent } from "@senlys/ui/svelte/card";
 import { Separator } from "@senlys/ui/svelte/separator";
 </script>
 
 <Card>
-	<CardContent>Subtotal: $48.00</CardContent>
+	<CardContent>Subtotal: USD 48.00</CardContent>
 	<Separator />
-	<CardContent>Total due: $48.00</CardContent>
+	<CardContent>Total due: USD 48.00</CardContent>
 </Card>
 ```
 

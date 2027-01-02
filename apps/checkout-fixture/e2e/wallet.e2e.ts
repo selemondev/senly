@@ -78,7 +78,7 @@ async function recordSteps(browser: WebBrowser) {
 	});
 }
 
-async function reserve(
+async function fillContactDetails(
 	app: WebApp,
 	browser: WebBrowser,
 	screen: WebScreen,
@@ -91,6 +91,15 @@ async function reserve(
 	await browser.locator('input[type="email"]').fill("ada@example.com");
 	await browser.locator('input[autocomplete="given-name"]').fill("Ada");
 	await browser.locator('input[autocomplete="family-name"]').fill("Lovelace");
+}
+
+async function reserve(
+	app: WebApp,
+	browser: WebBrowser,
+	screen: WebScreen,
+	path: string,
+) {
+	await fillContactDetails(app, browser, screen, path);
 	await screen.getByRole("button", "Continue").tap();
 	await expect(screen.getByRole("heading", PAY_LABEL)).toBeVisible();
 }
@@ -148,6 +157,109 @@ async function paysThroughToReceipt(browser: WebBrowser, screen: WebScreen) {
 
 describe("Checkout wallet path on anvil", () => {
 	for (const framework of FRAMEWORKS) {
+		test(`${framework}: loading ring follows the wallet color on Solana`, async ({
+			app,
+			browser,
+			screen,
+		}) => {
+			await reserve(
+				app,
+				browser,
+				screen,
+				`/${framework}?scenario=stablecoins&family=solana&wallets=colors`,
+			);
+			await screen.getByRole("button", "Connect wallet").tap();
+			for (const [name, color] of [
+				["Solflare", "rgb(238, 218, 15)"],
+				["Sample", "rgb(0, 187, 102)"],
+			] as const) {
+				await screen.getByRole("button", `${name}, installed`).tap();
+				await expect
+					.poll(() =>
+						browser.evaluate(() => {
+							const arc = document.querySelector(
+								".senly-checkout__connecting-arc",
+							);
+							return arc && getComputedStyle(arc).stroke;
+						}),
+					)
+					.toBe(color);
+				await screen.getByRole("button", "Back").tap();
+			}
+		});
+
+		test(`${framework}: keeps the selected network visible during a slow reservation`, async ({
+			app,
+			browser,
+			screen,
+		}) => {
+			await fillContactDetails(
+				app,
+				browser,
+				screen,
+				`/${framework}?scenario=usd&injected=1&walletconnect=simulated&reservation=slow`,
+			);
+			await screen.getByText("Polygon").tap();
+			await screen.getByRole("button", "Continue").tap();
+			const pending = screen.getByRole("button", "Reserving amount…");
+			await expect(pending).toBeVisible();
+			await expect(pending).toHaveAttribute("data-pending");
+			await expect(pending).toBeDisabled();
+			await expect(screen.getByText("Polygon")).toBeVisible();
+			await expect(screen.getByRole("radio", "Polygon")).toBeChecked();
+			await expect(screen.getByRole("button", "Connect wallet")).toBeVisible();
+		});
+
+		test(`${framework}: shows the Base USDC shortfall before payment and keeps Pay available`, async ({
+			app,
+			browser,
+			screen,
+		}) => {
+			await reserve(
+				app,
+				browser,
+				screen,
+				`/${framework}?scenario=usd&injected=1&walletconnect=simulated&balance=low`,
+			);
+			await connectInjected(screen);
+			await expect(
+				screen.getByText("4.354213 more USDC needed on Base"),
+			).toBeVisible();
+			await expect(
+				screen.getByText("This wallet holds 6 USDC. Add funds before paying."),
+			).toBeVisible();
+			const link = screen.getByRole("link", /View funding options/);
+			await expect(link).toBeVisible();
+			await expect(link).toHaveAttribute("href", "https://example.com/fund");
+			await expect(screen.getByRole("button", PAY_LABEL)).toBeEnabled();
+			const requests = await browser.evaluate(
+				() => window.__checkoutFixture?.walletRequests ?? [],
+			);
+			expect(requests).toContain("eth_call");
+			expect(requests).not.toContain("eth_sendTransaction");
+		});
+
+		test(`${framework}: shows the portal invoice shortfall and merchant funding link`, async ({
+			app,
+			screen,
+		}) => {
+			await app.open(
+				`/portal/${framework}?portal=stablecoin&injected=1&walletconnect=simulated&balance=low`,
+			);
+			await screen.getByRole("button", "Pay now, invoice ACME-0042").tap();
+			await screen.getByRole("button", "Continue").tap();
+			await connectInjected(screen);
+			await expect(
+				screen.getByText("28.8 more USDC needed on Base"),
+			).toBeVisible();
+			await expect(
+				screen.getByRole("link", /View funding options/),
+			).toHaveAttribute("href", "https://example.com/fund");
+			await expect(
+				screen.getByRole("button", "Pay 34.800000 USDC"),
+			).toBeEnabled();
+		});
+
 		test(`${framework}: pays USD 10.35 from an EIP-6963 wallet backed by anvil through to the receipt`, async ({
 			app,
 			browser,
@@ -257,7 +369,7 @@ describe("Checkout wallet path on anvil", () => {
 			await connectInjected(screen);
 			await screen.getByRole("button", PAY_LABEL).tap();
 			await expect(
-				screen.getByRole("heading", "Waiting for the network"),
+				screen.getByRole("heading", "Checking for payment on Base"),
 			).toBeVisible();
 			await expect
 				.poll(() =>
@@ -284,6 +396,9 @@ describe("Checkout wallet path on anvil", () => {
 			expect(state.reported).toEqual([]);
 			expect(state.payKeys).toHaveLength(1);
 			expect(state.requests).toEqual(["eth_sendTransaction"]);
+			expect(state.text).toContain(
+				"The wallet may have already sent the payment. Checkout will update automatically when the payment appears on Base. Do not pay again.",
+			);
 			expect(state.text).not.toMatch(
 				/I (have )?sent|Confirm (the )?(payment|transfer|sending wallet)/i,
 			);

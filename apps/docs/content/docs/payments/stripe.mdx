@@ -81,7 +81,7 @@ Create a [checkout session](/docs/checkout#creating-a-checkout-session) for USD 
 <Accordions>
 <Accordion title="Create the USD 20 checkout and read its status">
 
-Open [Studio](/docs/studio/products#prices-and-pricing-models), create a one-time USD 20 price and copy the resulting `price_...` ID. In your checkout setup, point `checkout.base_url` at the app serving your checkout page and replace `/thanks` and `/cart` with your own return paths.
+Create a [one-time price](/docs/catalog) of USD 20 and save its `price_...` ID. Set `checkout.base_url` to the origin of the app that serves checkout and replace `/thanks` and `/cart` with your return paths.
 
 <include meta='twoslash title="src/checkout.ts"'>
 	../../../snippets/provider-test-checkout.ts
@@ -94,7 +94,7 @@ On the server, pass the copied price ID to `await startCheckout(priceId, "order-
 
 When Stripe delivers `checkout.session.completed` to your billing server, Senly fetches the Stripe session and checks the PaymentIntent along with its latest charge. For this order, the PaymentIntent must report `amount_received: 2000` in USD, and Senly saves the PaymentIntent ID as the transaction ID.
 
-After verifying the charge, Senly transitions the checkout session to `COMPLETE`. If the session still reads `OPEN` when the browser returns, inspect the webhook delivery in Stripe to confirm it used the full test URL and that `STRIPE_WEBHOOK_SECRET` came from that endpoint.
+After Senly verifies the charge, the checkout session shows `COMPLETE`. If it still shows `OPEN` when the browser returns, check the delivery URL in Stripe. Confirm that Stripe sent the event to the full test URL and that `STRIPE_WEBHOOK_SECRET` belongs to that endpoint.
 
 </Step>
 </Steps>

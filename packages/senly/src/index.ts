@@ -69,6 +69,21 @@ export { LossyDecimalError, refuseLossyDecimals } from "./context/schema-guard";
 export { openPoolReader } from "./db/adapters/get-adapter";
 export { createSenly, createSenlyEndpoint } from "./init";
 export { DEFAULT_VERSION } from "./utils/version";
+export type {
+	SmsSender,
+	SmsRegistration,
+	SmsMessage,
+	SmsJobData,
+	SmsSendResult,
+} from "./sms/sender";
+export type {
+	SmsType,
+	SmsData,
+	SmsWriter,
+	SmsWriterContext,
+	SmsWriters,
+} from "./sms/writers";
+export type { WriterName, WriterData } from "./notifications/writers";
 export type { EmailContent } from "./emails/brand";
 export type {
 	EmailData,

@@ -1,24 +1,21 @@
 ---
 title: "string and text"
-description: "Store bounded and unbounded UTF-8 text with deterministic binary collation using column.string() and column.text()."
+description: "Length limits and exact text comparisons."
 ---
 
-Senly Schema provides `column.string()` for bounded strings and `column.text()` for unbounded text. Both columns use binary-equivalent collations on PostgreSQL and MySQL so exact equality, uniqueness, and NUL-byte rejection match across databases.
+Use `column.string()` when you know the maximum length of a value. For longer entries such as product descriptions, `column.text()` leaves the size limit to the database. Both types distinguish uppercase and lowercase letters in equality checks.
 
 ## Signatures
 
 ```ts title="Signatures"
-import type { ColumnBuilder } from "@senlys/schema";
+import type { ColumnBuilder, ColumnOptions } from "@senlys/schema";
 // ---cut---
 declare function string(
 	name: string,
 	options: { length: number },
 ): ColumnBuilder;
 
-declare function text(
-	name: string,
-	options?: { metadata?: Record<string, unknown> },
-): ColumnBuilder;
+declare function text(name: string, options?: ColumnOptions): ColumnBuilder;
 ```
 
 | Builder           | PostgreSQL type                           | MySQL type                                                  | Max length                |
@@ -30,7 +27,7 @@ MySQL also emits a portable domain `CHECK` constraint (`locate(char(0), col) = 0
 
 ## Usage
 
-Use `column.string()` for identifiers, ISO currency codes, emails, and indexed labels. Use `column.text()` for long descriptions, notes, or payloads that do not need a unique key or inline index.
+A product code can contain up to 64 characters in this example. The database rejects a second product with the same code, while descriptions can repeat.
 
 ```ts title="src/schema.ts"
 import { column, defineTable } from "@senlys/schema";

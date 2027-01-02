@@ -1,0 +1,152 @@
+---
+title: "Standalone SMS client"
+description: "Send receipts from your application, prevent duplicates and check delivery."
+---
+
+The standalone SMS client is a Node.js library for sending texts without setting up billing in Senly. If your application already processes payments, it can send a receipt as soon as it marks an invoice as paid.
+
+## Set Up the Client [#1-set-up-the-client]
+
+The client needs an SMS adapter to reach your provider and a database to remember earlier sends. This example uses Twilio and SQLite.
+
+With Node.js 24 or later, [install the SMS and Twilio packages](/docs/sms/twilio#1-install-the-packages). Follow [Choose a Sender](/docs/sms/twilio#2-choose-a-sender) to create `src/sms/twilio.ts` and set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `SMS_FROM` in your application’s environment.
+
+Replace `https://billing.acme.example` with the public HTTPS address where Twilio can reach your server.
+
+<include meta='twoslash title="src/sms/standalone.ts"'>
+	../../../snippets/sms/standalone.ts
+</include>
+
+Keep `sms.sqlite` on a writable disk that survives restarts. Reuse the same file and storage name (`"acme"`) so the client can find earlier receipts and opt-outs. On shutdown, wait for pending sends to finish before calling `await storage.close()`.
+
+## Receive Delivery Updates
+
+Twilio posts delivery updates to a callback URL that the client builds from `baseURL`. With the address above, route `POST /sms/twilio/status` to `receiveStatus` and return its response.
+
+```ts title="src/sms/callback.ts"
+import { sms } from "./standalone";
+
+export function receiveStatus(request: Request) {
+	return sms.handler(request);
+}
+```
+
+Pass the original `Request` with its public URL, query string, `X-Twilio-Signature` header and unread body. The handler verifies the signature, matches the update to the send attempt and returns `204 No Content` when it saves the update.
+
+## Prevent Duplicate Receipts [#2-send-one-receipt-per-invoice]
+
+An idempotency key tells the client when two requests refer to the same receipt. For invoice `INV-1086`, `sendReceipt` sets the key to `receipt:INV-1086`. Once Twilio accepts the receipt, repeating the call returns the saved result without sending a second text.
+
+<include meta='twoslash title="src/sms/send.ts"'>
+	../../../snippets/sms/send.ts
+</include>
+
+Keep the number and text unchanged on retries. Reusing the key with a different number or text throws an error while the record exists. After deletion, a retry can send a duplicate. If you retry receipts beyond the default 30 days, increase `retentionDays` in `createSms`.
+
+If you already send [automatic receipts](/docs/sms/messages) for these invoices, skip the call to `sendReceipt` in your payment handler.
+
+## Send a Test Receipt
+
+Set `RECEIPT_TO` to a mobile number you control. Use E.164 format, with a plus sign followed by the country code and number without spaces. Twilio can charge for this live text.
+
+```ts title="src/sms/test-receipt.mts"
+import { sendReceipt } from "./send";
+
+const to = process.env.RECEIPT_TO;
+if (!to) throw new Error("Set RECEIPT_TO to your mobile number.");
+
+const result = await sendReceipt(
+	to,
+	"INV-1086",
+	"Payment received for invoice INV-1086.",
+);
+
+console.log(result.id, result.type);
+```
+
+Run the script from the same project directory as your server so both open the same SQLite file.
+
+```bash tab="npm" tab-group="senly-pm"
+npx tsx src/sms/test-receipt.mts
+```
+
+```bash tab="pnpm"
+pnpm dlx tsx src/sms/test-receipt.mts
+```
+
+```bash tab="yarn"
+yarn dlx tsx src/sms/test-receipt.mts
+```
+
+```bash tab="bun"
+bunx tsx src/sms/test-receipt.mts
+```
+
+The script prints the client’s message ID (`result.id`) and the send result (`result.type`). Save the ID with the invoice for delivery checks.
+
+| `result.type` | Next step                                                                                                          |
+| ------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `accepted`    | Wait for a delivery update. To find the receipt in Twilio’s console, use Twilio’s ID (`result.providerMessageId`). |
+| `not_sent`    | If `result.retryAfterMs` is present, wait that many milliseconds. Retry with the same arguments.                   |
+| `rejected`    | Stop retries and check `result.reason`. Keep [opted-out numbers](#respect-opt-outs) blocked.                       |
+| `unknown`     | Check Twilio’s records or wait for an update. A timeout can occur after Twilio accepts the text.                   |
+
+## Check Delivery [#3-check-delivery]
+
+Pass the client’s `result.id` to `checkReceipt`. If delivery is pending and the record contains Twilio’s ID, `refresh: true` requests an update from Twilio. The attempt history lists each provider that tried to send the text.
+
+<include meta='twoslash title="src/sms/status.ts"'>
+	../../../snippets/sms/status.ts
+</include>
+
+To read only the saved record, call `await sms.messages.retrieve(id, { refresh: false })`. The client returns `null` if it cannot find the record.
+
+The following script prints the status and number of attempts. For example, `delivered 1` means Twilio confirmed delivery after one attempt.
+
+```ts title="src/sms/receipt-status.mts"
+import { checkReceipt } from "./status";
+
+const id = process.argv[2];
+if (!id) throw new Error("Provide the message ID printed by test-receipt.mts.");
+
+const { message, attempts: history } = await checkReceipt(id);
+if (!message) throw new Error("No saved receipt for this message ID.");
+
+console.log(message.status, history?.attempts.length);
+```
+
+Replace `MESSAGE_ID` with the first value printed by `test-receipt.mts`.
+
+```bash tab="npm" tab-group="senly-pm"
+npx tsx src/sms/receipt-status.mts MESSAGE_ID
+```
+
+```bash tab="pnpm"
+pnpm dlx tsx src/sms/receipt-status.mts MESSAGE_ID
+```
+
+```bash tab="yarn"
+yarn dlx tsx src/sms/receipt-status.mts MESSAGE_ID
+```
+
+```bash tab="bun"
+bunx tsx src/sms/receipt-status.mts MESSAGE_ID
+```
+
+| `message.status`          | Meaning                                                      |
+| ------------------------- | ------------------------------------------------------------ |
+| `accepted` or `sent`      | Delivery is still unconfirmed.                               |
+| `delivered`               | Twilio reported delivery.                                    |
+| `undelivered` or `failed` | Delivery failed. Check `message.failureCode` when available. |
+
+## Check the Route
+
+A route identifies the provider for a phone number and any alternatives. With Twilio as the only provider, `sms.route({ to })` returns `provider: "twilio"` and `fallbacks: []` without sending a text.
+
+If you [route by country](/docs/sms#route-by-country), set `failover: true` in `createSms` to try the next matching provider when the first is unavailable or rate-limited.
+
+## Respect Opt-Outs
+
+When a customer asks to stop receiving texts, call `await sms.suppressions.add(to)` with their phone number. While `await sms.suppressions.has(to)` returns `true`, a new send to that number returns `rejected` with the reason `opted_out`.
+
+Call `await sms.suppressions.remove(to)` only after the customer agrees to receive texts again.

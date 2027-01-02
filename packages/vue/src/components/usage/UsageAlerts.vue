@@ -1,20 +1,21 @@
 <script setup lang="ts">
 import {
+	activeUsageAlertErrors,
 	DEFAULT_USAGE_ALERT_CHANNELS,
 	DEFAULT_USAGE_ALERT_PRESETS,
 	defaultUsageAlertsLabels,
-	EMPTY_USAGE_ALERT_RULE,
 	emitUsageAlertsValue,
 	EMPTY_USAGE_ALERTS_VALUE,
 	formatNumber as defaultFormatNumber,
 	limitedUsageMeters,
 	receiveUsageAlertsValue,
-	serializeUsageAlerts,
 	startUsageAlertsValueSync,
 	toggleUsageAlertChannel,
 	type UsageAlertChannel,
 	type UsageAlertRule,
 	type UsageAlertsLabels,
+	usageAlertRuleFor,
+	usageAlertsFormState,
 	usageAlertsSaveMachine,
 	usageAlertsStatusText,
 	type UsageAlertsValue,
@@ -22,7 +23,7 @@ import {
 	withoutEmptyUsageAlertRules,
 } from "@senly/billing-core";
 import { Button } from "@senly/ui/vue/button";
-import { computed, ref, shallowRef, useId, watch } from "vue";
+import { computed, ref, shallowRef, useId, watch, watchEffect } from "vue";
 
 import { useMachineActor } from "../../internal/machine-actor";
 import UsageAlertChip from "./UsageAlertChip.vue";
@@ -40,7 +41,7 @@ export type UsageAlertsProps = {
 	allowCustom?: boolean;
 	allowStopAtLimit?: boolean;
 	/** Channels offered; pass an empty array to hide the choice. */
-	channels?: UsageAlertChannel[];
+	channels?: readonly UsageAlertChannel[];
 	formatNumber?: (n: number) => string;
 	labels?: Partial<UsageAlertsLabels>;
 };
@@ -75,18 +76,17 @@ const saveActor = useMachineActor(
 		if (baseline.value === savedFrom) baseline.value = saved;
 	},
 );
-const status = computed(() => saveActor.snapshot.value.value);
 const invalid = shallowRef<ReadonlySet<string>>(new Set());
 const resetKey = ref(0);
 let valueSync = startUsageAlertsValueSync(props.modelValue);
 
 watch(
-	() => props.modelValue && serializeUsageAlerts(props.modelValue),
-	() => {
-		const change = receiveUsageAlertsValue(valueSync, props.modelValue);
+	() => receiveUsageAlertsValue(valueSync, props.modelValue),
+	(change) => {
 		if (!change) return;
 		valueSync = change.sync;
 		if (!change.resetTo) return;
+		saveActor.send({ type: "CANCEL" });
 		baseline.value = change.resetTo;
 		invalid.value = new Set();
 		resetKey.value++;
@@ -94,26 +94,28 @@ watch(
 );
 
 const limited = computed(() => limitedUsageMeters(props.meters));
-const dirty = computed(
-	() =>
-		serializeUsageAlerts(current.value) !==
-		serializeUsageAlerts(baseline.value),
-);
-const showChannels = computed(
-	() => props.channels.length > 0 && limited.value.length > 0,
-);
-const missingChannel = computed(
-	() => showChannels.value && current.value.channels.length === 0,
-);
-const canSave = computed(
-	() =>
-		dirty.value &&
-		status.value !== "saving" &&
-		!missingChannel.value &&
-		invalid.value.size === 0,
+watchEffect(() => {
+	const active = activeUsageAlertErrors(
+		invalid.value,
+		limited.value,
+		props.allowCustom,
+	);
+	if (active !== invalid.value) invalid.value = active;
+});
+const form = computed(() =>
+	usageAlertsFormState({
+		current: current.value,
+		baseline: baseline.value,
+		channels: props.channels,
+		labels: copy.value,
+		hasMeters: limited.value.length > 0,
+		hasSave: !!props.onSave,
+		invalid: invalid.value.size > 0,
+		status: saveActor.snapshot.value.value,
+	}),
 );
 const statusText = computed(() =>
-	usageAlertsStatusText(status.value, dirty.value, copy.value),
+	usageAlertsStatusText(form.value.status, form.value.dirty, copy.value),
 );
 
 function commit(change: UsageAlertsValue) {
@@ -126,7 +128,7 @@ function commit(change: UsageAlertsValue) {
 }
 
 function updateRule(id: string, patch: Partial<UsageAlertRule>) {
-	const rule = current.value.rules[id] ?? EMPTY_USAGE_ALERT_RULE;
+	const rule = usageAlertRuleFor(current.value, id);
 	commit({
 		...current.value,
 		rules: { ...current.value.rules, [id]: { ...rule, ...patch } },
@@ -142,7 +144,7 @@ function setMeterInvalid(id: string, isInvalid: boolean) {
 }
 
 function save() {
-	if (!props.onSave || !canSave.value) return;
+	if (!props.onSave || !form.value.canSave) return;
 	saveActor.send({
 		type: "SAVE",
 		value: withoutEmptyUsageAlertRules(current.value),
@@ -174,30 +176,35 @@ function cancel() {
 					{{ copy.description }}
 				</p>
 			</div>
-			<div v-if="showChannels" class="senly-usage-alerts__channels">
+			<div
+				v-if="form.visibleChannels.length"
+				class="senly-usage-alerts__channels"
+			>
 				<span :id="channelsId" class="senly-usage-alerts__channels-label">{{
 					copy.channels
 				}}</span>
 				<div
 					role="group"
 					:aria-labelledby="channelsId"
+					:aria-describedby="form.missingChannel ? noChannelId : undefined"
 					class="senly-usage-alerts__chips"
 				>
 					<UsageAlertChip
-						v-for="channel in channels"
+						v-for="{ channel, label, pressed } in form.visibleChannels"
 						:key="channel"
-						:pressed="current.channels.includes(channel)"
+						:pressed="pressed"
+						:title="label"
 						@toggle="
 							commit({
 								...current,
 								channels: toggleUsageAlertChannel(current.channels, channel),
 							})
 						"
-						>{{ copy[channel] }}</UsageAlertChip
+						>{{ label }}</UsageAlertChip
 					>
 				</div>
 				<p
-					v-if="missingChannel"
+					v-if="form.missingChannel"
 					:id="noChannelId"
 					role="status"
 					class="senly-usage-alerts__warning"
@@ -213,9 +220,9 @@ function cancel() {
 		<ul v-else class="senly-usage-alerts__list">
 			<UsageAlertRow
 				v-for="meter in limited"
-				:key="`${meter.id}:${resetKey}`"
+				:key="`${meter.id}:${resetKey}:${allowCustom}`"
 				:meter="meter"
-				:rule="current.rules[meter.id] ?? EMPTY_USAGE_ALERT_RULE"
+				:rule="usageAlertRuleFor(current, meter.id)"
 				:presets="presets"
 				:allow-custom="allowCustom"
 				:allow-stop-at-limit="allowStopAtLimit"
@@ -229,13 +236,13 @@ function cancel() {
 		<footer
 			v-if="onSave"
 			class="senly-usage-alerts__footer"
-			:data-status="status"
+			:data-status="form.status"
 		>
 			<p
 				role="status"
 				aria-live="polite"
 				class="senly-usage-alerts__status"
-				:data-dirty="dirty ? '' : undefined"
+				:data-dirty="form.dirty ? '' : undefined"
 			>
 				{{ statusText }}
 			</p>
@@ -243,7 +250,7 @@ function cancel() {
 				<Button
 					size="sm"
 					variant="ghost"
-					:disabled="!dirty || status === 'saving'"
+					:disabled="!form.dirty || form.status === 'saving'"
 					focusable-when-disabled
 					@click="cancel"
 				>
@@ -251,10 +258,10 @@ function cancel() {
 				</Button>
 				<Button
 					size="sm"
-					:disabled="!canSave"
-					:aria-describedby="missingChannel ? noChannelId : undefined"
+					:disabled="!form.canSave"
+					:aria-describedby="form.missingChannel ? noChannelId : undefined"
 					focusable-when-disabled
-					:aria-busy="status === 'saving' || undefined"
+					:pending="form.status === 'saving'"
 					@click="save"
 				>
 					{{ copy.save }}

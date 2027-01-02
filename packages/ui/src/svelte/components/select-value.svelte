@@ -13,8 +13,7 @@
 
 <Select.Value bind:ref {placeholder} {...rest}>
 	{#snippet child({ props, selection })}
-		{@const selected =
-			selection.type === "single" ? selection.selected : undefined}
+		{const selected = $derived(selection.type === "single" ? selection.selected : undefined)}
 		<span {...props} data-slot="select-value">
 			{#if children}
 				{@render children(selected?.value ?? "")}

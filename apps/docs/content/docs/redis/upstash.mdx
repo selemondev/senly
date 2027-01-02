@@ -1,11 +1,13 @@
 ---
 title: "Upstash"
-description: "Connect Senly to Upstash Redis using the REST adapter alongside a TCP queueConnection."
+description: "Integrate Senly with Upstash Redis."
 ---
 
-Use `@senlys/redis/upstash-adapter` to connect Senly to Upstash Redis. `@upstash/redis` communicates over HTTP REST. Pass `queueConnection` alongside `redis` with a TCP connection to the same database.
+Upstash provides a hosted Redis database. Senly uses its REST API for operations such as counting requests and a separate TCP connection for queued jobs, including subscription renewals. Both connections must point to the same database.
 
 ## Install
+
+Install the Upstash client and adapter alongside your [billing server](/docs/manual-setup).
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senlys/redis @upstash/redis
@@ -25,7 +27,7 @@ bun add @senlys/redis @upstash/redis
 
 ## Configure
 
-Copy both the REST credentials and the `rediss://` TCP connection string from your Upstash console:
+Create or select a Redis database in the Upstash console. Copy its REST URL, token and `rediss://` connection string into the server environment.
 
 ```bash title=".env"
 UPSTASH_REDIS_REST_URL=https://eu1-example.upstash.io
@@ -33,7 +35,7 @@ UPSTASH_REDIS_REST_TOKEN=your_rest_token
 REDIS_URL=rediss://default:<password>@eu1-example.upstash.io:6379
 ```
 
-Pass `upstashAdapter({ client })` and `queueConnection` to `createSenly()`:
+Pass the REST client to `upstashAdapter` and assign the returned adapter to `redis`. Set `queueConnection` beside `redis` in your billing configuration.
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senlys/core";
@@ -68,7 +70,9 @@ Without `queueConnection`, `createSenly()` stops at startup and names the missin
 
 ## Verify with doctor
 
-Run `npx @senlys/cli doctor` to test `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, and `REDIS_URL`, along with the eviction policy and persistence settings.
+Run the [Redis checks](/docs/redis#production-requirements). The CLI checks that all three variables have values and sends `PING` over REST. A successful response confirms that the REST credentials work.
+
+To test the TCP connection separately, send a [test webhook](/docs/webhooks#endpoint-registration) from your test server. A delivery with status `SUCCEEDED` confirms that a worker picked up the job and the receiver accepted the request.
 
 ## Next steps
 

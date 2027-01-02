@@ -1,6 +1,6 @@
 ---
 title: "boolean"
-description: "Store strict true and false values across PostgreSQL and MySQL with column.boolean()."
+description: "True and false values in PostgreSQL and MySQL."
 ---
 
 `column.boolean()` stores a boolean value (`true` or `false`). PostgreSQL uses its native `boolean` type. MySQL uses `boolean` (`tinyint(1)`) with a domain `CHECK` constraint that rejects values other than `false` and `true` (`0` and `1`).
@@ -8,12 +8,9 @@ description: "Store strict true and false values across PostgreSQL and MySQL wit
 ## Signature
 
 ```ts title="Signature"
-import type { ColumnBuilder } from "@senlys/schema";
+import type { ColumnBuilder, ColumnOptions } from "@senlys/schema";
 // ---cut---
-declare function boolean(
-	name: string,
-	options?: { metadata?: Record<string, unknown> },
-): ColumnBuilder;
+declare function boolean(name: string, options?: ColumnOptions): ColumnBuilder;
 ```
 
 | Property                      | Value                                          |
@@ -41,7 +38,7 @@ MySQL stores `boolean` columns as `tinyint(1)`. Raw `mysql2` rows return `0` or 
 
 ## Modifiers and expressions
 
-`column.boolean()` supports `.notNull()`, `.nullable()`, `.primaryKey()`, `.unique()`, `.index()`, and `.default(value)`. In expressions, boolean columns support `eq()`, `ne()`, `isNull()`, `isNotNull()`, `in()`, and `notIn()`. You can also pass boolean columns directly to [`and()` and `or()`](/docs/schema/expressions/logical).
+`column.boolean()` supports `.notNull()`, `.nullable()`, `.primaryKey()`, `.unique()`, `.index()`, and `.default(value)`. In expressions, boolean columns support `eq()`, `ne()`, `isNull()`, `isNotNull()`, `in()`, and `notIn()`. To combine flags with [`and()` or `or()`](/docs/schema/expressions/logical), compare each flag with its required value, for example `table.revoked.eq(false)`.
 
 ## Next steps
 

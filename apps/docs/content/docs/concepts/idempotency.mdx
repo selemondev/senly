@@ -1,139 +1,138 @@
 ---
 title: "Idempotency"
-description: "Idempotency keys, replay responses, conflict errors, body keys, and process recovery."
+description: "Request keys, retries after a lost response, conflicts and duplicate webhook deliveries."
 ---
 
-An idempotency key is a unique string that identifies one write request. Send an idempotency key with a write call to retry after a lost response without creating a duplicate record.
+An idempotency key identifies one request across retries. Suppose your server asks for a KES 500 refund and loses the response. Sending the same request with the same key lets you recover the original refund ID without reserving another KES 500.
 
 ## Send a key
 
-Pass an object with `idempotencyKey` as the second argument to an SDK write call. The `amount` field uses minor units of the original payment currency.
+Choose a key before the first call and save it with the action in your application. Here, ticket 0042 authorizes one refund on a successful KES payment. If a ticket can cover several refunds, use a separate request ID for each one.
 
-```ts title="src/refunds.ts"
-const ticketId = "ticket_0042";
+Pass `idempotencyKey` in the second argument to [`billing.refunds.create`](/docs/api/refunds#create-a-refund). The example uses the server-side `billing` instance from [setup](/docs/cli/init) and expresses KES 500 as `50000` [minor units](/docs/concepts/money).
 
-const refund = await billing.refunds.create(
-	{
-		payment_intent_id: "pi_01923f3a-7c2e-7000-8000-000000000001",
-		amount: 50000,
-		reason: "REQUESTED_BY_CUSTOMER",
-	},
-	{ idempotencyKey: `refund-${ticketId}` },
-);
+```ts title="src/refund-request.ts"
+import { shared } from "@senlys/core";
+import { billing } from "./billing";
+
+export async function requestRefund(paymentId: string, ticketId: string) {
+	const refund = await billing.refunds.create(
+		{
+			payment_intent_id: paymentId,
+			amount: 50000,
+			reason: shared.RefundReason.REQUESTED_BY_CUSTOMER,
+		},
+		{ idempotencyKey: "refund-ticket-" + ticketId },
+	);
+
+	return billing.refunds.retrieve({ id: refund.id });
+}
 ```
 
-Derive the key from a stable record in your application. Here, `ticketId` identifies one intended refund. A separate refund requires its own key. If you omit a required key, the API returns `400` `IDEMPOTENCY_KEY_REQUIRED` before creating the refund.
+For a test payment with at least KES 500 available to refund, call `requestRefund` twice with the same payment ID and ticket `"0042"`. Compare the two results and confirm that the refund IDs match.
 
-The first call saves a `PENDING` refund (`ref_...`) and returns that record. Money moves only after you call `billing.refunds.process()` and the payment provider settles the reversal.
+The first call creates a `PENDING` refund. On a retry, `refunds.create` can return a **replay**, the saved response from the first call. Even if someone has processed the refund since then, that response still says `PENDING`. The example calls `refunds.retrieve` with the returned ID to get the current status.
 
-If the network drops before your application receives the response, send the same request again with `refund-${ticketId}`. If the first call recorded a result, the API returns that stored response. That stored response reports the refund record from the first call. Read the current refund to see whether money moved:
+### Keys in HTTP requests
 
-```ts title="src/refunds.ts"
-const current = await billing.refunds.retrieve({
-	id: "ref_01923f3a-7c2e-7000-8000-000000000002",
-});
-```
+For public HTTP routes, send the key in the `Idempotency-Key` header. A [checkout payment](/docs/api/checkout-sessions#pay-a-session-by-token) through a configured provider requires the key. The [invoice payment link](/docs/api/pay#initiate-a-link-payment) accepts it as an option.
 
-Do not generate a new key after a lost response. A new key can create a second refund. Read the existing refund status before you send a new key.
+Keep the same key and payment details when retrying a submission. For example, a retry of the same checkout selection can use this header on both requests.
 
-Direct HTTP requests send the key in the `Idempotency-Key` header. The public pay routes for browsers (`POST /checkout/sessions/public/:token/pay` and `POST /pay/:token`) accept `Idempotency-Key` optionally:
-
-```bash title="pay-link.sh"
-curl -X POST https://api.example.com/api/billing/pay/pay_tok_example \
-	-H "content-type: application/json" \
-	-H "Idempotency-Key: pay-invoice-0042" \
-	-d '{ "phone_number": "+254712345678", "amount": 50000 }'
+```http title="Request header"
+Idempotency-Key: checkout-order-0042-attempt-1
 ```
 
 ## Rules
 
-| Rule                  | Behavior                                                                                                                                                                                     |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Key format and length | The server trims outer spaces and removes surrounding double quotes from `Idempotency-Key`. A blank key counts as omitted. Keys over 255 characters return `400` `IDEMPOTENCY_KEY_TOO_LONG`. |
-| Operation scope       | Keys apply per operation and target resource. If you reuse a key for a refund on a different payment intent, the API creates a separate record.                                              |
-| Active lock           | A reserved key holds a 5-minute lock while the request finishes. If the first process stops and the lock expires, a matching retry takes over the reservation.                               |
-| Expiration window     | Request-key records expire 24 hours after creation. A background purge deletes expired records every 15 minutes. Body keys follow separate rules.                                            |
-| Canonical comparison  | The API compares request bodies after sorting object keys and dropping `undefined` fields. JSON property order does not change the match.                                                    |
+| Rule                | What it means for a retry                                                                                                                                                                |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Format              | Use a nonblank key of up to 255 characters. The server trims outer whitespace and removes paired double quotes from the header.                                                          |
+| Scope               | Each operation defines which requests it compares. Refund records also require unique keys, so give every separate refund its own key, even on another payment.                          |
+| Input               | Keep the same target and values. Changing JSON property order leaves the comparison unchanged, while changing the refund amount changes the request.                                     |
+| Concurrent requests | A request holds its key for five minutes by default and can renew the lock. If it stops and the lock expires, a matching retry can take over.                                            |
+| Expiration          | Standard request records expire after 24 hours. A cleanup job runs every 15 minutes. After removal, the server can treat a request as new, so check the original record before retrying. |
 
 ## Replays and conflicts
 
-| Second call with the same key                     | Result and next action                                                                                                                                                                    |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Same input, first call succeeded                  | Returns the stored response and HTTP status. Read the resource status to see whether the action finished.                                                                                 |
-| Same input, first call failed with a stored error | Returns the stored error response and HTTP status. Fix the cause before you send a new key.                                                                                               |
-| Same input, first call still in progress          | Returns `409` `IDEMPOTENCY_IN_PROGRESS`. The original reservation stays active. Wait 5 seconds and retry with the same key.                                                               |
-| Same input, record expired after 24 hours         | Returns `409` `IDEMPOTENCY_RECORD_EXPIRED`. Read the earlier resource state before you decide to send a new key.                                                                          |
-| Different input                                   | Returns `422` `IDEMPOTENCY_KEY_REUSE`. No operation executes. Send the original payload to retry that request. For a separate action, read the earlier outcome before you send a new key. |
+If you lose a response, retry with the same key and input. Generating another key can create a second charge or refund.
 
-Early input errors can reject a request before the API reserves the key. Those early errors leave no stored record.
+| Result                           | Next action                                                                                                                               |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Stored success                   | Use the returned ID to retrieve the current record.                                                                                       |
+| Stored failure                   | Read the saved error and correct its cause. A matching retry can return the same error.                                                   |
+| `400 IDEMPOTENCY_KEY_REQUIRED`   | Supply the missing key before submitting the request again.                                                                               |
+| `400 IDEMPOTENCY_KEY_TOO_LONG`   | Shorten the key to 255 characters or fewer.                                                                                               |
+| `409 IDEMPOTENCY_IN_PROGRESS`    | Wait five seconds, then retry with the same key and input.                                                                                |
+| `409 IDEMPOTENCY_OWNERSHIP_LOST` | Another request took over the expired lock. The earlier request cannot overwrite its result. Retry with the same key to read the outcome. |
+| `409 IDEMPOTENCY_RECORD_EXPIRED` | The expired record still exists. Look up the original operation before deciding whether a new request is necessary.                       |
+| `422 IDEMPOTENCY_KEY_REUSE`      | The input differs from the original request. Restore the original values for a retry.                                                     |
 
-If a reserved call fails with HTTP `409`, or with an `agent.retry` value of `same_request` or `after_wait`, the API releases the reservation. Your next retry with the same key executes the operation again. If a reserved call fails with another error, the API stores that error response and replays it on matching retries.
-
-If a stalled request loses its 5-minute lock to a retry, it cannot commit its result. The server rejects the stale owner with `409` `IDEMPOTENCY_OWNERSHIP_LOST` and rolls back the transaction.
+Validation can fail before the server reserves a key. Once a request holds a reservation, a `409` response or a retry hint of `same_request` or `after_wait` releases it for another attempt. Other failures can leave a stored error.
 
 ## Operations that require a key
 
-If you omit an idempotency key on these calls, the API returns `400` `IDEMPOTENCY_KEY_REQUIRED` before executing the write.
+These server SDK methods take `{ idempotencyKey }` as their second argument. Each name below starts at `billing`.
 
-| Area          | Calls                                                                                                                                    |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Checkout      | `checkout.sessions.create`, `paymentLinks.create`                                                                                        |
-| Subscriptions | `subscriptions.create`, `subscriptionItems.create`, `subscriptionItems.seats.assign`                                                     |
-| Invoices      | `invoices.create` (with `lines` or `finalize: true`), `invoices.pay`, `invoices.send`, `invoices.vatBadDebtRelief`, `creditNotes.create` |
-| Payments      | `paymentIntents.create`, `paymentIntents.confirm`, `paymentIntents.externalReversals.create`, `x402Payments.keep`                        |
-| Money out     | `refunds.create`, `payouts.create`                                                                                                       |
-| Balances      | `customers.balanceTransactions.create`, `paymentReceipts.resolve`, `paymentReceipts.reassignCredit`                                      |
+| Area                | Methods                                                                                                                                |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Checkout            | `checkout.sessions.create`, `paymentLinks.create`                                                                                      |
+| Subscriptions       | `subscriptions.create`, `subscriptionItems.create`, `subscriptionItems.seats.assign`                                                   |
+| Invoices            | `invoices.create` with `lines` or `finalize: true`, `invoices.pay`, `invoices.send`, `invoices.vatBadDebtRelief`, `creditNotes.create` |
+| Payments            | `paymentIntents.create`, `paymentIntents.confirm`, `paymentIntents.externalReversals.create`, `x402Payments.keep`                      |
+| Refunds and payouts | `refunds.create`, `payouts.create`                                                                                                     |
+| Customer balances   | `customers.balanceTransactions.create`, `paymentReceipts.resolve`, `paymentReceipts.reassignCredit`                                    |
 
-These calls accept `idempotencyKey` optionally: draft `invoices.create` without `lines` or `finalize: true`, `agents.identities.create`, `agents.policies.create`, `agents.quotes.create`, `webhooks.rotateSecret`, and `webhooks.replayFailed`.
+Creating an empty invoice draft accepts an optional key. You can also pass a key to `agents.identities.create`, `agents.policies.create`, `agents.quotes.create`, `webhooks.rotateSecret`, `webhooks.replayFailed` and `testClocks.simulateTransfer` for inbound transfers.
 
 ## Keys in the request body
 
-These four calls require an `idempotency_key` field inside the request body. They do not read the `Idempotency-Key` header and stay outside the 24-hour request-key window.
+Usage calls identify each event or change with `idempotency_key` inside the input. These keys follow the operation’s own rules, separate from the 24-hour request records.
 
-| Call                          | Requirement                                                                                                                                    |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `meterEvents.create`          | `idempotency_key`, 1 to 255 characters. Retries with different `properties` or `timestamp` return `422` `IDEMPOTENCY_KEY_REUSE`.               |
-| `meterEvents.batch`           | `idempotency_key` on each event, 1 to 255 characters. Retries with different `properties` or `timestamp` return `422` `IDEMPOTENCY_KEY_REUSE`. |
-| `usageRecords.create`         | `idempotency_key` as a `UUIDv7`. Retries with a different body return `422` `IDEMPOTENCY_KEY_REUSE`.                                           |
-| `customers.limitUsage.change` | `idempotency_key`, 1 to 255 characters. Retries with a different operation or amount return `422` `IDEMPOTENCY_KEY_REUSE`.                     |
+For example, an API request that consumed 1,200 tokens has one event ID. Use that ID again if your application retries delivery to the [meter](/docs/metering).
 
-```ts title="src/meter-events.ts"
-await billing.meterEvents.create({
-	external_customer_id: "user_42",
-	event_name: "api_request",
-	properties: { tokens: 1200 },
-	idempotency_key: "req_01923f3a-7c2e-7000-8000-000000000099",
-});
+```ts title="src/meter-event.ts"
+import { billing } from "./billing";
+
+export async function recordUsage(eventId: string) {
+	return billing.meterEvents.create({
+		external_customer_id: "user_42",
+		event_name: "api_request",
+		properties: { tokens: 1200 },
+		idempotency_key: eventId,
+	});
+}
 ```
+
+| Method                        | Where the key belongs                                                                 |
+| ----------------------------- | ------------------------------------------------------------------------------------- |
+| `meterEvents.create`          | Use 1 to 255 characters per event. Keep the same properties and timestamp on retries. |
+| `meterEvents.batch`           | Give each event its own key, even when you submit several together.                   |
+| `usageRecords.create`         | Use a UUIDv7 for each usage record.                                                   |
+| `customers.limitUsage.change` | Use 1 to 255 characters per change and keep the same operation and amount.            |
 
 ## Webhooks
 
-Webhook delivery is separate from the API request that triggered the event. Events use at-least-once delivery with finite retries. Your endpoint can receive duplicate deliveries.
+A request key protects the original write. Your [webhook handler](/docs/webhooks) can still receive the same event more than once if the delivery acknowledgment is lost.
 
-Save your business update and the processed event `id` before you return a `2xx` status. If your application already recorded that event `id`, return a `2xx` status immediately without repeating the update. If a failure interrupts acknowledgment, external side effects can repeat. See [Webhooks](/docs/webhooks).
+After verifying the signature, save the event’s `id` and the order update in the same database transaction. If the ID already exists, return a `2xx` response without repeating the update. For work outside that transaction, such as sending a receipt, use the event ID to prevent duplicate sends.
 
 ## What survives a stopped process?
 
-A successful API response reports that the server saved the billing change. Background workers recover follow-up work under these rules:
+A saved refund and a completed provider reversal are separate results. After a restart, use the billing record and provider receipt to decide what still needs attention.
 
-| Work                                   | External behavior and recovery                                                                                                                                                                                                 |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Webhook delivery                       | The API saves each recorded event together with its endpoint deliveries. Workers retry pending and stale deliveries. Deduplicate business actions by event `id`.                                                               |
-| Automatic invoice collection           | Invoice finalization and subscription resume track [outstanding charges](/docs/invoices#renewal-collection-and-recovery). Separate due-date sweeps process drafts, renewals, scheduled transitions, and dunning.               |
-| Provider requests, refunds and payouts | Workers inspect recorded attempts, provider references, and receipts before retrying. A transfer can still succeed after a lost acknowledgment. If a result is uncertain, inspect provider and billing state before resending. |
-| Checkout and benefits                  | Subscription, item, seat, recovery, and paid checkout events track [pending benefit work](/docs/benefits#recover-billing-grants). Free one-time grants finish with checkout. Inspect separate receipts for external access.    |
-| Lifecycle hooks                        | Event-backed plugin hooks retry unfinished deliveries after a restart or a lease timeout. Inspect failed deliveries and provider receipts before you retry manually. Hooks without a recorded event are best effort.           |
-| Financial audits                       | Billing operations record audit entries with the billing change. Subscription changes from workers record earlier and later state. Extra runtime context and log enrichment are best effort.                                   |
-| Runtime events, logs and email         | These notifications are best effort. A stopped process can drop them before dispatch. Rely on recorded events or webhooks for business decisions.                                                                              |
+| Work                           | What to check after a restart                                                                                                                      |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Payment, refund or payout      | Compare the stored status and provider reference with the receipt before sending another request. A transfer can settle after a lost response.     |
+| Invoice collection             | Check [renewal recovery](/docs/invoices#renewal-collection-and-recovery) for outstanding charges. Workers also scan for due invoices and renewals. |
+| Webhooks and plugin hooks      | Workers retry pending deliveries tied to recorded events. Check the event ID and delivery history before replaying one manually.                   |
+| Benefits                       | Check [pending grants](/docs/benefits#recover-billing-grants) and any external delivery receipts.                                                  |
+| Email, logs and runtime events | A process can stop before dispatch. Use the billing record or a stored event to confirm the change, and check delivery separately.                 |
 
-Keep the API and workers on the same release version, and keep Redis durable for acknowledged jobs. Recovery tracking covers changes created after an upgrade. If you review older incomplete records, compare the stored billing state against the payment provider.
-
-If a follow-up step fails, inspect failed deliveries and `post_commit` logs. Webhook enqueue failures and separate follow-up failures log independently under `post_commit`. Match the event ID and request ID from those logs to the affected billing record. A successful API response reports only the recorded write. Inspect delivery logs and provider state to see whether external follow-up work finished.
+Keep the API and workers on the same version and enable Redis persistence for queued jobs. If a follow-up action is missing, match the request and event IDs in `post_commit` logs to the billing record.
 
 ## Next steps
 
-Read these related guides:
-
-- [Events](/docs/concepts/events) documents recorded `idempotency_key` values on stored events.
-- [Refunds](/docs/payments/refunds) shows how to create, process, and inspect idempotent refunds.
-- [Errors](/docs/errors) lists every API error code and retry hint.
+- [Refunds](/docs/payments/refunds) explains how to process a pending refund and check the provider’s result.
+- [Events](/docs/concepts/events) describes the IDs stored with billing events.
+- [Errors](/docs/errors) lists error codes and retry hints.

@@ -1,6 +1,6 @@
 {
   "name": "@senly/vue",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Billing components for Senly in Vue: checkout, pricing table, customer portal, invoices and usage.",
   "keywords": [
     "billing",
@@ -102,17 +102,17 @@
     "@fontsource-variable/inter": "^5.3.0",
     "@senly/billing-core": "workspace:*",
     "@senly/ui": "workspace:*",
-    "reka-ui": "^2.12.0",
-    "xstate": "^5.33.3"
+    "reka-ui": "^2.13.0",
+    "xstate": "^5.33.5"
   },
   "devDependencies": {
     "@senly/react": "workspace:*",
     "@types/bun": "^1.5.0",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-vue": "^6.0.11",
+    "@vitejs/plugin-vue": "^6.1.2",
     "@vue/test-utils": "^2.6.0",
-    "axe-core": "^4.14.0",
+    "axe-core": "^4.14.1",
     "happy-dom": "^21.0.3",
     "jsqr": "1.4.0",
     "react": "^19.3.1",
@@ -120,16 +120,16 @@
     "typescript": "6.0.3",
     "vite": "^8.3.8",
     "vue": "^3.5.45",
-    "vue-tsc": "^3.3.14"
+    "vue-tsc": "^3.4.4"
   },
   "peerDependencies": {
     "@solana-mobile/wallet-standard-mobile": "^0.7.1",
-    "@solana-program/token": "^0.18.0",
+    "@solana-program/token": "^0.18.0 || ^0.19.0",
     "@solana/kit": "^8.6.0",
     "@solana/wallet-standard-features": "^1.5.0",
     "@wallet-standard/app": "^1.1.1",
     "@walletconnect/universal-provider": "^2.26.0",
-    "viem": "^2.58.10",
+    "viem": "^2.58.19",
     "vue": ">=3.5.0"
   },
   "peerDependenciesMeta": {

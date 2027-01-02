@@ -1,29 +1,25 @@
 ---
 title: "GitHub Repository Access"
-description: "Invite paying customers to a private GitHub repository, and remove their access when the grant ends."
+description: "Customer invitations, repository permissions and collaborator removal for private GitHub repositories."
 ---
 
-A `GITHUB_REPOSITORY` benefit invites the customer as a collaborator on one repository. The customer connects their GitHub account once from the [Customer Portal](/docs/customer-portal), and the `github` plugin sends the invitation.
+A repository benefit gives a buyer access to source code in a private GitHub organization repository. For a starter kit, read access lets the buyer clone the code and pull updates while their grant is active.
 
 ## What the customer gets
 
-- A GitHub invitation to one repository with the permission configured on the benefit.
-- Access until Senly revokes the grant. Revocation removes the pending invitation or collaborator access.
-
-The repository must belong to a GitHub organization. Senly rejects repositories on personal accounts.
+The buyer connects a GitHub account through the [benefits portal](/docs/customer-portal#account-connections) and accepts an invitation on GitHub. Removing repository access later leaves any copies the buyer has already downloaded.
 
 ## Set up GitHub
 
-The plugin requires two credentials: an OAuth application for customer sign-in and a credential that adds repository collaborators.
+The customer signs in through an OAuth app. A separate credential authorizes the billing server to manage collaborators. Use a test repository owned by an organization and a test account without prior access.
 
-1. In GitHub, open Settings, then Developer settings, then OAuth applications, and create a new OAuth application.
-2. Set the callback URL to your billing URL followed by `/github/oauth/callback` (for example, `https://acme.com/api/billing/github/oauth/callback`).
-3. Copy the Client ID and generate a Client secret.
-4. Create one credential to manage repositories:
-   - GitHub App: install it on the repositories with Administration permission set to Read and write. Copy the GitHub App ID and private key.
-   - Personal access token: use a token from an account with admin rights on the target repositories.
+1. [Register an OAuth app](https://github.com/settings/developers) and append `/github/oauth/callback` to the billing URL. With the default mount path, the callback is `https://acme.com/api/billing/github/oauth/callback`.
+2. Save the OAuth client ID and client secret. The customer authorizes `read:user`.
+3. Install a GitHub App on the test repository with [Administration write permission](https://docs.github.com/en/rest/collaborators/collaborators#add-a-repository-collaborator). Save its app ID and private key on the server.
 
 ## Configure the plugin
+
+Add `github(...)` to the existing [billing configuration](/docs/manual-setup#create-billing) and run the delivery worker. Set `SENLY_URL` to the public origin (`https://acme.com`), and retain your existing `SENLY_SECRET`.
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senlys/core";
@@ -34,6 +30,7 @@ import { pool, redis } from "./db";
 
 export const billing = createSenly({
 	version: "2026-12-27",
+	baseURL: process.env.SENLY_URL!,
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	plugins: [
@@ -49,28 +46,18 @@ export const billing = createSenly({
 });
 ```
 
-```bash title=".env"
-GITHUB_CLIENT_ID=
-GITHUB_CLIENT_SECRET=
-GITHUB_APP_ID=
-GITHUB_APP_PRIVATE_KEY=
-SENLY_SECRET=
-```
+| Option                        | What to supply                                                                                    |
+| ----------------------------- | ------------------------------------------------------------------------------------------------- |
+| `clientId` and `clientSecret` | Required OAuth app credentials                                                                    |
+| `app`                         | GitHub App ID and private key shown above                                                         |
+| `token`                       | Alternative to `app`, a personal access token with administration access to the target repository |
+| `apiBase`                     | Optional GitHub API base URL, for example for GitHub Enterprise Server                            |
 
-| Option         | Required                | Meaning                                                                |
-| -------------- | ----------------------- | ---------------------------------------------------------------------- |
-| `clientId`     | Yes                     | OAuth application client ID.                                           |
-| `clientSecret` | Yes                     | OAuth application client secret.                                       |
-| `app`          | One of `app` or `token` | `{ id, privateKey }` of a GitHub App with Administration write access. |
-| `token`        | One of `app` or `token` | Personal access token with admin rights on the repositories.           |
-| `apiBase`      | No                      | API URL for GitHub Enterprise Server.                                  |
-
-- Senly throws an error at startup if `clientId` or `clientSecret` is empty, or if you pass both or neither of `app` and `token`.
-- Senly signs the connect flow and seals stored GitHub tokens with `SENLY_SECRET`. Rotating that secret forces customers to connect GitHub again.
-- The plugin adds two public routes, `GET /github/connect` and `GET /github/oauth/callback`. Each allows 30 requests per minute.
-- Customers authorize only the `read:user` scope.
+Choose exactly one of `app` and `token`. The plugin registers `GET /github/connect` and `GET /github/oauth/callback` under your billing URL.
 
 ## Create the benefit
+
+Replace `acme`, `starter-kit` and the [product ID](/docs/catalog) with your own values. Set `permission: "pull"` explicitly for read access.
 
 ```ts title="scripts/github.ts"
 import { billing } from "../src/billing";
@@ -92,36 +79,24 @@ await billing.products.benefits.attach({
 });
 ```
 
-| Property     | Type     | Required | Rules                                                                        |
-| ------------ | -------- | -------- | ---------------------------------------------------------------------------- |
-| `owner`      | `string` | Yes      | 1 to 100 characters. Organization login.                                     |
-| `repository` | `string` | Yes      | 1 to 100 characters. Repository name.                                        |
-| `permission` | `string` | No       | `pull`, `triage`, `push`, `maintain`, or `admin`. Omit for GitHub's default. |
+The required `owner` and `repository` fields each accept 1 to 100 characters. For `permission`, choose from `pull`, `triage`, `push`, `maintain` or `admin`. If omitted, GitHub chooses the default permission.
 
-With the plugin installed, create and update calls inspect the repository against your credential. If the credential cannot administer the repository, or if it belongs to a personal account, Senly returns `422` `BENEFIT_INVALID_PROPERTIES`. In [Studio](/docs/studio), the benefit form lists repositories your credential can administer.
+With the plugin active, creation and updates check that the repository belongs to an organization and the credential can administer it. Personal repositories fail this check.
 
 ## Grant and revoke
 
-1. A purchase grants the benefit, and its delivery status starts as `PENDING`.
-2. The customer opens the portal and follows the GitHub connect link.
-3. After consent, the plugin invites the customer's GitHub login, sets delivery to `DELIVERED`, and sends `benefit_fulfillment.delivered`.
-4. The customer accepts the invitation on GitHub.
+Complete a test checkout and connect the test GitHub account. Open the repository invitation, accept it and confirm the account can read the private repository. An account that already linked GitHub can receive the invitation immediately after a grant.
 
-| Event                                  | Result                                                                            |
-| -------------------------------------- | --------------------------------------------------------------------------------- |
-| Customer already connected             | Senly sends the invitation immediately after the grant.                           |
-| Invitation expires after 7 days        | Completing the connect flow again sends a new invitation.                         |
-| Revoke before invitation acceptance    | Senly deletes the pending invitation.                                             |
-| Revoke after acceptance                | Senly removes the collaborator from the repository.                               |
-| Customer had access before the benefit | Revoke leaves existing access in place.                                           |
-| Revoke fails on GitHub                 | Delivery status turns `FAILED` with a `Revoke failed` message, and Senly retries. |
-| Customer never connects                | Status stays `PENDING` for 30 days, then turns `FAILED`.                          |
-
-The portal hides the connect link after linking. To let a customer reconnect, direct them to `/api/billing/github/connect?token=<token>` using their portal token.
+| When access ends                          | What to verify on GitHub                                            |
+| ----------------------------------------- | ------------------------------------------------------------------- |
+| Invitation still pending                  | The pending invitation disappears.                                  |
+| Buyer accepted the invitation             | The plugin removes the collaborator it added.                       |
+| Buyer already had access before the grant | That earlier access remains.                                        |
+| Delivery was uncertain                    | Check invitations and collaborators before removing access by hand. |
 
 ## Check delivery status
 
-The customer state lists one entry per grant in `fulfillments`, each with `grant_id`, `status`, and `linked`. `linked` is `true` after the customer connects GitHub.
+Call `githubStatus` with the buyer's external ID. Each entry includes `grant_id`, the account connection in `linked` and the delivery `status`.
 
 ```ts title="src/routes/source-access.ts"
 import { check } from "@senlys/core";
@@ -137,6 +112,10 @@ export async function githubStatus(userId: string) {
 }
 ```
 
+A `DELIVERED` result can mean GitHub accepted the invitation request or the user already had access. Check GitHub to confirm acceptance. For `PENDING`, check `linked` and the worker. If the customer never connects, pending delivery can fail after 30 days.
+
+For an invitation older than seven days, let the buyer reconnect through `/github/connect?token=<token>` under your billing URL using their private portal token. The plugin checks expired invitations when the customer reconnects.
+
 ## Errors and limits
 
 | Code                            | Meaning                                                                                      |
@@ -148,12 +127,8 @@ export async function githubStatus(userId: string) {
 | `GITHUB_RATE_LIMITED`           | GitHub rate-limited the request. Senly retries automatically.                                |
 | `GITHUB_API_ERROR`              | Another GitHub API call failed.                                                              |
 
-- A denied consent screen redirects the customer back to the portal with `?error=github_connect_failed`.
-- A connect callback from another browser, or after 10 minutes, returns `400` `Invalid OAuth state`.
-- Without the `github` plugin, Senly records the grant but sends no invitation.
+If consent fails, the portal receives `?error=github_connect_failed`. Retry in the original browser within ten minutes, or start a new connection. Each connection route allows 30 requests per minute.
 
 ## Next steps
 
-- [Customer Portal](/docs/customer-portal): the page containing the connect link.
-- [Discord](/docs/benefits/discord): add customers to a Discord server.
-- [Plugins](/docs/plugins): every built-in plugin.
+For a failed invitation or removal, [inspect the delivery attempts](/docs/benefits#recover-external-access). To distribute a release archive, attach a [file download](/docs/benefits/file-downloads) to the product.

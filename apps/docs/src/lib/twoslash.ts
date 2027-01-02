@@ -39,6 +39,12 @@ const SNIPPET_RELATIVE_FILES: readonly { path: string; module: string }[] = [
 	{ path: "demo-provider.ts", module: "demo-provider" },
 	{ path: "demo-webhook.ts", module: "demo-webhook" },
 	{ path: "ingestion.ts", module: "ingestion" },
+	{ path: "africas-talking.ts", module: "sms/africas-talking" },
+	{ path: "mobilesasa.ts", module: "sms/mobilesasa" },
+	{ path: "termii.ts", module: "sms/termii" },
+	{ path: "twilio.ts", module: "sms/twilio" },
+	{ path: "standalone.ts", module: "sms/standalone" },
+	{ path: "../db.ts", module: "db" },
 	{ path: "src/db.ts", module: "db" },
 	{ path: "webhook-redis.ts", module: "webhook-redis" },
 	{ path: "../billing.ts", module: "billing" },
@@ -98,6 +104,7 @@ const TWOSLASH_CACHE_VERSION = "v5";
 
 export function computeTypesFingerprint(): string {
 	const hash = createHash("sha256").update(TWOSLASH_CACHE_VERSION);
+	hash.update(JSON.stringify(SNIPPET_RELATIVE_FILES));
 	const probes = [
 		join(SNIPPETS_DIR, "billing.ts"),
 		join(SNIPPETS_DIR, "db.ts"),
@@ -108,7 +115,7 @@ export function computeTypesFingerprint(): string {
 		join(SNIPPETS_DIR, "auth.ts"),
 		join(PACKAGES_DIR, "senly/dist/index.d.ts"),
 		...Object.entries(snippetConfig.compilerOptions.paths)
-			.filter(([name]) => /^@senlys\/provider(?:\/|$)/.test(name))
+			.filter(([name]) => /^@senlys\/(?:provider|sms)(?:\/|$)/.test(name))
 			.flatMap(([, files]) => files.map((file) => resolve(file))),
 		join(PACKAGES_DIR, "email/dist/index.d.ts"),
 		join(PACKAGES_DIR, "mcp/dist/index.d.ts"),
@@ -138,11 +145,12 @@ export function computeTypesFingerprint(): string {
 	return hash.digest("hex").slice(0, 16);
 }
 
+const typesFingerprint = computeTypesFingerprint();
+
 function createDiskTypesCache(): TypesCache {
-	const fingerprint = computeTypesFingerprint();
 	const keyOf = (code: string, lang: string) =>
 		createHash("sha256")
-			.update(fingerprint)
+			.update(typesFingerprint)
 			.update("\0")
 			.update(lang)
 			.update("\0")
@@ -237,7 +245,7 @@ export const twoslashOptions: TransformerTwoslashOptions = {
 };
 
 const SHARED_TWOSLASH_KEY = Symbol.for(
-	`senly.docs.sharedTwoslash.${TWOSLASH_CACHE_VERSION}`,
+	`senly.docs.sharedTwoslash.${typesFingerprint}`,
 );
 
 export function getSharedTwoslashTransformer(): ShikiTransformer {

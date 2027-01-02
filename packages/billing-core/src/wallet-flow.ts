@@ -81,11 +81,14 @@ export type WalletFlowContext = {
 	path: WalletFlowPath | null;
 	idempotencyKey: string | null;
 	idempotencySelection: string | null;
+	retryingReservation: boolean;
 	attempt: StablecoinAttemptView | null;
+	attemptDeadline: number | null;
 	wallets: readonly WalletInfo[];
 	discoverySettled: boolean;
 	wallet: WalletInfo | null;
 	session: WalletSession | null;
+	sendingAccount: string | null;
 	pairing: WalletPairing | null;
 	appLink: string | null;
 	txId: string | null;
@@ -154,6 +157,16 @@ export type WalletFlowState =
 	| "under_review"
 	| "resuming";
 
+export type ReservationPhase = "waiting" | "pending" | null;
+
+export function walletReservationPhase({
+	value,
+}: WalletFlowSnapshot): ReservationPhase {
+	return value instanceof Object && "reserving" in value
+		? value.reserving
+		: null;
+}
+
 /** The one step a stablecoin view renders. */
 export type WalletFlowStep =
 	| WalletFlowState
@@ -206,13 +219,59 @@ function familyClient(
 	);
 }
 
-function attemptExpired(view: StablecoinAttemptView | null): boolean {
-	if (view === null) return false;
-	if (view.stage === "expired") return true;
-	if (view.networkDelayed) return false;
-	const now = Date.parse(view.serverTime);
-	const end = Date.parse(view.expiresAt);
-	return Number.isFinite(now) && Number.isFinite(end) && now >= end;
+function serverRemainingMs(view: StablecoinAttemptView | null): number | null {
+	if (!view) return null;
+	if (view.stage === "expired") return 0;
+	if (view.networkDelayed) return null;
+	const remaining = Date.parse(view.expiresAt) - Date.parse(view.serverTime);
+	return Number.isFinite(remaining) ? Math.max(0, remaining) : null;
+}
+
+function observeAttempt(
+	attempt: StablecoinAttemptView | null,
+	previous?: WalletFlowContext,
+) {
+	const remaining = serverRemainingMs(attempt);
+	if (!attempt || remaining === null) return { attempt, attemptDeadline: null };
+	let attemptDeadline = Date.now() + remaining;
+	if (
+		previous?.attempt?.id === attempt.id &&
+		previous.attemptDeadline !== null &&
+		Date.parse(attempt.expiresAt) <= Date.parse(previous.attempt.expiresAt)
+	)
+		attemptDeadline = Math.min(previous.attemptDeadline, attemptDeadline);
+	return { attempt, attemptDeadline };
+}
+
+export function walletAttemptRemainingMs(
+	context: WalletFlowContext,
+	now = Date.now(),
+): number | null {
+	const remaining = serverRemainingMs(context.attempt);
+	if (remaining === null || context.attemptDeadline === null) return null;
+	return Math.max(0, Math.min(remaining, context.attemptDeadline - now));
+}
+
+function isCurrentAccount(
+	context: WalletFlowContext,
+	account: string | null,
+): boolean {
+	if (!context.session || account === null) return false;
+	const current = context.session.account;
+	return context.network?.family === "evm"
+		? current.toLowerCase() === account.toLowerCase()
+		: current === account;
+}
+
+function isPayerNote(code: WalletConnectorErrorCode | WalletFlowNote): boolean {
+	return (
+		code === "insufficient_funds" ||
+		code === "insufficient_fee_funds" ||
+		code === "user_rejected" ||
+		code === "transfer_declined" ||
+		code === "wallet_unavailable" ||
+		code === "send_failed"
+	);
 }
 
 function isOwnView(
@@ -229,6 +288,20 @@ function payAgainTarget(context: WalletFlowContext): PayAgainTarget {
 	return "showing_instructions";
 }
 
+function alreadySent(attempt: StablecoinAttemptView | null) {
+	return attempt?.stage === "awaiting_transfer" && attempt.txId !== null;
+}
+
+function reservationResult(attempt: StablecoinAttemptView | null) {
+	return {
+		...observeAttempt(attempt),
+		txId: alreadySent(attempt) ? (attempt?.txId ?? null) : null,
+		idempotencyKey: null,
+		idempotencySelection: null,
+		retryingReservation: false,
+	};
+}
+
 function resumeRoute(
 	context: WalletFlowContext,
 	result: ResumeResult,
@@ -240,7 +313,7 @@ function resumeRoute(
 	if (attempt === null || selection === null)
 		return { target: "loading_options", patch: { networks } };
 	const client = familyClient(networks, context.families, selection.network);
-	const sent = attempt.stage === "awaiting_transfer" && attempt.txId !== null;
+	const sent = alreadySent(attempt);
 	return {
 		target: sent
 			? "submitted"
@@ -254,8 +327,7 @@ function resumeRoute(
 			client,
 			walletPath: client !== null,
 			path: null,
-			attempt,
-			txId: sent ? attempt.txId : null,
+			...reservationResult(attempt),
 		},
 	};
 }
@@ -347,7 +419,7 @@ export const walletFlowMachine = setup({
 		>(({ input, signal }) => loadStablecoinNetworks(input.transport, signal)),
 		reserve: fromPromise<
 			StablecoinAttemptView | null,
-			{ transport: CheckoutTransport; pay: CheckoutPayInput }
+			{ transport: CheckoutTransport; pay: CheckoutPayInput; retry: boolean }
 		>(async ({ input, signal }) => {
 			const { nextAction } = await input.transport.pay(input.pay, signal);
 			if (nextAction.type === "complete") return null;
@@ -356,7 +428,17 @@ export const walletFlowMachine = setup({
 				nextAction.attempt?.type !== "stablecoin"
 			)
 				throw new Error("wallet flow: pay did not return a transfer");
-			return nextAction.attempt;
+			if (!input.retry) return nextAction.attempt;
+			signal.throwIfAborted();
+			const current = await input.transport.attempt(signal);
+			if (
+				current?.type !== "stablecoin" ||
+				!isOwnView(nextAction.attempt, current)
+			)
+				throw new Error(
+					"wallet flow: could not verify the retried reservation",
+				);
+			return current;
 		}),
 		resume: fromPromise<
 			ResumeResult,
@@ -453,9 +535,9 @@ export const walletFlowMachine = setup({
 			event.type === "ATTEMPT_VIEW" && isOwnView(context.attempt, event.view),
 		stageIs: ({ context }, params: { stage: StablecoinAttemptStage }) =>
 			context.attempt?.stage === params.stage,
-		attemptExpired: ({ context }) => attemptExpired(context.attempt),
+		attemptExpired: ({ context }) => serverRemainingMs(context.attempt) === 0,
 		unsentAttemptExpired: ({ context }) =>
-			context.txId === null && attemptExpired(context.attempt),
+			context.txId === null && serverRemainingMs(context.attempt) === 0,
 		paysAgain: (
 			{ context, event },
 			params: { to: PayAgainTarget; trigger: "stage" | "view" },
@@ -488,9 +570,9 @@ export const walletFlowMachine = setup({
 			context.session.chainId === context.network?.chainId,
 	},
 	actions: {
-		assignView: assign({
-			attempt: ({ context, event }) =>
-				event.type === "ATTEMPT_VIEW" ? event.view : context.attempt,
+		assignView: assign(({ context, event }) => {
+			if (event.type !== "ATTEMPT_VIEW") return {};
+			return observeAttempt(event.view, context);
 		}),
 		clearTxId: assign({ txId: null }),
 		clearNote: assign({ note: null }),
@@ -508,19 +590,29 @@ export const walletFlowMachine = setup({
 				context.families,
 				selection.network,
 			);
-			const key = `${selection.network.id}/${selection.asset.symbol}`;
+			const customer = event.customer ?? context.customer;
+			const key = JSON.stringify([
+				selection.network.id,
+				selection.asset.symbol,
+				client !== null,
+			]);
+			const retryingReservation =
+				context.idempotencySelection === key &&
+				customer?.email === context.customer?.email &&
+				customer?.firstName === context.customer?.firstName &&
+				customer?.lastName === context.customer?.lastName &&
+				context.idempotencyKey !== null;
 			return {
-				customer: event.customer ?? context.customer,
+				customer,
 				network: selection.network,
 				asset: selection.asset,
 				client,
 				walletPath: client !== null,
 				idempotencySelection: key,
-				idempotencyKey:
-					context.idempotencySelection === key &&
-					context.idempotencyKey !== null
-						? context.idempotencyKey
-						: context.createIdempotencyKey(),
+				retryingReservation,
+				idempotencyKey: retryingReservation
+					? context.idempotencyKey
+					: context.createIdempotencyKey(),
 			};
 		}),
 		disconnect: enqueueActions(({ context, enqueue }) => {
@@ -544,7 +636,9 @@ export const walletFlowMachine = setup({
 			path: null,
 			idempotencyKey: null,
 			idempotencySelection: null,
+			retryingReservation: false,
 			attempt: null,
+			attemptDeadline: null,
 			wallets: [],
 			wallet: null,
 			pairing: null,
@@ -589,6 +683,16 @@ export const walletFlowMachine = setup({
 			});
 		}),
 		applyWatch: assign({
+			note: ({ context, event }) => {
+				if (
+					event.type === "wallet.watch" &&
+					event.event.type === "account" &&
+					isPayerNote(context.note) &&
+					!isCurrentAccount(context, event.event.account)
+				)
+					return null;
+				return context.note;
+			},
 			session: ({ context, event }) => {
 				if (event.type !== "wallet.watch" || context.session === null)
 					return context.session;
@@ -607,6 +711,7 @@ export const walletFlowMachine = setup({
 		}),
 		prepareSend: assign(({ context }) => ({
 			txId: null,
+			sendingAccount: requireValue(context.session, "session").account,
 			appLink:
 				context.client && context.wallet
 					? (context.client.connector.appLink?.({
@@ -657,11 +762,14 @@ export const walletFlowMachine = setup({
 		path: null,
 		idempotencyKey: null,
 		idempotencySelection: null,
+		retryingReservation: false,
 		attempt: null,
+		attemptDeadline: null,
 		wallets: [],
 		discoverySettled: false,
 		wallet: null,
 		session: null,
+		sendingAccount: null,
 		pairing: null,
 		appLink: null,
 		txId: null,
@@ -714,6 +822,11 @@ export const walletFlowMachine = setup({
 			},
 		},
 		reserving: {
+			initial: "waiting",
+			states: {
+				waiting: { after: { 150: "pending" } },
+				pending: {},
+			},
 			invoke: {
 				src: "reserve",
 				input: ({ context }) => {
@@ -721,6 +834,7 @@ export const walletFlowMachine = setup({
 					const asset = requireValue(context.asset, "asset");
 					return {
 						transport: context.transport,
+						retry: context.retryingReservation,
 						pay: {
 							selection: {
 								type: "stablecoin" as const,
@@ -745,30 +859,24 @@ export const walletFlowMachine = setup({
 						actions: "resetSelection",
 					},
 					{
+						guard: ({ event }) => alreadySent(event.output),
+						target: "submitted",
+						actions: assign(({ event }) => reservationResult(event.output)),
+					},
+					{
 						guard: "walletPath",
 						target: "discovery",
-						actions: assign({
-							attempt: ({ event }) => event.output,
-							idempotencyKey: null,
-							idempotencySelection: null,
-						}),
+						actions: assign(({ event }) => reservationResult(event.output)),
 					},
 					{
 						target: "showing_instructions",
-						actions: assign({
-							attempt: ({ event }) => event.output,
-							idempotencyKey: null,
-							idempotencySelection: null,
-						}),
+						actions: assign(({ event }) => reservationResult(event.output)),
 					},
 				],
-				onError: [
-					{ guard: ({ event }) => isAbortError(event.error) },
-					{
-						target: "choosing_asset",
-						actions: note("reserve_failed"),
-					},
-				],
+				onError: {
+					target: "choosing_asset",
+					actions: note("reserve_failed"),
+				},
 			},
 		},
 		discovery: {
@@ -916,13 +1024,20 @@ export const walletFlowMachine = setup({
 				{ guard: not("sessionOnNetwork"), target: "switching_network" },
 			],
 			on: {
-				CONFIRM_PAY: { guard: "sessionAlive", target: "awaiting_signature" },
+				CONFIRM_PAY: [
+					{
+						guard: ({ context }) => walletAttemptRemainingMs(context) === 0,
+						target: "expired",
+					},
+					{ guard: "sessionAlive", target: "awaiting_signature" },
+				],
 				ATTEMPT_VIEW: ownView,
 				CHANGE_ASSET: changeAsset,
 			},
 		},
 		awaiting_signature: {
 			entry: "prepareSend",
+			exit: assign({ sendingAccount: null }),
 			always: progressRoutes,
 			invoke: {
 				src: "sendTransfer",
@@ -946,6 +1061,12 @@ export const walletFlowMachine = setup({
 					actions: assign({ txId: ({ event }) => event.output.txId }),
 				},
 				onError: [
+					{
+						guard: ({ context, event }) =>
+							isPayerNote(connectorErrorCode(event.error)) &&
+							!isCurrentAccount(context, context.sendingAccount),
+						target: "ready",
+					},
 					{
 						guard: ({ event }) =>
 							isWalletConnectorError(event.error) &&
@@ -1131,6 +1252,7 @@ export function walletFlowState(snapshot: WalletFlowSnapshot): WalletFlowState {
 	const { value } = snapshot;
 	if (!(value instanceof Object)) return value;
 	if ("discovery" in value) return value.discovery;
+	if ("reserving" in value) return "reserving";
 	if ("loading_options" in value) return "loading_options";
 	if ("switching_network" in value) return "switching_network";
 	return "detected";

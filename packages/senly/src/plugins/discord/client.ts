@@ -1,4 +1,11 @@
+import { createHash } from "node:crypto";
+
 import * as z from "zod";
+
+import { realClock } from "@/core/context/clock";
+import { retryUsageAlert } from "@/core/plugins";
+import type { JsonValue } from "@/core/utils/metadata";
+import { parseRetryAfter } from "@/core/utils/retry-after";
 
 import { discordErrors } from "./errors";
 import type {
@@ -12,6 +19,15 @@ import type {
 
 const DEFAULT_API_BASE = "https://discord.com/api/v10";
 const TOKEN_ENDPOINT = "https://discord.com/api/oauth2/token";
+const CREATE_DM_PATH = "/users/@me/channels";
+
+export const discordSnowflake = z.string().regex(/^[1-9]\d{0,19}$/);
+const directChannel = z.object({
+	id: discordSnowflake,
+	type: z.literal(1),
+	recipients: z.tuple([z.object({ id: discordSnowflake })]),
+});
+const rateLimit = z.object({ retry_after: z.number().nonnegative() });
 
 const discordTokenResponseSchema: z.ZodType<DiscordTokenResponse> = z.object({
 	access_token: z.string(),
@@ -35,7 +51,7 @@ const summarizeError = (status: number, body: string): string =>
 
 export const createDiscordClient = (
 	config: CreateDiscordClientConfig = {},
-): DiscordClient => {
+): Required<DiscordClient> => {
 	const apiBase = config.apiBase ?? DEFAULT_API_BASE;
 	const doFetch: DiscordFetch =
 		config.fetchImpl ?? ((url, init) => fetch(url, init));
@@ -191,7 +207,66 @@ export const createDiscordClient = (
 		});
 	};
 
+	const sendDirectMessage: Required<DiscordClient>["sendDirectMessage"] =
+		async ({ botToken, userId, text, idempotencyKey, signal }) => {
+			if (!discordSnowflake.safeParse(userId).success)
+				throw discordErrors.apiError();
+			const post = async (path: string, body: JsonValue) => {
+				signal.throwIfAborted();
+				const response = await doFetch(`${apiBase}${path}`, {
+					method: "POST",
+					headers: {
+						Authorization: `Bot ${botToken}`,
+						"Content-Type": "application/json",
+					},
+					body: JSON.stringify(body),
+					signal,
+					redirect: "error",
+				}).catch(() => null);
+				if (response?.ok) return response;
+				const openingFailed =
+					path === CREATE_DM_PATH && (!response || response.status >= 500);
+				const delay = parseRetryAfter(
+					response?.headers?.get("retry-after") ?? null,
+					realClock.now(),
+				);
+				if (response?.status === 429 && delay === null) {
+					const limit = rateLimit.safeParse(
+						await response.json().catch(() => null),
+					);
+					throw retryUsageAlert(
+						limit.success
+							? Math.ceil(Math.min(limit.data.retry_after, 86_400) * 1000)
+							: undefined,
+					);
+				}
+				await response?.body?.cancel().catch(() => {});
+				signal.throwIfAborted();
+				if (openingFailed || response?.status === 429)
+					throw retryUsageAlert(delay ?? undefined);
+				throw discordErrors.apiError();
+			};
+			const dm = await post(CREATE_DM_PATH, { recipient_id: userId });
+			const channel = directChannel.safeParse(
+				await dm.json().catch(() => null),
+			);
+			if (!channel.success || channel.data.recipients[0].id !== userId)
+				throw discordErrors.apiError();
+			const sent = await post(`/channels/${channel.data.id}/messages`, {
+				content: text.replace(/[\\*`_~|<>[\]()#]/g, "\\$&"),
+				allowed_mentions: { parse: [] },
+				flags: 4,
+				nonce: createHash("sha256")
+					.update(idempotencyKey)
+					.digest("hex")
+					.slice(0, 25),
+				enforce_nonce: true,
+			});
+			await sent.body?.cancel().catch(() => {});
+		};
+
 	return {
+		sendDirectMessage,
 		exchangeCode,
 		refreshToken,
 		getCurrentUser,

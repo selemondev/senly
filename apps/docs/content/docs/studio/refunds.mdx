@@ -1,19 +1,35 @@
 ---
 title: "Refunds"
-description: "Create, process, inspect, approve, and cancel full or partial refunds from payment intents and x402 payments in Studio."
+description: "Full and partial refunds, transfer verification and cancellations in Studio."
 ---
 
-Studio displays refunds on each `SUCCEEDED` [Payment intent](/docs/studio/payments) or x402 payment. Every refund also has a detail page (`/refunds/$id`) with callbacks, transfer status, and activity history.
+A refund returns all or part of a completed payment to the customer. Studio shows the refundable amount on the payment and tracks each refund separately, including provider callbacks and transfer status.
 
 ## Create a refund
 
-Open a `SUCCEEDED` payment intent and click Refund in the header, or click Refund payment on an eligible x402 payment:
+Open a `SUCCEEDED` payment intent and check the Refund button. If the provider has no refund option configured, Studio disables the button even when the payment succeeded.
+
+<a
+	href="/studio/shots/refund-option.png"
+	className="mx-auto block w-fit max-w-full"
+>
+	<img
+		src="/studio/shots/refund-option.png"
+		alt="A successful KES 8,500 payment with the Refund button disabled."
+		width={984}
+		height={57}
+		loading="lazy"
+		className="h-auto max-w-full rounded-lg border bg-white"
+	/>
+</a>
+
+If the provider supports a refund, select Refund. For an eligible x402 payment, select Refund payment.
 
 1. Enter a partial amount in the payment currency, or leave the full remaining refundable balance. Whole-unit currencies require multiples of `100` minor units for partial refunds.
 2. Pick the refund reason and add an optional note.
 3. For merchant-sent transfers (`recorded` mode), enter your operator Actor, Destination address, and optional Reference.
 
-Studio sends an idempotency key with every refund creation request so retries never create duplicate refunds.
+Studio includes an idempotency key when it creates a refund. If the result is unclear, check the refund history before starting a separate request.
 
 ## Process, verify, or cancel
 

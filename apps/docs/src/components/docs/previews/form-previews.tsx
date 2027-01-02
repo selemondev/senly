@@ -1,5 +1,4 @@
 "use client";
-
 import { Badge } from "@senly/ui/react/badge";
 import { Button } from "@senly/ui/react/button";
 import { Checkbox } from "@senly/ui/react/checkbox";
@@ -57,6 +56,7 @@ import {
 import { useState } from "react";
 
 import type { PreviewComponent } from "../component-preview";
+import { CurrencyCode, useExampleCurrency } from "../example-currency";
 
 function ButtonDefault() {
 	return <Button>Create invoice</Button>;
@@ -344,11 +344,15 @@ function RadioGroupDefault() {
 		>
 			<div className="flex items-center gap-2.5">
 				<RadioGroupItem value="monthly" id="preview-rg-monthly" />
-				<Label htmlFor="preview-rg-monthly">Monthly ($49 / mo)</Label>
+				<Label htmlFor="preview-rg-monthly">
+					Monthly (<CurrencyCode /> 49 / mo)
+				</Label>
 			</div>
 			<div className="flex items-center gap-2.5">
 				<RadioGroupItem value="annual" id="preview-rg-annual" />
-				<Label htmlFor="preview-rg-annual">Annual ($490 / yr)</Label>
+				<Label htmlFor="preview-rg-annual">
+					Annual (<CurrencyCode /> 490 / yr)
+				</Label>
 			</div>
 			<div className="flex items-center gap-2.5">
 				<RadioGroupItem value="custom" id="preview-rg-custom" disabled />
@@ -359,7 +363,8 @@ function RadioGroupDefault() {
 }
 
 function SelectDefault() {
-	const [currency, setCurrency] = useState("USD");
+	const initialCurrency = useExampleCurrency();
+	const [currency, setCurrency] = useState<string>(initialCurrency);
 	return (
 		<div className="w-full max-w-xs">
 			<Select
@@ -372,12 +377,14 @@ function SelectDefault() {
 					<SelectValue placeholder="Choose currency" />
 				</SelectTrigger>
 				<SelectContent>
-					<SelectItem value="USD">USD ($)</SelectItem>
+					<SelectItem value="USD">USD</SelectItem>
 					<SelectItem value="USDC">USDC</SelectItem>
 					<SelectItem value="USDT">USDT</SelectItem>
-					<SelectItem value="EUR">EUR (€)</SelectItem>
-					<SelectItem value="GBP">GBP (£)</SelectItem>
-					<SelectItem value="KES">KES (KSh)</SelectItem>
+					<SelectItem value="EUR">EUR</SelectItem>
+					<SelectItem value="GBP">GBP</SelectItem>
+					<SelectItem value="KES">KES</SelectItem>
+					<SelectItem value="NGN">NGN</SelectItem>
+					<SelectItem value="INR">INR</SelectItem>
 				</SelectContent>
 			</Select>
 		</div>
@@ -392,13 +399,15 @@ const CURRENCIES = [
 	"GBP",
 	"KES",
 	"NGN",
+	"INR",
 	"JPY",
 	"CAD",
 	"AUD",
 ];
 
 function ComboboxDefault() {
-	const [selected, setSelected] = useState<string | null>("USD");
+	const initialCurrency = useExampleCurrency();
+	const [selected, setSelected] = useState<string | null>(initialCurrency);
 	return (
 		<div className="w-full max-w-xs">
 			<Combobox
@@ -487,14 +496,17 @@ function NumberFieldDefault() {
 }
 
 function InputGroupDefault() {
+	const initialCurrency = useExampleCurrency();
 	return (
 		<div className="grid w-full max-w-sm gap-3">
 			<InputGroup>
-				<InputGroupAddon align="inline-start">USD</InputGroupAddon>
+				<InputGroupAddon align="inline-start">
+					<CurrencyCode />
+				</InputGroupAddon>
 				<InputGroupInput
 					type="number"
 					defaultValue="49.00"
-					aria-label="Amount in USD"
+					aria-label={`Amount in ${initialCurrency}`}
 				/>
 				<InputGroupAddon align="inline-end">/ mo</InputGroupAddon>
 			</InputGroup>
@@ -600,11 +612,12 @@ function CopyButtonDefault() {
 
 const GROUPED_CURRENCIES = [
 	{ value: "Popular", items: ["USD", "USDC", "USDT", "EUR", "GBP"] },
-	{ value: "More", items: ["KES", "JPY", "CAD"] },
+	{ value: "More", items: ["KES", "JPY", "CAD", "INR", "NGN"] },
 ];
 
 function ComboboxGrouped() {
-	const [selected, setSelected] = useState<string | null>("USD");
+	const initialCurrency = useExampleCurrency();
+	const [selected, setSelected] = useState<string | null>(initialCurrency);
 	return (
 		<div className="w-full max-w-xs">
 			<Combobox
@@ -635,11 +648,12 @@ function ComboboxGrouped() {
 }
 
 function ComboboxDisabled() {
+	const initialCurrency = useExampleCurrency();
 	return (
 		<div className="w-full max-w-xs">
 			<Field>
 				<FieldLabel>Settlement currency</FieldLabel>
-				<Combobox items={CURRENCIES} defaultValue="USD" disabled>
+				<Combobox items={CURRENCIES} defaultValue={initialCurrency} disabled>
 					<ComboboxInput placeholder="Locked" />
 					<ComboboxContent>
 						<ComboboxList>
@@ -781,8 +795,8 @@ function RadioGroupCards() {
 			className="grid w-full max-w-sm gap-2"
 		>
 			{[
-				{ id: "starter", name: "Starter", price: "$19/mo" },
-				{ id: "growth", name: "Growth", price: "$49/mo" },
+				{ id: "starter", name: "Starter", price: "19/mo" },
+				{ id: "growth", name: "Growth", price: "49/mo" },
 			].map((opt) => (
 				<label
 					key={opt.id}
@@ -794,7 +808,7 @@ function RadioGroupCards() {
 						{opt.name}
 					</span>
 					<span className="text-fd-muted-foreground tabular-nums">
-						{opt.price}
+						<CurrencyCode /> {opt.price}
 					</span>
 				</label>
 			))}
@@ -803,14 +817,17 @@ function RadioGroupCards() {
 }
 
 function SelectDisabled() {
+	const initialCurrency = useExampleCurrency();
 	return (
 		<div className="w-full max-w-xs">
-			<Select defaultValue="USD" disabled>
+			<Select defaultValue={initialCurrency} disabled>
 				<SelectTrigger aria-label="Locked currency">
 					<SelectValue />
 				</SelectTrigger>
 				<SelectContent>
-					<SelectItem value="USD">USD ($)</SelectItem>
+					<SelectItem value={initialCurrency}>
+						<CurrencyCode />
+					</SelectItem>
 				</SelectContent>
 			</Select>
 		</div>

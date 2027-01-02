@@ -8,7 +8,8 @@ import { exists, type PackageManager } from "../../core/project";
 import type { PlannedFile } from "./plan";
 
 const nuxtRules = [
-	["@mapbox/node-pre-gyp", "2.0.3", "tar", "8.2.1"],
+	["@vercel/nft", "1.11.23", "glob", "15.0.20"],
+	["@mapbox/node-pre-gyp", "2.0.3", "tar", "8.2.4"],
 	["readdir-glob", "3.0.1", "minimatch", "11.0.23"],
 ] as const;
 const walletRules = [

@@ -131,13 +131,8 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 		let newYork: Backend;
 
 		const sessionPool = (statements: string[]): MySqlPoolHandle => {
-			const { host, port, user, password, database } = mysql.connection.config;
 			const created = createPool({
-				host,
-				port,
-				user,
-				password,
-				database,
+				...mysql.connectionOptions,
 				connectionLimit: 5,
 			});
 			created.pool.on("connection", (connection) => {
@@ -431,13 +426,8 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 		});
 
 		it("mysql: a pool with resetOnRelease is refused at startup with a message naming the option", async () => {
-			const { host, port, user, password, database } = mysql.connection.config;
 			const resetting = createPool({
-				host,
-				port,
-				user,
-				password,
-				database,
+				...mysql.connectionOptions,
 				connectionLimit: 2,
 				resetOnRelease: true,
 			});
@@ -453,13 +443,8 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 		});
 
 		it("mysql: a connection checked out before startup and handed straight to waiting callers runs their queries with strict mode and UTC", async () => {
-			const { host, port, user, password, database } = mysql.connection.config;
 			const single = createPool({
-				host,
-				port,
-				user,
-				password,
-				database,
+				...mysql.connectionOptions,
 				connectionLimit: 1,
 			});
 			single.pool.on("connection", (connection) => {

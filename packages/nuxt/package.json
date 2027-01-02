@@ -1,6 +1,6 @@
 {
   "name": "@senly/nuxt",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Senly billing for Nuxt with server routes, checkout and customer portal pages.",
   "license": "MIT",
   "repository": {
@@ -45,7 +45,7 @@
     "@senly/redis": "workspace:*",
     "@senly/std-env": "workspace:*",
     "@senly/vue": "workspace:*",
-    "bullmq": "^6.7.0",
+    "bullmq": "^6.9.2",
     "drizzle-orm": "^0.45.4",
     "ioredis": "^6.2.0",
     "pg": "^8.23.1",
@@ -56,14 +56,14 @@
     "@nuxt/schema": "^4.7.1",
     "@senly/provider": "workspace:*",
     "@types/pg": "^8.23.1",
-    "nitro": "3.0.261221-rc",
+    "nitro": "3.0.26122300",
     "nitropack": "^2.14.0",
     "nuxt": "^4.7.1",
     "typescript": "^6.0.3",
-    "viem": "2.58.15",
+    "viem": "2.58.19",
     "vue": "^3.5.47",
-    "vue-router": "^5.7.5",
-    "vue-tsc": "^3.3.14"
+    "vue-router": "^5.7.7",
+    "vue-tsc": "^3.4.4"
   },
   "peerDependencies": {
     "nuxt": "^4.7.0"

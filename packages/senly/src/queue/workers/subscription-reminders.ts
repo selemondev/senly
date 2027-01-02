@@ -13,6 +13,7 @@ import {
 	enqueueEmail,
 	enqueueSubscriptionReminder,
 } from "@/core/queue/queues/jobs";
+import { enqueueBillingSms } from "@/core/sms/billing";
 import {
 	claimReminder,
 	findDueReminders,
@@ -188,39 +189,39 @@ export const handleSubscriptionReminder = async (
 				},
 			);
 
-			if (!customer?.email) return;
-			await enqueueEmail(
-				queues,
+			if (!customer) return;
+			const details = {
+				subscription_id: reminded.id,
+				amount_due: amountDue,
+				currency: reminded.currency,
+				time_zone: reminded.billing_time_zone,
+			};
+			const notice =
 				kind === "trial"
 					? {
-							type: "subscription.trial_ending",
-							to: customer.email,
+							type: "subscription.trial_ending" as const,
 							customer_id: reminded.customer_id,
 							data: {
-								subscription_id: reminded.id,
+								...details,
 								trial_end: periodEndUnix,
 								cancels_at_end: cancelsAtEnd,
-								amount_due: amountDue,
-								currency: reminded.currency,
-								time_zone: reminded.billing_time_zone,
 							},
 						}
 					: {
-							type: "invoice.upcoming",
-							to: customer.email,
+							type: "invoice.upcoming" as const,
 							customer_id: reminded.customer_id,
-							data: {
-								subscription_id: reminded.id,
-								amount_due: amountDue,
-								currency: reminded.currency,
-								renews_at: periodEndUnix,
-								time_zone: reminded.billing_time_zone,
-							},
-						},
-				{
-					jobId: `email-${kind}-reminder-${subscriptionId}-${periodEndUnix}`,
-				},
-			);
+							data: { ...details, renews_at: periodEndUnix },
+						};
+			const key = `${kind}-reminder-${subscriptionId}-${periodEndUnix}`;
+			await Promise.all([
+				enqueueBillingSms(context, notice, key, customer),
+				customer.email &&
+					enqueueEmail(
+						queues,
+						{ ...notice, to: customer.email },
+						{ jobId: `email-${key}` },
+					),
+			]);
 		},
 	);
 };

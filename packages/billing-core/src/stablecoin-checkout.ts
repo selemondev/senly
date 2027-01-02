@@ -1,6 +1,12 @@
-import type { StablecoinNetworkOption } from "./checkout-client";
+import type {
+	StablecoinAssetOption,
+	StablecoinAttemptView,
+	StablecoinNetworkOption,
+} from "./checkout-client";
+import { type FUNDING_NETWORKS, fundingDestination } from "./funding-assets";
 import { fill } from "./template";
 import type { WalletStepCopy } from "./wallet";
+import type { WalletFlowContext, WalletFlowStep } from "./wallet-flow";
 
 export const STABLECOIN_WALLET_STEP_COPY: WalletStepCopy = {
 	connectBody: "Approve the connection in {wallet}.",
@@ -32,7 +38,7 @@ export const STABLECOIN_CHECKOUT_DEFAULTS = {
 		"Network fee paid in {fee_asset}. Sending {asset} on Tron uses energy and bandwidth, which cost {fee_asset}.",
 	continueLabel: "Continue",
 	changeNetworkLabel: "Change token or network",
-	reservingLabel: "Reserving the amount",
+	reservingLabel: "Reserving amount…",
 
 	tokenAmount: "{amount} {asset}",
 	fiatAmount: "{currency} {amount}",
@@ -82,9 +88,9 @@ export const STABLECOIN_CHECKOUT_DEFAULTS = {
 	sentTitle: "Transfer sent",
 	sentBody:
 		"Checking {network} for the transfer. Nothing needs to be sent again.",
-	sentUnknownTitle: "Waiting for the network",
+	sentUnknownTitle: "Checking for payment on {network}",
 	sentUnknownBody:
-		"The wallet may have sent the transfer. Checkout updates as soon as {network} shows it. Nothing needs to be sent again.",
+		"The wallet may have already sent the payment. Checkout will update automatically when the payment appears on {network}. Do not pay again.",
 
 	connectionDeclinedNote: "The wallet declined the connection.",
 	transferDeclinedNote: "The wallet declined the transfer. Nothing was sent.",
@@ -92,6 +98,15 @@ export const STABLECOIN_CHECKOUT_DEFAULTS = {
 	reserveFailedNote: "The amount could not be reserved.",
 	fundsNote:
 		"The wallet does not hold enough {asset} on {network}. Nothing was sent.",
+
+	fundingLinkLabel: "View funding options at {host} (opens in a new tab)",
+	fundingAction: "View funding options",
+	shortfallTitle: "Not enough {asset} on {network}",
+	shortfallBody:
+		"Nothing was sent. Add {asset} to this wallet, then try again.",
+	balanceTitle: "{amount} more {asset} needed on {network}",
+	balanceBody: "This wallet holds {balance} {asset}. Add funds before paying.",
+	retryAmountLabel: "Retry payment · {amount} {asset}",
 
 	sendTitle: "Send {amount} {asset}",
 	addressLabel: "Address",
@@ -226,6 +241,83 @@ export function formatCountdown(ms: number): string {
 	return hours > 0
 		? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`
 		: `${minutes}:${seconds}`;
+}
+
+type FundingNetworks = typeof FUNDING_NETWORKS;
+type Destinations = Readonly<Record<string, string>>;
+
+/** Merchant URLs by network ID and built-in token symbol. An exact assetId takes precedence and supports custom tokens. */
+export type StablecoinFundingLinks = Readonly<
+	Record<string, Destinations> & {
+		[N in keyof FundingNetworks]?: Destinations &
+			Readonly<Partial<Record<keyof FundingNetworks[N]["assets"], string>>>;
+	}
+>;
+
+type WalletPayment = Pick<
+	WalletFlowContext,
+	"network" | "asset" | "attempt" | "txId"
+>;
+
+export function isActiveWalletPayment(
+	step: WalletFlowStep,
+	context: WalletPayment,
+	remainingMs: number | null,
+): context is {
+	network: StablecoinNetworkOption;
+	asset: StablecoinAssetOption;
+	attempt: StablecoinAttemptView;
+	txId: null;
+} {
+	const { attempt, network, asset } = context;
+	if (!attempt || !network || !asset) return false;
+	return (
+		step === "ready" &&
+		attempt.network === network.id &&
+		attempt.asset === asset.symbol &&
+		(attempt.stage === "awaiting_transfer" ||
+			attempt.stage === "partially_paid") &&
+		!attempt.networkDelayed &&
+		attempt.txId === null &&
+		context.txId === null &&
+		remainingMs !== null &&
+		Number.isFinite(remainingMs) &&
+		remainingMs > 0
+	);
+}
+
+/** Only an unexpired, unsent wallet payment can offer help with a token shortfall. */
+export function stablecoinFundingLink(
+	links: StablecoinFundingLinks | undefined,
+	step: WalletFlowStep,
+	context: Pick<
+		WalletFlowContext,
+		"note" | "network" | "asset" | "attempt" | "txId"
+	>,
+	remainingMs: number | null,
+): { href: string; hostname: string } | null {
+	if (
+		!links ||
+		context.note !== "insufficient_funds" ||
+		!isActiveWalletPayment(step, context, remainingMs)
+	) {
+		return null;
+	}
+
+	const { network, asset } = context;
+	if (!Object.hasOwn(links, network.id)) return null;
+	const destinations = links[network.id];
+	if (!destinations) return null;
+	const value = fundingDestination(destinations, network, asset);
+	if (!value) return null;
+	try {
+		if (!value.match(/^https:\/\/[^/\\\s]/i)) return null;
+		const url = new URL(value);
+		if (url.protocol !== "https:" || url.username || url.password) return null;
+		return { href: url.href, hostname: url.hostname };
+	} catch {
+		return null;
+	}
 }
 
 /** Fills the server's explorer template's `{tx}` placeholder; null unless the result is an https URL. */

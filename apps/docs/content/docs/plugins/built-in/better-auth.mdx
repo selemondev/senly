@@ -1,33 +1,33 @@
 ---
 title: "Better Auth"
-description: "Link Better Auth users to Senly customers, resolve sessions, and sync profile updates with webhooks."
+description: "Better Auth sessions, customer links and profile updates."
 ---
 
-The `betterAuth` plugin maps each Better Auth user to one Senly customer. Better Auth continues to manage sign-in, OAuth providers, and multi-factor authentication while Senly loads the session and keeps customer names and emails in sync.
+Better Auth identifies the person signed in to your app. The `betterAuth` plugin links that identity to a billing customer, so the same person can open their invoices after changing their email address.
 
-## Install
+## 1. Install Better Auth [#install]
 
-Install `better-auth` in your project if it is not installed yet.
+The plugin comes with `@senlys/core`. If your app already uses Better Auth, keep your existing sign-in settings and skip to [configuration](#configure). Otherwise, install Better Auth and set up its [database tables](https://www.better-auth.com/docs/concepts/database).
 
-```bash tab="npm" tab-group="senly-pm"
+```bash title="Terminal" tab="npm" tab-group="senly-pm"
 npm install better-auth
 ```
 
-```bash tab="pnpm"
+```bash title="Terminal" tab="pnpm" tab-group="senly-pm"
 pnpm add better-auth
 ```
 
-```bash tab="yarn"
+```bash title="Terminal" tab="yarn" tab-group="senly-pm"
 yarn add better-auth
 ```
 
-```bash tab="bun"
+```bash title="Terminal" tab="bun" tab-group="senly-pm"
 bun add better-auth
 ```
 
-## Configure
+## 2. Register the Plugin [#configure]
 
-Pass your Better Auth instance to `betterAuth` in your Senly `plugins` array.
+Pass the server instance from `src/auth.ts` to the plugin. This example uses the [database and Redis clients](/docs/manual-setup#configure-the-database) from manual setup. Leave the webhook secret unset unless you need [profile updates](#sync-user-changes).
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senlys/core";
@@ -50,25 +50,27 @@ export const billing = createSenly({
 });
 ```
 
-| Option               | Type      | Default         | Description                                                                                   |
-| -------------------- | --------- | --------------- | --------------------------------------------------------------------------------------------- |
-| `auth`               | object    | Required        | Your Better Auth instance, which must expose `api.getSession`.                                |
-| `autoCreateCustomer` | `boolean` | `true`          | Creates or links a customer the first time a user resolves one.                               |
-| `syncProfile`        | `boolean` | `true`          | Copies name updates and email updates to the linked customer when `email_verified` is `true`. |
-| `webhookSecret`      | `string`  | None            | Standard Webhooks secret (`whsec_...`, 24 to 64 bytes) for subject sync webhooks.             |
-| `provider`           | `string`  | `"better-auth"` | Provider identifier stored on each customer link record.                                      |
+| Option               | Type      | Default         | Description                                                                        |
+| -------------------- | --------- | --------------- | ---------------------------------------------------------------------------------- |
+| `auth`               | object    | Required        | Your Better Auth instance, which must expose `api.getSession`.                     |
+| `autoCreateCustomer` | `boolean` | `true`          | Creates or links a customer the first time a user resolves one.                    |
+| `syncProfile`        | `boolean` | `true`          | Copies the name and, if verified, the email address.                               |
+| `webhookSecret`      | `string`  | None            | Standard Webhooks secret (`whsec_...`, 24 to 64 bytes) for signed profile updates. |
+| `provider`           | `string`  | `"better-auth"` | Provider identifier stored on each customer link record.                           |
 
-Run [`senly migrate`](/docs/cli/migrate) to create the plugin database table alongside the Better Auth migrations.
+Run [`senly migrate`](/docs/cli/migrate) to create `customer_auth_links`, then restart your billing server.
 
-## Link a customer
+## 3. Link a Customer [#link-a-customer]
 
-The plugin mounts three routes under your Senly base path, each loading the Better Auth session from request cookies.
+Sign in with a verified test account. Each route reads the Better Auth session cookie, so the browser can request the right customer without supplying a customer ID. The paths below are relative to `/api/billing` by default.
 
 | Route                                | Returns                                                           |
 | ------------------------------------ | ----------------------------------------------------------------- |
 | `GET /better-auth/session`           | `{ subject: { id, email, name }, session: { id, expires_at } }`   |
 | `GET /better-auth/customer`          | `{ customer, linked }`, with `customer: null` when no link exists |
 | `POST /better-auth/customer/resolve` | `{ customer, created }`, linking or creating a customer           |
+
+Call `resolveCustomer()` in the browser when the user opens the billing page.
 
 ```ts title="src/lib/customer.ts"
 import type { CustomerResponse } from "@senlys/core/schemas";
@@ -80,27 +82,26 @@ export const resolveCustomer = async (): Promise<ResolvedCustomer> => {
 		method: "POST",
 		credentials: "include",
 	});
+	if (!response.ok)
+		throw new Error(`Customer lookup failed (${response.status})`);
 	return response.json();
 };
 ```
 
-`POST /better-auth/customer/resolve` evaluates rules in this order:
+On the first call, `created: true` means the plugin saved a new link. Call the function again with the same session and check that `customer.id` stays the same and `created` is `false`.
 
-1. If the user already has a link, return the linked customer.
-2. If the user does not have `email_verified` set to `true`, return `403` `BETTER_AUTH_EMAIL_NOT_VERIFIED`.
-3. If a single unlinked customer shares the same email (excluding checkout-created customers), link and return that customer.
-4. Otherwise, create a new customer from the user name and email.
-
-When `autoCreateCustomer` is `false`, an unlinked user receives `404` `BETTER_AUTH_CUSTOMER_NOT_LINKED`.
+If the user has no link, `autoCreateCustomer: false` stops the request with `404`. With the default settings, the plugin checks `user.emailVerified` first. It links a single eligible customer with that email, excluding customers created at checkout and customers already linked. If it cannot identify one match, it creates a customer. The `better_auth.customer_linked` event records this distinction in `auto_created`.
 
 ## Sync user changes
 
-Two signed webhook routes keep Senly customers up to date when users update their profile or delete their account. Every request requires valid `webhook-id`, `webhook-timestamp`, and `webhook-signature` headers signed with `webhookSecret` (timestamps older than 5 minutes are rejected).
+If you want billing details to follow profile changes, set `SENLY_URL` to your app origin and share `SENLY_AUTH_WEBHOOK_SECRET` between both services. Each request needs a signed body and the `webhook-id`, `webhook-timestamp` and `webhook-signature` headers. Sign the request when you send it, as signatures expire after five minutes.
 
 | Route                                        | Body                                                 |
 | -------------------------------------------- | ---------------------------------------------------- |
 | `POST /better-auth/webhooks/subject-updated` | `{ auth_subject_id, email, email_verified?, name? }` |
 | `POST /better-auth/webhooks/subject-deleted` | `{ auth_subject_id }`                                |
+
+Add the update hook to your existing Better Auth configuration. This example assumes your app already allows account deletion. If it does not, omit the `user.deleteUser` block.
 
 ```ts title="src/auth.ts"
 import { webhooks } from "@senlys/core";
@@ -115,7 +116,7 @@ const notifySenly = async (path: string, payload: object) => {
 		body,
 		process.env.SENLY_AUTH_WEBHOOK_SECRET!,
 	);
-	await fetch(
+	const response = await fetch(
 		`${process.env.SENLY_URL}/api/billing/better-auth/webhooks/${path}`,
 		{
 			method: "POST",
@@ -123,6 +124,8 @@ const notifySenly = async (path: string, payload: object) => {
 			body,
 		},
 	);
+	if (!response.ok)
+		throw new Error(`Profile update failed (${response.status})`);
 };
 
 export const auth = betterAuth({
@@ -151,11 +154,11 @@ export const auth = betterAuth({
 });
 ```
 
-Both routes respond immediately with `{ received: true }` and process the update asynchronously. Email changes apply only when `email_verified` is `true`. Deleting a subject removes the auth link and keeps the customer record for billing history. If `webhookSecret` is unset, both routes reject all incoming requests.
+A response of `{ received: true }` confirms receipt. To verify processing, change the test user's name and read `GET /better-auth/customer` after the worker runs. An unverified email leaves the billing email unchanged. Deleting a user removes the link and preserves the customer and billing history.
 
 ## Events
 
-The plugin emits the following events to your configured [webhook](/docs/webhooks) endpoints:
+Subscribe to these [webhook events](/docs/webhooks) to track changes by customer ID.
 
 | Event                          | Data                                                                |
 | ------------------------------ | ------------------------------------------------------------------- |
@@ -165,7 +168,7 @@ The plugin emits the following events to your configured [webhook](/docs/webhook
 
 ## Schema
 
-The plugin adds the `customer_auth_links` table to your database:
+Each row in `customer_auth_links` identifies a user by provider and subject ID.
 
 | Column            | Type                     | Notes                                     |
 | ----------------- | ------------------------ | ----------------------------------------- |
@@ -178,17 +181,14 @@ The plugin adds the `customer_auth_links` table to your database:
 
 ## Errors
 
-| Code                               | Status | Cause                                                                |
-| ---------------------------------- | ------ | -------------------------------------------------------------------- |
-| `BETTER_AUTH_NO_SESSION`           | 401    | The request has no signed-in session.                                |
-| `BETTER_AUTH_EMAIL_NOT_VERIFIED`   | 403    | The user email address does not have `email_verified` set to `true`. |
-| `BETTER_AUTH_CUSTOMER_NOT_LINKED`  | 404    | No link exists and `autoCreateCustomer` is `false`.                  |
-| `BETTER_AUTH_CUSTOMER_MISSING`     | 404    | The link points to a deleted or missing customer.                    |
-| `BETTER_AUTH_WEBHOOK_UNAUTHORIZED` | 401    | A subject webhook has a missing or invalid signature.                |
+| Code                               | Status | Cause                                                 |
+| ---------------------------------- | ------ | ----------------------------------------------------- |
+| `BETTER_AUTH_NO_SESSION`           | 401    | The request has no signed-in session.                 |
+| `BETTER_AUTH_EMAIL_NOT_VERIFIED`   | 403    | The session user has an unverified email address.     |
+| `BETTER_AUTH_CUSTOMER_NOT_LINKED`  | 404    | No link exists and `autoCreateCustomer` is `false`.   |
+| `BETTER_AUTH_CUSTOMER_MISSING`     | 404    | The link points to a deleted or missing customer.     |
+| `BETTER_AUTH_WEBHOOK_UNAUTHORIZED` | 401    | A subject webhook has a missing or invalid signature. |
 
 ## Next steps
 
-- [Manual setup](/docs/manual-setup): Full manual wiring with Better Auth.
-- [Customers](/docs/concepts/customers): Managing customer records and metadata.
-- [Plugins](/docs/plugins): Building and configuring Senly plugins.
-- [Customer portal](/docs/customer-portal): Self-serve subscription management.
+Use the linked [customer](/docs/concepts/customers) to open the [customer portal](/docs/customer-portal) for the signed-in user.

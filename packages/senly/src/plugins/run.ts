@@ -55,7 +55,7 @@ export const DEFAULT_PLUGIN_HOOK_TIMEOUT_MS = 30_000;
 
 const TIMED_OUT = Symbol("timed out");
 
-const runsPastDeadline = async (
+export const runsPastDeadline = async (
 	run: () => void | Promise<void>,
 	timeoutMs: number,
 ): Promise<boolean> => {

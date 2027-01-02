@@ -6,6 +6,8 @@ import type {
 import { Checkout, CustomerPortal } from "@senly/svelte";
 import { mount, unmount } from "svelte";
 
+import { balanceProps } from "./wallets";
+
 export function mountSvelteCheckout(
 	target: HTMLElement,
 	client: CheckoutClient,
@@ -26,6 +28,7 @@ export function mountSvelteCheckout(
 			},
 			locales: "en-KE",
 			wallets,
+			...balanceProps,
 		},
 	});
 	return () => {
@@ -36,10 +39,11 @@ export function mountSvelteCheckout(
 export function mountSveltePortal(
 	target: HTMLElement,
 	client: CustomerPortalClient,
+	wallets: readonly StablecoinFamilyClient[],
 ): () => void {
 	const instance = mount(CustomerPortal, {
 		target,
-		props: { client, locales: "en-KE" },
+		props: { client, locales: "en-KE", wallets, ...balanceProps },
 	});
 	return () => {
 		void unmount(instance);

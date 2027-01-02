@@ -1,6 +1,6 @@
 ---
 title: MCP
-description: Zero-secret Model Context Protocol server for AI coding assistants and operational agents with Varlock auditing, spend caps, OpenAPI discovery, and Streamable HTTP.
+description: "Connect an AI assistant to Senly for billing diagnostics, API discovery and controlled changes."
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
@@ -8,8 +8,8 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 <DocsHero
 	eyebrow="MCP"
-	headline="Connect AI agents to Senly without exposing a single secret"
-	summary="`@senlys/mcp` is a zero-secret Model Context Protocol server built on the official `@modelcontextprotocol/sdk`. Agents can audit Varlock `.env.schema` files, discover core and plugin OpenAPI routes, diagnose billing issues, audit double-entry ledgers, and execute read-only redacted SQL without seeing raw credentials."
+	headline="Connect an AI assistant to your billing server"
+	summary="An assistant connected to Senly can check why an invoice is open, find the relevant API calls and inspect webhook deliveries. You control which changes it can make."
 	ctaHref="/docs/mcp/installation"
 	ctaLabel="Installation"
 	secondaryHref="/docs/mcp/zero-secret-env"
@@ -18,19 +18,19 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 ## What is MCP?
 
-MCP (Model Context Protocol) is an open standard for connecting AI coding editors and assistants to external tools, live APIs, and documentation. Supported clients include Zed, Grok Build, Claude Code, and Codex. Instead of relying on outdated training data or pasting error logs into chat, the assistant calls live tools on demand.
+The Model Context Protocol (MCP) lets an assistant in an editor such as Zed, Grok Build, Claude Code or Codex call tools on a server. The Senly MCP server uses the billing API you configure and keeps its credentials on the server.
 
-`@senlys/mcp` is the official Senly MCP server. An AI assistant connected to `@senlys/mcp` can perform these tasks:
+With `@senlys/mcp`, your assistant can do the following.
 
-- Read the latest Senly documentation and canonical error codes directly in context.
+- Search local Senly documentation and look up error codes.
 - Discover and inspect live OpenAPI routes and custom plugin routes.
 - Audit environment variables and scan for secret leaks without seeing raw credentials from `.env`.
 - Diagnose billing state, audit double-entry ledgers, inspect webhooks and test clocks, and execute read-only SQL.
-- Trigger test events and preview schema diffs with policy-gated safety, per-currency spend caps, and interactive human approvals.
+- Preview database changes and request approval to trigger test events.
 
 ## Quick start
 
-Start `@senlys/mcp` directly through a package manager in `read-only` mode:
+For a local connection, [configure your editor](/docs/mcp/installation) to start the server over standard input and output (`stdio`). The example uses a development billing API at `http://127.0.0.1:3000/api/billing`. Replace that URL with the address where you mounted the billing handler.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/mcp --mode read-only --base-url http://127.0.0.1:3000/api/billing
@@ -48,6 +48,8 @@ yarn dlx @senlys/mcp --mode read-only --base-url http://127.0.0.1:3000/api/billi
 bunx @senlys/mcp --mode read-only --base-url http://127.0.0.1:3000/api/billing
 ```
 
+The server waits for messages from an MCP client. To check the connection without changing billing records, ask your assistant to call `senly_search_docs` with the query `subscriptions`. Look for a matching page in `matches`.
+
 ## Typical workflow
 
 <Steps>
@@ -62,14 +64,14 @@ Call `senly_env_check` to inspect every Senly variable against the Varlock `@env
 
 ### Discover live core and plugin endpoints
 
-Call `senly_search_api` and `senly_describe_api` to inspect the live OpenAPI 3.x document and custom plugin routes without hardcoding static tool schemas.
+Ask `senly_search_api` for invoice operations, then pass an `operationId` from the results to `senly_describe_api` to see the required parameters.
 
 </Step>
 <Step>
 
 ### Diagnose billing, ledger, and webhooks
 
-Use `senly_diagnose`, `senly_ledger_audit`, `senly_webhooks`, and `senly_query_sql` to pinpoint root causes with automatic secret redaction on every response.
+Give `senly_diagnose` the invoice ID to check its status. If the invoice is paid but your application still shows it as open, use `senly_webhooks` to inspect deliveries for the payment event.
 
 </Step>
 </Steps>
@@ -80,36 +82,36 @@ Use `senly_diagnose`, `senly_ledger_audit`, `senly_webhooks`, and `senly_query_s
 	<Card
 		title="Installation & clients"
 		href="/docs/mcp/installation"
-		description="Copy-paste setup prompt and configurations for Zed, Grok Build (prev. Cursor), Claude Code, and Codex."
+		description="Connect Zed, Grok Build, Claude Code or Codex."
 	/>
 	<Card
 		title="Zero-secret env & Varlock"
 		href="/docs/mcp/zero-secret-env"
-		description="Audit @env-spec schemas, scaffold .env.schema, and scan for hardcoded leaks."
+		description="Find missing settings and exposed credentials."
 	/>
 	<Card
 		title="Policy gate & credential proxy"
 		href="/docs/mcp/policy-and-proxy"
-		description="Execution modes, per-currency integer minor-unit caps, dry-run previews, and redaction."
+		description="Set spending limits and review requests before approval."
 	/>
 	<Card
 		title="Dynamic API discovery"
 		href="/docs/mcp/api-discovery"
-		description="Search, describe, and call any core or custom plugin OpenAPI route."
+		description="Find billing and plugin endpoints and preview a request."
 	/>
 	<Card
 		title="Resources & prompts"
 		href="/docs/mcp/resources-and-prompts"
-		description="Built-in MCP resources for env schemas, error codes, OpenAPI summaries, docs, and guided prompts."
+		description="Look up errors and run guided diagnostics."
 	/>
 	<Card
 		title="Billing & operational tools"
 		href="/docs/mcp/billing-operations"
-		description="Diagnose entities, audit double-entry ledgers, manage test clocks and webhooks, execute read-only SQL, trigger events, and preview schema diffs."
+		description="Investigate invoices, ledger entries and failed deliveries."
 	/>
 	<Card
 		title="Streamable HTTP & embedding"
 		href="/docs/mcp/streamable-http"
-		description="Serve over HTTP or embed WebStandardStreamableHTTPServerTransport in Hono, Next.js, Node.js, or Bun."
+		description="Host a shared server or add an MCP endpoint to your application."
 	/>
 </Cards>

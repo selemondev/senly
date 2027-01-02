@@ -222,12 +222,12 @@ describe("Solana peers", () => {
 		],
 	});
 
-	it("declares @solana/kit ^8.6.0 and @solana-program/token ^0.18.0 as lazily loaded peers", () => {
+	it("accepts both supported Solana token releases alongside the kit", () => {
 		expect(
 			SOLANA_CATALOG_PEERS.map(({ name, range }) => ({ name, range })),
 		).toEqual([
 			{ name: "@solana/kit", range: "^8.6.0" },
-			{ name: "@solana-program/token", range: "^0.18.0" },
+			{ name: "@solana-program/token", range: "^0.18.0 || ^0.19.0" },
 		]);
 	});
 

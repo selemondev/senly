@@ -14,9 +14,13 @@ import {
 	splitAddress,
 	STABLECOIN_CHECKOUT_DEFAULTS,
 	stablecoinFeeNote,
+	createWalletBalanceMonitor,
+	type WalletBalanceReading,
+	walletPaymentReview,
 	stablecoinSendFeeNote,
 	type StablecoinAttemptView,
 	type StablecoinFamilyClient,
+	type StablecoinFundingLinks,
 	type StablecoinNetworkOption,
 	stablecoinAssetColor,
 	stablecoinAssetLogo,
@@ -24,21 +28,27 @@ import {
 	stablecoinNetworkLogo,
 	WALLETCONNECT_LOGO,
 	type WalletFlowEvent,
+	type WalletFlowContext,
+	walletCountdownMs,
+	watchWalletCountdown,
 	type WalletFlowNote,
 	type WalletFlowStep,
 	type WalletInfo,
 	walletFlowMachine,
 	walletFlowState,
 	walletFlowStep,
+	walletReservationPhase,
+	type ReservationPhase,
 	walletsSharingName,
 } from "@senly/billing-core";
+import { Alert, AlertDescription, AlertTitle } from "@senly/ui/react/alert";
+import { Button, buttonVariants } from "@senly/ui/react/button";
 import {
 	type CSSProperties,
 	type ReactNode,
 	useEffect,
 	useId,
 	useLayoutEffect,
-	useMemo,
 	useRef,
 	useState,
 	useSyncExternalStore,
@@ -53,7 +63,7 @@ import { LogoMark } from "./logo";
 import { ProgressTrack } from "./progress-track";
 import { QrCode } from "./qr-code";
 import { StepHeader } from "./step-header";
-import { WalletIcon, WalletRow } from "./wallet-row";
+import { WalletRow } from "./wallet-row";
 
 const C = STABLECOIN_CHECKOUT_DEFAULTS;
 const STEP_EXIT_MS = 220;
@@ -94,6 +104,8 @@ export type StablecoinReceipt = {
 export type StablecoinPaymentProps = {
 	client: CheckoutClient;
 	wallets: readonly StablecoinFamilyClient[];
+	checkWalletBalance: boolean;
+	fundingLinks?: StablecoinFundingLinks;
 	customer: CheckoutPayInput["customer"];
 	validateContact: () => CheckoutPayInput["customer"] | null;
 	onLockChange: (locked: boolean) => void;
@@ -122,23 +134,17 @@ function fiatAmount(tokenAmount: string): string {
 	return `${whole}.${fraction.padEnd(2, "0").slice(0, 2)}`;
 }
 
-function useReservedTime(
-	attempt: StablecoinAttemptView | null,
-	paused: boolean,
-): string | null {
+function useRemainingMs(
+	step: WalletFlowStep,
+	context: WalletFlowContext,
+): number | null {
 	const [now, setNow] = useState(() => Date.now());
-	const skew = useMemo(
-		() => (attempt ? Date.parse(attempt.serverTime) - Date.now() : 0),
-		[attempt?.id, attempt?.serverTime],
+	const deadline = context.attemptDeadline;
+	useEffect(
+		() => watchWalletCountdown(step, deadline, setNow),
+		[step, deadline],
 	);
-	useEffect(() => {
-		if (!attempt || paused) return;
-		setNow(Date.now());
-		const timer = window.setInterval(() => setNow(Date.now()), 1000);
-		return () => window.clearInterval(timer);
-	}, [attempt, paused]);
-	if (!attempt) return null;
-	return formatCountdown(Date.parse(attempt.expiresAt) - (now + skew));
+	return walletCountdownMs(context, now);
 }
 
 function useAppLinkFallback() {
@@ -243,6 +249,8 @@ function Spinner() {
 export function StablecoinPayment({
 	client,
 	wallets,
+	checkWalletBalance,
+	fundingLinks,
 	customer,
 	validateContact,
 	onLockChange,
@@ -294,6 +302,7 @@ export function StablecoinPayment({
 	};
 
 	const step = walletFlowStep(snapshot);
+	const panel = step === "reserving" ? "choosing_asset" : step;
 	const succeeded = step === "succeeded";
 	useEffect(
 		() => (succeeded ? undefined : client.pollAttempt()),
@@ -336,7 +345,25 @@ export function StablecoinPayment({
 	const stepCopy = { ...C.walletStepCopy, ...context.client?.copy };
 	const walletConnecting = wallet?.via === "walletconnect";
 	const delayed = attempt?.networkDelayed === true;
-	const reservedTime = useReservedTime(attempt, delayed);
+	const remainingMs = useRemainingMs(step, context);
+	const reservedTime =
+		remainingMs === null ? null : formatCountdown(remainingMs);
+	const [reading, setReading] = useState<WalletBalanceReading | null>(null);
+	const [monitor] = useState(() => createWalletBalanceMonitor(setReading));
+	useEffect(() => monitor.stop, [monitor]);
+	const enabled = checkWalletBalance && remainingMs !== null && remainingMs > 0;
+	useEffect(
+		() => monitor.update(enabled, step, context),
+		[monitor, enabled, step, context],
+	);
+	const review = walletPaymentReview(
+		step,
+		context,
+		fundingLinks,
+		enabled ? reading : null,
+		remainingMs,
+	);
+	const { warning } = review;
 	const fallback = useAppLinkFallback();
 
 	useEffect(() => {
@@ -354,7 +381,7 @@ export function StablecoinPayment({
 		options_unavailable: C.chooseAssetTitle,
 		resuming: C.chooseAssetTitle,
 		choosing_asset: C.chooseAssetTitle,
-		reserving: C.reservingLabel,
+		reserving: C.chooseAssetTitle,
 		choosing_method: payTitle,
 		discovering: handheld ? payTitle : C.connectWalletTitle,
 		choosing_wallet: C.connectWalletTitle,
@@ -371,7 +398,7 @@ export function StablecoinPayment({
 		awaiting_signature: fill(C.approveTitle, { wallet: walletName }),
 		submitted:
 			(attempt?.txId ?? context.txId ?? null) === null
-				? C.sentUnknownTitle
+				? fill(C.sentUnknownTitle, { network: networkName })
 				: C.sentTitle,
 		showing_instructions: fill(C.sendTitle, { amount, asset }),
 		detected: C.transferSeenTitle,
@@ -389,7 +416,7 @@ export function StablecoinPayment({
 	const focusInside = useRef(false);
 	const firstView = useRef(true);
 	const [announcement, setAnnouncement] = useState("");
-	const viewKey = `${step}:${title}`;
+	const viewKey = `${panel}:${title}`;
 	useLayoutEffect(() => {
 		if (firstView.current) {
 			firstView.current = false;
@@ -434,7 +461,7 @@ export function StablecoinPayment({
 		};
 	}, []);
 
-	const bodyKey = PROGRESS_STEPS[step] ? "progress" : step;
+	const bodyKey = PROGRESS_STEPS[panel] ? "progress" : panel;
 	const bodyRef = useRef<HTMLDivElement>(null);
 	const lastBody = useRef<{ key: string; node: HTMLElement; top: number }>(
 		null,
@@ -622,11 +649,6 @@ export function StablecoinPayment({
 
 	const account = context.session ? (
 		<div className="senly-checkout__stablecoin-account">
-			<WalletIcon
-				icon={walletConnecting ? null : (wallet?.icon ?? null)}
-				name={walletName}
-				logo={walletConnecting ? WALLETCONNECT_LOGO : null}
-			/>
 			<span
 				className="senly-checkout__stablecoin-account-address"
 				title={context.session.account}
@@ -648,7 +670,6 @@ export function StablecoinPayment({
 	switch (step) {
 		case "loading_options":
 		case "resuming":
-		case "reserving":
 		case "discovering":
 			body = <Spinner />;
 			break;
@@ -670,9 +691,11 @@ export function StablecoinPayment({
 				</>
 			);
 			break;
+		case "reserving":
 		case "choosing_asset":
 			body = (
 				<AssetChoice
+					reservation={walletReservationPhase(snapshot)}
 					id={id}
 					networks={context.networks}
 					note={note}
@@ -981,14 +1004,72 @@ export function StablecoinPayment({
 					<p className="senly-checkout__stablecoin-fee">
 						{fill(C.reviewFeeNote, { fee_asset: network?.feeAsset ?? "" })}
 					</p>
-					{note}
+					{warning ? (
+						<Alert
+							variant="warning"
+							data-surface="subtle"
+							className="senly-checkout__shortfall"
+						>
+							<svg
+								aria-hidden="true"
+								viewBox="0 0 16 16"
+								fill="none"
+								stroke="currentColor"
+								strokeWidth="1.5"
+								strokeLinecap="round"
+								strokeLinejoin="round"
+							>
+								<path d="M7.13 2.5a1 1 0 0 1 1.74 0l5.5 9.5a1 1 0 0 1-.87 1.5H2.5a1 1 0 0 1-.87-1.5zM8 6.25v3M8 11.25h.01" />
+							</svg>
+							<AlertTitle>{warning.title}</AlertTitle>
+							<AlertDescription>
+								<span>{warning.body}</span>
+								{warning.link ? (
+									<div className="senly-checkout__funding-action">
+										<a
+											className={buttonVariants({
+												variant: "outline",
+												size: "sm",
+												class: "senly-checkout__funding-link",
+											})}
+											href={warning.link.href}
+											target="_blank"
+											rel="noopener noreferrer"
+											referrerPolicy="no-referrer"
+											aria-label={fill(C.fundingLinkLabel, {
+												host: warning.link.hostname,
+											})}
+										>
+											{C.fundingAction}
+											<svg
+												width="16"
+												height="16"
+												aria-hidden="true"
+												viewBox="0 0 16 16"
+												fill="none"
+												stroke="currentColor"
+												strokeWidth="1.5"
+												strokeLinecap="round"
+												strokeLinejoin="round"
+											>
+												<path d="M4 12 12 4M5 4h7v7" />
+											</svg>
+										</a>
+										<bdi translate="no">{warning.link.hostname}</bdi>
+									</div>
+								) : null}
+							</AlertDescription>
+						</Alert>
+					) : review.hideNotice ? null : (
+						note
+					)}
 					<div className="senly-checkout__stablecoin-actions">
 						<button
 							type="button"
 							className="senly-checkout__stablecoin-primary"
 							onClick={() => buyer({ type: "CONFIRM_PAY" })}
 						>
-							{fill(C.payAmountLabel, { amount, asset })}
+							{fill(review.payLabel, { amount, asset })}
 						</button>
 					</div>
 				</>
@@ -1166,13 +1247,20 @@ const TRACK_LABELS = {
 };
 
 type AssetChoiceProps = {
+	reservation: ReservationPhase;
 	id: string;
 	networks: readonly StablecoinNetworkOption[];
 	note: ReactNode;
 	onContinue: (choice: { network: string; asset: string }) => void;
 };
 
-function AssetChoice({ id, networks, note, onContinue }: AssetChoiceProps) {
+function AssetChoice({
+	id,
+	networks,
+	note,
+	onContinue,
+	reservation,
+}: AssetChoiceProps) {
 	const tokens = [
 		...new Set(
 			networks.flatMap((entry) => entry.assets.map((item) => item.symbol)),
@@ -1186,7 +1274,10 @@ function AssetChoice({ id, networks, note, onContinue }: AssetChoiceProps) {
 	const chosen = offered.find((entry) => entry.id === networkId) ?? offered[0];
 	return (
 		<>
-			<fieldset className="senly-checkout__stablecoin-fieldset">
+			<fieldset
+				disabled={reservation !== null}
+				className="senly-checkout__stablecoin-fieldset"
+			>
 				<legend className="senly-checkout__label">{C.tokenLabel}</legend>
 				<div className="senly-checkout__stablecoin-choices">
 					{tokens.map((symbol) => {
@@ -1222,7 +1313,10 @@ function AssetChoice({ id, networks, note, onContinue }: AssetChoiceProps) {
 					})}
 				</div>
 			</fieldset>
-			<fieldset className="senly-checkout__stablecoin-fieldset">
+			<fieldset
+				disabled={reservation !== null}
+				className="senly-checkout__stablecoin-fieldset"
+			>
 				<legend className="senly-checkout__label">{C.networkLabel}</legend>
 				<div className="senly-checkout__stablecoin-choices">
 					{offered.map((entry) => {
@@ -1265,16 +1359,17 @@ function AssetChoice({ id, networks, note, onContinue }: AssetChoiceProps) {
 			) : null}
 			{note}
 			<div className="senly-checkout__stablecoin-actions">
-				<button
-					type="button"
-					className="senly-checkout__stablecoin-primary"
-					disabled={!chosen}
+				<Button
+					className="senly-checkout__stablecoin-primary senly-checkout__reserve"
+					disabled={!chosen || reservation !== null}
+					focusableWhenDisabled={reservation !== null}
+					pending={reservation === "pending"}
 					onClick={() => {
 						if (chosen) onContinue({ network: chosen.id, asset: token });
 					}}
 				>
-					{C.continueLabel}
-				</button>
+					{reservation === "pending" ? C.reservingLabel : C.continueLabel}
+				</Button>
 			</div>
 		</>
 	);

@@ -16,7 +16,7 @@
 
 <ToggleGroup.Item bind:ref {...rest}>
 	{#snippet child({ props, pressed })}
-		{@const { "data-orientation": _orientation, ...item } = props}
+		{const { "data-orientation": _orientation, ...item } = $derived(props)}
 		<button
 			{...item}
 			aria-disabled={item.disabled ? "true" : "false"}

@@ -1,87 +1,83 @@
 ---
 title: Streams and Timers
-description: Measure elapsed execution time with DeltaTimeStrategy and bytes read through Node.js streams with StreamStrategy.
+description: "Elapsed time for completed tasks and bytes read through Node.js streams."
 ---
 
-import { Callout } from "fumadocs-ui/components/callout";
 import { Card, Cards } from "fumadocs-ui/components/card";
 
 <DocsHero
 	eyebrow="Runtime metering"
-	headline="Bill elapsed time and streamed bytes"
-	summary="Use `DeltaTimeStrategy` to measure duration with any clock function and `StreamStrategy` to count bytes flowing through a Node.js `Readable` stream."
+	headline="Measure time or bytes"
+	summary="A timer measures how long a task takes, such as a charging session. A stream measures the bytes that pass through a Node.js reader, such as a file download."
 />
+
+Both strategies come with the [ingestion package](/docs/ingestion#install). The examples use your [server billing instance](/docs/manual-setup#create-billing) and the customer’s external ID.
 
 ## Elapsed time
 
-`DeltaTimeStrategy` takes a clock function (`() => number`) such as `Date.now` or `performance.now`. Calling `client()` returns a `start()` function. Calling `start()` records the start time and returns a `stop()` function. Calling `stop()` calculates the elapsed difference, rounds it to a non-negative integer, sends it as `delta_time`, and returns the raw delta.
+For a charging session, create a [meter](/docs/ingestion#how-a-pipeline-works) with `event_name: "charger.milliseconds"` and `SUM` over `delta_time`. `DeltaTimeStrategy` takes a clock function, so the clock determines the meter’s unit.
+
+Calling `client` returns a start function. Starting the timer returns a stop function, which measures the interval since that start.
 
 <include meta='twoslash title="src/charging.ts"'>
 	../../../snippets/ingestion-timer.ts
 </include>
 
-| Aspect                   | Behavior                                                                                                                                                                            |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Clock units              | With `Date.now`, `delta_time` is in milliseconds. Pass `() => Date.now() / 1000` for seconds, or `performance.now` for sub-millisecond clocks rounded to whole milliseconds.        |
-| Meter setup              | `event_name: "charger.milliseconds"`, `aggregation: "SUM"`, `aggregation_property: "delta_time"`.                                                                                   |
-| Single billing per timer | A second `stop()` call returns the same delta and sends nothing. A non-finite difference, or one that requires more than 1,000 events, reports `INVALID_READING` and bills nothing. |
+For a 184.2-second charge, `Date.now` measures about 184,200 milliseconds. Look for `delta_time: 184200` in the [stored event](/docs/api/meters#list-meter-events). If `charge` throws, this example exits before `stop()` and records nothing.
 
-```json title="Emitted timer event"
-{
-	"external_customer_id": "driver_12",
-	"event_name": "charger.milliseconds",
-	"properties": {
-		"delta_time": 184200,
-		"device": "default",
-		"strategy": "delta_time"
-	}
-}
-```
+| Clock or action                         | Result                                                                     |
+| --------------------------------------- | -------------------------------------------------------------------------- |
+| `Date.now` or `() => performance.now()` | Milliseconds, rounded to whole units on the event                          |
+| `() => Date.now() / 1000`               | Seconds, rounded once at the end                                           |
+| First `stop()`                          | Returns the raw difference and queues positive whole units after rounding. |
+| Repeated `stop()`                       | Returns the same difference without adding usage.                          |
+
+A timer that rounds to zero produces no event. If a reading needs more than 1,000 events, the strategy reports `INVALID_READING`.
 
 ## Streams
 
-`StreamStrategy` pipes a Node.js `Readable` stream through an internal byte-counting `Transform` stream and emits a single `bytes` event when the stream finishes flushing.
+For downloads, create a `file.streamed` meter with `SUM` over `bytes`. `StreamStrategy` returns a readable stream that counts bytes as the consumer reads them. Create one strategy per transfer, since a second `client` call on the same strategy throws.
+
+The following example sends a file to a writable destination. Pass a path your application has already authorized for this customer.
 
 ```ts title="src/download.ts"
 import { createReadStream } from "node:fs";
-
+import type { Writable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { Ingestion, StreamStrategy } from "@senlys/ingestion";
-
 import { billing } from "./billing";
 
 const ingestion = Ingestion({ billing });
 
-export const download = (userId: string, path: string) =>
-	ingestion
+export async function download(
+	userId: string,
+	path: string,
+	destination: Writable,
+) {
+	const source = ingestion
 		.strategy(new StreamStrategy(createReadStream(path)))
 		.ingest("file.streamed")
 		.client({ externalCustomerId: userId });
+
+	await pipeline(source, destination);
+}
 ```
 
-| Aspect                 | Behavior                                                                                                            |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Byte-accurate counting | Uses `Buffer.byteLength(chunk)` for both `Uint8Array` and string chunks.                                            |
-| Error propagation      | Source stream errors forward to the returned transform stream. No event sends if the stream errors before flushing. |
-| Large streams          | Streams larger than `2,147,483,647` bytes split across multiple idempotent events.                                  |
-| Meter setup            | `event_name: "file.streamed"`, `aggregation: "SUM"`, `aggregation_property: "bytes"`.                               |
+For a 2,048-byte test file, check for `bytes: 2048` after the batch arrives. The measurement covers bytes read through the stream. It cannot confirm that a remote customer received the file.
 
-<Callout type="info" title="One StreamStrategy per stream">
-	A `StreamStrategy` wraps one `Readable` stream for one customer. Calling
-	`.client()` twice on the same `StreamStrategy` instance throws an error.
-	Create a new `StreamStrategy(stream)` for each download or transfer.
-</Callout>
+An error on the source propagates to the returned stream. If the source fails before the final flush, it produces no usage event. Totals above 2,147,483,647 units split across multiple events, so sum the property to recover the full quantity.
 
 ## Next steps
 
 <Cards>
 	<Card
-		title="S3 Uploads"
-		description="Meter AWS SDK v3 PutObject and UploadPart byte counts."
+		title="S3 uploads"
+		description="Measure bytes written to a bucket."
 		href="/docs/ingestion/s3"
 	/>
 	<Card
-		title="Hardware Meters"
-		description="Meter physical devices with CounterStrategy, GaugeStrategy, and DeltaStrategy."
+		title="Hardware meters"
+		description="Use a device reading for a completed session."
 		href="/docs/ingestion/hardware"
 	/>
 </Cards>

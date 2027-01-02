@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from "react";
 
+import { useExampleCurrency } from "@/components/docs/example-currency";
+import { landingLabels } from "@/lib/landing-prices";
+
 import { usePrefersReducedMotion } from "../../kit/use-playback";
 import { useSceneStep, type SceneProps } from "./scene-kit";
 
@@ -112,6 +115,7 @@ function StatusIcon({ paid }: { paid: boolean }) {
 }
 
 export function OneTimeScene({ active, onDone }: SceneProps) {
+	const { plan, payment } = landingLabels(useExampleCurrency());
 	const step = useSceneStep(active, DURATIONS, onDone);
 	const reduced = usePrefersReducedMotion();
 	const stage = STAGES[step] ?? STAGES[PAID];
@@ -148,20 +152,20 @@ export function OneTimeScene({ active, onDone }: SceneProps) {
 					<hr />
 					<div className="billing-scene__receipt-row">
 						<span>Acme Field Guide</span>
-						<span>KES 2,500</span>
+						<span>{plan}</span>
 					</div>
 					<div className="billing-scene__receipt-row" data-muted="">
-						<span>One-time purchase</span>
+						<span>USDC option</span>
 						<span>20 USDC</span>
 					</div>
 					<hr />
 					<div className="billing-scene__receipt-row" data-total="">
 						<span>Total paid</span>
-						<span>KES 2,500 · 20 USDC</span>
+						<span>{plan}</span>
 					</div>
 					<div className="billing-scene__receipt-row" data-muted="">
 						<span>Paid with</span>
-						<span>Mobile money</span>
+						<span>{payment}</span>
 					</div>
 					<div className="billing-scene__receipt-row" data-muted="">
 						<span>Reference</span>

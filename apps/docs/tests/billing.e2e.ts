@@ -34,7 +34,22 @@ test("clicking a billing model shows its code and its scene", async ({
 		await expect(
 			browser.locator(`[data-active] [data-scene="${scene}"]`),
 		).toBeVisible();
-		await expect(chapter.getByRole("region", `${file} source`)).toBeVisible();
+		const source = chapter.getByRole("region", `${file} source`);
+		await expect(source).toBeVisible();
+		if (scene === "usage" || scene === "agents") {
+			await expect(source).toContainText('currency: "USD"');
+			await expect(source).toContainText("EUR");
+		}
+		if (scene === "one-time") {
+			const receipt = browser.locator(".billing-scene__receipt");
+			await expect(
+				browser.locator(".billing-scene__receipt [data-total]"),
+			).toContainText("USD 20");
+			await expect(
+				browser.locator(".billing-scene__receipt [data-total]"),
+			).not.toContainText("USDC");
+			await expect(receipt).toContainText("20 USDC");
+		}
 	}
 });
 
@@ -134,15 +149,15 @@ for (const width of [360, 1440]) {
 		await send.tap();
 		await expect(totals.first()).toHaveAttribute(
 			"aria-label",
-			(calls + 1).toLocaleString("en-KE") + " calls",
+			(calls + 1).toLocaleString("en-US") + " calls",
 		);
 		await expect(totals.last()).toHaveAttribute(
 			"aria-label",
-			new Intl.NumberFormat("en-KE", {
+			new Intl.NumberFormat("en-US", {
 				style: "currency",
-				currency: "KES",
+				currency: "USD",
 				currencyDisplay: "code",
-			}).format(((calls + 1) * 5) / 100),
+			}).format((calls + 1) / 100),
 		);
 		const centered = await browser.evaluate(() => {
 			const scene = document.querySelector('[data-scene="usage"]');
@@ -184,12 +199,12 @@ for (const width of [360, 1440]) {
 			.locator('[data-scene="seats"] .billing-card__totals dd')
 			.last();
 		const monthly = (n: number) =>
-			new Intl.NumberFormat("en-KE", {
+			new Intl.NumberFormat("en-US", {
 				style: "currency",
-				currency: "KES",
+				currency: "USD",
 				currencyDisplay: "code",
 				maximumFractionDigits: 0,
-			}).format(n * 500);
+			}).format(n * 4);
 		await expect(total).toHaveAttribute("aria-label", monthly(5));
 		await app.screenshot("seats-" + width);
 		const add = chapter.getByRole("button", "Add a seat", { exact: true });
@@ -294,7 +309,7 @@ for (const width of [360, 1440]) {
 		});
 		const approve = chapter.getByRole("button", "Approve and rebook");
 		await expect(approve).toBeVisible();
-		await expect(scene).toContainText("KES 48,200");
+		await expect(scene).toContainText("USD 382");
 		await expect
 			.poll(() =>
 				browser.evaluate(() => {

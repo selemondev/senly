@@ -1,6 +1,6 @@
 {
   "name": "@senly/root",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "license": "MIT",
   "repository": {
@@ -29,7 +29,7 @@
     "lint:metadata": "node tools/unread-metadata/check-unread-metadata.ts",
     "lint:dependencies": "knip && knip --production",
     "lint:fix": "oxlint --fix",
-    "test": "bun test --parallel && bun run test:cli-capture && bun --cwd=packages/vue run test && bun --cwd=packages/svelte run test",
+    "test": "bun test --parallel && bun run test:cli-capture && bun --cwd=packages/vue run test && bun --cwd=packages/svelte run test && bun --cwd=packages/sms run test",
     "test:cli-capture": "bun test --config=tools/test/bunfig.cli-capture.toml ./apps/docs/tests-unit/cli-capture.test.ts",
     "release": "bun tools/release/release-version.ts",
     "release:dry": "bun tools/release/release-version.ts --dry-run",
@@ -51,37 +51,40 @@
     "test:db:down": "docker ps -aq --filter label=senly.test.shared | xargs -r docker rm -f -v"
   },
   "devDependencies": {
-    "@ai-sdk/openai": "^4.0.109",
-    "@ai-sdk/openai-compatible": "^3.0.85",
-    "@commitlint/cli": "^21.2.4",
-    "@commitlint/config-conventional": "^21.2.4",
-    "@e2e-dev/web": "^0.16.0",
-    "@oxlint/plugins": "1.93.0",
+    "@ai-sdk/openai": "^4.0.144",
+    "@ai-sdk/openai-compatible": "^3.0.112",
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "@e2e-dev/web": "^0.17.2",
+    "@oxlint/plugins": "1.99.0",
     "@shadcn/lint": "^0.2.5",
     "@types/bun": "^1.5.0",
     "@types/node": "^26.6.6",
     "@types/semver": "7.8.0",
-    "ai": "^7.0.163",
+    "ai": "^7.1.20",
     "bun-types": "^1.5.0",
     "changelogen": "^0.6.2",
-    "e2e": "^0.23.0",
+    "e2e": "^0.26.1",
     "happy-dom": "^21.0.4",
     "husky": "^9.1.7",
-    "knip": "^6.44.1",
-    "oxc-parser": "0.158.0",
-    "oxlint": "1.93.0",
+    "knip": "^6.58.0",
+    "oxc-parser": "0.164.0",
+    "oxlint": "1.99.0",
     "semver": "7.8.6",
-    "turbo": "^2.11.10",
-    "typescript": "7.0.2"
+    "turbo": "^2.11.17",
+    "typescript": "7.1.2"
   },
   "overrides": {
     "css-what": "8.1.0",
     "domutils": "4.1.2",
     "es-toolkit": "1.54.0",
-    "glob": "14.0.9",
-    "minimatch": "11.0.27",
+    "glob": "15.0.20",
+    "miniflare@5.20261217.1": {
+      "ws": "8.23.4"
+    },
+    "minimatch": "11.0.33",
     "parse5": "8.1.1",
-    "tar": "8.2.1",
+    "tar": "8.2.4",
     "turbo-stream": "3.2.1"
   },
   "engines": {

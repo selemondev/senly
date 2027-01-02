@@ -1,4 +1,6 @@
 import type { NetworkLogo } from "./networks";
+import { networkLogoColor } from "./stablecoin-networks";
+import { walletIcon } from "./wallet-resolve";
 
 const HUE_BINS = 24;
 const SAMPLE_SIZE = 32;
@@ -82,11 +84,24 @@ export function logoAccent(logo: NetworkLogo): string | null {
 	return best?.hex ?? null;
 }
 
+export function walletMark(
+	name: string,
+	icon: string | null,
+	logo?: NetworkLogo | null,
+) {
+	const source = walletIcon(icon);
+	if (!source && logo)
+		return { source: null, accent: networkLogoColor(logo) ?? logoAccent(logo) };
+	if (/^solflare(?: wallet)?$/i.test(name.trim()))
+		return { source: null, accent: "#eeda0f" };
+	return { source, accent: null };
+}
+
+const MAX_CACHED_ICONS = 32;
+const MAX_CACHED_LENGTH = 65_536;
 const accents = new Map<string, Promise<string | null>>();
 
 async function sampleIcon(icon: string): Promise<string | null> {
-	if (typeof document === "undefined" || typeof Image === "undefined")
-		return null;
 	try {
 		const image = new Image();
 		image.src = icon;
@@ -107,9 +122,20 @@ async function sampleIcon(icon: string): Promise<string | null> {
 
 /** Resolves the dominant vivid colour of a `data:image/` wallet icon, cached per icon; null when it cannot be read. */
 export function walletAccent(icon: string): Promise<string | null> {
+	if (
+		!walletIcon(icon) ||
+		typeof document === "undefined" ||
+		typeof Image === "undefined"
+	)
+		return Promise.resolve(null);
+	if (icon.length > MAX_CACHED_LENGTH) return sampleIcon(icon);
 	const cached = accents.get(icon);
 	if (cached) return cached;
 	const pending = sampleIcon(icon);
+	if (accents.size >= MAX_CACHED_ICONS) {
+		const oldest = accents.keys().next();
+		if (!oldest.done) accents.delete(oldest.value);
+	}
 	accents.set(icon, pending);
 	return pending;
 }

@@ -23,7 +23,7 @@ import { Callout } from "fumadocs-ui/components/callout";
 </CodeBlockTabsList>
 <CodeBlockTab value="react">
 
-```tsx
+```tsx title="src/BillingPeriodFilter.tsx"
 import { useState } from "react";
 import {
 	DateRangePicker,
@@ -51,7 +51,7 @@ export function BillingPeriodFilter() {
 </CodeBlockTab>
 <CodeBlockTab value="vue">
 
-```vue
+```vue title="src/components/BillingPeriodFilter.vue"
 <script setup lang="ts">
 import { ref } from "vue";
 import {
@@ -75,7 +75,7 @@ const range = ref<DateRange>({ from: undefined, to: undefined });
 </CodeBlockTab>
 <CodeBlockTab value="svelte">
 
-```svelte
+```svelte title="src/lib/BillingPeriodFilter.svelte"
 <script lang="ts">
 import {
 	DateRangePicker,

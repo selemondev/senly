@@ -15,6 +15,8 @@ import {
 	getAddress,
 	type Hex,
 	InsufficientFundsError,
+	isAddress,
+	isHex,
 	numberToHex,
 	type WalletClient,
 } from "viem";
@@ -24,7 +26,6 @@ import { explorerTxUrl } from "../stablecoin-checkout";
 import {
 	type StablecoinFamilyClient,
 	WALLET_DISCOVERY_WINDOW_MS,
-	type WalletConnectSession,
 	type WalletConnectTransport,
 	type WalletConnector,
 	WalletConnectorError,
@@ -37,6 +38,10 @@ import {
 } from "../wallet";
 import { untilAborted } from "./abort";
 import { walletFailure } from "./failure";
+import {
+	type WalletConnectLink,
+	watchWalletConnect,
+} from "./walletconnect-events";
 
 export type EvmWalletSource = {
 	topic: string;
@@ -76,12 +81,31 @@ export type EvmWalletsOptions = {
 	walletConnect?: WalletConnectTransport;
 };
 
-type Eip6963Info = {
-	uuid: string;
-	name: string;
-	icon: string;
-	rdns: string;
+type Announcement = {
+	info: { uuid: string; name: string; icon?: string | null };
+	provider: EIP1193Provider;
 };
+
+function isAnnouncement(detail: CustomEvent["detail"]): detail is Announcement {
+	const info = detail?.info;
+	const provider = detail?.provider;
+	/* oxlint-disable anti-slop/no-runtime-typeof -- Wallet extensions supply live methods across realms. Validate the original provider without copying or wrapping it. */
+	return (
+		typeof info?.uuid === "string" &&
+		info.uuid.trim() !== "" &&
+		typeof info.name === "string" &&
+		info.name.trim() !== "" &&
+		(info.icon == null || typeof info.icon === "string") &&
+		typeof provider?.request === "function" &&
+		typeof provider.on === "function" &&
+		typeof provider.removeListener === "function"
+	);
+	/* oxlint-enable anti-slop/no-runtime-typeof */
+}
+
+function isWalletAccount(value: string | undefined): value is Address {
+	return isHex(value) && isAddress(value, { strict: false });
+}
 
 type InjectedWallet = {
 	info: WalletInfo;
@@ -94,19 +118,14 @@ type InjectedLink = {
 	provider: EIP1193Provider;
 	client: WalletClient;
 	account: Address;
-	listeners: Set<() => void>;
-};
-
-type WalletConnectLink = {
-	kind: "walletconnect";
-	walletId: string;
-	session: WalletConnectSession;
+	revision: number;
 	listeners: Set<() => void>;
 };
 
 type ConnectedLink = InjectedLink | WalletConnectLink;
 
 const EVM_NAMESPACE = "eip155";
+const UINT256_HEX_LENGTH = 66;
 const WALLETCONNECT_WALLET: WalletInfo = {
 	id: "walletconnect",
 	name: "WalletConnect",
@@ -199,10 +218,6 @@ function caipChain(network: WalletNetwork): string {
 	return `${EVM_NAMESPACE}:${network.chainId}`;
 }
 
-function caipAccountAddress(value: string): string {
-	return value.split(":").at(-1) ?? value;
-}
-
 function chainIdOf(value: string): string {
 	const raw = value.split(":").at(-1) ?? value;
 	const parsed = raw.startsWith("0x") ? Number.parseInt(raw, 16) : Number(raw);
@@ -240,20 +255,29 @@ function injectedWallet(
 	detail: CustomEvent["detail"],
 	id: string,
 ): InjectedWallet | null {
-	if (detail === null || detail === undefined) return null;
-	const info: Partial<Eip6963Info> = detail.info ?? {};
-	const provider: Partial<EIP1193Provider> = detail.provider ?? {};
-	if (!info.uuid || !info.name || !provider.request) return null;
+	if (!isAnnouncement(detail)) return null;
+	const { info, provider } = detail;
 	return {
 		info: {
 			id,
-			name: info.name,
+			name: info.name.trim(),
 			icon: info.icon ?? null,
 			via: "injected",
 		},
-		// SAFETY: `provider.request` was checked above; EIP-6963 announces an EIP-1193 provider.
-		provider: detail.provider as EIP1193Provider,
+		provider,
 	};
+}
+
+const announcementHandlers = new Set<(event: CustomEvent) => void>();
+let listening = false;
+
+function listenForWallets() {
+	if (listening || !("addEventListener" in globalThis)) return;
+	globalThis.addEventListener("eip6963:announceProvider", (event) => {
+		if (!(event instanceof CustomEvent)) return;
+		for (const handler of announcementHandlers) handler(event);
+	});
+	listening = true;
 }
 
 /** The EVM wallet entry: EIP-6963 wallets, `window.ethereum` as "Browser wallet", and WalletConnect when passed. */
@@ -263,7 +287,6 @@ export function evmWallets(
 	const transport = options.walletConnect ?? null;
 	const announced = new Map<EIP1193Provider, InjectedWallet>();
 	const discoverers = new Set<() => void>();
-	let listening = false;
 	let fallbackOpen = false;
 	let link: ConnectedLink | null = null;
 
@@ -302,20 +325,14 @@ export function evmWallets(
 		...(transport ? [WALLETCONNECT_WALLET] : []),
 	];
 
-	const listen = () => {
-		if (listening || options.provider || !("addEventListener" in globalThis))
-			return;
-		listening = true;
-		globalThis.addEventListener("eip6963:announceProvider", (event) => {
-			if (!(event instanceof CustomEvent)) return;
-			const wallet = injectedWallet(
-				event.detail,
-				`injected-${announced.size + 1}`,
-			);
-			if (wallet === null || announced.has(wallet.provider)) return;
-			announced.set(wallet.provider, wallet);
-			for (const notify of discoverers) notify();
-		});
+	const onAnnouncement = (event: CustomEvent) => {
+		const wallet = injectedWallet(
+			event.detail,
+			`injected-${announced.size + 1}`,
+		);
+		if (wallet === null || announced.has(wallet.provider)) return;
+		announced.set(wallet.provider, wallet);
+		for (const notify of discoverers) notify();
 	};
 
 	const linkFor = (session: WalletSession): ConnectedLink => {
@@ -335,15 +352,17 @@ export function evmWallets(
 		});
 		try {
 			const [account] = await untilAborted(client.requestAddresses(), signal);
-			if (account === undefined)
+			if (!isWalletAccount(account))
 				throw new WalletConnectorError("wallet_unavailable");
 			const chainId = await untilAborted(client.getChainId(), signal);
+			signal.throwIfAborted();
 			link = {
 				kind: "injected",
 				walletId,
 				provider: wallet.provider,
 				client,
 				account,
+				revision: 0,
 				listeners: new Set(),
 			};
 			return { walletId, account, chainId: String(chainId) };
@@ -362,11 +381,15 @@ export function evmWallets(
 	const connector: WalletConnector = {
 		family: "evm",
 		discover: (onChange) => {
-			listen();
 			const notify = () => onChange(walletList());
 			discoverers.add(notify);
-			if (listening)
-				globalThis.dispatchEvent(new Event("eip6963:requestProvider"));
+			if (!options.provider) {
+				listenForWallets();
+				if (listening) {
+					announcementHandlers.add(onAnnouncement);
+					globalThis.dispatchEvent(new Event("eip6963:requestProvider"));
+				}
+			}
 			notify();
 			const timer = setTimeout(() => {
 				if (fallbackOpen) return;
@@ -377,6 +400,7 @@ export function evmWallets(
 			return () => {
 				clearTimeout(timer);
 				discoverers.delete(notify);
+				if (!discoverers.size) announcementHandlers.delete(onAnnouncement);
 			};
 		},
 		connect: async (input, signal) => {
@@ -400,8 +424,13 @@ export function evmWallets(
 				input.onPairing ?? (() => undefined),
 				signal,
 			);
+			if (signal.aborted) {
+				await session.disconnect().catch(() => undefined);
+				signal.throwIfAborted();
+			}
 			link = {
 				kind: "walletconnect",
+				account: session.account,
 				walletId: session.walletId,
 				session,
 				listeners: new Set(),
@@ -416,53 +445,58 @@ export function evmWallets(
 			const current = linkFor(session);
 			const emit = (event: WalletWatchEvent) => onEvent(event);
 			let stop: () => void;
+			const unwatch = () => {
+				if (current.listeners.delete(stop)) stop();
+			};
 			if (current.kind === "walletconnect") {
-				stop = current.session.watch((event) => {
-					if (event.type === "ended") return emit({ type: "ended" });
-					const value = event.values[0];
-					if (value === undefined) return;
-					if (event.name === "chainChanged")
-						emit({ type: "network", chainId: chainIdOf(value) });
-					if (event.name === "accountsChanged")
-						emit({ type: "account", account: caipAccountAddress(value) });
-				});
+				stop = watchWalletConnect(
+					current,
+					`eip155:${current.session.chainId}`,
+					chainIdOf,
+					isWalletAccount,
+					emit,
+				);
 			} else {
-				const onChain = (chainId: string) =>
-					emit({ type: "network", chainId: chainIdOf(chainId) });
-				const onAccounts = (accounts: readonly Address[]) => {
-					const [account] = accounts;
-					if (account !== undefined) current.account = getAddress(account);
-					emit(
-						account === undefined
-							? { type: "ended" }
-							: { type: "account", account },
-					);
+				const onDisconnect = () => {
+					if (link === current) link = null;
+					unwatch();
+					emit({ type: "ended" });
 				};
-				const onDisconnect = () => emit({ type: "ended" });
-				current.provider.on("chainChanged", onChain);
-				current.provider.on("accountsChanged", onAccounts);
-				current.provider.on("disconnect", onDisconnect);
+				const onChain = (chainId: string) => {
+					current.revision++;
+					emit({ type: "network", chainId: chainIdOf(chainId) });
+				};
+				const onAccounts = (accounts: readonly Address[]) => {
+					const account = Array.isArray(accounts) ? accounts[0] : undefined;
+					if (!isWalletAccount(account)) return onDisconnect();
+					const next = getAddress(account);
+					if (current.account !== next) current.revision++;
+					current.account = next;
+					emit({ type: "account", account });
+				};
 				stop = () => {
 					current.provider.removeListener("chainChanged", onChain);
 					current.provider.removeListener("accountsChanged", onAccounts);
 					current.provider.removeListener("disconnect", onDisconnect);
 				};
+				current.provider.on("chainChanged", onChain);
+				current.provider.on("accountsChanged", onAccounts);
+				current.provider.on("disconnect", onDisconnect);
 			}
 			current.listeners.add(stop);
-			return () => {
-				current.listeners.delete(stop);
-				stop();
-			};
+			return unwatch;
 		},
 		ensureNetwork: async ({ session, network }, signal) => {
 			signal.throwIfAborted();
 			const current = linkFor(session);
 			if (current.kind === "walletconnect") {
-				if (accountOnChain(current.session, network) === null)
-					throw new WalletConnectorError("network_not_supported");
+				accountOnChain(current, network, session.account);
 				return;
 			}
 			const chainId = await untilAborted(current.client.getChainId(), signal);
+			signal.throwIfAborted();
+			if (link !== current)
+				throw new WalletConnectorError("wallet_unavailable");
 			if (String(chainId) === network.chainId) return;
 			try {
 				await untilAborted(
@@ -482,6 +516,68 @@ export function evmWallets(
 				throw connectorError("network_switch_unavailable", failure);
 			}
 		},
+		getBalance: async ({ session, network, assetId, decimals }, signal) => {
+			signal.throwIfAborted();
+			const current = linkFor(session);
+			if (
+				current.kind !== "injected" ||
+				!Number.isInteger(decimals) ||
+				decimals < 0 ||
+				decimals > 255
+			)
+				throw new WalletConnectorError("wallet_unavailable");
+			try {
+				const account = getAddress(session.account);
+				const revision = current.revision;
+				const token = tokenContract(network, assetId);
+				const verifySession = async () => {
+					signal.throwIfAborted();
+					const [chainId, accounts] = await untilAborted(
+						Promise.all([
+							current.provider.request({ method: "eth_chainId" }),
+							current.provider.request({ method: "eth_accounts" }),
+						]),
+						signal,
+					);
+					signal.throwIfAborted();
+					if (
+						!isHex(chainId) ||
+						chainId.toLowerCase() !== numberToHex(BigInt(network.chainId))
+					)
+						throw new WalletConnectorError("network_not_supported");
+					const active = Array.isArray(accounts) ? accounts[0] : undefined;
+					if (
+						link !== current ||
+						current.revision !== revision ||
+						current.account !== account ||
+						!isHex(active) ||
+						getAddress(active) !== account
+					)
+						throw new WalletConnectorError("wallet_unavailable");
+				};
+				await verifySession();
+				const data = encodeFunctionData({
+					abi: erc20Abi,
+					functionName: "balanceOf",
+					args: [account],
+				});
+				const result = await untilAborted(
+					current.provider.request({
+						method: "eth_call",
+						params: [{ to: token, data }, "latest"],
+					}),
+					signal,
+				);
+				if (!isHex(result) || result.length !== UINT256_HEX_LENGTH)
+					throw new WalletConnectorError("wallet_unavailable");
+				await verifySession();
+				return { assetId, amount: BigInt(result).toString(), decimals };
+			} catch (error) {
+				if (signal.aborted || error instanceof WalletConnectorError)
+					throw error;
+				throw new WalletConnectorError("wallet_unavailable");
+			}
+		},
 		send: async ({ session, network, assetId, to, amount }, signal) => {
 			signal.throwIfAborted();
 			const current = linkFor(session);
@@ -490,9 +586,7 @@ export function evmWallets(
 				const token = tokenContract(network, assetId);
 				const data = transferCalldata(network, token, to, amount);
 				if (current.kind === "walletconnect") {
-					const from = accountOnChain(current.session, network);
-					if (from === null)
-						throw new WalletConnectorError("network_not_supported");
+					const from = accountOnChain(current, network, session.account);
 					handed = true;
 					const txId = await current.session.request(
 						{
@@ -504,7 +598,13 @@ export function evmWallets(
 					);
 					return { txId };
 				}
+				const { account: from, revision } = current;
+				if (from.toLowerCase() !== session.account.toLowerCase())
+					throw new WalletConnectorError("wallet_unavailable");
 				const chainId = await untilAborted(current.client.getChainId(), signal);
+				signal.throwIfAborted();
+				if (link !== current || current.revision !== revision)
+					throw new WalletConnectorError("wallet_unavailable");
 				if (String(chainId) !== network.chainId)
 					throw new WalletConnectorError("network_not_supported");
 				handed = true;
@@ -512,7 +612,7 @@ export function evmWallets(
 					current.client.request(
 						{
 							method: "eth_sendTransaction",
-							params: [{ from: current.account, to: token, data }],
+							params: [{ from, to: token, data }],
 						},
 						{ retryCount: 0 },
 					),
@@ -563,12 +663,26 @@ export function evmWallets(
 }
 
 function accountOnChain(
-	session: WalletConnectSession,
+	current: WalletConnectLink,
 	network: WalletNetwork,
-): Address | null {
+	reviewed: string,
+): Address {
+	if (
+		current.account?.toLowerCase() !== reviewed.toLowerCase() ||
+		!isAddress(reviewed, { strict: false })
+	)
+		throw new WalletConnectorError("wallet_unavailable");
 	const prefix = `${caipChain(network)}:`;
-	const account = session.accounts().find((entry) => entry.startsWith(prefix));
-	return account === undefined
-		? null
-		: getAddress(account.slice(prefix.length));
+	const accounts = current.session
+		.accounts()
+		.filter((entry) => entry.startsWith(prefix));
+	if (!accounts.length) throw new WalletConnectorError("network_not_supported");
+	if (
+		!accounts.some(
+			(entry) =>
+				entry.slice(prefix.length).toLowerCase() === reviewed.toLowerCase(),
+		)
+	)
+		throw new WalletConnectorError("wallet_unavailable");
+	return getAddress(reviewed);
 }

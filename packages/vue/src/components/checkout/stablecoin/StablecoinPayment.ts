@@ -16,20 +16,29 @@ import {
 	stablecoinSendFeeNote,
 	type StablecoinAttemptView,
 	type StablecoinFamilyClient,
+	type StablecoinFundingLinks,
 	stablecoinAssetColor,
 	stablecoinAssetLogo,
+	createWalletBalanceMonitor,
+	type WalletBalanceReading,
+	walletPaymentReview,
 	stablecoinNetworkColor,
 	stablecoinNetworkLogo,
 	WALLETCONNECT_LOGO,
 	type WalletFlowEvent,
+	walletCountdownMs,
+	watchWalletCountdown,
 	type WalletFlowNote,
 	type WalletFlowStep,
 	type WalletInfo,
 	walletFlowMachine,
 	walletFlowState,
 	walletFlowStep,
+	walletReservationPhase,
 	walletsSharingName,
 } from "@senly/billing-core";
+import { Alert, AlertDescription, AlertTitle } from "@senly/ui/vue/alert";
+import { buttonVariants } from "@senly/ui/vue/button";
 import type { PropType, VNode, VNodeChild } from "vue";
 import {
 	computed,
@@ -57,7 +66,25 @@ import QrCode from "./QrCode";
 import SendStep from "./SendStep";
 import StepHeader from "./StepHeader";
 import { tintStyle } from "./tint";
-import { WalletIcon, WalletRow } from "./WalletRow";
+import { WalletRow } from "./WalletRow";
+
+function paymentIcon(d: string) {
+	return h(
+		"svg",
+		{
+			"aria-hidden": "true",
+			width: 16,
+			height: 16,
+			viewBox: "0 0 16 16",
+			fill: "none",
+			stroke: "currentColor",
+			"stroke-width": 1.5,
+			"stroke-linecap": "round",
+			"stroke-linejoin": "round",
+		},
+		[h("path", { d })],
+	);
+}
 
 const STEP_EXIT_MS = 220;
 const APP_LINK_FALLBACK_MS = 1500;
@@ -156,6 +183,11 @@ export default defineComponent({
 			type: Array as PropType<readonly StablecoinFamilyClient[]>,
 			required: true,
 		},
+		checkWalletBalance: Boolean,
+		fundingLinks: {
+			// SAFETY: Vue checks the runtime Object type. Billing Core validates the selected link.
+			type: Object as PropType<StablecoinFundingLinks>,
+		},
 		customer: {
 			// SAFETY: Vue checks the runtime Object type; callers pass a typed checkout customer payload.
 			type: Object as PropType<CheckoutPayInput["customer"]>,
@@ -251,37 +283,41 @@ export default defineComponent({
 		watch(polledAttempt, followAttempt);
 
 		const step = computed(() => walletFlowStep(actor.snapshot.value));
+		const panel = computed(() =>
+			step.value === "reserving" ? "choosing_asset" : step.value,
+		);
 		const attempt = computed(() => actor.snapshot.value.context.attempt);
 		const delayed = computed(() => attempt.value?.networkDelayed === true);
 
 		const now = ref(Date.now());
-		let skewKey: string | null = null;
-		let skew = 0;
 		watch(
-			[attempt, delayed],
-			([current, paused], _, onCleanup) => {
-				if (!current || paused) return;
-				now.value = Date.now();
-				const timer = setInterval(() => {
-					now.value = Date.now();
-				}, 1000);
-				onCleanup(() => clearInterval(timer));
+			[step, () => actor.snapshot.value.context.attemptDeadline],
+			([current, deadline], _, onCleanup) => {
+				const stop = watchWalletCountdown(current, deadline, (value) => {
+					now.value = value;
+				});
+				if (stop) onCleanup(stop);
 			},
 			{ immediate: true },
 		);
-		const reservedTime = (view: StablecoinAttemptView | null) => {
-			if (!view) {
-				skewKey = null;
-				skew = 0;
-				return null;
-			}
-			const key = `${view.id}\n${view.serverTime}`;
-			if (key !== skewKey) {
-				skewKey = key;
-				skew = Date.parse(view.serverTime) - Date.now();
-			}
-			return formatCountdown(Date.parse(view.expiresAt) - (now.value + skew));
-		};
+		const remainingTime = computed(() =>
+			walletCountdownMs(actor.snapshot.value.context, now.value),
+		);
+		const reading = shallowRef<WalletBalanceReading | null>(null);
+		const monitor = createWalletBalanceMonitor((value) => {
+			reading.value = value;
+		});
+		const enabled = computed(
+			() => props.checkWalletBalance && (remainingTime.value ?? 0) > 0,
+		);
+		watch(
+			[enabled, step, actor.snapshot],
+			([active, current, snapshot]) => {
+				monitor.update(active, current, snapshot.context);
+			},
+			{ immediate: true },
+		);
+		onBeforeUnmount(monitor.stop);
 
 		const fallback = useAppLinkFallback();
 		watch(
@@ -309,7 +345,7 @@ export default defineComponent({
 				options_unavailable: C.chooseAssetTitle,
 				resuming: C.chooseAssetTitle,
 				choosing_asset: C.chooseAssetTitle,
-				reserving: C.reservingLabel,
+				reserving: C.chooseAssetTitle,
 				choosing_method: payTitle,
 				discovering: handheld ? payTitle : C.connectWalletTitle,
 				choosing_wallet: C.connectWalletTitle,
@@ -328,7 +364,7 @@ export default defineComponent({
 				awaiting_signature: fill(C.approveTitle, { wallet: walletName }),
 				submitted:
 					(current?.txId ?? context.txId ?? null) === null
-						? C.sentUnknownTitle
+						? fill(C.sentUnknownTitle, { network: networkName })
 						: C.sentTitle,
 				showing_instructions: fill(C.sendTitle, { amount, asset }),
 				detected: C.transferSeenTitle,
@@ -366,7 +402,7 @@ export default defineComponent({
 			if (headingRef.value instanceof HTMLElement) headingRef.value.focus();
 		};
 		watch(
-			() => `${step.value}:${view.value.title}`,
+			() => `${panel.value}:${view.value.title}`,
 			() => {
 				announcement.value = view.value.title;
 				const active = document.activeElement;
@@ -413,7 +449,7 @@ export default defineComponent({
 		});
 
 		const bodyKey = computed(() =>
-			PROGRESS_STEPS[step.value] ? "progress" : step.value,
+			PROGRESS_STEPS[panel.value] ? "progress" : panel.value,
 		);
 		let lastBody: { key: string; node: HTMLElement; top: number } | null = null;
 		const trackBody = () => {
@@ -526,7 +562,9 @@ export default defineComponent({
 			const { network, wallet, pairing, handheld } = context;
 			const attemptView = context.attempt;
 			const stepCopy = { ...C.walletStepCopy, ...context.client?.copy };
-			const countdown = reservedTime(attemptView);
+			const remainingMs = remainingTime.value;
+			const countdown =
+				remainingMs === null ? null : formatCountdown(remainingMs);
 
 			const noteText = (note: WalletFlowNote): string | null => {
 				switch (note) {
@@ -643,11 +681,6 @@ export default defineComponent({
 
 			const account = context.session
 				? h("div", { class: "senly-checkout__stablecoin-account" }, [
-						h(WalletIcon, {
-							icon: ownIcon,
-							name: walletName,
-							logo: walletConnecting ? WALLETCONNECT_LOGO : null,
-						}),
 						h(
 							"span",
 							{
@@ -673,7 +706,6 @@ export default defineComponent({
 			switch (current) {
 				case "loading_options":
 				case "resuming":
-				case "reserving":
 				case "discovering":
 				case "succeeded":
 					body = h(Spinner);
@@ -688,8 +720,10 @@ export default defineComponent({
 						actions([secondary(C.checkAgainLabel, { type: "CHECK_AGAIN" })]),
 					];
 					break;
+				case "reserving":
 				case "choosing_asset":
 					body = h(AssetChoice, {
+						reservation: walletReservationPhase(snapshot),
 						id,
 						networks: context.networks,
 						note,
@@ -897,7 +931,16 @@ export default defineComponent({
 					];
 					break;
 				}
-				case "ready":
+				case "ready": {
+					const review = walletPaymentReview(
+						current,
+						context,
+						props.fundingLinks,
+						enabled.value ? reading.value : null,
+						remainingMs,
+					);
+					const { warning } = review;
+					const link = warning?.link;
 					body = [
 						account,
 						h("dl", { class: "senly-checkout__stablecoin-rows" }, [
@@ -944,14 +987,65 @@ export default defineComponent({
 							{ class: "senly-checkout__stablecoin-fee" },
 							fill(C.reviewFeeNote, { fee_asset: network?.feeAsset ?? "" }),
 						),
-						note,
+						warning
+							? h(
+									Alert,
+									{
+										variant: "warning",
+										"data-surface": "subtle",
+										class: "senly-checkout__shortfall",
+									},
+									() => [
+										paymentIcon(
+											"M7.13 2.5a1 1 0 0 1 1.74 0l5.5 9.5a1 1 0 0 1-.87 1.5H2.5a1 1 0 0 1-.87-1.5zM8 6.25v3M8 11.25h.01",
+										),
+										h(AlertTitle, () => warning.title),
+										h(AlertDescription, () => [
+											h("span", warning.body),
+											link
+												? h(
+														"div",
+														{ class: "senly-checkout__funding-action" },
+														[
+															h(
+																"a",
+																{
+																	class: buttonVariants({
+																		variant: "outline",
+																		size: "sm",
+																		class: "senly-checkout__funding-link",
+																	}),
+																	href: link.href,
+																	target: "_blank",
+																	rel: "noopener noreferrer",
+																	referrerpolicy: "no-referrer",
+																	"aria-label": fill(C.fundingLinkLabel, {
+																		host: link.hostname,
+																	}),
+																},
+																[
+																	C.fundingAction,
+																	paymentIcon("M4 12 12 4M5 4h7v7"),
+																],
+															),
+															h("bdi", { translate: "no" }, link.hostname),
+														],
+													)
+												: null,
+										]),
+									],
+								)
+							: review.hideNotice
+								? null
+								: note,
 						actions([
-							primary(fill(C.payAmountLabel, { amount, asset }), {
+							primary(fill(review.payLabel, { amount, asset }), {
 								type: "CONFIRM_PAY",
 							}),
 						]),
 					];
 					break;
+				}
 				case "awaiting_signature": {
 					const address = attemptView
 						? splitAddress(attemptView.address)

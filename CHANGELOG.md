@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.4.0
+
+[compare changes](https://github.com/selemondev/senly/compare/v0.3.0...v0.4.0)
+
+### Features
+
+- **billing:** Send SMS notices, route usage alerts and localize docs prices ([0fe45168c](https://github.com/selemondev/senly/commit/0fe45168c))
+
+### ❤️ Contributors
+
+- Selemon Brahanu ([@selemondev](https://github.com/selemondev))
+
 ## v0.3.0
 
 [compare changes](https://github.com/selemondev/senly/compare/v0.2.1...v0.3.0)

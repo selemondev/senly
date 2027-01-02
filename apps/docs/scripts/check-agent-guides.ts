@@ -86,6 +86,10 @@ for (const version of versions) {
 			page.startsWith("# ") && page.includes(`(/${path.slice(0, -3)})`),
 			`Incomplete export for ${path}`,
 		);
+		assert(
+			!page.includes("[](/studio/shots/"),
+			`Missing Studio screenshot description in ${path}`,
+		);
 		pages.push(page);
 	}
 	assert.equal(
@@ -109,7 +113,9 @@ for (const version of versions) {
 			"Missing sandbox warning",
 		);
 		assert(
-			full.includes("`POST /agents/identities`") && full.includes("| 422 |"),
+			full.includes("`billing.agents.identities.create()`") &&
+				full.includes("`POST /payment_links/public/{token}/sessions`") &&
+				full.includes("| 422 |"),
 			"Missing API contracts",
 		);
 		for (const [name] of full.matchAll(/@senlys?\/[\w-]+/g))

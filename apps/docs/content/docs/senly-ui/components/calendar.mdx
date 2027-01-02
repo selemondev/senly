@@ -25,7 +25,7 @@ import { Callout } from "fumadocs-ui/components/callout";
 </CodeBlockTabsList>
 <CodeBlockTab value="react">
 
-```tsx
+```tsx title="src/BillingCycleCalendar.tsx"
 import { useState } from "react";
 import { Calendar } from "@senlys/ui/react/calendar";
 
@@ -39,7 +39,7 @@ export function BillingCycleCalendar() {
 </CodeBlockTab>
 <CodeBlockTab value="vue">
 
-```vue
+```vue title="src/components/BillingCycleCalendar.vue"
 <script setup lang="ts">
 import { ref } from "vue";
 import { Calendar } from "@senlys/ui/vue/calendar";
@@ -55,7 +55,7 @@ const selected = ref<Date | undefined>(new Date());
 </CodeBlockTab>
 <CodeBlockTab value="svelte">
 
-```svelte
+```svelte title="src/lib/BillingCycleCalendar.svelte"
 <script lang="ts">
 import { Calendar } from "@senlys/ui/svelte/calendar";
 

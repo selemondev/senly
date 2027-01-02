@@ -1,26 +1,27 @@
 ---
 title: "Protect a route"
-description: "Configure senly.x402.protect options, enforce agent spend policies, and respond to rate limits and retries."
+description: "Paid route configuration, agent spending limits and payment retries."
 ---
 
 <DocsHero
 	eyebrow="Route protection"
-	headline="Wrap Web Standard handlers with x402 payment enforcement"
-	summary="`senly.x402.protect` inspects the x402 version 2 `PAYMENT-SIGNATURE` header, enforces policy limits and rate limits, and settles payment before returning a `2xx` or `3xx` response."
+	headline="Charge for each forecast request"
+	summary="A paid route asks the caller for a signed payment. Senly checks the price and agent policy before your handler runs, then submits the payment if the handler succeeds."
 />
 
 ## Configure route options
 
-Pass a fixed `USD` price, an `identify` callback, and your `handler`:
+After [setting up x402](/docs/x402#set-up), use the price ID for one forecast. The example uses fixed IDs for a test customer. For live requests, look up the customer, agent and policy from the authenticated caller in `identify`.
 
 ```ts title="src/routes/forecast.ts"
-declare const senly: typeof billing;
 declare function runForecast(
 	request: Request,
 	signal: AbortSignal,
 ): Promise<{ ok: true }>;
 // ---cut---
-export const POST = senly.x402.protect({
+import { billing } from "../billing";
+
+export const POST = billing.x402.protect({
 	price: "price_01J8...",
 	identify: async (request) => ({
 		customer_id: "cus_01J8...",
@@ -40,7 +41,7 @@ export const POST = senly.x402.protect({
 The `price` must satisfy all of these rules, or the route fails with `400` `X402_PRICE_NOT_SUPPORTED`:
 
 - `type` is `ONE_TIME` (Senly refuses recurring prices).
-- The pricing model is flat or per-unit (Senly refuses `TIERED`, `VOLUME`, and `PACKAGE`).
+- Use a fixed unit amount without `transform_quantity.divide_by`. Senly rejects `TIERED`, `VOLUME` and `PACKAGE` prices.
 - The product has `0%` tax.
 - The amount in `USD` is between `USD 0.01` (`1` minor unit) and `USD 10.00` (`1,000` minor units).
 
@@ -66,7 +67,7 @@ The `price` must satisfy all of these rules, or the route fails with `400` `X402
 
 ## Rate limits and extensions
 
-Senly enforces two per-minute rate limits on protected routes. Exceeded limits answer `429` `RATE_LIMIT_EXCEEDED` with a `Retry-After` header:
+If a caller exceeds either limit, Senly returns `429` `RATE_LIMIT_EXCEEDED`. Wait for the interval in `Retry-After` before retrying.
 
 | Scope                        | Limit                          |
 | ---------------------------- | ------------------------------ |
@@ -79,11 +80,13 @@ Senly accepts the `payment-identifier` extension (`16` to `128` characters match
 
 After `handler` returns a status below `400`, Senly calls the facilitator `/settle` endpoint once. Senly then polls its chain RPC at `0`, `1`, `2`, and `4` seconds for a matching `payTo`, amount, and nonce:
 
-| Outcome      | Behavior                                                                                                                                                                                                                                                                                                                       |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Settled      | Senly moves the payment to `DELIVERED` and adds a base64 JSON `PAYMENT-RESPONSE` header with `{ success: true, transaction, network, payer }`.                                                                                                                                                                                 |
-| Not settled  | Senly returns `503` `X402_SETTLEMENT_UNCONFIRMED` with `Cache-Control: no-store`. The agent retries the exact same request with the same `PAYMENT-SIGNATURE` header. Retries enforce rate limits, `identify()`, active agent identity and policy checks, payment-identifier binding, and an exact signature fingerprint match. |
-| Already used | Retrying a `DELIVERED`, `UNDELIVERED`, `VOIDED`, or `DELIVERY_LOST` payment fails with `409` `X402_PAYMENT_ALREADY_USED`. Sending the same authorization to another URL or method returns the same error.                                                                                                                      |
+| Outcome      | Behavior                                                                                                                                                                                                                                                                                                                |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Settled      | Senly moves the payment to `DELIVERED` and adds a base64 JSON `PAYMENT-RESPONSE` header with `{ success: true, transaction, network, payer }`.                                                                                                                                                                          |
+| Not settled  | Senly returns `503` `X402_SETTLEMENT_UNCONFIRMED` with `Cache-Control: no-store`. The agent retries the exact same request with the same `PAYMENT-SIGNATURE` header. Senly checks the route limit, caller, active identity and signature. It checks the spending policy again only if it has yet to submit the payment. |
+| Already used | Retrying a `DELIVERED`, `UNDELIVERED`, `VOIDED`, or `DELIVERY_LOST` payment fails with `409` `X402_PAYMENT_ALREADY_USED`. Sending the same authorization to another URL or method returns the same error.                                                                                                               |
+
+If a retry finds the transfer and claims the payment, Senly runs the handler again to rebuild the response. Use `payment.id` to recognize a retry and return the same result without repeating side effects.
 
 ## Next steps
 

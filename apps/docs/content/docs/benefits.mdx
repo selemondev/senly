@@ -1,71 +1,42 @@
 ---
 title: Benefits & Fulfillment
-description: Grant and revoke feature flags, credits, license keys, files, and community access automatically when a customer pays.
+description: "Product benefits, customer grants and delivery of files, license keys and community access."
 ---
 
-A benefit (`ben_...`) defines what a buyer receives after buying a [product](/docs/catalog). For example, a product can attach a feature flag, a license key, downloadable files, prepaid meter credits, or a Discord role. Senly tracks each customer's access with a benefit grant (`bgr_...`).
-
-Payments on mobile money and stablecoin rails settle asynchronously. Subscriptions move across trialing, active, past due, unpaid, and canceled states. Grants follow payment and subscription state automatically. Senly updates `customer_state` and emails a 30-day [Customer Portal](/docs/customer-portal) link without custom fulfillment scripts.
+A benefit describes what comes with a product, such as CSV exports on a Pro plan. Each grant links the benefit to a customer and records its source, such as a subscription or a one-time purchase.
 
 ## Grant and delivery flow
 
-1. A qualifying subscription or completed one-time purchase creates a benefit grant (`bgr_...`) in `PENDING`.
-2. Issuing the benefit moves the grant to `GRANTED`, increments `state.version`, and emits `benefit_grant.granted` and `customer.state_changed`. If a standalone grant fails, it moves to `FAILED` (`benefit_grant.failed`) and retries through `PENDING`. If a batch of billing grants fails, Senly keeps its recovery record for later recovery.
-3. External benefits (`DISCORD`, `GITHUB_REPOSITORY`, `SLACK_CONNECT`) track a separate fulfillment record from `PENDING` to `DELIVERED` or `FAILED` (`benefit_fulfillment.delivered`, `benefit_fulfillment.failed`).
-4. When entitlement ends, the grant moves to `REVOKED` (`benefit_grant.revoked`). External fulfillments that the provider cannot remove automatically move to `REVOCATION_REQUIRED` (`benefit_grant.manual_revocation_required`). A later qualifying payment or plan change can regrant a `REVOKED` grant through `PENDING`.
+An export button needs a check in your application. A private repository also needs an invitation from GitHub. **Fulfillment** records what happened at the external service, separately from the customer's grant.
 
-## Recover billing grants
-
-When a subscription, plan, seat, or recovered payment changes access, Senly records the pending benefit work alongside the billing event. A paid one-time checkout records the benefit IDs at purchase. A free one-time checkout issues its grants inside the completion transaction.
-
-The API or worker attempts the recorded work after commit. The subscription worker looks for unfinished work every 15 minutes. During each attempt, the worker reads the current subscription or payment. It commits the grant changes and receipt removal together. If a database failure occurs, both changes roll back together so another worker can retry.
-
-For meter credits, a pause keeps existing credits. A canceled subscription can keep those credits until Senly calculates its final usage invoice.
-
-Inspect `plugin_hook_deliveries` for `pending` rows with hook `subscription.benefits` or `checkout.benefits`. Join `event_id` to `events.id` and read the worker logs for that event ID. Fix the underlying error and leave the row for the next sweep. Do not recreate the grant manually. Manual creation can conflict with recovery.
-
-## Recover external access
-
-A grant records who must have access. Inspect the provider outcome separately after a local revoke. For configured Discord, GitHub, and Slack plugins, Senly records pending work inside the grant transaction. The fulfillment sweep revisits items after 15 minutes without an update. Keep both the workers and the matching plugin active.
-
-| Integration              | Delivery evidence                                   | Post-revoke operator actions                                                                                                                                                  |
-| ------------------------ | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Discord                  | Server and role assignment for the linked user      | Senly removes the recorded role while server membership remains. Inspect the server manually for roleless grants or incomplete delivery records.                              |
-| GitHub                   | Repository invitation or existing access            | Senly cancels a pending invite or removes the recorded collaborator while keeping preexisting access. If removal fails, inspect repository permissions and pending invites.   |
-| Slack Connect            | Invitation ID recorded before the customer accepts  | Automatic removal is not supported. Cancel pending invitations and remove existing members in Slack. Inspect uncertain sends in Slack before inviting again.                  |
-| Telegram                 | Separate channel grant tracking the invite and join | Inspect bot permissions, active invites, and membership. Removal depends on `removeOnRevoke` and overlapping grants. Only `kicked: true` shows that the bot completed a kick. |
-| Custom application hooks | Defined by the application                          | Store the provider receipt and reconcile it against the grant in your application.                                                                                            |
-
-Monitor `benefit_fulfillment.failed` and `benefit_grant.manual_revocation_required`. Inspect `benefit_fulfillments` by grant ID, with `last_error`, `attempts`, and `metadata`. A revoked grant with `revocation_pending` still requires removal. After revocation completes, the original `DELIVERED` receipt keeps its delivery time and sets `revocation_result` to `removed` or `preexisting`. If delivery was still uncertain at revoke time, inspect external access manually.
-
-Repair missing permissions or account links before the next retry. After ten failed attempts, or when the target is unknown, inspect the account and resource directly with the provider. Record the outcome in your operations log. A provider can accept a request right before a worker stops. An unconfirmed Slack send stops automatic retries to avoid a second invitation.
-
-Telegram uses its own queue and the `telegram_channel_grants` table. The fulfillment sweep does not cover Telegram. If a bot removal job fails, inspect the failed jobs and `failure_reason`. Fix the bot permissions, then retry the removal job.
-
-For event hook delivery, Telegram uses `benefitHookDelivery: "event"` so the billing event and a pending `plugin_hook_deliveries` row commit together. On restart, any unclaimed or expired delivery reads the current grant before enqueueing the job. If a hook row fails with an enqueue error, inspect the failed rows and resolve the cause. Requeue the delivery by setting its status to `pending` and clearing its claim, completion time, and error. If message delivery was uncertain, inspect current membership before you reissue an invite.
+| Record           | What to check                                                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Benefit (`ben_`) | The feature, file or other resource attached to the product                                                                          |
+| Grant (`bgr_`)   | Whether the customer has access. A new grant starts as `PENDING` and becomes `GRANTED` when issued.                                  |
+| Fulfillment      | Whether Discord, GitHub or Slack accepted the request. An invitation can be `DELIVERED` while the customer still needs to accept it. |
 
 ## Benefit types
 
-| `type`              | `properties`                                                 | Customer receives                                                                           |
-| ------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| `FEATURE_FLAG`      | `flag`                                                       | A named boolean feature flag ([Feature Flags](/docs/benefits/feature-flags)).               |
-| `LIMIT`             | `key`, `limit`                                               | A numeric cap ([Entitlements & Seats](/docs/entitlements)).                                 |
-| `CREDITS`           | `meter_slug`, `units`, `expires_days` (optional)             | Prepaid units for a [meter](/docs/metering) ([Credits](/docs/benefits/credits)).            |
-| `LICENSE_KEYS`      | `prefix`, `limit_activations`, `expires_days` (all optional) | An issued software license key ([License Keys](/docs/benefits/license-keys)).               |
-| `FILE_DOWNLOADS`    | None                                                         | Downloadable files uploaded to Senly ([File Downloads](/docs/benefits/file-downloads)).     |
-| `DISCORD`           | `guild_id`, `role_id` (optional)                             | Invite and role in a Discord server ([Discord](/docs/benefits/discord)).                    |
-| `GITHUB_REPOSITORY` | `owner`, `repository`, `permission` (optional)               | Collaborator invite to a GitHub repository ([GitHub](/docs/benefits/github)).               |
-| `SLACK_CONNECT`     | `channel_id`                                                 | Invite to a Slack Connect channel ([Slack Connect](/docs/benefits/slack)).                  |
-| `CUSTOM`            | `note` (optional)                                            | Custom fulfillment delivered by the application ([Custom Benefits](/docs/benefits/custom)). |
+| Customer receives                                             | Type                | Properties                                                               |
+| ------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------ |
+| [A feature such as CSV exports](/docs/benefits/feature-flags) | `FEATURE_FLAG`      | `flag`                                                                   |
+| [A limit on projects or other resources](/docs/entitlements)  | `LIMIT`             | `key`, `limit`                                                           |
+| [Prepaid usage](/docs/benefits/credits)                       | `CREDITS`           | `meter_slug`, `units` and optional `expires_days`                        |
+| [A software license](/docs/benefits/license-keys)             | `LICENSE_KEYS`      | Optional `prefix`, `limit_activations`, `limit_usage` and `expires_days` |
+| [Files to download](/docs/benefits/file-downloads)            | `FILE_DOWNLOADS`    | None                                                                     |
+| [Discord membership](/docs/benefits/discord)                  | `DISCORD`           | `guild_id` and optional `role_id`                                        |
+| [Repository access](/docs/benefits/github)                    | `GITHUB_REPOSITORY` | `owner`, `repository` and optional `permission`                          |
+| [A Slack Connect invitation](/docs/benefits/slack)            | `SLACK_CONNECT`     | `channel_id`                                                             |
+| [A service such as an onboarding call](/docs/benefits/custom) | `CUSTOM`            | Optional `note`                                                          |
 
 ## Create a benefit and check access
 
-Create a benefit with `billing.benefits.create()` and attach it to a product with `billing.products.benefits.attach()`:
+Start with a [billing server](/docs/manual-setup#create-billing) and a [test product](/docs/catalog). Replace the product ID below and run the script once. The benefit's `slug` identifies the catalog entry, while `flag` names the permission your export route checks.
 
 ```ts title="scripts/benefits.ts"
 import { billing } from "../src/billing";
 
-const exports = await billing.benefits.create({
+const csv = await billing.benefits.create({
 	type: "FEATURE_FLAG",
 	name: "CSV exports",
 	slug: "csv-exports",
@@ -74,13 +45,13 @@ const exports = await billing.benefits.create({
 
 await billing.products.benefits.attach({
 	id: "prod_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70",
-	benefit_id: exports.id,
+	benefit_id: csv.id,
 });
 ```
 
-- `slug` accepts lowercase letters and digits separated by single hyphens (max 255 characters). It must be unique among live benefits. Both `type` and `slug` are immutable after creation.
+Choose a unique slug of up to 255 lowercase letters and digits, with single hyphens between words. Both `slug` and `type` stay fixed after creation.
 
-Query customer access with `billing.customers.state()` or `GET /customers/external/:external_id/state` using the application's own user ID:
+Before a test customer buys this product, call `canExportCsv` with their billing customer ID. Expect `false` if no other grant provides the flag. Complete a [test checkout](/docs/checkout) and repeat the check once the grant reaches `GRANTED`.
 
 ```ts title="src/routes/exports.ts"
 import { checkFlag } from "@senlys/core";
@@ -89,79 +60,73 @@ import { billing } from "../billing";
 
 export async function canExportCsv(customerId: string) {
 	const state = await billing.customers.state({ id: customerId });
-	return checkFlag(state, "exports");
+	return checkFlag(state, "exports").allowed;
 }
 ```
 
-- `state.benefits` holds every active (`GRANTED`) benefit with its type-specific fields (`flag`, `meter_slug`, `units`, `available`, `license_keys`, `files`, or `fulfillments`).
-- Subscription grants stay active while the subscription is `ACTIVE`, `TRIALING`, or `PAST_DUE`.
-- Every access change increments `state.version` and emits `customer.state_changed`. Applications that cache state refetch on that webhook and keep the copy with the higher `version`.
+The result now reads `true`. To see which grant supplied access, inspect `state.benefits` or [list the customer's grants](/docs/api/benefits#list-benefit-grants). If your application uses its own user IDs, call `billing.customers.stateByExternalId({ external_id: userId })`.
 
 ## Grant triggers
 
-| Moves to `GRANTED` when                                      | Moves to `REVOKED` when                                |
-| ------------------------------------------------------------ | ------------------------------------------------------ |
-| A subscription starts `ACTIVE` or `TRIALING`                 | The subscription becomes `CANCELED`                    |
-| An `INCOMPLETE` subscription pays its first invoice          | Dunning finishes and the subscription becomes `UNPAID` |
-| A one-time checkout session completes                        | An `INCOMPLETE` subscription expires unpaid            |
-| A `PAST_DUE` or `UNPAID` subscription pays its open invoices | A one-time payment receives a full refund              |
-| A plan change moves onto a product with the benefit          | A plan change moves off a product with the benefit     |
+| Billing change                                                        | Effect on access                                                                             |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Subscription starts a trial, becomes active or pays its first invoice | The customer receives the product's benefits.                                                |
+| Subscription becomes `PAST_DUE`                                       | Existing access continues during payment retries.                                            |
+| Cancellation takes effect or the subscription becomes `UNPAID`        | Subscription access ends. Credits can remain for a final usage invoice.                      |
+| Customer changes plans                                                | Grants follow the benefits on the new plan.                                                  |
+| A one-time checkout completes                                         | The customer receives the benefits attached at purchase. A full refund revokes those grants. |
+| A subscription recovers                                               | A revoked grant can return through `PENDING` to `GRANTED`.                                   |
 
-- Each transition emits `benefit_grant.granted`, `benefit_grant.revoked`, or `benefit_grant.failed` (with `error` populated on failure).
-- Customers with an email address automatically receive a portal email linking to their [Customer Portal](/docs/customer-portal) (valid for 30 days).
+Listen for `benefit_grant.granted` and `benefit_grant.revoked`. For cached access checks, refresh customer state on [`customer.state_changed`](/docs/webhooks) and keep the higher `version`. Revoking one grant leaves access from other qualifying grants intact.
 
 ## License keys
 
-A `LICENSE_KEYS` grant issues a key such as `ACME-7KQ2MX-R4TB9H-WN3PZC`. The `prefix` defaults to `SENLY` and accepts up to 20 uppercase letters or digits. Optional `expires_days` sets expiration from grant time, and `limit_activations` caps active devices. Keys start in `GRANTED` and can switch between `DISABLED` and `GRANTED`. Manual revocation or a revoked grant moves a key to `REVOKED`.
-
-<include meta='twoslash title="src/one-time.ts"'>
-	../../snippets/one-time.ts
-</include>
-
-Desktop applications and CLIs test a key through `POST /license_keys/validate`:
-
-```bash title="Terminal"
-curl -X POST http://localhost:3000/api/billing/license_keys/validate \
-  -H "content-type: application/json" \
-  -d '{ "key": "ACME-7KQ2MX-R4TB9H-WN3PZC", "activation_label": "maya-laptop", "increment_usage": 1 }'
-```
-
-- `activation_label` records a device. Repeating the same label returns the existing activation. Exceeding `limit_activations` returns `409` `LICENSE_KEY_ACTIVATION_LIMIT`.
-- Invalid or inactive keys return `200` with `valid: false` and a reason code: `LICENSE_KEY_INVALID`, `LICENSE_KEY_REVOKED`, `LICENSE_KEY_DISABLED`, `LICENSE_KEY_EXPIRED`, or `LICENSE_KEY_USAGE_LIMIT`.
-- Manage keys with `GET /license_keys`, `PATCH /license_keys/:id`, `GET /license_keys/:id/activations`, and `DELETE /license_keys/:id/activations/:activationId`. Updating a key emits `license_key.updated`, and updating a revoked key returns `409` `LICENSE_KEY_REVOKED_IMMUTABLE`.
+A [license grant](/docs/benefits/license-keys) issues a key for the customer's software. The benefits portal shows a masked key. On the server, check ownership before showing the full key to the customer.
 
 ## Benefit files
 
-A `FILE_DOWNLOADS` benefit stores digital files up to 25 MB after purchase. It requires a `storage` adapter in `createSenly()`.
+Attach [downloadable files](/docs/benefits/file-downloads) to a benefit to give every current holder access to the same files. A [benefits portal session](/docs/customer-portal#portal-sessions) defaults to 30 days, while each signed file link lasts five minutes.
 
-After your application tests admin sign-in, upload files with `POST /benefits/:id/files` (`multipart/form-data`, field name `file`, with `Content-Length`):
+## Recover billing grants
 
-```ts title="src/benefit-files.ts"
-import { billing } from "../billing";
+If a paid customer has no grant, check the subscription or payment and the benefit attached to the product. For a failed individual grant, inspect `error` on `benefit_grant.failed`. A retry moves the grant through `PENDING`.
 
-export const uploadBenefitFile = (benefitId: string, request: Request) =>
-	billing.$api.benefits.files.upload({ params: { id: benefitId }, request });
-```
+For a paid checkout or subscription change, the billing transaction saves pending work before the worker issues grants. A free one-time checkout issues the grants during completion.
 
-- Read attached files with `GET /benefits/:id/files` and remove them with `DELETE /benefits/:id/files/:fileId`.
-- Buyers download files from the [Customer Portal](/docs/customer-portal) using 5-minute signed URLs.
+1. Find the `pending` entry in `plugin_hook_deliveries` for `subscription.benefits` or `checkout.benefits`.
+2. Match `event_id` to `events.id` and look up that event in the worker logs.
+3. Correct the reported error and leave the entry for the subscription worker, which checks for unfinished work every 15 minutes.
+
+The worker checks the current payment or subscription before applying the saved work. It commits the grant changes and removes the pending entry together. A manual replacement can duplicate access or prepaid units.
+
+## Recover external access
+
+For a `GRANTED` benefit with missing access, look up `benefit_fulfillments` by grant ID. Check `status`, `attempts`, `last_error` and `metadata`, then confirm the matching plugin and workers are active. The worker revisits deliveries with no update for 15 minutes.
+
+| Service        | What to verify after revocation                                                                                                                                 |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Discord        | Check the recorded role. The user remains a server member.                                                                                                      |
+| GitHub         | Check pending invitations and collaborators. Access that predates the grant stays in place.                                                                     |
+| Slack Connect  | Cancel an outstanding invitation or remove the member in Slack. Check an unconfirmed send before inviting again.                                                |
+| Telegram       | Check `telegram_channel_grants` and the bot's own queue. Removal depends on `removeOnRevoke` and other grants. Only `kicked: true` confirms removal by the bot. |
+| Custom service | Match your application's delivery record to the grant ID.                                                                                                       |
+
+Watch for `benefit_fulfillment.failed` and `benefit_grant.manual_revocation_required`. A revoked grant with `revocation_pending` still needs removal. After automatic removal, the delivery record keeps its original delivery time and reports `revocation_result` as `removed` or `preexisting`.
+
+If delivery was uncertain, the target is unknown or ten attempts failed, check the provider directly. Record the outcome before retrying.
+
+Telegram uses `benefitHookDelivery: "event"`. For a failed enqueue, repair the cause and return the affected hook delivery to `pending`, clearing the claim, completion time and error. If a removal job fails, check `failure_reason` and the bot's permissions before retrying.
 
 ## Deletion rules and errors
 
-You cannot delete a benefit with any `GRANTED` grant (`409` `BENEFIT_HAS_ACTIVE_GRANTS`). Deleting an unused benefit revokes its `PENDING` and `FAILED` grants.
+[Deleting a benefit](/docs/api/benefits#delete-a-benefit) revokes its pending and failed grants. If customers still have active grants, review them before removing access.
 
-| Code                         | Status | Meaning                                    |
-| ---------------------------- | ------ | ------------------------------------------ |
-| `BENEFIT_SLUG_CONFLICT`      | `409`  | A live benefit already uses this slug.     |
-| `BENEFIT_TYPE_IMMUTABLE`     | `400`  | Attempted to change `type` on update.      |
-| `BENEFIT_SLUG_IMMUTABLE`     | `400`  | Attempted to change `slug` on update.      |
-| `BENEFIT_HAS_ACTIVE_GRANTS`  | `409`  | Benefit still has a `GRANTED` grant.       |
-| `BENEFIT_ALREADY_ATTACHED`   | `409`  | Product already carries this benefit.      |
-| `BENEFIT_NOT_ATTACHED`       | `404`  | Product does not carry this benefit.       |
-| `BENEFIT_NOT_FOUND`          | `404`  | No benefit has this ID.                    |
-| `STORAGE_NOT_CONFIGURED`     | `501`  | `createSenly` has no `storage` adapter.    |
-| `BENEFIT_NOT_FILE_DOWNLOADS` | `400`  | Benefit is not a `FILE_DOWNLOADS` benefit. |
-| `CONTENT_LENGTH_REQUIRED`    | `411`  | Upload is missing `Content-Length`.        |
-| `BENEFIT_FILE_TOO_LARGE`     | `413`  | File exceeds 25 MB.                        |
-| `FILE_FIELD_REQUIRED`        | `400`  | Multipart form has no `file` field.        |
-| `BENEFIT_FILE_NOT_FOUND`     | `404`  | No file has this ID on the benefit.        |
+| Error                                                | What to check                                                                                           |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `BENEFIT_SLUG_CONFLICT`                              | Another live benefit uses this slug.                                                                    |
+| `BENEFIT_TYPE_IMMUTABLE` or `BENEFIT_SLUG_IMMUTABLE` | Create a separate benefit for a different type or slug.                                                 |
+| `BENEFIT_HAS_ACTIVE_GRANTS`                          | At least one grant is still `GRANTED`.                                                                  |
+| `BENEFIT_ALREADY_ATTACHED` or `BENEFIT_NOT_ATTACHED` | [List the product's benefits](/docs/api/benefits#list-product-benefits) before changing the attachment. |
+| `BENEFIT_NOT_FOUND`                                  | Verify the benefit ID.                                                                                  |
+
+For upload and download failures, see [file errors](/docs/benefits/file-downloads#errors-and-limits).

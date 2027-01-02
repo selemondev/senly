@@ -40,6 +40,7 @@ import type { ListOrder } from "./pagination";
 type CustomersMethodKeys =
 	| "createCustomer"
 	| "findCustomerById"
+	| "findCustomerContactById"
 	| "findCustomersByEmail"
 	| "findCustomerByExternalId"
 	| "findCustomerByAccountReference"
@@ -53,6 +54,11 @@ type CustomersMethodKeys =
 	| "listCustomers"
 	| "findCustomersByIds";
 
+const activeCustomerById = (customerId: string): Where[] => [
+	{ field: "id", value: customerId },
+	{ field: "deleted", value: false },
+];
+
 export const createCustomersMethods = (
 	ctx: AdapterContext,
 ): Pick<InternalAdapter, CustomersMethodKeys> => {
@@ -63,6 +69,7 @@ export const createCustomersMethods = (
 		creditNoteNumbers,
 		cursorPage,
 		findAll,
+		findMany,
 		findOne,
 		increment,
 		invoiceNumbers,
@@ -166,12 +173,21 @@ export const createCustomersMethods = (
 		findCustomerById: async (
 			customerId: string,
 		): Promise<CustomerResponse | null> =>
-			withBalances(
-				await findOne("customers", [
-					{ field: "id", value: customerId },
-					{ field: "deleted", value: false },
-				]),
-			),
+			withBalances(await findOne("customers", activeCustomerById(customerId))),
+
+		findCustomerContactById: async (customerId: string) => {
+			const [customer] = await findMany(
+				"customers",
+				activeCustomerById(customerId),
+				{
+					limit: 1,
+					select: ["email", "phone_number"],
+				},
+			);
+			return customer
+				? { email: customer.email, phone_number: customer.phone_number ?? null }
+				: null;
+		},
 
 		findCustomersByEmail: async (email: string) =>
 			withBalancesList(

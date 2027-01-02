@@ -21,7 +21,7 @@
 		allowCustom?: boolean;
 		allowStopAtLimit?: boolean;
 		/** Channels offered; pass an empty array to hide the choice. */
-		channels?: UsageAlertChannel[];
+		channels?: readonly UsageAlertChannel[];
 		formatNumber?: (n: number) => string;
 		labels?: Partial<UsageAlertsLabels>;
 		class?: string;
@@ -30,18 +30,19 @@
 
 <script lang="ts">
 	import {
+		activeUsageAlertErrors,
 		DEFAULT_USAGE_ALERT_CHANNELS,
 		DEFAULT_USAGE_ALERT_PRESETS,
 		defaultUsageAlertsLabels,
-		EMPTY_USAGE_ALERT_RULE,
 		emitUsageAlertsValue,
 		EMPTY_USAGE_ALERTS_VALUE,
 		formatNumber as defaultFormatNumber,
 		limitedUsageMeters,
 		receiveUsageAlertsValue,
-		serializeUsageAlerts,
 		startUsageAlertsValueSync,
 		toggleUsageAlertChannel,
+		usageAlertRuleFor,
+		usageAlertsFormState,
 		usageAlertsSaveMachine,
 		usageAlertsStatusText,
 		withoutEmptyUsageAlertRules,
@@ -87,7 +88,6 @@
 			if (baseline === savedFrom) baseline = saved;
 		},
 	);
-	const status = $derived(saveActor.snapshot.value);
 	let invalid = $state.raw<ReadonlySet<string>>(new Set());
 	let resetKey = $state(0);
 	let valueSync = startUsageAlertsValueSync(untrack(() => value));
@@ -99,6 +99,7 @@
 		const resetTo = change.resetTo;
 		if (!resetTo) return;
 		untrack(() => {
+			saveActor.send({ type: "CANCEL" });
 			baseline = resetTo;
 			invalid = new Set();
 			resetKey += 1;
@@ -106,10 +107,22 @@
 	});
 
 	const limited = $derived(limitedUsageMeters(meters));
-	const dirty = $derived(serializeUsageAlerts(current) !== serializeUsageAlerts(baseline));
-	const showChannels = $derived(channels.length > 0 && limited.length > 0);
-	const missingChannel = $derived(showChannels && current.channels.length === 0);
-	const canSave = $derived(dirty && status !== "saving" && !missingChannel && invalid.size === 0);
+	$effect.pre(() => {
+		const active = activeUsageAlertErrors(invalid, limited, allowCustom);
+		if (active !== invalid) invalid = active;
+	});
+	const { visibleChannels, missingChannel, dirty, status, canSave } = $derived(
+		usageAlertsFormState({
+			current,
+			baseline,
+			channels,
+			labels: copy,
+			hasMeters: limited.length > 0,
+			hasSave: !!onSave,
+			invalid: invalid.size > 0,
+			status: saveActor.snapshot.value,
+		}),
+	);
 	const statusText = $derived(usageAlertsStatusText(status, dirty, copy));
 
 	function commit(change: UsageAlertsValue) {
@@ -122,7 +135,7 @@
 	}
 
 	function updateRule(id: string, patch: Partial<UsageAlertRule>) {
-		const rule = current.rules[id] ?? EMPTY_USAGE_ALERT_RULE;
+		const rule = usageAlertRuleFor(current, id);
 		commit({ ...current, rules: { ...current.rules, [id]: { ...rule, ...patch } } });
 	}
 
@@ -164,12 +177,17 @@
 		><div class="senly-usage-alerts__heading"
 			><h2 id={headingId} class="senly-usage-alerts__title">{copy.title}</h2
 			><p id={descriptionId} class="senly-usage-alerts__description">{copy.description}</p></div
-		>{#if showChannels}<div class="senly-usage-alerts__channels"
+		>{#if visibleChannels.length > 0}<div class="senly-usage-alerts__channels"
 				><span id={channelsId} class="senly-usage-alerts__channels-label">{copy.channels}</span
-				><div role="group" aria-labelledby={channelsId} class="senly-usage-alerts__chips"
-					>{#each channels as channel (channel)}<Chip
-							pressed={current.channels.includes(channel)}
-							onToggle={() => toggleChannel(channel)}>{copy[channel]}</Chip
+				><div
+					role="group"
+					aria-labelledby={channelsId}
+					aria-describedby={missingChannel ? noChannelId : undefined}
+					class="senly-usage-alerts__chips"
+					>{#each visibleChannels as { channel, label, pressed } (channel)}<Chip
+							{pressed}
+							title={label}
+							onToggle={() => toggleChannel(channel)}>{label}</Chip
 						>{/each}</div
 				>{#if missingChannel}<p id={noChannelId} role="status" class="senly-usage-alerts__warning">
 						{copy.noChannel}
@@ -177,9 +195,9 @@
 			>{/if}</header
 	>{#if limited.length === 0}<p class="senly-usage-alerts__empty">{copy.empty}</p>{:else}<ul
 			class="senly-usage-alerts__list"
-			>{#each limited as meter (`${meter.id}:${resetKey}`)}<AlertRow
+			>{#each limited as meter (`${meter.id}:${resetKey}:${allowCustom}`)}<AlertRow
 					{meter}
-					rule={current.rules[meter.id] ?? EMPTY_USAGE_ALERT_RULE}
+					rule={usageAlertRuleFor(current, meter.id)}
 					{presets}
 					{allowCustom}
 					{allowStopAtLimit}
@@ -208,7 +226,7 @@
 					disabled={!canSave}
 					aria-describedby={missingChannel ? noChannelId : undefined}
 					focusableWhenDisabled
-					aria-busy={status === "saving" ? "true" : undefined}
+					pending={status === "saving"}
 					onclick={save}>{copy.save}</Button
 				></div
 			></footer

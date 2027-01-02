@@ -22,7 +22,12 @@ import {
 	verifyTelegramInitData,
 	verifyTelegramWebhookSecret,
 } from "@/core/plugins/telegram";
-import type { SenlyPluginContext } from "@/core/plugins/types";
+import { upsertTelegramCustomerLink } from "@/core/plugins/telegram/store";
+import type {
+	SenlyPluginContext,
+	SenlyUsageAlertNotification,
+} from "@/core/plugins/types";
+import { RetryUsageAlert } from "@/core/plugins/usage-alert-retry";
 import type { PaymentContext } from "@/core/types/context";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
 import { partialFake } from "@/test-support/partial-fake";
@@ -459,6 +464,64 @@ describe("telegram plugin", () => {
 		});
 	});
 
+	it("sends usage alerts only to linked private users and respects Telegram flood control", async () => {
+		const { ctx } = createMockPluginContext(createInMemoryAdapter());
+		const request = vi
+			.fn<typeof fetch>()
+			.mockResolvedValueOnce(
+				Response.json({
+					ok: false,
+					error_code: 429,
+					parameters: { retry_after: 17 },
+				}),
+			)
+			.mockRejectedValueOnce(new TypeError("Request interrupted"));
+		const plugin = telegram({ client: createTelegramBotClient(request) });
+		const event = partialFake<SenlyUsageAlertNotification>({
+			customerId: "cus_alert",
+			finalAttempt: false,
+			text: "API: 80 of 100 units used.",
+			signal: new AbortController().signal,
+		});
+		const send = () => plugin.usageAlert(event, ctx);
+		const link = (telegramUserId: string) =>
+			upsertTelegramCustomerLink(
+				ctx.adapter,
+				{ customerId: event.customerId, telegramUserId },
+				new Date(),
+			);
+		await send();
+		for (const id of ["-1001987654321", "@public", "001", "1099511627776"]) {
+			await link(id);
+			await send();
+		}
+		expect(request).not.toHaveBeenCalled();
+		await link("1099511627775");
+		vi.spyOn(ctx.adapter, "findOne").mockRejectedValueOnce(
+			new Error("Read unavailable"),
+		);
+		await expect(send()).rejects.toBeInstanceOf(RetryUsageAlert);
+		expect(request).not.toHaveBeenCalled();
+		const rejected = send();
+		await expect(rejected).rejects.toBeInstanceOf(RetryUsageAlert);
+		await expect(rejected).rejects.toMatchObject({ retryAfterMs: 17_000 });
+		const options = request.mock.calls[0]?.[1];
+		expect(options?.signal).toBe(event.signal);
+		expect(options?.redirect).toBe("error");
+		expect(JSON.parse(String(options?.body))).toEqual({
+			chat_id: "1099511627775",
+			text: "API: 80 of 100 units used.",
+			link_preview_options: { is_disabled: true },
+		});
+		await expect(send()).rejects.toBeInstanceOf(TelegramBotApiError);
+		await plugin.endpoints(ctx).links.unlink({
+			body: { customerId: event.customerId },
+			context: callContext,
+		});
+		await send();
+		expect(request).toHaveBeenCalledTimes(2);
+	});
+
 	it("handles channel binding checks, paid-before-link deep linking, contact capture, join tracking, and overlapping grant revocations", async () => {
 		const adapter = createInMemoryAdapter();
 		const { ctx, emittedEvents, enqueuedJobs, revoked } =
@@ -707,6 +770,17 @@ describe("telegram plugin", () => {
 					from: { id: 660011, username: "bob_ke" },
 					chat: { id: 660011 },
 					contact: { phone_number: "0711223344", user_id: 660011 },
+				},
+			}),
+		);
+		await endpoints.webhookReceive(
+			makeWebhook({
+				update_id: 1606,
+				message: {
+					message_id: 6,
+					from: { id: 660012 },
+					chat: { id: 660012 },
+					contact: { phone_number: "0711223344", user_id: 660012 },
 				},
 			}),
 		);

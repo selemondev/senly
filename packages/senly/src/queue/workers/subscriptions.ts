@@ -44,12 +44,14 @@ import {
 } from "@/core/invoices/void-invoice";
 import { currencySupportsPushPrompt } from "@/core/providers/catalog";
 import type { EventResponse, SubscriptionResponse } from "@/core/schemas";
+import { billingSmsEnabled, enqueueBillingSms } from "@/core/sms/billing";
 import {
 	INCOMPLETE_SUBSCRIPTION_EXPIRY_MS,
 	RENEWING_SUBSCRIPTION_STATUSES,
 } from "@/core/subscriptions/billing-period";
 import {
 	dunningPolicyOf,
+	notifySubscriptionUnpaid,
 	findSentPromptTimes,
 	invoicePaymentLink,
 	resolveInvoiceDunningState,
@@ -1279,30 +1281,14 @@ const retrySubscriptionPayment = async (
 		await runDunningFailedIntentEffects(context, failedIntents);
 		await runDunningUncollectibleEffects(context, uncollectible);
 
-		if (!dunningState.config.emails.unpaid) return;
-		const customer = await internalAdapter.findCustomerById(
-			subscription.customer_id,
-		);
-		if (!customer?.email) return;
-		await enqueueEmail(
+		await notifySubscriptionUnpaid(
+			context,
+			internalAdapter,
 			queues,
-			{
-				type: "subscription.unpaid",
-				to: customer.email,
-				customer_id: subscription.customer_id,
-				data: {
-					subscription_id: data.subscription_id,
-					invoice_id: invoice.id,
-					invoice_number: finalizedInvoiceNumber(invoice),
-					amount_due: invoice.amount_due,
-					currency: invoice.currency,
-					payment_link: await invoicePaymentLink(context, invoice.id),
-					max_attempts: maxAttempts,
-				},
-			},
-			{
-				jobId: `email-sub-unpaid-${stripPrefix(data.subscription_id)}-${stripPrefix(invoice.id)}`,
-			},
+			invoice,
+			data.subscription_id,
+			maxAttempts,
+			dunningState.config.emails.unpaid,
 		);
 		return;
 	}
@@ -1729,6 +1715,7 @@ const sendDunningReminder = async (
 	) {
 		return;
 	}
+	let reminderAt = nextPaymentAttempt;
 	if (currencySupportsPushPrompt(invoice.currency)) {
 		requireInvoiceEmailDelivery(context, queues);
 		const at = now();
@@ -1743,6 +1730,7 @@ const sendDunningReminder = async (
 				currency: invoice.currency,
 			});
 			if (!due) return;
+			reminderAt = Math.floor(due.getTime() / 1000);
 			if (due > at) {
 				if (token && !invoice.test_clock_id) {
 					await job.moveToDelayed(due.getTime(), token);
@@ -1866,8 +1854,56 @@ const sendDunningReminder = async (
 			},
 		);
 	}
-	if (!config.emails.retryUpcoming) return;
-	if (mobile) {
+	const email = !mobile && config.emails.retryUpcoming;
+	const sms = billingSmsEnabled(context, "invoicePaymentRetryUpcoming");
+	if (claimed.result && (sms || email)) {
+		const customer = await internalAdapter.findCustomerById(
+			reminded.customer_id,
+		);
+		if (
+			customer &&
+			((sms && customer.phone_number) || (email && customer.email))
+		) {
+			const { zone } = dunningState;
+			const notice = {
+				type: "invoice.payment_retry_upcoming" as const,
+				customer_id: reminded.customer_id,
+				data: {
+					invoice_id: reminded.id,
+					invoice_number: finalizedInvoiceNumber(reminded),
+					amount_due: reminded.amount_due,
+					currency: reminded.currency,
+					payment_link: await invoicePaymentLink(context, reminded.id),
+					attempt: data.attempt,
+					max_attempts: maxAttempts,
+					next_attempt_at: nextPaymentAttempt,
+					time_zone: zone,
+					final_attempt: finalAttempt,
+					auto_charge:
+						reminded.auto_advance &&
+						!currencySupportsPushPrompt(reminded.currency),
+				},
+			};
+			const key = `retry-upcoming-${stripPrefix(reminded.id)}-${data.attempt}`;
+			await Promise.all([
+				sms &&
+					enqueueBillingSms(
+						context,
+						notice,
+						mobile ? `renewal-${stripPrefix(reminded.id)}-${reminderAt}` : key,
+						customer,
+					),
+				email &&
+					customer.email &&
+					enqueueEmail(
+						queues,
+						{ ...notice, to: customer.email },
+						{ jobId: `email-${key}` },
+					),
+			]);
+		}
+	}
+	if (mobile && config.emails.retryUpcoming) {
 		const receipt =
 			claimed.afterEvent ??
 			(await internalAdapter.findPendingHookDelivery(
@@ -1876,38 +1912,7 @@ const sendDunningReminder = async (
 			));
 		if (receipt)
 			await queueRenewalReminder(context, internalAdapter, queues, receipt);
-		return;
 	}
-	if (!claimed.result) return;
-	const customer = await internalAdapter.findCustomerById(reminded.customer_id);
-	if (!customer?.email) return;
-	const { zone } = dunningState;
-	await enqueueEmail(
-		queues,
-		{
-			type: "invoice.payment_retry_upcoming",
-			to: customer.email,
-			customer_id: reminded.customer_id,
-			data: {
-				invoice_id: reminded.id,
-				invoice_number: finalizedInvoiceNumber(reminded),
-				amount_due: reminded.amount_due,
-				currency: reminded.currency,
-				payment_link: await invoicePaymentLink(context, reminded.id),
-				attempt: data.attempt,
-				max_attempts: maxAttempts,
-				next_attempt_at: nextPaymentAttempt,
-				time_zone: zone,
-				final_attempt: finalAttempt,
-				auto_charge:
-					reminded.auto_advance &&
-					!currencySupportsPushPrompt(reminded.currency),
-			},
-		},
-		{
-			jobId: `email-retry-upcoming-${stripPrefix(reminded.id)}-${data.attempt}`,
-		},
-	);
 };
 
 export const handleSubscriptionCancel = async (

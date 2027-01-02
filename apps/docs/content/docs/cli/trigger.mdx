@@ -1,13 +1,13 @@
 ---
 title: "trigger"
-description: "Generate test billing API events or initiate test payments against a local dev server."
+description: "Test billing events and payment requests in development."
 ---
 
 The `trigger` command creates test billing objects in a local dev server and waits for the resulting event. You can also initiate a test payment through your payment provider and dev tunnel.
 
 ## Usage
 
-Before triggering this M-PESA `invoice.paid` example, check [Configure Local Email](/docs#configure-local-email) and start your development server with `NODE_ENV=development`. This M-PESA example requires `--phone` and does not prompt interactively. Stablecoin transfers require no `--phone` flag.
+For this M-PESA test, enable [test clocks and the simulator](/docs/test-clocks#turn-on-test-clocks), configure [local email](/docs#configure-local-email) and start your server with `NODE_ENV=development`. This M-PESA example requires `--phone` and does not prompt interactively. Stablecoin transfers require no `--phone` flag.
 
 ```bash tab="npm" tab-group="senly-pm"
 NODE_ENV=development npx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
@@ -119,7 +119,8 @@ bunx @senlys/cli trigger payment.cancelled --currency USD --network base-sepolia
 
 How missing `--phone` is handled depends on the event type and terminal mode:
 
-- Direct push-prompt payments (`payment.succeeded`, `payment.failed`): In an interactive terminal, if the resolved payment network uses a push prompt (such as M-PESA) and you omit `--phone`, `trigger` prompts for the phone number. It validates Kenyan M-PESA formats (`07XXXXXXXX`, `2547XXXXXXXX`, or `+2547XXXXXXXX`). `payment.cancelled` and transfer networks (such as stablecoins) do not require or prompt for a phone number.
+- For `payment.succeeded` or `payment.failed` on a network that sends a phone prompt, the interactive CLI asks for a missing number. M-PESA accepts `07XXXXXXXX`, `2547XXXXXXXX` or `+2547XXXXXXXX`.
+- For `payment.cancelled` or a stablecoin transfer, omit the phone number.
 - API fixtures (`payment_method.created`, and push-prompt `subscription.*` or `invoice.*` fixtures): Fixtures never prompt for a phone number. If you omit `--phone`, `trigger` exits `2` (`missing_phone`) even in an interactive terminal.
 - Non-interactive runs and automation: With `--json`, `--non-interactive`, or in CI, `trigger` never prompts. Pass `<event>` and `--phone` (when required) explicitly, or the command exits `2` (`invalid_arguments` or `missing_phone`).
 

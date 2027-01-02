@@ -1,10 +1,10 @@
 # Senly capabilities for API {{api}}
 
-This matrix describes the [latest API contracts](https://senly.dev/docs/{{api}}/api.md) and the public packages in the same source build. Each row shows the workspace manifest version. Before installation, match the selected distribution's exports and supported API dates to this build.
+Use this table to choose a package for [API {{api}}](https://senly.dev/docs/{{api}}/api.md) and identify the services it requires. The versions come from the workspace package manifests. Before installation, check that the release you selected exports the features you need and supports your API date.
 
 ## Support status
 
-The table pairs verified source capabilities with the services each one uses. Check the linked reference for the exact operation. Classify a requirement as unsupported for the selected version only when its contract rules it out. Mark missing evidence as unknown.
+Check the linked reference for the exact operation. Classify a requirement as unsupported for the selected version only when its contract rules it out. Mark missing evidence as unknown.
 
 The [Nuxt guide](https://senly.dev/docs/{{api}}/frameworks/nuxt.md) identifies the Nitro 3 opt-in on Nuxt 4.7 as experimental upstream. Keep experimental configurations separate from verified ones.
 
@@ -18,6 +18,7 @@ The [Nuxt guide](https://senly.dev/docs/{{api}}/frameworks/nuxt.md) identifies t
 | `@senlys/schema`     | Describes tables and generates [SQL](https://senly.dev/docs/{{api}}/schema.md).                                                             | Targets PostgreSQL and MySQL. The caller controls execution.                                                                                                                                        |
 | `@senlys/redis`      | Adapts [ioredis and Upstash](https://senly.dev/docs/{{api}}/redis.md) clients.                                                              | Supply a client and a Redis service. BullMQ uses TCP.                                                                                                                                               |
 | `@senlys/email`      | Defines [email delivery](https://senly.dev/docs/{{api}}/email.md) contracts and adapters.                                                   | Supply a sender and delivery credentials. Due-on-receipt [mobile money renewals](https://senly.dev/docs/{{api}}/subscriptions.md) with a balance due require an email adapter for the payment link. |
+| `@senlys/sms`        | Routes [customer texts](https://senly.dev/docs/{{api}}/sms.md) through Africa’s Talking, Mobile Sasa, Termii or Twilio.                     | Preview routes locally. For live delivery, configure a sender and credentials. Billing notices require a writer. Usage alerts use the SMS channel.                                                  |
 | `@senlys/logger`     | Provides [structured logs](https://senly.dev/docs/{{api}}/logging-and-errors.md), sampling and redaction.                                   | Choose a log destination and review sensitive fields. Configure redaction for application fields.                                                                                                   |
 | `@senlys/ingestion`  | Batches [meter events](https://senly.dev/docs/{{api}}/ingestion.md) from tokens, storage, spans, streams, timers and devices.               | Supply the source client and event destination. Persist checkpoints across restarts where needed.                                                                                                   |
 | `@senlys/webhooks`   | Signs and verifies [Standard Webhooks](https://senly.dev/docs/{{api}}/webhooks.md) and supports duplicate handling.                         | Needs raw payloads, verification keys and application storage for durable deduplication.                                                                                                            |

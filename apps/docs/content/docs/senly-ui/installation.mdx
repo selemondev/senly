@@ -1,12 +1,12 @@
 ---
 title: "Installation"
-description: "Install Senly UI, add the required peer dependency for React, Vue, or Svelte 5, and import tokens.css."
+description: "Set up Senly UI in React, Vue or Svelte."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-Install Senly UI alongside the primitive library for your framework. All peer dependencies are optional, so you install only what your application uses.
+Senly UI provides individual controls such as buttons, menus and date pickers. Each framework uses its own library for interactions. Choose the package pair for your framework below.
 
 ## Requirements
 
@@ -21,7 +21,7 @@ Install Senly UI alongside the primitive library for your framework. All peer de
 <Steps>
 <Step>
 
-### Install the package and framework primitive
+### Install the Package and Framework Primitive
 
 <CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
 <CodeBlockTabsList>
@@ -91,7 +91,7 @@ bun add @senlys/ui bits-ui
 </Step>
 <Step>
 
-### Import `tokens.css` once at your app root
+### Import `tokens.css` Once at Your App Root
 
 `tokens.css` loads the `Inter Variable` font and defines all `--senly-*` CSS custom properties for light and dark themes. Import it once in your root layout or entry file:
 
@@ -102,9 +102,9 @@ import "@senlys/ui/tokens.css";
 </Step>
 <Step>
 
-### Import a component
+### Import a Component
 
-Each component subpath imports its own CSS file automatically. You do not need to import component stylesheets by hand.
+Each component loads its own CSS. In React, render `Example` to see the **Continue** button. For other frameworks, use the [Vue](/docs/senly-ui/vue) or [Svelte](/docs/senly-ui/svelte) example.
 
 ```tsx title="src/example.tsx"
 import { Button } from "@senlys/ui/react/button";

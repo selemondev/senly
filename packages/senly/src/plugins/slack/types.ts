@@ -3,11 +3,15 @@ export type SlackFetch = (
 	url: string,
 	init?: {
 		method?: string;
+		signal?: AbortSignal;
+		redirect?: "error";
 		headers?: Record<string, string>;
 		body?: string;
 	},
 ) => Promise<{
 	status: number;
+	headers?: Pick<Headers, "get">;
+	body?: Pick<ReadableStream, "cancel"> | null;
 	ok: boolean;
 	text: () => Promise<string>;
 	json: () => Promise<unknown>;
@@ -23,6 +27,13 @@ export type InviteToChannelResult = {
 };
 
 export type SlackClient = {
+	sendDirectMessage?(input: {
+		userId: string;
+		botToken: string;
+		text: string;
+		idempotencyKey: string;
+		signal: AbortSignal;
+	}): Promise<void>;
 	/** Invites an external email via Slack Connect; implementations MUST check `ok`, since Slack returns 200 on failure. */
 	inviteToChannel(input: {
 		channel: string;
@@ -35,6 +46,10 @@ export type SlackPluginOptions = {
 	/** Bot token for the merchant's Slack app; needs the `conversations.inviteShared` scope and membership in the target channel. */
 	botToken: string;
 	client?: SlackClient;
+	resolveUserId?: (input: {
+		customerId: string;
+		signal: AbortSignal;
+	}) => string | null | Promise<string | null>;
 };
 
 export type SlackJobPayload = {

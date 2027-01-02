@@ -1,26 +1,26 @@
 ---
 title: "Discord"
-description: "Add paying customers to a Discord server with a role, and remove the role when access ends."
+description: "Discord server membership, paid roles and access to private channels."
 ---
 
-A `DISCORD` benefit adds the customer to a Discord server and assigns them a role. The customer links their Discord account once from the [Customer Portal](/docs/customer-portal), and the `discord` plugin sends invites and updates roles.
+A Discord role can give paying members access to a private channel in your server. When the subscription ends, removing that role lets the customer stay in the public community.
 
 ## What the customer gets
 
-- Membership in one Discord server.
-- One role in that server when the benefit specifies `role_id`.
-- Automatic role removal when Senly revokes the grant.
+The customer connects a Discord account through the [benefits portal](/docs/customer-portal#account-connections). After consent, the bot adds that account to the server and assigns the role you chose. For an existing member, the bot adds the role to their account.
 
 ## Set up the Discord application
 
-1. Open the [Discord Developer Portal](https://discord.com/developers/applications) and create an application.
-2. On the OAuth2 page, copy the Client ID and Client Secret.
-3. On the same page, add your billing URL followed by `/discord/oauth/callback` as a redirect URL (for example, `https://acme.com/api/billing/discord/oauth/callback`).
-4. On the Bot page, copy the bot token.
-5. Invite the bot to your server with Manage Roles and Create Instant Invite permissions. Position the bot role above the assigned role.
-6. Turn on Developer Mode in Discord. Right-click the server and role to copy their IDs.
+Use a test server and a test account. A successful delivery changes real membership and roles on the server.
+
+1. Create an application in the [Discord Developer Portal](https://discord.com/developers/applications). Save its client ID, client secret and bot token in the server environment.
+2. Register your billing base URL followed by `/discord/oauth/callback` as an OAuth2 redirect. For example, use `https://acme.com/api/billing/discord/oauth/callback`.
+3. Install the bot from that application with [Create Instant Invite and Manage Roles](https://docs.discord.com/developers/resources/guild#add-guild-member). Place its role [above the members' role](https://docs.discord.com/developers/topics/permissions#permission-hierarchy).
+4. Give the members' role permission to view the private channel. With Developer Mode enabled, copy the server ID and role ID.
 
 ## Configure the plugin
+
+On your [billing server](/docs/manual-setup#create-billing), set `SENLY_URL` to the public origin (`https://acme.com`). Keep the existing `SENLY_SECRET` and supply all three Discord credentials from the same application.
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senlys/core";
@@ -31,6 +31,7 @@ import { pool, redis } from "./db";
 
 export const billing = createSenly({
 	version: "2026-12-27",
+	baseURL: process.env.SENLY_URL!,
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	plugins: [
@@ -43,24 +44,11 @@ export const billing = createSenly({
 });
 ```
 
-```bash title=".env"
-DISCORD_CLIENT_ID=
-DISCORD_CLIENT_SECRET=
-DISCORD_BOT_TOKEN=
-SENLY_SECRET=
-```
-
-| Option         | Required | Meaning                                      |
-| -------------- | -------- | -------------------------------------------- |
-| `clientId`     | Yes      | OAuth2 client ID of the Discord application. |
-| `clientSecret` | Yes      | OAuth2 client secret.                        |
-| `botToken`     | Yes      | Token of the application's bot.              |
-
-- Senly throws an error at startup if any of the three options is empty.
-- Senly signs the connect flow and seals stored Discord tokens with `SENLY_SECRET`. Rotating that secret forces customers to connect Discord again.
-- The plugin registers two public routes, `GET /discord/connect` and `GET /discord/oauth/callback`. Each allows 30 requests per minute.
+Add the returned plugin to your existing `plugins` array and keep the worker running. The plugin registers `GET /discord/connect` and `GET /discord/oauth/callback` under the billing URL. An empty `clientId`, `clientSecret` or `botToken` stops startup.
 
 ## Create the benefit
+
+Replace the [product ID](/docs/catalog), `guild_id` (the Discord server ID) and `role_id` with your test values. Both Discord IDs are strings of 1 to 64 characters. Only `guild_id` is required for membership.
 
 ```ts title="scripts/discord.ts"
 import { billing } from "../src/billing";
@@ -81,31 +69,17 @@ await billing.products.benefits.attach({
 });
 ```
 
-| Property   | Type     | Required | Rules                          |
-| ---------- | -------- | -------- | ------------------------------ |
-| `guild_id` | `string` | Yes      | 1 to 64 characters. Server ID. |
-| `role_id`  | `string` | No       | 1 to 64 characters. Role ID.   |
-
 ## Grant and revoke
 
-1. A purchase grants the benefit, and its delivery status starts as `PENDING`.
-2. The customer opens the portal and follows the Discord connect link, where Discord requests the `identify` and `guilds.join` scopes.
-3. After consent, the plugin adds the customer to the server with the role, sets delivery to `DELIVERED`, and emits `benefit_fulfillment.delivered`.
+Complete a test checkout and open the customer's benefits portal in the same browser. Discord requests `identify` to identify the member and `guilds.join` to add them to the server. A previously linked customer can receive the role without another consent prompt.
 
-| Event                          | Result                                                                                                                                             |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Customer already connected     | Delivery starts immediately after the grant.                                                                                                       |
-| Customer already in the server | The plugin assigns the role.                                                                                                                       |
-| Revoke with `role_id`          | Senly removes the role. The customer remains in the server.                                                                                        |
-| Revoke without `role_id`       | Inspect the user's server membership and assigned roles manually in Discord, and remove the role there. Senly cannot remove a role without its ID. |
-| Delivery fails                 | Status turns `FAILED`, Senly sends `benefit_fulfillment.failed`, and Senly retries delivery.                                                       |
-| Customer never connects        | Status stays `PENDING` for 30 days, then turns `FAILED`.                                                                                           |
+Once the role appears, verify that the test account can open the private channel. End the grant, then check that the bot removed the role. Other roles can still give the account channel access.
 
-When a customer's Discord login expires and cannot refresh, delivery fails with `DISCORD_LINK_EXPIRED`. The portal hides the connect link after linking. Route the customer to `/api/billing/discord/connect?token=<token>` using their portal token. After consent, Senly retries pending deliveries automatically.
+If you omit `role_id`, the customer joins the server and stays a member after revocation. Review membership manually if the whole server is private.
 
 ## Check delivery status
 
-The customer state lists one entry per grant in `fulfillments`, each with `grant_id`, `status`, and `linked`. `linked` is `true` after the customer connects Discord.
+Pass the customer's external ID to `discordStatus`. Each entry represents one active grant, with `grant_id`, `linked` and `status`.
 
 ```ts title="src/routes/community.ts"
 import { check } from "@senlys/core";
@@ -121,7 +95,12 @@ export async function discordStatus(userId: string) {
 }
 ```
 
-`status` is `PENDING`, `DELIVERED`, or `FAILED`. Your application can prompt the user to connect Discord while `linked` is `false`.
+| Result                         | What to check                                                                              |
+| ------------------------------ | ------------------------------------------------------------------------------------------ |
+| `PENDING` with `linked: false` | Ask the customer to connect Discord. An unlinked delivery can fail after 30 days.          |
+| `PENDING` with `linked: true`  | Check the delivery worker and the bot's server membership.                                 |
+| `DELIVERED`                    | Confirm the member's role and private channel permissions in Discord.                      |
+| `FAILED`                       | Inspect `benefit_fulfillment.failed` and correct the reported account or permission issue. |
 
 ## Errors and limits
 
@@ -133,12 +112,10 @@ export async function discordStatus(userId: string) {
 | `DISCORD_TOKEN_EXCHANGE_FAILED`    | Discord rejected the authorization code from the consent screen. |
 | `DISCORD_API_ERROR`                | A Discord API call failed, such as a missing bot permission.     |
 
-- A denied consent screen redirects the customer back to the portal with `?error=discord_connect_failed`.
-- A connect callback from another browser, or after 10 minutes, returns `400` `Invalid OAuth state`.
-- Without the `discord` plugin, Senly records the grant but delivers nothing.
+If consent fails, the portal receives `?error=discord_connect_failed`. Start a fresh connection in the same browser if the callback reports `Invalid OAuth state`. The authorization request expires after ten minutes and both routes allow 30 requests per minute.
+
+For an expired link, send the authenticated owner through `/discord/connect?token=<token>` under the billing URL with a valid benefits portal token. After consent, the plugin retries pending deliveries.
 
 ## Next steps
 
-- [Customer Portal](/docs/customer-portal): the page containing the connect link.
-- [GitHub Repository Access](/docs/benefits/github): invite customers to a private repository.
-- [Plugins](/docs/plugins): every built-in plugin.
+For missing roles after a grant or a failed removal, [check the fulfillment record](/docs/benefits#recover-external-access).

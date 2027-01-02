@@ -14,7 +14,7 @@
 
 <Dialog.Close bind:ref {...rest}>
 	{#snippet child({ props })}
-		{@const merged = { type: "button" as const, ...props, "data-slot": part }}
+		{const merged = $derived({ type: "button" as const, ...props, "data-slot": part })}
 		{#if render}
 			{@render render({ props: merged })}
 		{:else}

@@ -1,9 +1,9 @@
 ---
 title: "autoIncrement"
-description: "Configure auto-incrementing integer or bigint columns with MySQL key-leading rules enforced."
+description: "Database-generated integer values and index requirements."
 ---
 
-`.autoIncrement()` configures an `integer` or `bigint` column to auto-increment on insert and sets `nullable: false`.
+With `.autoIncrement()`, the database assigns an integer when you insert a row without a value for that column. The column must use `integer` or `bigint` and becomes non-nullable.
 
 ## Usage
 

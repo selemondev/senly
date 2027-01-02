@@ -92,7 +92,7 @@ export const invoiceCreateRequestSchema = z
 			.boolean()
 			.optional()
 			.describe(
-				"Email the finalized invoice to the customer with a payment link, as POST /invoices/:id/send does, and send the invoice.sent event once the email is queued. Requires finalize: true. When the email cannot be queued, the invoice stays created and finalized and the request returns 503; a retry with the same Idempotency-Key sends it once.",
+				"With `finalize: true`, queue an email with the payment link. If customer credit covers the bill, `send: true` returns 409 INVOICE_ALREADY_PAID and rolls back creation. The `invoice.sent` event confirms that the email entered the queue.",
 			),
 	})
 	.refine((data) => !data.send || data.finalize, {

@@ -1,47 +1,47 @@
 ---
 title: "Why Senly Schema"
-description: "Why Senly compiles TypeScript schemas into portable PostgreSQL and MySQL DDL instead of emitting dialect-specific surprises."
+description: "How Senly Schema checks tables for PostgreSQL and MySQL."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 import { Card, Cards } from "fumadocs-ui/components/card";
 
-Senly Schema compiles TypeScript table definitions into an immutable intermediate representation (IR). It enforces portability rules across PostgreSQL and MySQL, then generates SQL DDL and migration plans.
+PostgreSQL and MySQL enforce different rules for the same table. Senly Schema checks your TypeScript definitions before you apply them. For example, it flags a foreign key that uses a different integer width from the column it references.
 
 ## The portability problem
 
-A schema that works on PostgreSQL can fail or behave differently on MySQL. Teams supporting both databases often discover these mismatches only when a migration hits production:
+The following differences affect which values the database accepts and which changes a migration can apply.
 
-| Construct                 | PostgreSQL                      | MySQL                                | Result without portability rules               |
-| ------------------------- | ------------------------------- | ------------------------------------ | ---------------------------------------------- |
-| Identifier > 63 bytes     | Truncated silently              | Rejected with error 1059             | Merged or missing objects                      |
-| Foreign key integer width | Allows `integer` to `bigint`    | Rejects mismatched widths            | Partial migration with missing FKs             |
-| Partial unique index      | Native `WHERE` clause           | Not supported directly               | Dropped uniqueness on MySQL                    |
-| `boolean` column          | Native `boolean`                | `tinyint(1)`                         | Non-0/1 values accepted unless constrained     |
-| `timestamp` bounds        | Accepts `infinity` and BC dates | Rejects dates outside `1000`..`9999` | Writes succeed in one DB and fail in the other |
+| Construct                     | PostgreSQL                      | MySQL                                | Result without portability rules               |
+| ----------------------------- | ------------------------------- | ------------------------------------ | ---------------------------------------------- |
+| ASCII name over 64 characters | Truncated silently              | Rejected with error 1059             | Merged or missing objects                      |
+| Foreign key integer width     | Allows `integer` to `bigint`    | Rejects mismatched widths            | Partial migration with missing FKs             |
+| Partial unique index          | Native `WHERE` clause           | Not supported directly               | Dropped uniqueness on MySQL                    |
+| `boolean` column              | Native `boolean`                | `tinyint(1)`                         | Non-0/1 values accepted unless constrained     |
+| `timestamp` bounds            | Accepts `infinity` and BC dates | Rejects dates outside `1000`..`9999` | Writes succeed in one DB and fail in the other |
 
-Senly Schema rejects non-portable constructs at compile time (`buildSchema`) and lowers portable features into equivalent SQL on both targets.
+If both databases can enforce the same rule in different ways, Senly Schema generates the SQL each one needs. For an incompatible rule, `buildSchema` reports the conflict.
 
 ## What Senly Schema does
 
-| Capability                             | Details                                                                                                                                                |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Catches errors before SQL executes     | Reports identifier collisions, key-width overruns, mismatched foreign keys, and invalid expressions in TypeScript before connecting to a database.     |
-| Emits equivalent DDL for both dialects | Lowers partial unique indexes to generated columns on MySQL. Adds domain CHECK constraints where types differ and emits trigger-based mutation guards. |
-| Tracks schema ownership                | Records table owners in [`senly_tables`](/docs/schema/reference/senly-tables) so application tables and plugin tables never silently collide.          |
-| Plans safe migrations                  | Compares the compiled schema against a live database and refuses destructive or unsafe changes unless you explicitly resolve them.                     |
+| Capability                             | Details                                                                                                                                               |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Catches errors before SQL executes     | Reports identifier collisions, key-width overruns, mismatched foreign keys, and invalid expressions in TypeScript before connecting to a database.    |
+| Emits equivalent DDL for both dialects | Uses generated columns for partial unique indexes on MySQL. Adds domain CHECK constraints where types differ and emits trigger-based mutation guards. |
+| Tracks schema ownership                | Records table owners in [`senly_tables`](/docs/schema/reference/senly-tables) so application tables and plugin tables never silently collide.         |
+| Plans safe migrations                  | Compares the compiled schema against a live database and refuses destructive or unsafe changes unless you explicitly resolve them.                    |
 
 ## What Senly Schema does not do
 
 <Callout type="info">
-	Senly Schema is a schema compiler and migration planner, not an ORM or query
-	builder. It never opens network connections or executes SQL statements itself.
+	Your application supplies the connection for database inspection and executes
+	the statements in the migration plan.
 </Callout>
 
-| Out of scope                  | Alternative                                                                                                                           |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Runtime queries               | Use Kysely, Drizzle, `pg`, or `mysql2` for application queries and writes. See [Querying your tables](/docs/schema/guides/query).     |
-| Automatic migration execution | `introspect` and `diffSchema` take your query function and return ordered SQL statements for your runner or the Senly CLI to execute. |
+| Out of scope                  | Alternative                                                                                                                       |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Runtime queries               | Use Kysely, Drizzle, `pg`, or `mysql2` for application queries and writes. See [Querying your tables](/docs/schema/guides/query). |
+| Automatic migration execution | `introspect` reads the current schema through your query function. Pass the result to `diffSchema` to plan changes.               |
 
 ## Next steps
 

@@ -6,6 +6,7 @@ import {
 	queuePluginLifecycleHook,
 	queuePluginLifecycleHookForEvent as queueEvent,
 	replayPluginHookDeliveries,
+	startPluginHookReplay,
 } from "@/core/plugins/lifecycle";
 import type {
 	LifecycleRecordReader,
@@ -45,7 +46,7 @@ const createStore = (): StoreKit => {
 		) =>
 			entries.map((entry) => {
 				const row: StoredDelivery = {
-					id: `phd_${++sequence}`,
+					id: `phd_${String(++sequence).padStart(6, "0")}`,
 					event_id: eventId,
 					plugin_id: entry.plugin_id,
 					hook: entry.hook,
@@ -168,6 +169,42 @@ const resolvedPlugin = (calls: string[]): ResolvedSenlyPlugin =>
 	});
 
 describe("plugin lifecycle bridge", () => {
+	test("recovers missed alerts after startup and stops retrying when the app closes", async () => {
+		const { store } = createStore();
+		const queued: string[] = [];
+		const plugin = partialFake<ResolvedSenlyPlugin>({
+			id: "chat",
+			plugin: { id: "chat", usageAlert() {} },
+			pluginContext: { logger: { error() {} } },
+			jobQueue: {
+				async add(_name, { deliveryId }) {
+					queued.push(deliveryId);
+					return {};
+				},
+			},
+		});
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+		const stop = startPluginHookReplay([plugin], store);
+		try {
+			await vi.advanceTimersByTimeAsync(90_000);
+			const missed: string[] = [];
+			for (let i = 0; i < 205; i++) {
+				const rows = await store.createPluginHookDeliveries(`evt_${i}`, [
+					{ plugin_id: plugin.id, hook: "usageAlert" },
+				]);
+				for (const row of rows) missed.push(row.id);
+			}
+			await vi.advanceTimersByTimeAsync(30_000);
+			expect(queued).toEqual(missed);
+			stop();
+			await vi.advanceTimersByTimeAsync(120_000);
+			expect(queued).toEqual(missed);
+		} finally {
+			stop();
+			vi.useRealTimers();
+		}
+	});
+
 	test("maps durable core events to the advertised lifecycle hooks", async () => {
 		const calls: string[] = [];
 		const plugins = [resolvedPlugin(calls)];

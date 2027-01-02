@@ -1,9 +1,9 @@
 ---
 title: "SchemaError"
-description: "Inspect structured validation and portability errors thrown by @senlys/schema/engine using SchemaError."
+description: "Schema errors and the tables or columns they affect."
 ---
 
-[`buildSchema()`](/docs/schema/engine/build-schema), `toSchemaIR()`, and generators throw `SchemaError` when schema compilation or expression rendering finds one or more error-level `SchemaIssue` entries.
+When a schema fails to compile, [`buildSchema()`](/docs/schema/engine/build-schema) throws `SchemaError`. Use `error.issues` to find each error code and the affected table or column.
 
 ## Shape
 

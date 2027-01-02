@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["src/**/*.ts"],
+  "exclude": ["tests"],
+  "compilerOptions": {
+    "composite": false,
+    "incremental": true,
+    "emitDeclarationOnly": false,
+    "declaration": true,
+    "noEmitOnError": true,
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "tsBuildInfoFile": "./node_modules/.cache/ts/publish.tsbuildinfo"
+  }
+}

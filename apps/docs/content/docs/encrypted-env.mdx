@@ -1,72 +1,76 @@
 ---
 title: Encrypted env files
-description: Decrypt dotenvx environment files with the Senly CLI and manage private keys safely across environments.
+description: "Private keys and encrypted configuration for the Senly CLI."
 ---
 
-The CLI loads environment files encrypted with [dotenvx](https://dotenvx.com). It never copies an `encrypted:` value into `process.env`.
+An encrypted environment file lets a team share configuration in Git while keeping the key elsewhere. For example, the repository can hold an encrypted `DATABASE_URL`, and the deployment job can supply the private key that unlocks it.
 
 ## Decryption order
 
-For each encrypted variable name, the CLI uses the first source that provides a decrypted value:
+For each `encrypted:` value, the CLI first looks for a decrypted value with the same name in the process environment. If one exists, it takes precedence, so an old `DATABASE_URL` in your shell can point a command at the wrong database.
 
-1. The process environment, such as values injected by `dotenvx run`.
-2. The project's `@dotenvx/dotenvx` package with `DOTENV_PRIVATE_KEY*` variables from the process environment or `.env.keys`.
-3. If neither succeeds, the command exits with code `1` and `env_not_decrypted`.
-
-`@dotenvx/dotenvx` is an optional peer dependency of `@senlys/cli`.
-
-```bash tab="npm" tab-group="senly-pm"
-npm install @dotenvx/dotenvx
-```
-
-```bash tab="pnpm"
-pnpm add @dotenvx/dotenvx
-```
-
-```bash tab="yarn"
-yarn add @dotenvx/dotenvx
-```
-
-```bash tab="bun"
-bun add @dotenvx/dotenvx
-```
+For the remaining values, the CLI tries the project’s optional `@dotenvx/dotenvx` package. Commands that require the unresolved values stop with `env_not_decrypted`. [Doctor](/docs/env-checks) reports the affected names so you can check the key and the file.
 
 ## Decrypt with dotenvx
 
-`dotenvx run` decrypts environment values in memory before the CLI starts:
+If you are starting with a plaintext file, use the [dotenvx quickstart](https://dotenvx.com/docs/quickstart) to encrypt it and save the private key separately. Check the file for any remaining plaintext credentials before adding it to Git.
 
-```bash tab="npm" tab-group="senly-pm"
-npx @dotenvx/dotenvx run -f .env -- npx @senlys/cli doctor
+To let the Senly CLI decrypt files directly, install dotenvx in the application that runs the command.
+
+```bash title="Terminal" tab="npm" tab-group="senly-pm"
+npm install @dotenvx/dotenvx
 ```
 
-```bash tab="pnpm"
-pnpm dlx @dotenvx/dotenvx run -f .env -- pnpm dlx @senlys/cli doctor
+```bash title="Terminal" tab="pnpm" tab-group="senly-pm"
+pnpm add @dotenvx/dotenvx
 ```
 
-```bash tab="yarn"
-yarn dlx @dotenvx/dotenvx run -f .env -- yarn dlx @senlys/cli doctor
+```bash title="Terminal" tab="yarn" tab-group="senly-pm"
+yarn add @dotenvx/dotenvx
 ```
 
-```bash tab="bun"
-bunx @dotenvx/dotenvx run -f .env -- bunx @senlys/cli doctor
+```bash title="Terminal" tab="bun" tab-group="senly-pm"
+bun add @dotenvx/dotenvx
 ```
+
+You can also use [dotenvx run](https://dotenvx.com/docs/cli/run) to select a file explicitly and pass the decrypted values to the CLI. This example uses `.env` and its matching private key.
+
+```bash title="Terminal" tab="npm" tab-group="senly-pm"
+npx @dotenvx/dotenvx run -f .env -- npx @senlys/cli doctor --json
+```
+
+```bash title="Terminal" tab="pnpm" tab-group="senly-pm"
+pnpm dlx @dotenvx/dotenvx run -f .env -- pnpm dlx @senlys/cli doctor --json
+```
+
+```bash title="Terminal" tab="yarn" tab-group="senly-pm"
+yarn dlx @dotenvx/dotenvx run -f .env -- yarn dlx @senlys/cli doctor --json
+```
+
+```bash title="Terminal" tab="bun" tab-group="senly-pm"
+bunx @dotenvx/dotenvx run -f .env -- bunx @senlys/cli doctor --json
+```
+
+In the report, check `context.envFiles` and `context.decryption`. For encrypted entries, `process environment` means the values were already available when the CLI started, while `dotenvx (project)` means the project package decrypted values.
 
 ## Private keys
 
-Store private keys in `.env.keys` (outside Git) or in your deployment platform. Never place a `DOTENV_PRIVATE_KEY*` line inside an env file. Run `dotenvx native up` to move keys out of the project directory.
+Supply `DOTENV_PRIVATE_KEY` through the deployment platform for `.env`. If you use a local `.env.keys` file, exclude it from [Git](/docs/secrets#git-ignore-rules) and [Docker builds](/docs/deploy-secrets#harden-docker-builds). Keep the public key with the encrypted values so teammates can encrypt updates.
 
 ## Encryption checks
 
-| Code                        | Status | Meaning                                                                             |
-| --------------------------- | ------ | ----------------------------------------------------------------------------------- |
-| `no_key_source`             | fail   | Encrypted values exist with no key source or no `@dotenvx/dotenvx` installed.       |
-| `decryption_failed`         | fail   | Values remain encrypted after `@dotenvx/dotenvx` finishes.                          |
-| `private_key_in_env_file`   | fail   | An env file contains a `DOTENV_PRIVATE_KEY*` line.                                  |
-| `ciphertext_in_process_env` | fail   | The process environment contains `encrypted:`, `op://`, or `bw://` values.          |
-| `public_key_missing`        | warn   | An env file contains encrypted values without a `DOTENV_PUBLIC_KEY` line.           |
-| `env_keys_in_workspace`     | warn   | A `.env.keys` file sits in the project folder where tools or agents can inspect it. |
+If decryption fails, start with the [finding code](/docs/env-checks#finding-codes) in the `envFiles` check.
+
+| Finding                     | Next step                                                                      |
+| --------------------------- | ------------------------------------------------------------------------------ |
+| `no_key_source`             | Supply the key and run through dotenvx, or install the package in the project. |
+| `decryption_failed`         | Check which file the CLI loaded and which key encrypted it.                    |
+| `ciphertext_in_process_env` | Resolve the variable before starting the command.                              |
+| `private_key_in_env_file`   | Separate the private key from the encrypted values.                            |
+| `public_key_missing`        | Restore the public key that belongs to this file.                              |
+| `env_keys_in_workspace`     | Move the private key to your secret manager.                                   |
 
 ## Related pages
 
-- [Environments](/docs/concepts/environments)
-- [Deploy secrets](/docs/deploy-secrets)
+- [Environment selection](/docs/concepts/environments)
+- [Production credentials](/docs/deploy-secrets)

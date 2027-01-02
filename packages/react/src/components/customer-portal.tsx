@@ -59,6 +59,7 @@ import {
 	portalMethodLabel,
 	portalStablecoinLines,
 	type StablecoinFamilyClient,
+	type StablecoinFundingLinks,
 	portalNav,
 	portalOpenInvoiceCount,
 	portalPayInvoiceLabel,
@@ -210,6 +211,8 @@ type CustomerPortalBaseProps = Omit<
 	onSaveAccount?: (update: CustomerPortalAccountUpdate) => void | Promise<void>;
 	stablecoins?: CustomerPortalStablecoins;
 	wallets?: readonly StablecoinFamilyClient[];
+	checkWalletBalance?: boolean;
+	fundingLinks?: StablecoinFundingLinks;
 	format?: AnimatedNumberFormat;
 	locales?: string;
 };
@@ -822,6 +825,8 @@ function PortalContent({
 	onSaveAccount,
 	stablecoins,
 	wallets,
+	checkWalletBalance = false,
+	fundingLinks,
 	format,
 	locales,
 	className,
@@ -1773,6 +1778,8 @@ function PortalContent({
 								defaultPhoneNumber={billingDetails?.phone ?? ""}
 								locales={locales}
 								wallets={wallets}
+								checkWalletBalance={checkWalletBalance}
+								fundingLinks={fundingLinks}
 								onContinue={closeDrawer}
 							/>
 						) : null}

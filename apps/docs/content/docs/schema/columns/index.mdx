@@ -1,9 +1,9 @@
 ---
 title: "Overview"
-description: "Choose portable column builders in Senly Schema that compile to identical behavior on PostgreSQL and MySQL."
+description: "PostgreSQL, MySQL and TypeScript types for each column."
 ---
 
-Every column in Senly Schema maps to compatible types on PostgreSQL and MySQL. Senly Schema emits domain `CHECK` constraints when either database accepts invalid values. You can access every column builder on the `column` object or as a top-level named export (`uuid`, `string`, `timestamptz`).
+Choose a column by the values it needs to store. For example, `column.date()` stores a calendar date, while `column.timestamptz()` records an instant. The table shows the SQL type for each database and the TypeScript type that Senly Schema infers.
 
 ## Column types
 
@@ -12,7 +12,7 @@ Every column in Senly Schema maps to compatible types on PostgreSQL and MySQL. S
 | [`column.id()`](/docs/schema/columns/id)                         | `bigserial`                      | `bigint auto_increment`      | `bigint`                  | Non-null primary key                         |
 | [`column.uuid()`](/docs/schema/columns/uuid)                     | `uuid`                           | `varchar(36)`                | `string`                  | Lowercase canonical UUID constraint on MySQL |
 | [`column.string()`](/docs/schema/columns/string)                 | `varchar(n)`                     | `varchar(n)`                 | `string`                  | Binary collation on both databases           |
-| [`column.text()`](/docs/schema/columns/string)                   | `text`                           | `text`                       | `string`                  | Unbounded string, cannot be indexed inline   |
+| [`column.text()`](/docs/schema/columns/string)                   | `text`                           | `text`                       | `string`                  | Long text without an inline index            |
 | [`column.integer()`](/docs/schema/columns/numbers)               | `integer` / `serial`             | `integer`                    | `number`                  | Signed 32-bit integer                        |
 | [`column.bigint()`](/docs/schema/columns/numbers)                | `bigint` / `bigserial`           | `bigint`                     | `bigint`                  | Signed 64-bit integer                        |
 | [`column.decimal()`](/docs/schema/columns/numbers)               | `decimal(p, s)`                  | `decimal(p, s)`              | `string`                  | Exact fixed-point string                     |

@@ -30,14 +30,14 @@
 
 <LinkPreview.Trigger bind:ref {...rest}>
 	{#snippet child({ props })}
-		{@const merged = {
+		{const merged = $derived({
 			...props,
 			role: undefined,
 			"aria-haspopup": undefined,
 			"aria-expanded": undefined,
 			"data-slot": "hover-card-trigger",
 			"data-popup-open": popupOpen(props["data-state"]),
-		}}
+		})}
 		{#if render}
 			{@render render({ props: merged })}
 		{:else}

@@ -1,9 +1,9 @@
 ---
 title: "Coming from Drizzle"
-description: "Map Drizzle ORM table, column, index, foreign key, and migration patterns to @senlys/schema."
+description: "Drizzle and Senly Schema table definitions side by side."
 ---
 
-If you use Drizzle ORM (`pgTable` and `mysqlTable`), Senly Schema follows a similar TypeScript-first style. You write one table definition, and Senly Schema emits portable DDL for both PostgreSQL and MySQL.
+If you maintain both `pgTable` and `mysqlTable` definitions in Drizzle, use a single `defineTable` declaration in Senly Schema to generate SQL for both databases.
 
 ## Side-by-side comparison
 

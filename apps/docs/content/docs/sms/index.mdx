@@ -1,0 +1,79 @@
+---
+title: "SMS notifications"
+description: "Send billing texts through Africa’s Talking, Mobile Sasa, Termii or Twilio."
+---
+
+SMS notifications are text messages about a customer’s account. When a customer pays an invoice, for example, the receipt can include the invoice number and the amount they paid.
+
+For automatic receipts, connect an SMS provider to your Senly billing instance. If your application already collects payments and decides when to send a receipt, use the [standalone SMS client](/docs/sms/standalone).
+
+## Install the Package [#1-install-the-package]
+
+In a billing project running Node.js 24 or later, install the version of `@senlys/sms` that matches `@senlys/core`.
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/sms
+```
+
+```bash tab="pnpm"
+pnpm add @senlys/sms
+```
+
+```bash tab="yarn"
+yarn add @senlys/sms
+```
+
+```bash tab="bun"
+bun add @senlys/sms
+```
+
+## Check the Route [#2-check-the-route]
+
+An SMS provider is the service that delivers your texts. A route matches each recipient’s phone number to a provider.
+
+In this example, `countries` assigns Kenyan numbers (`KE`) to Africa’s Talking and Nigerian numbers (`NG`) to Termii. Customers who receive a text through Termii see `Acme` as the sender.
+
+Use `previewSmsRoute` to check a number locally, without entering account credentials or sending a text.
+
+<include meta='twoslash title="src/sms/route.ts"'>
+	../../../snippets/sms/route.ts
+</include>
+
+For `+254712345678`, the preview returns `country: "KE"` and `provider: "africas-talking"`. Only one entry lists `KE`, so there are no alternative providers (`fallbacks: []`).
+
+## Connect a Sender [#3-connect-a-sender]
+
+An adapter connects your billing application to your provider account. Choose a guide below to set up the account and create the adapter. For the test receipt in the next section, use Africa’s Talking.
+
+| Provider                                      | How to check a receipt                                                                |
+| --------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [Africa’s Talking](/docs/sms/africas-talking) | Read a test receipt in the simulator or check a live delivery report in your account. |
+| [Mobile Sasa](/docs/sms/mobilesasa)           | Receive signed delivery reports or look up a message by ID.                           |
+| [Termii](/docs/sms/termii)                    | Look up a delivery report by message ID.                                              |
+| [Twilio](/docs/sms/twilio)                    | Receive delivery updates on your server or look up a message by ID.                   |
+
+## Send a Receipt [#4-send-a-receipt]
+
+The [Africa’s Talking sandbox](/docs/sms/africas-talking#1-set-up-the-sandbox) displays test messages on a simulated phone. Save the simulator’s Kenyan number in the test customer’s `phone_number` field. Use E.164 format, a plus sign followed by the country code and number without spaces.
+
+A message writer is a function that turns billing details into a text. Pass the adapter as `sms` and the writers as `smsWriters` to `createSenly`. The `invoicePaid` writer below returns the standard receipt when a customer pays an invoice.
+
+This example uses the [database and Redis connections](/docs/manual-setup#configure-the-database) in `src/db.ts`. Replace `https://billing.acme.example` with your server’s public HTTPS address.
+
+<include meta='twoslash title="src/sms/billing.ts"'>
+	../../../snippets/sms/billing.ts
+</include>
+
+Pay the full USD 15.00 on test invoice `INV-1086`, then check the simulator for this receipt.
+
+> Payment received for invoice INV-1086. Amount paid: USD 15.00.
+
+The SMS worker sends queued texts in the background, skipping receipts if the customer’s number has changed or is missing. If you run the worker separately, use the same adapter, writers, provider settings and `SENLY_SECRET` as the server.
+
+For live texts, use a number the customer has agreed to receive messages on. To add trial reminders or warn customers before they reach a usage limit, see [Messages and usage alerts](/docs/sms/messages).
+
+## Route by Country
+
+To use the [provider list above](#2-check-the-route) for live messages, pass it as `sms` to `createSenly`. The first provider whose `countries` list matches the number gets the text. Use uppercase two-letter country codes, and put any provider without a country filter last.
+
+If the first provider reports `not_sent` because it is unavailable or rate-limited, Senly tries the next match. A rejection or an uncertain result stops further attempts. After a timeout, check the provider’s records before retrying to avoid a duplicate.

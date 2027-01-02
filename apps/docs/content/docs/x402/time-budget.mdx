@@ -1,17 +1,17 @@
 ---
 title: "Time budget"
-description: "Learn how handler abort deadlines, settlement claims, and expired payment voiding work on x402 routes."
+description: "Handler deadlines, settlement retries and expired payments."
 ---
 
 <DocsHero
 	eyebrow="Time budget"
-	headline="Bound handler execution before EIP-3009 authorizations expire"
-	summary="Every paid x402 request executes under a claim deadline and settlement margin so your route either settles in time or releases the payment without charging the caller."
+	headline="Stop work before the payment expires"
+	summary="A payment authorization expires at a time set by the caller. Senly gives your handler up to 30 seconds and reserves the last 20 seconds before expiry for settlement."
 />
 
 ## Handler deadline
 
-When a request claims a payment, Senly sets a 30-second claim (`claimed_until`) and calculates the handler abort deadline as the earlier of two timestamps:
+A claim gives one request exclusive use of a payment. Senly sets the claim expiry in `claimed_until` and stops waiting for the handler at the earlier of these two times.
 
 | Bound         | Timestamp                                                 |
 | ------------- | --------------------------------------------------------- |
@@ -21,9 +21,10 @@ When a request claims a payment, Senly sets a 30-second claim (`claimed_until`) 
 `signal` aborts at that deadline. If `signal` aborts before your handler resolves, Senly discards the response and releases the claim without calling `/settle`. The route returns `503` `X402_SETTLEMENT_UNCONFIRMED` (`reason: "handler_deadline"`).
 
 ```ts title="src/routes/upstream.ts"
-declare const senly: typeof billing;
 // ---cut---
-export const GET = senly.x402.protect({
+import { billing } from "../billing";
+
+export const GET = billing.x402.protect({
 	price: "price_01J8...",
 	identify: async () => ({
 		customer_id: "cus_01J8...",
@@ -40,14 +41,14 @@ export const GET = senly.x402.protect({
 });
 ```
 
-Forward `signal` to upstream `fetch` calls, database queries, and model calls so aborted handlers stop work immediately.
+Pass `signal` to `fetch` and to any database or model client that supports cancellation. A client that ignores the signal can keep working after the deadline.
 
 ## Settlement claim renewal and retries
 
-When the handler returns a status below `400`, Senly moves the payment to `SETTLING`. Senly renews `claimed_until` for another 30 seconds and sends `/settle` to the facilitator.
+On the first response below `400`, Senly moves the payment to `SETTLING`, renews the claim for 30 seconds and calls the facilitator’s `/settle` endpoint.
 
-- While a claim is active, duplicate requests for the same payment receive `503` `X402_SETTLEMENT_UNCONFIRMED` (`reason: "claimed"`) without calling the handler again.
-- After Senly sends `/settle`, retries skip the `validBefore` margin rule and follow only the 30-second claim. Retries still enforce rate limits, `identify()`, active agent identity and authorization policy checks, and an exact signature fingerprint match before reclaiming or returning the settled response.
+- If the payment already has an active claim, Senly returns `503 X402_SETTLEMENT_UNCONFIRMED` with `reason: "claimed"`. The handler does not run again.
+- After Senly sends `/settle`, retries skip the `validBefore` margin rule and follow only the 30-second claim. The route still checks the caller, active agent identity, request signature and route rate limit. Once Senly detects the transfer, a retry can claim the payment and run the handler again without another settlement request.
 - If `/settle` returns no transaction hash (`reason: "no_transaction"`), Senly moves the payment to `UNCONFIRMED` and clears `claimed_until` so the caller can retry. Senly does the same if RPC lookups miss the transfer within 4 seconds (`reason: "not_detected"`).
 
 ## Voiding payments that never settle
@@ -55,7 +56,7 @@ When the handler returns a status below `400`, Senly moves the payment to `SETTL
 A recorded payment can stay unsettled if a handler fails before `/settle` or `/settle` times out without a transaction. It can also stay unsettled if the transaction never lands on chain.
 
 1. After `validBefore` and the attempt watch window pass, Senly loads `authorizationState` on the token contract for the payer and nonce.
-2. If the authorization stayed unused on chain, no matching transfer receipt exists, and no live claim protects the payment, Senly voids the payment. Senly moves the payment to `VOIDED`, its attempt to `FAILED`, and its payment intent to `CANCELED` (emitting `payment_intent.canceled` once).
+2. If the authorization stayed unused on chain, no matching transfer receipt exists, and no live claim protects the payment, Senly marks the payment `VOIDED` and its attempt `FAILED`. When no other attempt remains active, Senly cancels the payment intent and emits `payment_intent.canceled` once.
 3. If `authorizationState` fails to load, the expiry job retries 60 seconds later.
 4. Every 5 minutes, a background sweep inspects open `VERIFIED`, `UNCONFIRMED`, `CLAIMED`, or `SETTLING` payments whose attempt closed and watch window passed. This sweep catches cases such as a worker crash and applies the same voiding rules.
 

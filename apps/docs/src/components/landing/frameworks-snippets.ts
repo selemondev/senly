@@ -19,9 +19,10 @@ function createSession(
 	customerId: string,
 	priceId: string,
 	attemptId: string,
-	includeCheckout = false,
 ) {
 	return [
+		"const baseURL = process.env.SENLY_URL;",
+		'if (!baseURL) throw new Error("SENLY_URL is required");',
 		"const session = await billing.checkout.sessions.create(",
 		"  {",
 		'    mode: "SUBSCRIPTION",',
@@ -29,7 +30,7 @@ function createSession(
 		`    line_items: [{ price_id: ${priceId}, quantity: 1 }],`,
 		'    success_url: "/welcome",',
 		'    cancel_url: "/pricing",',
-		...(includeCheckout ? ["    checkout: { base_url: baseURL },"] : []),
+		"    checkout: { base_url: baseURL },",
 		"  },",
 		`  { idempotencyKey: \`checkout-\${${customerId}}-\${${priceId}}-\${${attemptId}}\` },`,
 		");",
@@ -96,12 +97,8 @@ export default defineHandler(async (event) => {
   // The app must authorize the customer and price first.
   const { customerId, priceId, attemptId } =
     await readBody<CheckoutBody>(event);
-  const baseURL = process.env.SENLY_URL;
-  if (!baseURL) {
-    throw new Error("SENLY_URL is required");
-  }
   const billing = useSenly();
-${createSession("  ", "customerId", "priceId", "attemptId", true)}
+${createSession("  ", "customerId", "priceId", "attemptId")}
   return { url: session.url };
 });`,
 		},

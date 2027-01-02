@@ -1,9 +1,9 @@
 ---
 title: Card
-description: Bordered surface container with header, title, description, action, content, and footer slots.
+description: "Group related information and actions in one panel."
 ---
 
-`Card` groups related information and actions on a raised surface styled with `--senly-surface`, `--senly-border`, and `--senly-radius-lg`.
+Use `Card` to group information and actions that belong together. For example, a plan card can show the plan name in the header and a button in the footer.
 
 <ComponentPreview name="card" />
 
@@ -17,7 +17,7 @@ description: Bordered surface container with header, title, description, action,
 </CodeBlockTabsList>
 <CodeBlockTab value="react">
 
-```tsx
+```tsx title="src/PlanCard.tsx"
 import { Badge } from "@senlys/ui/react/badge";
 import { Button } from "@senlys/ui/react/button";
 import {
@@ -54,7 +54,7 @@ export function PlanCard() {
 </CodeBlockTab>
 <CodeBlockTab value="vue">
 
-```vue
+```vue title="src/components/PlanCard.vue"
 <script setup lang="ts">
 import { Badge } from "@senlys/ui/vue/badge";
 import { Button } from "@senlys/ui/vue/button";
@@ -89,7 +89,7 @@ import {
 </CodeBlockTab>
 <CodeBlockTab value="svelte">
 
-```svelte
+```svelte title="src/lib/PlanCard.svelte"
 <script lang="ts">
 import { Badge } from "@senlys/ui/svelte/badge";
 import { Button } from "@senlys/ui/svelte/button";

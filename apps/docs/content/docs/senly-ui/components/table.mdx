@@ -17,7 +17,7 @@ description: Responsive data table with density modes and optional sticky first 
 </CodeBlockTabsList>
 <CodeBlockTab value="react">
 
-```tsx
+```tsx title="src/InvoiceTable.tsx"
 import { Badge } from "@senlys/ui/react/badge";
 import {
 	Table,
@@ -35,9 +35,14 @@ const invoices = [
 		id: "INV-1042",
 		customer: "Elena Brooks",
 		status: "Paid",
-		amount: "$240.00",
+		amount: "USD 240.00",
 	},
-	{ id: "INV-1043", customer: "Kenji Sato", status: "Open", amount: "$120.00" },
+	{
+		id: "INV-1043",
+		customer: "Kenji Sato",
+		status: "Open",
+		amount: "USD 120.00",
+	},
 ];
 
 export function InvoiceTable() {
@@ -67,7 +72,7 @@ export function InvoiceTable() {
 			<TableFooter>
 				<TableRow>
 					<TableCell colSpan={3}>Total (USD)</TableCell>
-					<TableCell>$360.00</TableCell>
+					<TableCell>USD 360.00</TableCell>
 				</TableRow>
 			</TableFooter>
 		</Table>
@@ -78,7 +83,7 @@ export function InvoiceTable() {
 </CodeBlockTab>
 <CodeBlockTab value="vue">
 
-```vue
+```vue title="src/components/InvoiceTable.vue"
 <script setup lang="ts">
 import { Badge } from "@senlys/ui/vue/badge";
 import {
@@ -97,9 +102,14 @@ const invoices = [
 		id: "INV-1042",
 		customer: "Elena Brooks",
 		status: "Paid",
-		amount: "$240.00",
+		amount: "USD 240.00",
 	},
-	{ id: "INV-1043", customer: "Kenji Sato", status: "Open", amount: "$120.00" },
+	{
+		id: "INV-1043",
+		customer: "Kenji Sato",
+		status: "Open",
+		amount: "USD 120.00",
+	},
 ];
 </script>
 
@@ -127,7 +137,7 @@ const invoices = [
 		<TableFooter>
 			<TableRow>
 				<TableCell :colspan="3">Total (USD)</TableCell>
-				<TableCell>$360.00</TableCell>
+				<TableCell>USD 360.00</TableCell>
 			</TableRow>
 		</TableFooter>
 	</Table>
@@ -137,7 +147,7 @@ const invoices = [
 </CodeBlockTab>
 <CodeBlockTab value="svelte">
 
-```svelte
+```svelte title="src/lib/InvoiceTable.svelte"
 <script lang="ts">
 import { Badge } from "@senlys/ui/svelte/badge";
 import {
@@ -152,8 +162,8 @@ import {
 } from "@senlys/ui/svelte/table";
 
 const invoices = [
-	{ id: "INV-1042", customer: "Elena Brooks", status: "Paid", amount: "$240.00" },
-	{ id: "INV-1043", customer: "Kenji Sato", status: "Open", amount: "$120.00" },
+	{ id: "INV-1042", customer: "Elena Brooks", status: "Paid", amount: "USD 240.00" },
+	{ id: "INV-1043", customer: "Kenji Sato", status: "Open", amount: "USD 120.00" },
 ];
 </script>
 
@@ -182,7 +192,7 @@ const invoices = [
 	<TableFooter>
 		<TableRow>
 			<TableCell colspan={3}>Total (USD)</TableCell>
-			<TableCell>$360.00</TableCell>
+			<TableCell>USD 360.00</TableCell>
 		</TableRow>
 	</TableFooter>
 </Table>

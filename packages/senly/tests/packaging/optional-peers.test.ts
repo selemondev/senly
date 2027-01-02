@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import { STABLECOIN_CATALOG } from "@senly/provider/stablecoins/catalog";
 import { describe, expect, it } from "vitest";
 
 import provider from "../../../provider/package.json" with { type: "json" };
@@ -33,6 +34,17 @@ const sourceFiles = (dir: string): string[] =>
 	);
 
 describe("optional peer dependencies", () => {
+	it("reports the published peer ranges for every stablecoin client", () => {
+		const peers = STABLECOIN_CATALOG.flatMap((entry) => entry.peers);
+		expect(
+			Object.fromEntries(peers.map(({ name, range }) => [name, range])),
+		).toEqual(
+			Object.fromEntries(
+				chainPeers.map((name) => [name, provider.peerDependencies[name]]),
+			),
+		);
+	});
+
 	it("keeps drivers optional in Core and chain clients optional in Provider", () => {
 		for (const name of optionalPeers) {
 			expect(Object.hasOwn(core.dependencies, name), name).toBe(false);

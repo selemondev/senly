@@ -3,7 +3,10 @@ import type {
 	WalletConnectRequest,
 	WalletConnectTransport,
 } from "@senly/billing-core";
-import { simulatedWalletConnect } from "@senly/billing-core/test-support";
+import {
+	simulatedConnector,
+	simulatedWalletConnect,
+} from "@senly/billing-core/test-support";
 import {
 	announceEip1193,
 	type SimulatedEip1193,
@@ -14,7 +17,9 @@ import { evmWallets } from "@senly/billing-core/wallets/evm";
 import { tronWallets } from "@senly/billing-core/wallets/tron";
 import { walletConnect } from "@senly/billing-core/wallets/walletconnect";
 
+import solflareIcon from "../../docs/src/components/ui-page/wallet-icons/solflare.svg?inline";
 import { ANVIL_SENDER, type AnvilParam, anvilRpc } from "./anvil";
+import { BASE_USDC } from "./demo-transport";
 import { announceServerTronLink } from "./tronlink";
 
 const ICON =
@@ -28,6 +33,15 @@ const SIMULATED_WALLETS = [
 
 const BASE_CHAIN_ID = 8453;
 const POLYGON_CHAIN_ID = 137;
+const LOW_BALANCE =
+	new URLSearchParams(window.location.search).get("balance") === "low";
+
+export const balanceProps = LOW_BALANCE
+	? {
+			checkWalletBalance: true,
+			fundingLinks: { base: { USDC: "https://example.com/fund" } },
+		}
+	: {};
 
 export type FixtureSendFailure = "throw" | "abort";
 
@@ -112,19 +126,33 @@ function announceSimulatedWallets(
 	failure: FixtureSendFailure | null,
 ): readonly SimulatedEip1193[] {
 	const send = sendThrough(failure);
-	const wallets = SIMULATED_WALLETS.slice(0, count).map((wallet) => ({
-		wallet,
-		simulated: simulatedEip1193({
+	const wallets = SIMULATED_WALLETS.slice(0, count).map((wallet) => {
+		const simulated = simulatedEip1193({
 			account: ANVIL_SENDER,
 			chainId,
 			knownChains: [chainId, BASE_CHAIN_ID, POLYGON_CHAIN_ID],
 			rpcChainId: chainId,
 			rpc: (method, params) => {
 				log.walletRequests.push(method);
+				if (LOW_BALANCE && method === "eth_call") {
+					const [call] = params;
+					if (
+						simulated.chainId !== BASE_CHAIN_ID ||
+						!(call instanceof Object) ||
+						call.to?.toLowerCase() !== BASE_USDC ||
+						call.data !==
+							`0x70a08231${ANVIL_SENDER.slice(2).toLowerCase().padStart(64, "0")}`
+					)
+						return Promise.resolve("0x");
+					return Promise.resolve(
+						`0x${6_000_000n.toString(16).padStart(64, "0")}`,
+					);
+				}
 				return send(method, params);
 			},
-		}),
-	}));
+		});
+		return { wallet, simulated };
+	});
 	const announce = () => {
 		for (const { wallet, simulated } of wallets) {
 			announceEip1193(simulated.provider, {
@@ -151,6 +179,31 @@ export function createFixtureWallets(search: string): FixtureWallets {
 		openWalletListeners: () => 0,
 	};
 	if (params.get("wallets") === "none") return { wallets: [], log };
+	if (params.get("wallets") === "colors") {
+		const connector = simulatedConnector({
+			family: "solana",
+			wallets: [
+				{
+					id: "solflare",
+					name: "Solflare",
+					icon: solflareIcon,
+					via: "injected",
+				},
+				{
+					id: "sample",
+					name: "Sample",
+					icon:
+						"data:image/svg+xml," +
+						encodeURIComponent(
+							'<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="16" fill="#00bb66"/></svg>',
+						),
+					via: "injected",
+				},
+			],
+		});
+		connector.gates.connect.hold();
+		return { wallets: [{ family: connector.family, connector }], log };
+	}
 	if (params.get("tron") === "nile") {
 		announceServerTronLink(log);
 		return { wallets: [tronWallets()], log };

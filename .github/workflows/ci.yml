@@ -16,6 +16,7 @@ concurrency:
 
 env:
   HUSKY: "0"
+  CHECKOUT_CSP_TEST: apps/docs/tests-unit/checkout-csp.test.ts
 
 jobs:
   workflow-security:
@@ -56,7 +57,7 @@ jobs:
           turbo-cache: "false"
 
       - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -155,7 +156,7 @@ jobs:
         run: bunx turbo build --only --filter=@senly/studio-demo
 
       - name: Set up Node for the agent examples and browser checks
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
 
@@ -237,6 +238,9 @@ jobs:
               [ "$SECONDS" -lt "$deadline" ] || { docker logs "senly-mysql-${version}"; exit 1; }
               sleep 1
             done
+            key="$RUNNER_TEMP/mysql-$version.pem"
+            docker exec "senly-mysql-${version}" cat /var/lib/mysql/public_key.pem > "$key"
+            echo "SENLY_TEST_MYSQL_PUBLIC_KEY_${version//./_}=$key" >> "$GITHUB_ENV"
           done
 
       - name: Download shared test timings
@@ -259,6 +263,7 @@ jobs:
             args+=(--path-ignore-patterns="$pattern")
           done <<< "$ignored"
           args+=(--path-ignore-patterns="$SUBSCRIPTION_STRESS_TEST")
+          args+=(--path-ignore-patterns="$CHECKOUT_CSP_TEST")
           if [ "$EVENT" = push ] && [ "$REF" = refs/heads/dev ]; then
             args+=(--update-timings)
           fi
@@ -284,7 +289,7 @@ jobs:
       package-artifact: packages-dist
 
   test-frameworks:
-    name: Test CLI capture, Vue and Svelte
+    name: Test checkout CSP, CLI capture, Vue and Svelte
     needs: build-packages
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -304,6 +309,11 @@ jobs:
         with:
           name: packages-dist
           path: packages
+
+      - name: Test checkout under a strict content security policy
+        run: |
+          browser=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)
+          CHROMIUM_PATH="$browser" bun test "./$CHECKOUT_CSP_TEST"
 
       - name: Test CLI capture
         run: bun run test:cli-capture
@@ -397,9 +407,13 @@ jobs:
             packages/senly/tests/providers/stablecoins/solana-validator-conformance.integration.test.ts \
             packages/senly/tests/providers/stablecoins/tron-simulator.test.ts \
             packages/cli/tests/commands/dev-anvil.integration.test.ts \
-            packages/cli/tests/commands/dev-solana.integration.test.ts \
-            packages/billing-core/tests/wallets/evm-wallets.test.ts \
-            packages/billing-core/tests/wallets/solana-wallets.test.ts
+            packages/billing-core/tests/wallets/evm-wallets.test.ts
+
+      - name: Test the CLI with its own Solana validator
+        run: bun test packages/cli/tests/commands/dev-solana.integration.test.ts
+
+      - name: Test wallets with their own Solana validator
+        run: bun test packages/billing-core/tests/wallets/solana-wallets.test.ts
 
       - name: Test against live Tron Nile
         if: github.event_name == 'workflow_dispatch'
@@ -460,6 +474,9 @@ jobs:
         run: |
           docker exec "$MYSQL_CONTAINER" mysql -h127.0.0.1 -uroot -psenly \
             -e "set global max_connections = 500; select version();"
+          key="$RUNNER_TEMP/mysql-$SENLY_TEST_MYSQL_VERSION.pem"
+          docker exec "$MYSQL_CONTAINER" cat /var/lib/mysql/public_key.pem > "$key"
+          echo "SENLY_TEST_MYSQL_PUBLIC_KEY_${SENLY_TEST_MYSQL_VERSION//./_}=$key" >> "$GITHUB_ENV"
 
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -567,9 +584,13 @@ jobs:
 
       - name: Set up Node
         if: matrix.runtime == 'node'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node-version }}
+
+      - name: Test SMS providers and storage
+        if: matrix.runtime == 'node'
+        run: bun run --cwd packages/sms test
 
       - name: Run the built CLI
         run: ${{ matrix.runtime }} packages/cli/scripts/smoke.mjs

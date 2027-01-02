@@ -1,9 +1,9 @@
 ---
 title: "doctor"
-description: "Inspect the runtime, environment, database, Redis, payment providers, and application routes with 22 diagnostic tests."
+description: "Diagnose billing setup, database connections, payment providers and application routes."
 ---
 
-The `doctor` command inspects a local or deployed Senly setup. It is read-only and never edits files or installs packages automatically. It reports every failure or warning and prints the command or edit needed to fix it.
+Use **`doctor`** when setup fails or before you deploy. The report shows which checks passed, failed or need attention and suggests fixes without editing your files.
 
 ## Usage
 
@@ -23,7 +23,7 @@ yarn dlx @senlys/cli doctor
 bunx @senlys/cli doctor
 ```
 
-Pass `--json` for CI or automation. Pass `--cwd` or `--config` when you invoke `doctor` outside the application root:
+For a report that a CI job can read, add `--json`. If you run the command outside the application root, specify the project directory with `--cwd` or the billing file with `--config`.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli doctor --json
@@ -55,7 +55,7 @@ bunx @senlys/cli doctor --json
 | `packages`        | Installed Senly-named packages match the [official package list](/docs/manual-setup#install).                                                                                                                                              |
 | `database`        | Database connection in the billing file responds.                                                                                                                                                                                          |
 | `decimals`        | A 38-digit decimal loads unchanged without custom parser rounding.                                                                                                                                                                         |
-| `redis`           | Required Redis keys exist (with `SENLY_QUEUE_PREFIX` if set) and Redis responds to `PING`. Cluster mode is off, `maxmemory-policy` is `noeviction`, persistence (`appendonly` or `save`) is set, and no legacy queue jobs remain.          |
+| `redis`           | Required settings, connectivity and old queue jobs. With ioredis, the check also inspects cluster mode, `noeviction` and persistence. With Upstash, it uses REST. A passing REST check does not confirm TCP access for queues.             |
 | `schema`          | Live database tables match `billing.$schema`.                                                                                                                                                                                              |
 | `migration`       | All migration steps are complete and none reference missing tables.                                                                                                                                                                        |
 | `endpointSecrets` | Stored webhook endpoint secrets decrypt with `SENLY_SECRET`.                                                                                                                                                                               |
@@ -90,7 +90,7 @@ In an interactive terminal without `--debug`, `doctor` uses a compact layout:
 
 Pass `--debug`, pass `--json`, or run in non-interactive mode to print all 22 checks in their fixed order without grouping skipped checks.
 
-In an interactive terminal, when the default billing file is missing and neither `--debug` nor an explicit `--config` is passed, `doctor` offers an optional read-only preview. If it detects a framework, the preview prints the planned file changes, the number of environment keys to add, the packages to install, and the setup command. If it detects no framework, it suggests `init --dry-run`. The command still exits with code `1` and `checks_failed`.
+If the default billing file is missing, an interactive run offers a setup preview unless you pass `--debug` or `--config`. For a recognized framework, the preview lists file changes, the number of environment keys to add, packages and the setup command. Otherwise, it suggests **`init --dry-run`**. The missing file still causes **`doctor`** to exit with code `1` and `checks_failed`.
 
 ```txt title="Terminal output (missing config)"
 Config           Couldn't find a billing file in /path/to/app.

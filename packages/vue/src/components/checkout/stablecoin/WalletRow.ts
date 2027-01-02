@@ -1,6 +1,6 @@
 import {
 	type IconRect,
-	logoAccent,
+	walletMark,
 	type NetworkLogo,
 	walletAccent,
 	walletIcon,
@@ -9,6 +9,40 @@ import type { PropType } from "vue";
 import { computed, defineComponent, h, ref, watch } from "vue";
 
 import { LogoMark } from "../NetworkLogos";
+
+export function useWalletAccent(props: {
+	name: string;
+	icon?: string | null;
+	logo?: NetworkLogo | null;
+}) {
+	const mark = computed(() =>
+		walletMark(props.name, props.icon ?? null, props.logo),
+	);
+	const sampled = ref<{ source: string; accent: string | null } | null>(null);
+	watch(
+		() => mark.value.source,
+		(source, _previous, onCleanup) => {
+			if (!source) return;
+			let live = true;
+			onCleanup(() => {
+				live = false;
+			});
+			walletAccent(source).then((accent) => {
+				if (live) sampled.value = { source, accent };
+			});
+		},
+		{ immediate: true },
+	);
+	return computed(() => {
+		const { source, accent: solid } = mark.value;
+		const accent = source
+			? sampled.value?.source === source
+				? sampled.value.accent
+				: null
+			: solid;
+		return accent ? { "--senly-wallet-accent": accent } : undefined;
+	});
+}
 
 export const WalletIcon = defineComponent({
 	name: "WalletIcon",
@@ -91,32 +125,7 @@ export const WalletRow = defineComponent({
 					: null,
 			);
 		};
-		const sampled = ref<{ source: string; accent: string | null } | null>(null);
-		watch(
-			() => walletIcon(props.icon),
-			(source, _previous, onCleanup) => {
-				if (!source) return;
-				let live = true;
-				onCleanup(() => {
-					live = false;
-				});
-				walletAccent(source).then((accent) => {
-					if (live) sampled.value = { source, accent };
-				});
-			},
-			{ immediate: true },
-		);
-		const style = computed(() => {
-			const source = walletIcon(props.icon);
-			const accent = source
-				? sampled.value?.source === source
-					? sampled.value.accent
-					: null
-				: props.logo
-					? logoAccent(props.logo)
-					: null;
-			return accent ? { "--senly-wallet-accent": accent } : undefined;
-		});
+		const style = useWalletAccent(props);
 		return () => {
 			const content = [
 				h("span", { class: "senly-checkout__wallet-row-text" }, [

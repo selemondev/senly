@@ -1,11 +1,11 @@
 ---
 title: "Foreign keys"
-description: "Declare single-column and composite foreign keys with deferred schema resolution and referential actions."
+description: "Relationships between tables and rules for updates and deletions."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-Use `foreignKey(name).columns(...local).references(resolver)` inside `defineTable` to enforce referential integrity across tables.
+A foreign key requires a matching row in another table. In this example, each member belongs to an existing workspace. The database rejects a document if its author belongs to another workspace.
 
 ## Single-column and composite foreign keys
 

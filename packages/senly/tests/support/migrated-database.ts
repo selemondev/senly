@@ -297,7 +297,7 @@ const startMySql = async (
 ): Promise<MigratedDatabase> => {
 	const harness = await createMySQLHarness(image);
 	const queryOn =
-		(target: Connection): QueryFn =>
+		(target: Pick<Connection, "query">): QueryFn =>
 		async (sql, params) => {
 			const [rows] = await target.query(sql, params);
 			if (!Array.isArray(rows)) return { rows: [] };

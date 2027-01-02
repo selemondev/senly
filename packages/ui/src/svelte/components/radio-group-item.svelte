@@ -39,14 +39,14 @@
 
 <RadioGroupPrimitive.Item bind:ref {...rest}>
 	{#snippet child({ props, checked })}
-		{@const {
+		{const {
 			disabled,
 			type: _type,
 			"data-orientation": _orientation,
 			onclick: choose,
 			...item
-		} = props}
-		{@const state = checkedAttributes(checked)}
+		} = $derived(props)}
+		{const state = $derived(checkedAttributes(checked))}
 		<span
 			{...item}
 			aria-labelledby={labelledBy ?? rest["aria-labelledby"]}

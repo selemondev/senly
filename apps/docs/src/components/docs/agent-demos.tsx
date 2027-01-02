@@ -5,61 +5,64 @@ import { ArrowRight, Check, RotateCcw } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useId, useState } from "react";
 
+import type { Example } from "../../lib/regional-examples";
+
 const EASE_OUT = [0.22, 1, 0.36, 1] as const;
 
 interface CatalogItem {
 	id: string;
 	label: string;
 	subtitle: string;
-	currency: "USD" | "KES";
+	currency: Example["currency"];
 	amountMinor: number;
 	displayAmount: string;
 	priceId: string;
 }
 
-const CATALOG_ITEMS = [
-	{
-		id: "gpu-pack",
-		label: "Cloud GPU Pack",
-		subtitle: "400 compute credits · USDC/USDT",
-		currency: "USD",
-		amountMinor: 2900,
-		displayAmount: "USD 29.00 (USDC/USDT)",
-		priceId: "price_0198gpu2900",
-	},
-	{
-		id: "solar-bundle",
-		label: "Solar Top-up Bundle",
-		subtitle: "50 kWh meter credit",
-		currency: "KES",
-		amountMinor: 250_000,
-		displayAmount: "KES 2,500.00 (20.00 USDC)",
-		priceId: "price_0198sol250k",
-	},
-	{
-		id: "enterprise-plan",
-		label: "Enterprise Annual",
-		subtitle: "Over the USD (USDC/USDT) cap",
-		currency: "USD",
-		amountMinor: 12_000,
-		displayAmount: "USD 120.00 (USDC/USDT)",
-		priceId: "price_0198ent120",
-	},
-	{
-		id: "bulk-solar",
-		label: "Commercial Solar Pack",
-		subtitle: "Over the KES cap",
-		currency: "KES",
-		amountMinor: 850_000,
-		displayAmount: "KES 8,500.00 (68.00 USDC)",
-		priceId: "price_0198sol850k",
-	},
-] as const satisfies readonly CatalogItem[];
+function catalogItems(local: Example["currency"]) {
+	return [
+		{
+			id: "gpu-pack",
+			label: "Cloud GPU Pack",
+			subtitle: "400 compute credits · USDC/USDT",
+			currency: "USD",
+			amountMinor: 2900,
+			displayAmount: "USD 29.00 (USDC/USDT)",
+			priceId: "price_0198gpu2900",
+		},
+		{
+			id: "solar-bundle",
+			label: "Solar Top-up Bundle",
+			subtitle: "50 kWh meter credit",
+			currency: local,
+			amountMinor: 250_000,
+			displayAmount: `${local} 2,500.00`,
+			priceId: "price_0198sol250k",
+		},
+		{
+			id: "enterprise-plan",
+			label: "Enterprise Annual",
+			subtitle: "Over the USD (USDC/USDT) cap",
+			currency: "USD",
+			amountMinor: 12_000,
+			displayAmount: "USD 120.00 (USDC/USDT)",
+			priceId: "price_0198ent120",
+		},
+		{
+			id: "bulk-solar",
+			label: "Commercial Solar Pack",
+			subtitle: `Over the ${local} cap`,
+			currency: local,
+			amountMinor: 850_000,
+			displayAmount: `${local} 8,500.00`,
+			priceId: "price_0198sol850k",
+		},
+	] as const satisfies readonly CatalogItem[];
+}
 
-const POLICY_LIMITS = {
-	USD: 5000,
-	KES: 500_000,
-} as const;
+function policyLimit(currency: Example["currency"]) {
+	return currency === "USD" ? 4000 : 500_000;
+}
 
 type OrderStage =
 	| "IDLE"
@@ -155,7 +158,7 @@ function CapMeter({
 	allowed,
 	onToggle,
 }: {
-	currency: "USD" | "KES";
+	currency: Example["currency"];
 	spendMinor: number;
 	capMinor: number;
 	allowed: boolean;
@@ -214,20 +217,21 @@ function CapMeter({
 	);
 }
 
-export function AgentOrderDemo() {
+export function AgentOrderDemo({
+	local = "KES",
+}: {
+	local?: Exclude<Example["currency"], "USD">;
+}) {
+	const items = catalogItems(local);
 	const [identityActive, setIdentityActive] = useState(true);
-	const [kesAllowed, setKesAllowed] = useState(true);
-	const [selectedItemId, setSelectedItemId] = useState<string>(
-		CATALOG_ITEMS[0].id,
-	);
+	const [localAllowed, setLocalAllowed] = useState(true);
+	const [selectedItemId, setSelectedItemId] = useState<string>(items[0].id);
 	const [stage, setStage] = useState<OrderStage>("IDLE");
 	const [error, setError] = useState<DemoError | null>(null);
 	const [events, setEvents] = useState<DemoEvent[]>([]);
 	const radioName = useId();
 
-	const item =
-		CATALOG_ITEMS.find((entry) => entry.id === selectedItemId) ??
-		CATALOG_ITEMS[0];
+	const item = items.find((entry) => entry.id === selectedItemId) ?? items[0];
 	const currentIdx = stageIndex(stage);
 
 	const pushEvent = (type: string, detail: string) => {
@@ -243,15 +247,14 @@ export function AgentOrderDemo() {
 					"Identity agi_0198d6b2 is revoked. Reactivate it to quote, order or open checkout.",
 			};
 		}
-		if (item.currency === "KES" && !kesAllowed) {
+		if (item.currency === local && !localAllowed) {
 			return {
 				status: 403,
 				code: "AGENT_CURRENCY_NOT_AUTHORIZED",
-				message:
-					"Policy agp_0198f4a1 has no KES limit entry. Caps are never converted across currencies.",
+				message: `Policy agp_0198f4a1 has no ${local} limit entry. Caps are never converted across currencies.`,
 			};
 		}
-		const maxAmount = POLICY_LIMITS[item.currency];
+		const maxAmount = policyLimit(item.currency);
 		if (item.amountMinor > maxAmount) {
 			return {
 				status: 403,
@@ -423,9 +426,9 @@ export function AgentOrderDemo() {
 						aria-label="Item the agent quotes"
 						className="flex flex-col gap-1.5"
 					>
-						{CATALOG_ITEMS.map((entry) => {
+						{items.map((entry) => {
 							const selected = entry.id === item.id;
-							const overCap = entry.amountMinor > POLICY_LIMITS[entry.currency];
+							const overCap = entry.amountMinor > policyLimit(entry.currency);
 							return (
 								<label
 									key={entry.id}
@@ -493,16 +496,16 @@ export function AgentOrderDemo() {
 						<CapMeter
 							currency="USD"
 							spendMinor={item.currency === "USD" ? item.amountMinor : 0}
-							capMinor={POLICY_LIMITS.USD}
+							capMinor={policyLimit("USD")}
 							allowed
 						/>
 						<CapMeter
-							currency="KES"
-							spendMinor={item.currency === "KES" ? item.amountMinor : 0}
-							capMinor={POLICY_LIMITS.KES}
-							allowed={kesAllowed}
+							currency={local}
+							spendMinor={item.currency === local ? item.amountMinor : 0}
+							capMinor={policyLimit(local)}
+							allowed={localAllowed}
 							onToggle={(allowed) => {
-								setKesAllowed(allowed);
+								setLocalAllowed(allowed);
 								setError(null);
 							}}
 						/>

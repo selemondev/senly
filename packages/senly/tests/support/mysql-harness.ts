@@ -1,4 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import type {
 	Connection,
@@ -24,32 +26,63 @@ const sleep = (ms: number): Promise<void> =>
 	new Promise((resolve) => setTimeout(resolve, ms));
 
 interface ProvisionedMySQL {
-	host: string;
-	port: number;
-	user: string;
-	password: string;
+	server: ConnectionOptions;
 	database: string;
 	release: () => Promise<void>;
 }
 
-const sharedServerUrl = (image: string): string | undefined => {
+const mysqlTag = (image: string): string | undefined => {
 	const [repository, tag] = image.split(":");
 	if (repository !== "mysql" || !tag) return undefined;
-	return process.env[`SENLY_TEST_MYSQL_URL_${tag.replace(/\W/g, "_")}`];
+	return tag.replace(/\W/g, "_");
 };
 
-const localSharedServerUrl = (image: string): string => {
+const sharedServerUrl = (image: string) => {
+	const tag = mysqlTag(image);
+	return tag ? process.env[`SENLY_TEST_MYSQL_URL_${tag}`] : undefined;
+};
+
+const serverOptions = async (image: string): Promise<ConnectionOptions> => {
+	const shared = sharedServerUrl(image);
+	if (shared) {
+		const url = new URL(shared);
+		const keyPath =
+			process.env[`SENLY_TEST_MYSQL_PUBLIC_KEY_${mysqlTag(image)}`];
+		return {
+			host: url.hostname,
+			port: Number(url.port || 3306),
+			user: decodeURIComponent(url.username),
+			password: decodeURIComponent(url.password),
+			serverPublicKey: keyPath ? readFileSync(keyPath, "utf8") : undefined,
+		};
+	}
 	if (!isDockerAvailable()) {
 		throw new Error("Docker is not available; cannot start a test database.");
 	}
-	const { host, port } = ensureSharedServer({
+	const { name, host, port } = ensureSharedServer({
 		image,
 		containerPort: 3306,
 		dataDir: "/var/lib/mysql",
 		env: { MYSQL_ROOT_PASSWORD: "senly" },
 		command: ["--max-connections=2000"],
 	});
-	return `mysql://root:senly@${host}:${port}`;
+	const deadline = Date.now() + READY_TIMEOUT_MS;
+	while (true) {
+		try {
+			const serverPublicKey = execFileSync(
+				"docker",
+				["exec", name, "cat", "/var/lib/mysql/public_key.pem"],
+				{ encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "pipe"] },
+			);
+			if (serverPublicKey.trim())
+				return { host, port, user: "root", password: "senly", serverPublicKey };
+		} catch (error) {
+			if (Date.now() >= deadline) throw error;
+		}
+		if (Date.now() >= deadline)
+			throw new Error(`Missing MySQL public key in ${name}`);
+		await sleep(READY_POLL_MS);
+	}
 };
 
 const connectWhenReady = async (
@@ -76,15 +109,9 @@ const connectWhenReady = async (
 };
 
 const createSharedServerMySQL = async (
-	serverUrl: string,
+	image: string,
 ): Promise<ProvisionedMySQL> => {
-	const url = new URL(serverUrl);
-	const server = {
-		host: url.hostname,
-		port: Number(url.port || 3306),
-		user: decodeURIComponent(url.username),
-		password: decodeURIComponent(url.password),
-	};
+	const server = await serverOptions(image);
 	const database = `senly_test_${process.pid}_${randomBytes(4).toString("hex")}`;
 	const admin = await connectWhenReady(server);
 	try {
@@ -93,7 +120,7 @@ const createSharedServerMySQL = async (
 		await admin.end().catch(() => {});
 	}
 	return {
-		...server,
+		server,
 		database,
 		release: async () => {
 			const dropper = await createConnection(server).catch(() => undefined);
@@ -238,7 +265,7 @@ const copyDatabase = async (target: Connection, from: string) => {
 };
 
 export interface MySQLHarness {
-	connection: Connection;
+	connection: Pick<Connection, "query">;
 	connectionOptions: ConnectionOptions;
 	pool: Pool;
 	apply(statements: readonly string[]): Promise<void>;
@@ -249,20 +276,11 @@ export interface MySQLHarness {
 export const createMySQLHarness = async (
 	image: string = MYSQL_IMAGE,
 ): Promise<MySQLHarness> => {
-	const { host, port, user, password, database, release } =
-		await createSharedServerMySQL(
-			sharedServerUrl(image) ?? localSharedServerUrl(image),
-		);
+	const { server, database, release } = await createSharedServerMySQL(image);
+	const connectionOptions: ConnectionOptions = { ...server, database };
 
 	try {
-		const readyConnection = await connectWhenReady({
-			host,
-			port,
-			user,
-			password,
-			database,
-			multipleStatements: false,
-		});
+		const readyConnection = await connectWhenReady(connectionOptions);
 
 		await readyConnection.query("set foreign_key_checks = 0");
 		const [rows] = await readyConnection.query<
@@ -283,13 +301,6 @@ export const createMySQLHarness = async (
 			}
 		};
 
-		const connectionOptions: ConnectionOptions = {
-			host,
-			port,
-			user,
-			password,
-			database,
-		};
 		const pool = createPool({ ...connectionOptions, connectionLimit: 20 });
 
 		return {
@@ -298,10 +309,7 @@ export const createMySQLHarness = async (
 			pool,
 			apply,
 			seed: async (statements) => {
-				const cache = await ensureCachedDatabase(
-					{ host, port, user, password },
-					statements,
-				);
+				const cache = await ensureCachedDatabase(server, statements);
 				const target = await createConnection(connectionOptions);
 				try {
 					await copyDatabase(target, cache);

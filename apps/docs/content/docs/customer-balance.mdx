@@ -1,30 +1,29 @@
 ---
 title: Customer Credits & Balance
-description: Store per-currency credit balances for goodwill grants, proration credits, and overpayments applied to future invoices.
+description: Customer credit, invoice payments, overpayments and unmatched transfers.
 ---
 
-A customer balance is store credit held on a customer record per currency in minor units. For example, you can grant KES 500.00 (`50000` minor units) or 4.00 USDC (`400` `USD` minor units) of goodwill credit. You can also keep an overpayment on a customer. That credit lowers the next invoice in the same currency automatically.
+A customer balance is credit a customer can spend on invoices in the same currency. If you give a customer KES 500 in credit and their next invoice is KES 2,000, they owe KES 1,500. Any USD credit stays available for a USD invoice.
 
-Asynchronous reference transfers, partial payments, downgrade prorations, and credit notes can leave funds that belong to a customer outside an active charge. Spending available balance first settles future invoices automatically without sending another payment prompt. Every movement appends an immutable balance transaction (`cbt_...`), and customer responses expose the current `balance`.
-
-Senly stores balances as integer minor units per ISO 4217 currency (`KES`, or `USD` covering `USDC` and `USDT` at 1:1). Senly never combines or converts balances across currencies. Manual adjustments, unmatched transfer resolution, and receipt credit reassignment require an `Idempotency-Key` header.
+Read `balances` on the [customer record](/docs/api/customers) to see each amount in [minor units](/docs/concepts/money). For example, `{ KES: 50000, USD: 400 }` represents KES 500 and USD 4. Senly records USDC and USDT as USD at 1:1 and keeps each currency separate.
 
 ## Balance flow
 
-1. Credit enters the balance from a manual adjustment, proration credit, credit note, payment receipt, or returned invoice, refund, or payout. Senly writes an immutable `cbt_...` transaction and emits `customer_balance_transaction.created`.
-2. When an invoice in the same currency finalizes, or an expired payment attempt closes, Senly spends available balance automatically with `INVOICE_APPLIED`. This lowers `amount_due` or settles the invoice as `PAID`.
-3. Calling `billing.invoices.applyBalance()` spends available balance on an existing `OPEN` or `UNCOLLECTIBLE` invoice immediately when no payment is in progress.
-4. Credit leaves the balance through a negative `ADJUSTMENT`, a `CREDIT_NOTE_VOID`, a balance `REFUND` (or `REFUND_RECLAIMED`), or a `from_balance` `PAYOUT` (or `PAYOUT_RECLAIMED`).
+Each change creates a permanent balance transaction (`cbt_…`) and emits `customer_balance_transaction.created`. When an invoice finalizes, Senly applies available credit in the invoice currency and records an `INVOICE_APPLIED` transaction. If the credit covers the full amount, the invoice becomes `PAID`.
+
+If you add credit after finalization, you can [apply it to the existing invoice](#grant-or-apply-balance) when no payment is in progress. A negative adjustment, a voided credit note, a refund or a payout from the balance can also reduce the available credit.
 
 ## Grant or apply balance
 
-Pass a positive `amount` to grant credit or a negative `amount` to debit it (max `2,147,483,647` minor units per transaction). Debits above the balance return `409` `CUSTOMER_BALANCE_INSUFFICIENT`:
+Use the server-side `billing` instance from [setup](/docs/cli/init) and replace the customer ID with your own. To grant KES 500, pass `50000` and `KES` together. Give the adjustment a unique [idempotency key](/docs/concepts/idempotency) and reuse it if you retry the same request.
 
 ```ts title="src/balance.ts"
+import { billing } from "./billing";
+
 const transaction = await billing.customers.balanceTransactions.create(
 	{
 		id: "cus_01923f3a-7c2e-7000-8000-000000000001",
-		amount: 50000, // KES 500.00 (use 400 with "USD" for 4.00 USDC/USDT)
+		amount: 50000,
 		currency: "KES",
 		description: "Goodwill credit",
 	},
@@ -32,7 +31,9 @@ const transaction = await billing.customers.balanceTransactions.create(
 );
 ```
 
-Apply newly added credit to an existing `OPEN` or `UNCOLLECTIBLE` invoice immediately:
+Compare `transaction.ending_balance` with `balances.KES` on the customer record. To debit credit, pass a negative amount. Each adjustment can move up to `2147483647` minor units. A debit above the available credit returns `409 CUSTOMER_BALANCE_INSUFFICIENT`.
+
+To use the credit now, pass the ID of an `OPEN` or `UNCOLLECTIBLE` invoice for the same customer and currency.
 
 ```ts title="src/balance.ts"
 const invoice = await billing.invoices.applyBalance({
@@ -45,35 +46,41 @@ const invoice = await billing.invoices.applyBalance({
 
 ## What credits the balance
 
-- Goodwill grants: positive `amount` on `POST /customers/:id/balance_transactions` (`ADJUSTMENT`).
+- A positive manual adjustment adds goodwill credit (`ADJUSTMENT`).
 - Unabsorbed proration credit: downgrade credit (`proration_behavior: "CREATE_PRORATIONS"`) left over when a subscription ends (`PRORATION_CREDIT`).
 - Credit notes: issuing a `CUSTOMER_BALANCE` [credit note](/docs/credit-notes) (`CREDIT_NOTE`).
-- Voided partial invoices: voiding an open invoice partially paid by balance returns that credit (`INVOICE_VOID_RETURNED`), whether paid via customer balance or partial cash payment.
+- Voiding a partially paid invoice returns the credit applied to it (`INVOICE_VOID_RETURNED`).
 - Overpayments and unmatched payments: partial payments, overpayments, or payments credited with `paymentReceipts.credit` (`PAYMENT_RECEIPT`). See [Reference transfers](#reference-transfers).
 
 Balance never expires, and Senly never combines or converts amounts in different currencies. Deleting a customer who still holds a balance, an in-flight balance refund, or an in-flight payout returns `409` `CUSTOMER_HAS_BALANCE` with per-currency totals in `context`.
 
 ## Balance transactions
 
-| Route                                      | Body or query                                   | Returns                 |
-| ------------------------------------------ | ----------------------------------------------- | ----------------------- |
-| `POST /customers/:id/balance_transactions` | `{ amount, currency, description?, metadata? }` | The balance transaction |
-| `GET /customers/:id/balance_transactions`  | `?limit=&starting_after=&ending_before=`        | Page of transactions    |
-| `GET /customer_balance_transactions/:id`   |                                                 | One balance transaction |
+Use the [server SDK](/docs/api/customer-balance-transactions) to read a customer’s history. For a complete history, follow the [pagination cursors](/docs/concepts/pagination) until `has_more` is `false`.
+
+| Method                                         | Input                                                                                                                             | Returns                  |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `billing.customers.balanceTransactions.create` | Customer `id`, `amount` and `currency`, with optional `description` and `metadata`. Pass `idempotencyKey` in the second argument. | The new transaction      |
+| `billing.customers.balanceTransactions.list`   | Customer `id`, optional `limit` and either `starting_after` or `ending_before` for another page                                   | One page of transactions |
+| `billing.customerBalanceTransactions.retrieve` | Transaction `id`                                                                                                                  | One transaction          |
 
 Transaction types: `ADJUSTMENT`, `PRORATION_CREDIT`, `PAYMENT_RECEIPT`, `INVOICE_APPLIED`, `INVOICE_VOID_RETURNED`, `CREDIT_NOTE`, `CREDIT_NOTE_VOID`, `REFUND`, `REFUND_RETURNED`, `REFUND_RECLAIMED`, `PAYOUT`, `PAYOUT_RETURNED`, and `PAYOUT_RECLAIMED`.
 
 ## Reference transfers
 
-Incoming transfers start as payment receipts (`rcpt_...`) in `DETECTED`. They move to `SETTLED`, `HELD`, `UNMATCHED`, `NEEDS_REVIEW`, `IGNORED`, or `DROPPED` based on matching and review. When a manual reference transfer references an open invoice:
+A payment receipt (`rcpt_…`) records an incoming transfer. Read `status` to see how Senly handled the transfer, for example `unmatched` or `credited`. The separate `lifecycle_status` field tracks processing from `DETECTED` through states such as `HELD`, `FINAL` and `SETTLED`.
+
+For a transfer with an invoice reference, the amount and any payment already in progress determine how Senly applies the funds.
 
 - An exact amount pays the invoice in full.
 - A partial payment credits the customer's balance and applies it to the invoice.
 - An overpayment pays the invoice in full and keeps the surplus in the customer's balance.
 - A payment received while a prompt is in progress stays in balance until the prompt finishes.
-- An unknown reference moves to `UNMATCHED` and emits `payment_receipt.unmatched`. A receipt later tied to a prompt payment emits `payment_receipt.linked`.
+- A receipt with an unknown reference has `status: "unmatched"` and triggers `payment_receipt.unmatched`. A receipt later tied to a prompt payment emits `payment_receipt.linked`.
 
 ### Credit an unmatched payment to a customer
+
+Use [`billing.paymentReceipts.list`](/docs/api/payment-receipts) to find the receipt. Once you confirm that the transfer settled and identify the customer, pass both IDs to `credit`.
 
 ```ts title="src/receipts.ts"
 const receipt = await billing.paymentReceipts.credit({
@@ -82,11 +89,11 @@ const receipt = await billing.paymentReceipts.credit({
 });
 ```
 
-Pass `apply_to_invoice` to also settle an `OPEN` or `UNCOLLECTIBLE` invoice immediately. Crediting emits `payment_receipt.credited` and `customer_balance_transaction.created`. Unsettled receipts return `409` `PAYMENT_RECEIPT_UNVERIFIED`, and already-applied receipts return `409` `PAYMENT_RECEIPT_ALREADY_APPLIED`.
+To apply the credit to an `OPEN` or `UNCOLLECTIBLE` invoice, include its ID in `apply_to_invoice`. Crediting emits `payment_receipt.credited` and `customer_balance_transaction.created`. Unsettled receipts return `409` `PAYMENT_RECEIPT_UNVERIFIED`, and already-applied receipts return `409` `PAYMENT_RECEIPT_ALREADY_APPLIED`.
 
 ### Resolve an unmatched transfer
 
-`GET /payment_receipts/:id` returns `hinting_attempts`, `suggested_matches` (`late` and `short`), and `screening` for a transfer Senly did not apply automatically. Resolving requires an `Idempotency-Key`, `actor` (`3` to `64` characters, never starting with `studio:`), and audit `note`:
+`billing.paymentReceipts.retrieve({ id })` returns `hinting_attempts`, `suggested_matches` (`late` and `short`), and `screening` for a transfer Senly did not apply automatically. To assign a transfer to a payment attempt, identify the operator in `actor` and record the reason in `note`. Use 3 to 64 characters for `actor` and avoid the reserved `studio:` prefix. Pass `idempotencyKey` in the second argument.
 
 ```ts title="src/receipts.ts"
 const receipt = await billing.paymentReceipts.resolve(
@@ -101,26 +108,40 @@ const receipt = await billing.paymentReceipts.resolve(
 );
 ```
 
-- `action` is `apply_to_attempt`, `credit_customer`, or `ignore`. Once applied, resolution cannot be undone, and non-reviewable receipts return `409` `PAYMENT_RECEIPT_NOT_REVIEWABLE`.
-- Competing hints require `confirm_competing_hints: true`, blocked screening requires `override_screening: true`, and predating transfers require `transfer_predates_attempt: true`. Setting any of these flags, or resolving a cumulative amount `>= high_value_from` (including `SUCCEEDED_LATE` payments), returns `202` until a team member approves it through the [approvals API](/docs/api/operator-approvals). A buyer-reported transfer (`buyer_claim`) always requires a second team member (`409` `OPERATOR_APPROVAL_SECOND_ACTOR_REQUIRED`).
-- When a chain reorganization relocates an already-credited stablecoin transfer to a different block or log index, Senly blocks duplicate credit across automated settlement, recheck, and `paymentReceipts.resolve`. Genuine equal-value logs in the same transaction continue to settle separately.
-- Reassign a mistakenly credited receipt to another customer with `POST /payment_receipts/:id/reassign_credit` (`{ actor, note, customer }`). Passing the same customer returns `400` `PAYMENT_RECEIPT_SAME_CUSTOMER`.
-- Fetch receipts with `GET /payment_receipts` and `GET /payment_receipts/:id`.
+Set `action` to `apply_to_attempt`, `credit_customer` or `ignore`. You cannot undo a resolution. If the receipt is no longer available for review, Senly returns `409 PAYMENT_RECEIPT_NOT_REVIEWABLE`.
+
+| When you review the transfer                            | Required confirmation             |
+| ------------------------------------------------------- | --------------------------------- |
+| More than one payment attempt could match the transfer. | `confirm_competing_hints: true`   |
+| Screening blocked the transfer.                         | `override_screening: true`        |
+| The transfer arrived before the payment attempt.        | `transfer_predates_attempt: true` |
+
+If you set any of these flags, Senly returns `202` and waits for a team member to [approve the resolution](/docs/api/operator-approvals). The same review applies when the cumulative amount reaches `high_value_from`, including payments that succeeded late (`SUCCEEDED_LATE`). For a buyer-reported transfer (`buyer_claim`), a second team member must approve the resolution. If the original operator tries to approve it, Senly returns `409 OPERATOR_APPROVAL_SECOND_ACTOR_REQUIRED`.
+
+A chain reorganization can move a stablecoin transfer to a different block or log index. If the customer already received credit, automatic settlement, rechecks and `paymentReceipts.resolve` all prevent a second credit. Separate transfers of the same amount in one transaction still settle independently.
+
+If you credited the wrong customer, call [`billing.paymentReceipts.reassignCredit`](/docs/api/payment-receipts#reassign-a-credited-payment-receipt) with the receipt `id`, destination `customer`, `actor` and `note`. Pass a new `idempotencyKey` in the second argument. Selecting the original customer returns `400 PAYMENT_RECEIPT_SAME_CUSTOMER`.
 
 ## External reversals
 
-If a payment provider reverses a payment outside Senly, record it without making a provider call:
+If the provider already reversed the payment, record the reversal with the payment intent ID and the reference from the provider. Reuse the same idempotency key on retries.
 
 ```ts title="src/reversals.ts"
-const refund = await billing.paymentIntents.externalReversals.create({
-	id: "pi_01923f3a-7c2e-7000-8000-000000000070",
-	actor: "ops@example.com",
-	provider_reference: "QKT7R2M9XY",
-});
+const refund = await billing.paymentIntents.externalReversals.create(
+	{
+		id: "pi_01923f3a-7c2e-7000-8000-000000000070",
+		actor: "ops@example.com",
+		provider_reference: "QKT7R2M9XY",
+	},
+	{ idempotencyKey: "reversal-QKT7R2M9XY" },
+);
 ```
 
-- Senly records a `SUCCEEDED` refund with `reason: "EXTERNAL_REVERSAL"` and emits `refund.created` and `refund.succeeded` (plus `transaction.reversed` when fully reversed). When the payment credited customer balance, Senly debits that balance down to `0`. If part or all of the balance was already spent, Senly flags `balance_already_spent` and emits `refund.review_required` with the unrecovered shortfall. Cumulative external reversals reaching `high_value_from` wait for operator approval.
-- Senly also records an external reversal found at the provider when no refund is in progress.
+Senly records a `SUCCEEDED` refund with `reason: "EXTERNAL_REVERSAL"` and emits `refund.created` and `refund.succeeded`. A full reversal also triggers `transaction.reversed`. When cumulative reversals reach `high_value_from`, Senly waits for operator approval.
+
+If the payment added credit to the customer balance, Senly removes up to the reversed amount without taking the balance below zero. If the customer already spent some of that credit, Senly sets `balance_already_spent` and reports the shortfall in `refund.review_required`.
+
+Senly also records reversals it detects at the provider when no refund is in progress.
 
 ## Reference
 

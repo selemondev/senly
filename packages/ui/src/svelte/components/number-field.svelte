@@ -246,7 +246,7 @@
 </script>
 
 {#snippet stepper(direction: 1 | -1)}
-	{@const off = buttonDisabled(direction)}
+	{const off = $derived(buttonDisabled(direction))}
 	<button
 		type="button"
 		{...attrs}

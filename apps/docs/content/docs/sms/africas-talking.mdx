@@ -1,0 +1,86 @@
+---
+title: "Africa’s Talking"
+description: "Test SMS receipts in a browser before sending them to customers."
+---
+
+Africa’s Talking is an SMS provider with a [sandbox](https://help.africastalking.com/en/articles/1170660-how-do-i-get-started-on-the-africa-s-talking-sandbox), a test environment that delivers texts to a simulated phone. You can pay a test invoice and read the receipt in your browser without using a customer’s number.
+
+## Install the Package
+
+The Africa’s Talking adapter comes with `@senlys/sms`. Use Node.js 24 or later and install the version that matches `@senlys/core` in your billing project.
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senlys/sms
+```
+
+```bash tab="pnpm"
+pnpm add @senlys/sms
+```
+
+```bash tab="yarn"
+yarn add @senlys/sms
+```
+
+```bash tab="bun"
+bun add @senlys/sms
+```
+
+## Set Up the Sandbox [#1-set-up-the-sandbox]
+
+Open your [sandbox application](https://account.africastalking.com/apps/sandbox) and register a number in the simulator. The example below uses a Kenyan number.
+
+In the sandbox dashboard, open **Settings → API Key** and [generate a key](https://help.africastalking.com/en/articles/1361037-how-do-i-generate-an-api-key). Keep the username `sandbox` so the adapter sends requests to the test environment.
+
+Set both variables on the billing server and the SMS worker, the background process that sends queued texts. Replace `your_sandbox_api_key` with the key you generated.
+
+```bash title=".env"
+AFRICAS_TALKING_USERNAME=sandbox
+AFRICAS_TALKING_API_KEY=your_sandbox_api_key
+```
+
+## Choose Destination Countries [#2-route-kenyan-numbers]
+
+`africasTalking(options)` returns an `SmsAdapter` that connects your application to Africa’s Talking. Set `countries` to `["KE"]` to route Kenyan numbers to this adapter.
+
+<include meta='twoslash title="src/sms/africas-talking.ts"'>
+	../../../snippets/sms/africas-talking.ts
+</include>
+
+## Enable Payment Receipts
+
+In `createSenly`, the `sms` option selects the adapter and `smsWriters.invoicePaid` sets the text customers receive after payment. Returning `defaults.text` uses the standard receipt.
+
+If you already have a billing instance, add these settings to it. The example imports the [database and Redis connections](/docs/manual-setup#configure-the-database) from `src/db.ts`. Use your server’s public HTTPS address for `baseURL`.
+
+<include meta='twoslash title="src/sms/billing.ts"'>
+	../../../snippets/sms/billing.ts
+</include>
+
+## Check a Receipt [#3-check-a-receipt]
+
+Save the simulator number in the test customer’s `phone_number` field. Start with `+` and the country code, then enter the rest of the number without spaces.
+
+Pay a test invoice and compare the invoice number and amount paid with the receipt in the simulator.
+
+## Switch to a Live Application [#4-switch-to-a-live-application]
+
+Check [SMS coverage](https://help.africastalking.com/en/articles/2727792-which-countries-are-africa-s-talking-products-in) for your destinations and update `countries` to match. For example, if your account covers Kenya and Uganda, use `["KE", "UG"]`.
+
+Replace both sandbox values with the [username and API key](https://help.africastalking.com/en/articles/2249244-what-is-my-username-and-api-key) from the same live application. Restart the server and worker together. Africa’s Talking can charge for live texts, so use a number you control for the first receipt.
+
+When Africa’s Talking accepts a text, it assigns a message ID. The adapter reports `accepted`, but it cannot retrieve the final delivery status. Use that ID to find the delivery report in your account.
+
+## Adapter Options
+
+All fields are optional. With `africasTalking({})`, the adapter uses the default account and matches all destinations.
+
+| Option      | Type                     | Meaning                                                                                                                 |
+| ----------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `countries` | Nonempty list of strings | Uppercase two-letter country codes. The filter limits routing to the countries you list.                                |
+| `from`      | String                   | Registered sender ID, the name or number customers see. By default Africa’s Talking chooses the sender.                 |
+| `enqueue`   | Boolean                  | Set `true` to queue requests at Africa’s Talking. The adapter omits this field by default.                              |
+| `key`       | String                   | Account name. With `key: "east"`, the adapter reads `AFRICAS_TALKING_EAST_USERNAME` and `AFRICAS_TALKING_EAST_API_KEY`. |
+
+## Send From Your Application
+
+If your application collects payments itself, use the [standalone client](/docs/sms/standalone). In `src/sms/standalone.ts`, import `sms as provider` from `"./africas-talking"` and pass it in `providers: [provider]`. Skip the Twilio callback step.

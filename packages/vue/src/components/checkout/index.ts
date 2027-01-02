@@ -26,6 +26,7 @@ export type {
 	StablecoinAttemptStage,
 	StablecoinAttemptView,
 	StablecoinFamilyClient,
+	StablecoinFundingLinks,
 	StablecoinNetworkOption,
 	WalletAppLinkInput,
 	WalletConnectInput,

@@ -289,7 +289,10 @@ export interface MeterUsageRebuildJobData {
 	mark_ready?: boolean;
 }
 
-export type EmailJobData =
+export type EmailJobData = NotificationJobData<string>;
+export type NotificationJobData<
+	SubscriptionId extends string | null = string | null,
+> =
 	| {
 			type: "invoice.finalized";
 			to: string;
@@ -350,7 +353,7 @@ export type EmailJobData =
 			to: string;
 			customer_id: string;
 			data: {
-				subscription_id: string;
+				subscription_id: SubscriptionId;
 				invoice_id: string;
 				invoice_number: string;
 				amount_due: number;
@@ -460,6 +463,7 @@ export type EmailJobData =
 				usage: number;
 				limit: number | null;
 				threshold: { type: "PERCENT" | "UNITS"; value: number };
+				multiple_thresholds?: boolean;
 				blocked: boolean;
 			};
 	  };
@@ -476,6 +480,7 @@ export interface InternalQueues {
 	invoice: Queue;
 	subscription: Queue;
 	email?: Queue;
+	sms?: Queue;
 	/** Present only with `testClocks: true`. */
 	testClock?: Queue;
 	callbackIntake: Queue;
@@ -486,6 +491,7 @@ export interface ConnectionConfig {
 	prefix?: string;
 	testClocks?: boolean;
 	email?: boolean;
+	sms?: boolean;
 }
 
 export interface QueueRetentionConfig {
@@ -499,6 +505,7 @@ export interface SenlyQueueOptions {
 	invoice?: QueueRetentionConfig;
 	subscription?: QueueRetentionConfig;
 	email?: QueueRetentionConfig;
+	sms?: QueueRetentionConfig;
 	testClock?: QueueRetentionConfig;
 	callbackIntake?: QueueRetentionConfig;
 }

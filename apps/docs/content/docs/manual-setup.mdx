@@ -1,11 +1,13 @@
 ---
 title: Manual setup
-description: Configure Senly, Better Auth sign-in, database migrations, and HTTP routes step by step without the CLI.
+description: Manual billing setup with PostgreSQL, Redis and Better Auth.
 ---
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-Set up Senly manually, one file at a time. The [quickstart](/docs) sets up the same billing instance in two commands. You need a PostgreSQL database and a Redis URL before starting.
+Use this guide to add billing to an existing application with Better Auth sign-in. You write the configuration and routes yourself, then use the CLI to apply the billing migrations. If you prefer to generate the files, follow the [quickstart](/docs).
+
+Start with a PostgreSQL database and a Redis connection. The examples share one PostgreSQL connection pool between Better Auth and Senly.
 
 ## Billing server
 
@@ -54,27 +56,29 @@ Set up billing manually by choosing from the public Senly packages below. Any si
 | `@senlys/redis`     | Redis adapters for ioredis and Upstash.                                                |
 | `@senlys/schema`    | Database schemas and DDL for PostgreSQL and MySQL.                                     |
 | `@senlys/email`     | Email contracts and provider adapters.                                                 |
+| `@senlys/sms`       | [SMS](/docs/sms) through Africa’s Talking, Mobile Sasa, Termii or Twilio.              |
 | `@senlys/webhooks`  | Webhook signing, signature inspection, and delivery headers.                           |
 | `@senlys/logger`    | Structured logging with redaction and sampling.                                        |
 
-Add these variables to `.env`. Generate the instance secret with `openssl rand -hex 32`, and add your payment provider credentials alongside them.
+Set the connection URLs in `.env` and replace `SENLY_URL` with the origin of your application. For a new installation, generate `SENLY_SECRET` with **`openssl rand -hex 32`** or use the generator below. Load these variables in the server process before importing the billing file.
 
 ```bash title=".env"
 DATABASE_URL=postgres://localhost:5432/acme
 REDIS_URL=redis://localhost:6379
-SENLY_SECRET=
+SENLY_URL=http://localhost:3000
+SENLY_SECRET=<your-generated-secret>
 ```
 
 <SecretGenerator />
 
-`SENLY_SECRET` is the instance secret. Senly derives internal keys from it, seals per-endpoint webhook secrets with it, and never sends it anywhere or signs webhooks with it. Provide 24 to 64 bytes in base64 or base64url (with or without `whsec_`). `openssl rand -hex 32` produces 48 bytes. Any other value stops startup with `INVALID_INSTANCE_SECRET`.
+Senly uses the instance secret to protect each webhook endpoint’s signing secret. Keep the same value across restarts. The server accepts 24 to 64 bytes encoded as base64 or base64url, with an optional `whsec_` prefix. It reads the 64 hexadecimal characters from the command above as 48 bytes of base64 data. An invalid value stops startup with `INVALID_INSTANCE_SECRET`.
 
-Changing `SENLY_SECRET` requires rotating every webhook endpoint secret, and [`senly doctor`](/docs/cli/doctor) reports secrets that no longer decrypt. It also invalidates existing benefit portal links, invalidates stored Discord and GitHub access tokens, and can flag in-flight reference payments as conflicting. After rotating the secret, run [`senly rehash`](/docs/cli/rehash) to rewrite payer hashes on stored payment methods.
+Changing `SENLY_SECRET` requires rotating every webhook endpoint secret, and [doctor](/docs/cli/doctor) reports secrets that no longer decrypt. It also invalidates existing benefit portal links, invalidates stored Discord and GitHub access tokens, and can flag in-flight reference payments as conflicting. After rotating the secret, [recalculate payer hashes](/docs/cli/rehash) for stored payment methods.
 
 </Step>
 <Step>
 
-### Configure the database
+### Configure the Database
 
 Load the database and Redis URLs from your environment:
 
@@ -83,18 +87,20 @@ Load the database and Redis URLs from your environment:
 </Step>
 <Step>
 
-### Add sign-in
+### Add Sign-In
+
+Pass the shared pool to Better Auth and enable email and password sign-in. If your application already exports an `auth` instance, use it in the next step.
 
 <include meta='twoslash title="src/auth.ts"'>../../snippets/auth.ts</include>
 
 </Step>
 <Step>
 
-### Create billing
+### Create Billing
 
 Set `version: "2026-12-27"` for new billing instances. Senly rejects a missing or unsupported [API version](/docs/configuration#app) at startup.
 
-The `betterAuth` plugin links each signed-in user to a billing customer.
+The [Better Auth plugin](/docs/plugins/built-in/better-auth) links signed-in users to billing customers. This example trusts a proxy that sets `x-forwarded-for`. If your server connects directly to clients, choose the [socket address option](#client-ip) instead.
 
 <include meta='twoslash title="src/billing.ts"'>
 	../../snippets/billing.ts
@@ -102,47 +108,32 @@ The `betterAuth` plugin links each signed-in user to a billing customer.
 
 `billingTimeZone` sets the default IANA time zone for billing periods. `Africa/Nairobi` applies when unset.
 
-Apply the Senly and Better Auth migrations once:
-
-```ts twoslash title="src/migrate.ts"
-import { generateSQL } from "@senlys/schema/engine";
-import { getMigrations } from "better-auth/db/migration";
-
-import { auth } from "./auth";
-import { billing } from "./billing";
-import { pool } from "./db";
-
-const { runMigrations } = await getMigrations(auth.options);
-await runMigrations();
-
-const { sql } = generateSQL({ dialect: "postgres", schema: billing.$schema });
-for (const statement of sql) await pool.query(statement);
-
-process.exit(0);
-```
+Create the billing tables before you start the server. The migration command reads `src/billing.ts` and records the applied [schema version](/docs/database/migrations#schema-version-check). Creating the tables from SQL alone leaves this step incomplete.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx tsx src/migrate.ts
+npx @senlys/cli migrate
 ```
 
-```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx tsx src/migrate.ts
+```bash tab="pnpm"
+pnpm dlx @senlys/cli migrate
 ```
 
-```bash tab="yarn" tab-group="senly-pm"
-yarn dlx tsx src/migrate.ts
+```bash tab="yarn"
+yarn dlx @senlys/cli migrate
 ```
 
-```bash tab="bun" tab-group="senly-pm"
-bun src/migrate.ts
+```bash tab="bun"
+bunx @senlys/cli migrate
 ```
+
+Better Auth manages its own tables. If you still need to create them, use the Better Auth migration command that the CLI prints for your package manager.
 
 </Step>
 <Step>
 
-### Mount the handler
+### Mount the Handler
 
-Every billing route lives under `/api/billing`:
+Choose your framework and forward requests under `/api/billing` to the billing handler.
 
 ```ts twoslash tab="Next.js" title="app/api/billing/[...all]/route.ts"
 import { billing } from "@/billing";
@@ -170,11 +161,11 @@ app.all("/api/billing/*", (c) => billing.handler(c.req.raw, c.env));
 export default app;
 ```
 
-The handler serves browser, payment provider callback, and software routes. Each route uses a URL token, source inspection, or a license key:
+Start your server and request [`GET /api/billing/ready`](#readiness-probe). When the server is ready, the response contains `{"status":"ready"}`. The paths below start after the `/api/billing` prefix.
 
 | Group                  | Routes                                                                                                                                                                            |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Checkout page          | `GET /checkout/sessions/public/:token`, `GET …/payment_options`, `GET …/attempt`, `POST …/attempt/report_transaction`, `POST …/pay`, `POST …/discount`                            |
+| Checkout page          | `GET /checkout/sessions/public/:token`, `GET …/payment_options`, `GET …/attempt`, `POST …/attempt/report_transaction`, `POST …/pay`, `POST …/discount`, `POST …/currency`         |
 | Invoice payment page   | `GET /pay/:token`, `GET /pay/:token/payment_options`, `GET /pay/:token/attempt`, `POST /pay/:token/attempt/report_transaction`, `POST /pay/:token`, `GET /pay/:token/receipt.pdf` |
 | Payment links          | `GET /payment_links/public/:token`, `POST /payment_links/public/:token/sessions`                                                                                                  |
 | Customer portal        | `/customer_portal/:token` and its invoices, payment methods, subscriptions, and usage routes                                                                                      |
@@ -182,6 +173,7 @@ The handler serves browser, payment provider callback, and software routes. Each
 | License key validation | `POST /license_keys/validate`                                                                                                                                                     |
 | Readiness probe        | `GET /ready`                                                                                                                                                                      |
 | Provider callbacks     | [Registered callback URLs](/docs/cli/providers) under the configured route prefix                                                                                                 |
+| SMS delivery status    | [Mobile Sasa](/docs/sms/mobilesasa#receive-delivery-reports) and [Twilio](/docs/sms/twilio) delivery callbacks                                                                    |
 | Plugin routes          | Better Auth, GitHub, Discord, and tunnel plugin routes                                                                                                                            |
 | Test clocks            | `/test_clocks` routes, in development only                                                                                                                                        |
 
@@ -190,9 +182,9 @@ All other operations execute from server code (such as `billing.refunds.create(.
 </Step>
 <Step>
 
-### Start a checkout
+### Start a Checkout
 
-Call `billing` from your server code and redirect the buyer to the returned URL:
+Pass the signed-in customer’s billing ID and a [recurring price ID](/docs/catalog) to `startCheckout`. The example serves [checkout](/docs/ui/checkout) at `/checkout/<token>` on `SENLY_URL`. Redirect the buyer to the returned URL and reuse the same `attemptId` for retries.
 
 <include meta='twoslash title="src/checkout.ts"'>
 	../../snippets/checkout.ts
@@ -269,7 +261,7 @@ The second argument accepts a Bun server, the `{ incoming }` object from `@hono/
 
 ## Mobile money variables
 
-[Install the provider package](/docs/payments#install-the-package) and set the [required variables](/docs/payments#register-providers) on your server before you accept payments. When you want an M-PESA prompt on a customer's phone, [register Daraja](/docs/payments/daraja), and when you want hosted checkout, configure [Paystack](/docs/payments/paystack), [Stripe](/docs/payments/stripe), [Bachs](/docs/payments/bachs) or [Flutterwave](/docs/payments/flutterwave).
+[Install the provider package](/docs/payments#install-the-package) and set the [required variables](/docs/payments#register-providers) on your server before you accept payments. For M-PESA phone prompts, [register Daraja](/docs/payments/daraja). Hosted checkout supports [Paystack](/docs/payments/paystack), [Stripe](/docs/payments/stripe), [Bachs](/docs/payments/bachs) or [Flutterwave](/docs/payments/flutterwave).
 
 If you use Paybill, enable [C2B callbacks and verification](/docs/payments/daraja#paybill) before you register the URLs.
 

@@ -1,9 +1,9 @@
 ---
 title: Policy gate & credential proxy
-description: Execution modes, per-currency integer minor-unit spend caps, dry-run previews, egress credential injection, and recursive secret redaction.
+description: "Read-only access, spending limits, human approval and audit records."
 ---
 
-Every outbound API call and operational mutation in `@senlys/mcp` passes through three defense-in-depth layers: `PolicyGate`, `CredentialProxy`, and `SecretRedactor`.
+Start in read-only mode when an assistant needs to investigate billing records. To let it request a change, choose an execution mode and set a spending limit for each currency. You can preview a refund before the server sends it to Senly.
 
 ## Execution modes (`PolicyGate`)
 
@@ -23,9 +23,9 @@ All other mutations require human approval. Examples are entitlement changes, we
 
 A per-request cap applies independently to every operation. Five requests can each use the full cap unless you also configure a daily budget.
 
-Following Senly's core currency invariant, spend caps use integer minor units per ISO-4217 currency. `@senlys/mcp` never fetches exchange rates and never converts between currencies.
+Set each limit in [minor units](/docs/concepts/money) for one currency. The server never converts amounts or combines limits across currencies.
 
-Caps never trust an amount the agent declares. The server calculates what a request moves from the request itself:
+The server determines the amount and currency from the request and the records it references.
 
 | Request                                                                                       | Amount and currency come from                                                                          |
 | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
@@ -37,12 +37,10 @@ Caps never trust an amount the agent declares. The server calculates what a requ
 | `POST /refunds/:id/process`, `POST /payouts/:id/process`, `POST /payment_intents/:id/confirm` | The stored refund, payout, or payment intent                                                           |
 | `POST /customers/:id/balance_transactions`                                                    | The absolute body `amount` and its `currency`                                                          |
 
-- If `USD` has a cap of `50000` ($500.00), `PolicyGate` allows a `USD` refund of `10000`.
-- A `USD` refund of `60000` returns `approval_required`.
-- An `EUR` refund without a configured `EUR` cap returns `approval_required` immediately.
+For example, a cap of `50000` in `USD` allows a USD 100.00 refund. A USD 600.00 refund requires approval, as does a refund in EUR if you have no EUR cap.
+
 - When the server cannot determine the amount or currency, it returns `approval_required`. This covers a missing record, an operator action approval, or a payment receipt resolution.
 - Optional caller-supplied `monetaryImpact` acts only as a cross-reference. If it disagrees with the server-resolved amount or currency, `PolicyGate` rejects the request with `blocked_mismatch`. Supplying `monetaryImpact` on a non-monetary route without a server-resolved amount returns `approval_required`.
-- The server compares amounts in different currencies against their own caps and never adds them together.
 
 ### Daily authorization budgets
 
@@ -89,12 +87,11 @@ When a `senly_call_api` request returns `approval_required` and `dryRun` is `fal
 
 ## Tamper-evident audit log (`AuditLog`)
 
-Every mutating request (blocked, dry-run, failed, or succeeded), approval decision, event trigger, and schema diff preview records in a SHA-256 hash-chained `AuditLog`:
+The audit log records requests to change billing data, including previews, blocked attempts and failures. It also records approval decisions, test events and previews of schema changes.
 
 - Each entry hashes its redacted payload together with the previous entry's `entryHash`.
 - Pass `--audit-log <file>` or set `SENLY_MCP_AUDIT_LOG` to persist append-only JSONL records with `0600` permissions. A restart continues the chain stored in the file. A stateless HTTP server shares one chain across all requests.
 - `senly_audit_log` inspects the entries in memory and, when you configure a file, the whole file from its first entry.
-- Use `senly_audit_log` at any time to inspect recent activity and test cryptographic chain integrity.
 
 ## Egress `CredentialProxy`
 

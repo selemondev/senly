@@ -12,12 +12,18 @@ import {
 	formatTokenAmount,
 	splitAddress,
 	stablecoinFeeNote,
+	stablecoinFundingLink,
+	type StablecoinFundingLinks,
 	stablecoinSendFeeNote,
 	STABLECOIN_CHECKOUT_DEFAULTS,
 	STABLECOIN_COPY_BANNED_WORDS,
 	STABLECOIN_WALLET_STEP_COPY,
 } from "../src/stablecoin-checkout";
 import { fill } from "../src/template";
+import {
+	SIMULATED_NETWORKS,
+	simulatedAttemptView,
+} from "./support/wallet-simulation";
 
 describe("checkoutMethodLabel", () => {
 	const mobileMoney = { label: "Mobile money", currency: "KES" };
@@ -266,5 +272,174 @@ describe("stablecoin fee lines", () => {
 	it("keeps the short network-row line and adds no Send step line on other families", () => {
 		expect(stablecoinFeeNote(base, "USDC")).toBe("Network fee paid in ETH.");
 		expect(stablecoinSendFeeNote(base, "USDC")).toBeNull();
+	});
+});
+
+describe("stablecoinFundingLink", () => {
+	const network = SIMULATED_NETWORKS[0]!;
+	const asset = network.assets[0]!;
+	const attempt = simulatedAttemptView();
+	const context = {
+		network,
+		asset,
+		attempt,
+		note: "insufficient_funds",
+		txId: null,
+	} as const;
+	const href = "https://funding.example/base?from=eth#review";
+	const links = { [network.id]: { [asset.assetId]: href } };
+
+	it("matches exact keys case-sensitively and accepts Base USDC by symbol", () => {
+		expect(stablecoinFundingLink(links, "ready", context, 1)).toEqual({
+			href,
+			hostname: "funding.example",
+		});
+		expect(
+			stablecoinFundingLink({ base: { USDC: href } }, "ready", context, 1),
+		).toEqual({ href, hostname: "funding.example" });
+		const missingLinks: (StablecoinFundingLinks | undefined)[] = [
+			undefined,
+			{},
+			{ base: { usdc: href } },
+			{ ethereum: { [asset.assetId]: href } },
+			{ base: { [asset.assetId.toLowerCase()]: href } },
+		];
+		for (const missing of missingLinks) {
+			expect(stablecoinFundingLink(missing, "ready", context, 1)).toBeNull();
+		}
+	});
+
+	it("rejects ambiguous symbols and assets that only claim to be Base USDC", () => {
+		const shorthand = { base: { USDC: href } };
+		const unknown = { ...asset, assetId: `0x${"1".repeat(40)}` };
+		for (const selected of [
+			unknown,
+			{ ...asset, assetId: "USDC" },
+			{ ...asset, decimals: 18 },
+			{ ...asset, assetId: `eip155:1/erc20:${asset.assetId.toLowerCase()}` },
+		]) {
+			const payment = {
+				...context,
+				asset: selected,
+				network: { ...network, assets: [selected] },
+			};
+			expect(stablecoinFundingLink(shorthand, "ready", payment, 1)).toBeNull();
+		}
+		for (const change of [
+			{ assets: [asset, unknown] },
+			{ assets: [unknown] },
+			{ chainId: "1" },
+			{ family: "solana" },
+		]) {
+			const payment = { ...context, network: { ...network, ...change } };
+			expect(stablecoinFundingLink(shorthand, "ready", payment, 1)).toBeNull();
+		}
+	});
+
+	it("keeps custom asset IDs and gives exact destinations precedence", () => {
+		const custom = { ...asset, assetId: "custom:token" };
+		const payment = {
+			...context,
+			asset: custom,
+			network: { ...network, assets: [custom] },
+		};
+		const exact = { base: { [custom.assetId]: href } };
+		expect(stablecoinFundingLink(exact, "ready", payment, 1)).toEqual({
+			href,
+			hostname: "funding.example",
+		});
+		const both = { base: { USDC: "https://other.example/", ...links.base } };
+		expect(stablecoinFundingLink(both, "ready", context, 1)).toEqual({
+			href,
+			hostname: "funding.example",
+		});
+		const unsafe = {
+			base: { USDC: href, [asset.assetId]: "http://other.example/" },
+		};
+		expect(stablecoinFundingLink(unsafe, "ready", context, 1)).toBeNull();
+	});
+
+	it("matches the built-in Base USDC asset ID including its prefix", () => {
+		const address = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+		const assetId = `eip155:8453/erc20:${address}`;
+		const usdc = { ...asset, assetId };
+		const base = {
+			...context,
+			network: { ...network, assets: [usdc] },
+			asset: usdc,
+		};
+		expect(
+			stablecoinFundingLink({ base: { [assetId]: href } }, "ready", base, 1),
+		).toEqual({ href, hostname: "funding.example" });
+		expect(
+			stablecoinFundingLink({ base: { USDC: href } }, "ready", base, 1),
+		).toEqual({ href, hostname: "funding.example" });
+		expect(
+			stablecoinFundingLink({ base: { [address]: href } }, "ready", base, 1),
+		).toBeNull();
+	});
+
+	it("rejects malformed, relative, non-HTTPS and credentialed destinations", () => {
+		for (const value of [
+			"",
+			"/base",
+			"//funding.example",
+			"http://funding.example",
+			"https:funding.example",
+			"https:///funding.example",
+			"https://bad host",
+			"https://user:pass@funding.example",
+			"javascript:void(0)",
+		]) {
+			const urls = { base: { [asset.assetId]: value } };
+			expect(stablecoinFundingLink(urls, "ready", context, 1)).toBeNull();
+			expect(
+				stablecoinFundingLink({ base: { USDC: value } }, "ready", context, 1),
+			).toBeNull();
+		}
+	});
+
+	it("requires an active reservation and a token balance error", () => {
+		for (const remaining of [null, 0, -1, Number.NaN, Infinity]) {
+			expect(
+				stablecoinFundingLink(links, "ready", context, remaining),
+			).toBeNull();
+		}
+		for (const note of [
+			null,
+			"insufficient_fee_funds",
+			"transfer_declined",
+			"send_failed",
+		] as const) {
+			expect(
+				stablecoinFundingLink(links, "ready", { ...context, note }, 1),
+			).toBeNull();
+		}
+		for (const step of [
+			"submitted",
+			"awaiting_signature",
+			"expired",
+		] as const) {
+			expect(stablecoinFundingLink(links, step, context, 1)).toBeNull();
+		}
+	});
+
+	it("hides stale links when a poll or the wallet reports a different payment state", () => {
+		for (const change of [
+			{ txId: "sent" },
+			{ asset: null },
+			{ network: null },
+			{ attempt: null },
+			{ attempt: { ...attempt, network: "ethereum" } },
+			{ attempt: { ...attempt, asset: "USDT" } },
+			{ attempt: { ...attempt, stage: "detected" } },
+			{ attempt: { ...attempt, stage: "expired" } },
+			{ attempt: { ...attempt, txId: "sent" } },
+			{ attempt: { ...attempt, networkDelayed: true } },
+		] as const) {
+			expect(
+				stablecoinFundingLink(links, "ready", { ...context, ...change }, 1),
+			).toBeNull();
+		}
 	});
 });

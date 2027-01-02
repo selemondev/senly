@@ -48,6 +48,7 @@ import {
 	selectCheckoutOption,
 	stablecoinAssetLogo,
 	type StablecoinFamilyClient,
+	type StablecoinFundingLinks,
 	validateCheckoutFields,
 } from "@senly/billing-core";
 import { cn } from "@senly/ui/react";
@@ -118,6 +119,7 @@ export type {
 	StablecoinAttemptStage,
 	StablecoinAttemptView,
 	StablecoinFamilyClient,
+	StablecoinFundingLinks,
 	StablecoinNetworkOption,
 	WalletAppLinkInput,
 	WalletConnectInput,
@@ -267,6 +269,10 @@ export type CheckoutProps = CheckoutOrderProps & {
 	className?: string;
 	/** Wallet entries per address family; without them stablecoins are paid by sending only. */
 	wallets?: readonly StablecoinFamilyClient[];
+	/** Check the connected EVM browser wallet's token balance before payment. Defaults to false. */
+	checkWalletBalance?: boolean;
+	/** HTTPS funding pages keyed by network ID and a built-in token symbol or exact asset ID. */
+	fundingLinks?: StablecoinFundingLinks;
 	/** Called after the session currency changes, so the host can show totals in it. */
 	onCurrencyChange?: (currency: string) => void;
 	currencySwitchErrorMessage?: string;
@@ -673,6 +679,8 @@ export function Checkout({
 	client,
 	lineItemImages,
 	wallets = NO_WALLETS,
+	checkWalletBalance = false,
+	fundingLinks,
 	onCurrencyChange,
 	currencySwitchErrorMessage = CHECKOUT_DEFAULTS.currencySwitchFailedMessage,
 }: CheckoutProps) {
@@ -1894,6 +1902,8 @@ export function Checkout({
 																	<StablecoinPayment
 																		client={client}
 																		wallets={wallets}
+																		checkWalletBalance={checkWalletBalance}
+																		fundingLinks={fundingLinks}
 																		customer={{
 																			email: emailValue,
 																			firstName: firstNameValue,

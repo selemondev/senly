@@ -1,144 +1,158 @@
 ---
 title: LLM Tokens
-description: "Record reported token usage from Vercel AI SDK, OpenAI SDK, Anthropic SDK and TanStack AI calls using LLMStrategy."
+description: "Input, output and cached token usage for AI SDK, OpenAI, Anthropic and TanStack AI."
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
 
 <DocsHero
 	eyebrow="AI metering"
-	headline="Meter token usage for AI SDK, OpenAI, Anthropic and TanStack AI"
-	summary="Use `LLMStrategy` to wrap your model or SDK client so Senly records the token counts the provider reports for a completion or stream."
+	headline="Measure tokens for each customer"
+	summary="A model call can use different prices for the tokens in a prompt and the tokens in the answer. The reported usage on each response tells you how many units belong to each price."
 />
 
 ## Supported clients
 
-| SDK / Client                                        | Calls metered                                                            | Streaming support                                                         |
-| --------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
-| [AI SDK](https://ai-sdk.dev) 5, 6, and 7 models     | `generateText`, `streamText`, and helpers built on them                  | Emits when the stream finishes                                            |
-| OpenAI SDK client (`openai`)                        | Chat Completions and Responses API                                       | Injects `stream_options.include_usage: true` on streamed chat completions |
-| Anthropic SDK client (`@anthropic-ai/sdk`)          | Messages API                                                             | Emits at `message_stop`                                                   |
-| [TanStack AI](https://tanstack.com/ai) text adapter | `chat()` calls and structured output. Failed calls with usage also emit. | Emits when the call finishes                                              |
+`LLMStrategy` wraps a model or client and associates each call with a customer. Use the original model to create a separate wrapped client for each customer. Passing a model name alone, an unsupported client or an already wrapped client throws `TypeError`.
 
-When you pass an unsupported client, a model ID string or an already wrapped client, `new LLMStrategy()` throws a `TypeError`. To share one SDK client between customers, create a separate wrapped client for each customer from the original instance.
+| Client                      | Calls measured                                                      |
+| --------------------------- | ------------------------------------------------------------------- |
+| [AI SDK](#ai-sdk)           | Generation and streaming through supported AI SDK 5, 6 and 7 models |
+| [OpenAI](#openai-sdk)       | Chat Completions and Responses, including background responses      |
+| [Anthropic](#anthropic-sdk) | Messages and streamed messages                                      |
+| [TanStack AI](#tanstack-ai) | Text chat and structured output through the adapter                 |
+
+Start with a [meter](/docs/ingestion#how-a-pipeline-works) whose `event_name` is `ai.usage` and whose aggregation is `SUM` over `total_tokens`. Each example imports your [server billing instance](/docs/manual-setup#create-billing) and uses the customer’s `external_id` as `userId`.
+
+Choose one client below. Calling `answer` sends a real provider request and can incur charges. Use a model available to your account and set the provider key in the server environment.
 
 ## AI SDK
+
+This example measures the model passed to `generateText`. Set `OPENAI_API_KEY` for the OpenAI provider.
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senlys/ingestion ai @ai-sdk/openai
 ```
 
-```bash tab="pnpm"
+```bash tab="pnpm" tab-group="senly-pm"
 pnpm add @senlys/ingestion ai @ai-sdk/openai
 ```
 
-```bash tab="yarn"
+```bash tab="yarn" tab-group="senly-pm"
 yarn add @senlys/ingestion ai @ai-sdk/openai
 ```
 
-```bash tab="bun"
+```bash tab="bun" tab-group="senly-pm"
 bun add @senlys/ingestion ai @ai-sdk/openai
 ```
+
+Pass the model returned by `llm.client` to each call you want to measure.
 
 <include meta='twoslash title="src/ai.ts"'>
 	../../../snippets/ingestion-llm.ts
 </include>
 
-- Your wrapped model keeps every property from the original model, including `provider`, `modelId` and any custom fields.
-- After the stream finishes and reports its final usage, `streamText` emits the meter event for that call.
+For `streamText`, consume the stream through its final usage report. Check [the recorded event](#event-payload) after the batch arrives.
 
 ## OpenAI SDK
+
+For the [OpenAI client](https://github.com/openai/openai-node), set `OPENAI_API_KEY` on the server. This example returns the text from a Responses API call.
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senlys/ingestion openai
 ```
 
-```bash tab="pnpm"
+```bash tab="pnpm" tab-group="senly-pm"
 pnpm add @senlys/ingestion openai
 ```
 
-```bash tab="yarn"
+```bash tab="yarn" tab-group="senly-pm"
 yarn add @senlys/ingestion openai
 ```
 
-```bash tab="bun"
+```bash tab="bun" tab-group="senly-pm"
 bun add @senlys/ingestion openai
 ```
+
+Use the client returned by `llm.client` for both creation and retrieval. The original client stays unmetered.
 
 <include meta='twoslash title="src/ai.ts"'>
 	../../../snippets/ingestion-llm-openai.ts
 </include>
 
-- By cloning your client through `withOptions()`, `LLMStrategy` meters the returned copy while keeping your original `openai` client untracked.
-- For streamed chat completions, the wrapper sets `stream_options.include_usage: true` so OpenAI includes the final token counts in the closing chunk.
-- Emitted events assign `"openai"` to `vendor` and populate `model` using the model name returned in the API response.
+For streamed Chat Completions, the wrapper requests `stream_options.include_usage: true` to obtain the final token counts.
 
 ### OpenAI background responses
 
-The default memory store drops pending response IDs and their original customer mapping on restart, and other workers cannot see them. Use [Redis setup](/docs/ingestion#redis-setup) to pass the same persistent store to Ingestion on every worker so those mappings survive restarts and stay available to every worker.
+A background response can finish after the worker that submitted it has stopped. To recover the customer mapping across restarts, configure the same [persistent store](/docs/ingestion#redis-setup) on each worker and use that shared ingestion instance in place of `Ingestion({ billing })`.
 
-1. Call `openai.responses.create()` with `background: true` through the wrapped OpenAI client from `LLMStrategy`, and save the returned response ID in your application.
-2. When a deployment replaces your server, keep the same OpenAI account, customer, event name and device for that response.
-3. Because Senly does not poll OpenAI for completion, your application must call `openai.responses.retrieve(id)` through a wrapped client, including on another worker, to fetch the final result.
+1. Pass `background: true` to `openai.responses.create` on the wrapped client and save the response ID in your application.
+2. When checking progress, call `openai.responses.retrieve(id)` through a wrapped client with the same OpenAI account, customer, device and event name.
+3. Once the final response includes usage, check the stored meter event. If the delivery result is uncertain, retrieve the same response again.
 
-Even when multiple workers retrieve the same final result, Senly records the reported token counts only once. When a submission outcome is uncertain, such as when a billing acknowledgment is lost, retrieve the response again with the same response ID. A permanent rejection means billing declined the event, and any custom billing sink must honor `idempotency_key` so retried submissions record that usage only once.
+Your application controls polling. Multiple workers can retrieve the same completed response with the original mapping. A custom billing destination must honor `idempotency_key` to prevent duplicate charges.
 
 ## Anthropic SDK
+
+For the [Anthropic client](https://github.com/anthropics/anthropic-sdk-typescript), set `ANTHROPIC_API_KEY`. The example waits for the final message before returning its content.
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senlys/ingestion @anthropic-ai/sdk
 ```
 
-```bash tab="pnpm"
+```bash tab="pnpm" tab-group="senly-pm"
 pnpm add @senlys/ingestion @anthropic-ai/sdk
 ```
 
-```bash tab="yarn"
+```bash tab="yarn" tab-group="senly-pm"
 yarn add @senlys/ingestion @anthropic-ai/sdk
 ```
 
-```bash tab="bun"
+```bash tab="bun" tab-group="senly-pm"
 bun add @senlys/ingestion @anthropic-ai/sdk
 ```
+
+Use `messages.stream` on the customer’s wrapped client to capture the usage reported at `message_stop`.
 
 <include meta='twoslash title="src/ai.ts"'>
 	../../../snippets/ingestion-llm-anthropic.ts
 </include>
 
-- By cloning your client through `withOptions()`, `LLMStrategy` tracks usage on the returned copy and leaves your original `anthropic` client untracked.
-- The `input_tokens` field sums uncached input, cache-read and cache-creation tokens, while `cached_input_tokens` records cache-read tokens separately so you can discount cached reads.
-- Streamed messages emit their meter event on `message_stop`.
+For Anthropic, `input_tokens` includes uncached input, cache reads and cache creation. The `cached_input_tokens` property identifies the read portion.
 
 ## TanStack AI
+
+For the OpenAI text adapter, set `OPENAI_API_KEY` and pass a thread ID along with the customer ID and question.
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senlys/ingestion @tanstack/ai @tanstack/ai-openai
 ```
 
-```bash tab="pnpm"
+```bash tab="pnpm" tab-group="senly-pm"
 pnpm add @senlys/ingestion @tanstack/ai @tanstack/ai-openai
 ```
 
-```bash tab="yarn"
+```bash tab="yarn" tab-group="senly-pm"
 yarn add @senlys/ingestion @tanstack/ai @tanstack/ai-openai
 ```
 
-```bash tab="bun"
+```bash tab="bun" tab-group="senly-pm"
 bun add @senlys/ingestion @tanstack/ai @tanstack/ai-openai
 ```
+
+The wrapped adapter goes into `chat`. Consume its output to let the call finish.
 
 <include meta='twoslash title="src/ai.ts"'>
 	../../../snippets/ingestion-llm-tanstack.ts
 </include>
 
-- A `chat()` call emits its meter event whenever the call reports token usage, whether it succeeds or fails. If reported token usage is missing, no estimate is billed.
-- Senly populates `vendor` from the adapter provider, and falls back to the adapter name when no adapter provider is set.
+A failed call can still report billable usage. If the provider supplies no usable token counts, the strategy records no estimate.
 
 ## Event payload
 
-When a model returns complete usage data, Senly writes the reported token counts into a meter event matching the following payload.
+[Filter meter events](/docs/api/meters#list-meter-events) by `event_name: "ai.usage"` and `external_customer_id`. Compare the stored counts to the provider’s usage report. In this example, 58 input tokens and 19 output tokens give a total of 77.
 
-```json title="Emitted LLM event"
+```json title="Token event (excerpt)"
 {
 	"external_customer_id": "user_123",
 	"event_name": "ai.usage",
@@ -147,7 +161,6 @@ When a model returns complete usage data, Senly writes the reported token counts
 		"output_tokens": 19,
 		"total_tokens": 77,
 		"cached_input_tokens": 8,
-		"reasoning_tokens": 4,
 		"vendor": "openai",
 		"model": "gpt-4.1-nano",
 		"device": "default",
@@ -156,25 +169,27 @@ When a model returns complete usage data, Senly writes the reported token counts
 }
 ```
 
+The 58 input tokens already include the eight cached tokens. When a model also reports `reasoning_tokens`, those units are part of the output. Adding either count again overstates usage. A provider that reports only a total can leave individual counts absent.
+
 ## Recommended meter setups
 
-| Setup                             | Meter configuration                                                                                                                                    |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Single blended token rate         | Create one meter with `event_name: "ai.usage"`, `aggregation: "SUM"`, and `aggregation_property: "total_tokens"`.                                      |
-| Separate input and output pricing | Create two meters on `event_name: "ai.usage"`, one summing `input_tokens` and one summing `output_tokens`. Attach separate metered prices to the plan. |
-| Per-model pricing                 | Add a meter `filter` such as `{ "model": "gpt-4.1-nano" }` or `{ "vendor": "anthropic" }` to bill models at different rates.                           |
+| Pricing                           | Meter setup for `ai.usage`                                                          |
+| --------------------------------- | ----------------------------------------------------------------------------------- |
+| One price for all tokens          | Sum `total_tokens`.                                                                 |
+| Different input and output prices | Sum `input_tokens` and `output_tokens` on separate meters, each with its own price. |
+| Different model rates             | Filter by `model` or `vendor` using the exact value in the stored event.            |
 
 ## Next steps
 
 <Cards>
 	<Card
-		title="Usage-Based Billing"
-		description="Connect metered prices, tiered rates and prepaid credit packs to bill against your token meters."
+		title="Usage-based billing"
+		description="Attach a price to each token meter."
 		href="/docs/metering"
 	/>
 	<Card
 		title="OpenTelemetry"
-		description="Record complete multi-step agent traces together with individual LLM calls."
+		description="Measure the steps in a complete agent task."
 		href="/docs/ingestion/opentelemetry"
 	/>
 </Cards>

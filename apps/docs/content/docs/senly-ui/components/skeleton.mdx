@@ -17,7 +17,7 @@ description: Pulsing placeholder block shown while content is loading.
 </CodeBlockTabsList>
 <CodeBlockTab value="react">
 
-```tsx
+```tsx title="src/InvoiceCardSkeleton.tsx"
 import { Card, CardContent, CardHeader } from "@senlys/ui/react/card";
 import { Skeleton } from "@senlys/ui/react/skeleton";
 
@@ -39,7 +39,7 @@ export function InvoiceCardSkeleton() {
 </CodeBlockTab>
 <CodeBlockTab value="vue">
 
-```vue
+```vue title="src/components/InvoiceCardSkeleton.vue"
 <script setup lang="ts">
 import { Card, CardContent, CardHeader } from "@senlys/ui/vue/card";
 import { Skeleton } from "@senlys/ui/vue/skeleton";
@@ -61,7 +61,7 @@ import { Skeleton } from "@senlys/ui/vue/skeleton";
 </CodeBlockTab>
 <CodeBlockTab value="svelte">
 
-```svelte
+```svelte title="src/lib/InvoiceCardSkeleton.svelte"
 <script lang="ts">
 import { Card, CardContent, CardHeader } from "@senlys/ui/svelte/card";
 import { Skeleton } from "@senlys/ui/svelte/skeleton";

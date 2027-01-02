@@ -60,7 +60,7 @@
 							<tr>
 								<th scope="row">{feature}</th>
 								{#each plans as plan (plan.id)}
-									{@const has = plan.features.includes(feature)}
+									{const has = $derived(plan.features.includes(feature))}
 									<td
 										data-included={has ? "" : undefined}
 										data-current={plan.id === currentId ? "" : undefined}

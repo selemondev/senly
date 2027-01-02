@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { UsageTone } from "@senly/billing-core";
+import { Toggle } from "@senly/ui/vue/toggle";
 
 defineProps<{
 	pressed: boolean;
@@ -12,12 +13,12 @@ defineEmits<{ toggle: [] }>();
 </script>
 
 <template>
-	<button
-		type="button"
-		:aria-pressed="pressed"
+	<Toggle
+		size="sm"
+		:model-value="pressed"
 		class="senly-usage-alerts__chip"
 		:data-tone="reached ? tone : undefined"
-		@click="$emit('toggle')"
+		@update:model-value="$emit('toggle')"
 	>
 		<svg
 			aria-hidden="true"
@@ -38,5 +39,5 @@ defineEmits<{ toggle: [] }>();
 			<span aria-hidden="true" class="senly-usage-alerts__dot" />
 			<span class="senly-usage-alerts__sr-only">{{ `, ${reachedLabel}` }}</span>
 		</template>
-	</button>
+	</Toggle>
 </template>

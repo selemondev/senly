@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: Scaffold billing, apply migrations, diagnose configuration issues, stream webhooks, and simulate payments from the terminal.
+description: "Billing setup, database migrations and local payment tests."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
@@ -9,8 +9,8 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 <DocsHero
 	eyebrow="CLI"
-	headline="Scaffold, migrate, and test Senly from the terminal"
-	summary="The Senly CLI adds billing to any TypeScript application, keeps the database schema synced with your billing configuration, inspects environment health, and triggers local test payments and webhooks."
+	headline="Set up and test billing from the terminal"
+	summary="The Senly CLI helps you add billing to a TypeScript application, check database and provider connections, and test payments and webhooks from the terminal."
 	ctaHref="/docs/cli/installation"
 	ctaLabel="Installation"
 	secondaryHref="/docs/cli/init"
@@ -19,25 +19,25 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 ## Quick start
 
-Invoke any command directly through a package manager runner without a global install:
+The CLI runs on Bun or Node.js 24 and later. From your application directory, list the available commands without installing the CLI globally.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senlys/cli <command>
+npx @senlys/cli --help
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senlys/cli <command>
+pnpm dlx @senlys/cli --help
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senlys/cli <command>
+yarn dlx @senlys/cli --help
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senlys/cli <command>
+bunx @senlys/cli --help
 ```
 
-Run the CLI without a command in an interactive terminal to open a project-sensitive launcher:
+For a menu of actions for this project, run the CLI without arguments in an interactive terminal.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli
@@ -61,14 +61,16 @@ The launcher inspects the current folder and shows matching actions:
 - When a project has a billing file and `package.json` and is missing `SENLY_SECRET` or `DATABASE_URL`, the main launcher puts **Finish setup** first. Otherwise, it puts the health check first. The launcher also offers optional entries for Studio, database preview, providers, test events, the webhook listener, and agent rules.
 - Every launcher menu includes `Search command help` (`help`) to filter commands and open `--help` for one. It also includes `Show all commands` (`--help`) to print the full command list.
 
-The CLI supports Node.js 24+ and Bun. Run `help` without arguments in an interactive terminal to open searchable command help. Run `help search <words>` to search commands offline, or pass `--help` to any command to inspect its flags. Pass `--version` to print the installed version. See [Installation](/docs/cli/installation) for global installation and shell setup.
+Use **`help search <words>`** to search commands offline. To inspect a command’s flags, add `--help`. The `--version` flag prints the CLI version. See [Installation](/docs/cli/installation) for shell setup.
 
 ## Typical workflow
 
 <Steps>
 <Step>
 
-### Scaffold billing into an application
+### Add Billing to Your Application [#scaffold-billing-into-an-application]
+
+Run the setup from your project root. Review the detected framework, database and Redis client before you approve the file changes.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli init
@@ -86,12 +88,14 @@ yarn dlx @senlys/cli init
 bunx @senlys/cli init
 ```
 
-This command detects the framework, database, and Redis client, lets you review your selections and planned file tree, writes the billing configuration and route handler, and installs packages. When `DATABASE_URL` is set and confirmed, it can also run the initial database migration.
+After approval, the CLI writes the billing configuration and route handler and installs the packages. If you provide `DATABASE_URL`, it can also run the first [migration](/docs/cli/migrate).
 
 </Step>
 <Step>
 
-### Verify the environment
+### Verify the Environment
+
+Start the application, then check that Senly can reach the database, Redis and your billing routes.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli doctor
@@ -109,14 +113,14 @@ yarn dlx @senlys/cli doctor
 bunx @senlys/cli doctor
 ```
 
-This command inspects the runtime version, `SENLY_SECRET`, database connectivity, Redis ping, schema drift, and mounted `/api/billing` routes.
+The [diagnostic report](/docs/cli/doctor) also covers the runtime, `SENLY_SECRET` and database schema. Resolve any failures and repeat the check before testing a payment.
 
 </Step>
 <Step>
 
-### Simulate payments and stream events locally
+### Simulate an Invoice Payment [#simulate-payments-and-stream-events-locally]
 
-Before simulating M-PESA `invoice.paid`, check [Configure Local Email](/docs#configure-local-email) and start your dev server with `NODE_ENV=development`. In a second terminal, trigger the event with sandbox test number `254708000001`.
+For this M-PESA test, enable [test clocks and the simulator](/docs/test-clocks#turn-on-test-clocks) and configure [local email](/docs#configure-local-email). Start the server with `NODE_ENV=development`. In a second terminal, simulate an invoice payment with the test number `254708000001`.
 
 ```bash tab="npm" tab-group="senly-pm"
 NODE_ENV=development npx @senlys/cli trigger invoice.paid --network mpesa --phone 254708000001
@@ -184,7 +188,7 @@ Commands that load the billing file also accept `--runtime <node|bun>`. See [Glo
 
 ## Machine-readable output and exit codes
 
-Pass `--json` in scripts and CI pipelines to receive a single JSON document on stdout. Failures write structured envelopes to stderr with `status`, `reason`, `next` commands, and an `agent` block. See [JSON output](/docs/cli/json-output) and [Exit codes](/docs/cli/exit-codes).
+With `--json`, most commands print a single result to stdout. The listener prints one JSON object per event. Errors go to stderr and include `status`, `reason`, suggested commands in `next` and guidance in `agent`. See [JSON output](/docs/cli/json-output) and [Exit codes](/docs/cli/exit-codes).
 
 <Callout type="info">
 	Destructive operations (such as migrations that drop or rewrite columns)
@@ -197,7 +201,7 @@ Pass `--json` in scripts and CI pipelines to receive a single JSON document on s
 <Cards>
 	<Card
 		title="Installation"
-		description="Use with npx/bunx, install globally, and select Node.js or Bun."
+		description="Installation options for Node.js and Bun."
 		href="/docs/cli/installation"
 	/>
 	<Card

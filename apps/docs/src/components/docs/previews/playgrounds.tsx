@@ -1,5 +1,4 @@
 "use client";
-
 import {
 	Accordion,
 	AccordionContent,
@@ -36,6 +35,8 @@ import {
 import { Toggle } from "@senly/ui/react/toggle";
 import { AlertCircle, Bold, Info, Plus } from "lucide-react";
 import { type ReactNode, useState } from "react";
+
+import { CurrencyCode } from "../example-currency";
 
 export type PlaygroundControl =
 	| {
@@ -399,12 +400,16 @@ export const PLAYGROUND_REGISTRY = {
 						<TableRow>
 							<TableCell className="font-mono">INV-1042</TableCell>
 							<TableCell>Elena Brooks</TableCell>
-							<TableCell className="font-mono">$240.00</TableCell>
+							<TableCell className="font-mono">
+								<CurrencyCode /> 240.00
+							</TableCell>
 						</TableRow>
 						<TableRow>
 							<TableCell className="font-mono">INV-1043</TableCell>
 							<TableCell>Kenji Sato</TableCell>
-							<TableCell className="font-mono">$120.00</TableCell>
+							<TableCell className="font-mono">
+								<CurrencyCode /> 120.00
+							</TableCell>
 						</TableRow>
 					</TableBody>
 				</Table>
@@ -520,12 +525,16 @@ export const PLAYGROUND_REGISTRY = {
 				<div className="w-full max-w-xs space-y-2.5 text-xs">
 					<div className="flex justify-between">
 						<span>Subtotal</span>
-						<span className="font-mono">$48.00</span>
+						<span className="font-mono">
+							<CurrencyCode /> 48.00
+						</span>
 					</div>
 					<Separator orientation="horizontal" />
 					<div className="flex justify-between font-medium">
 						<span>Total</span>
-						<span className="font-mono">$48.00</span>
+						<span className="font-mono">
+							<CurrencyCode /> 48.00
+						</span>
 					</div>
 				</div>
 			),
@@ -592,9 +601,11 @@ export const PLAYGROUND_REGISTRY = {
 					defaultValue={["one"]}
 				>
 					<AccordionItem value="one">
-						<AccordionTrigger>USD settlement</AccordionTrigger>
+						<AccordionTrigger>
+							<CurrencyCode /> settlement
+						</AccordionTrigger>
 						<AccordionContent>
-							Settles directly in USD with no hidden FX spread.
+							Settles directly in <CurrencyCode /> with no hidden FX spread.
 						</AccordionContent>
 					</AccordionItem>
 					<AccordionItem value="two">
@@ -605,9 +616,12 @@ export const PLAYGROUND_REGISTRY = {
 						</AccordionContent>
 					</AccordionItem>
 					<AccordionItem value="three">
-						<AccordionTrigger>KES settlement</AccordionTrigger>
+						<AccordionTrigger>
+							<CurrencyCode secondary /> settlement
+						</AccordionTrigger>
 						<AccordionContent>
-							Settles directly in KES through the configured payment provider.
+							Settles directly in <CurrencyCode secondary /> through the
+							configured payment provider.
 						</AccordionContent>
 					</AccordionItem>
 				</Accordion>

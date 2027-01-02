@@ -2,6 +2,7 @@
 	import { carryIcon, type IconRect, type NetworkLogo } from "@senly/billing-core";
 	import { onMount, untrack } from "svelte";
 
+	import { walletAccentStyle } from "./wallet-accent.svelte";
 	import WalletIcon from "./WalletIcon.svelte";
 
 	type Props = {
@@ -12,6 +13,7 @@
 	};
 
 	let { icon, name, logo, from = null }: Props = $props();
+	const style = walletAccentStyle(() => ({ name, icon, logo }));
 	let iconElement = $state<HTMLSpanElement>();
 	const carried = untrack(() => from);
 
@@ -22,7 +24,7 @@
 	});
 </script>
 
-<div class="senly-checkout__connecting" aria-hidden="true"
+<div class="senly-checkout__connecting" style={style()} aria-hidden="true"
 	><svg class="senly-checkout__connecting-ring" viewBox="0 0 88 88" fill="none" focusable="false"
 		><circle
 			class="senly-checkout__connecting-track"

@@ -1,11 +1,11 @@
 ---
 title: Chart
-description: Themed container, tooltip, and legend primitives for data visualizations.
+description: "Colors, labels and legends for chart data."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-`ChartContainer` maps a `ChartConfig` object to `--color-<key>` CSS custom properties so series colors match your theme tokens in light and dark modes. `ChartTooltipContent` and `ChartLegendContent` format series labels and values in the same visual style as the rest of Senly UI.
+Give each data series a label and a color in `ChartConfig`. In the example, `ChartContainer` makes those colors available as `--color-primary` and `--color-secondary`. The legend identifies each series by name.
 
 <Callout type="info">
 	React projects require `recharts` as a peer dependency for `ChartContainer`,
@@ -26,7 +26,7 @@ import { Callout } from "fumadocs-ui/components/callout";
 </CodeBlockTabsList>
 <CodeBlockTab value="react">
 
-```tsx
+```tsx title="src/SubscriptionChart.tsx"
 import {
 	ChartContainer,
 	ChartLegend,
@@ -38,25 +38,25 @@ import {
 import { Bar, BarChart, XAxis } from "recharts";
 
 const data = [
-	{ month: "Jan", usd: 14200, eur: 8900 },
-	{ month: "Feb", usd: 16800, eur: 9400 },
-	{ month: "Mar", usd: 19100, eur: 11200 },
+	{ month: "Jan", primary: 14200, secondary: 8900 },
+	{ month: "Feb", primary: 16800, secondary: 9400 },
+	{ month: "Mar", primary: 19100, secondary: 11200 },
 ];
 
 const config: ChartConfig = {
-	usd: { label: "USD volume", color: "var(--senly-primary)" },
-	eur: { label: "EUR volume", color: "var(--senly-accent)" },
+	primary: { label: "New trials", color: "var(--senly-color-primary)" },
+	secondary: { label: "New subscriptions", color: "var(--senly-color-info)" },
 };
 
-export function VolumeChart() {
+export function SubscriptionChart() {
 	return (
 		<ChartContainer config={config}>
 			<BarChart data={data}>
 				<XAxis dataKey="month" />
 				<ChartTooltip content={<ChartTooltipContent />} />
 				<ChartLegend content={<ChartLegendContent />} />
-				<Bar dataKey="usd" fill="var(--color-usd)" radius={4} />
-				<Bar dataKey="eur" fill="var(--color-eur)" radius={4} />
+				<Bar dataKey="primary" fill="var(--color-primary)" radius={4} />
+				<Bar dataKey="secondary" fill="var(--color-secondary)" radius={4} />
 			</BarChart>
 		</ChartContainer>
 	);
@@ -66,7 +66,7 @@ export function VolumeChart() {
 </CodeBlockTab>
 <CodeBlockTab value="vue">
 
-```vue
+```vue title="src/components/SubscriptionChart.vue"
 <script setup lang="ts">
 import {
 	ChartContainer,
@@ -75,13 +75,17 @@ import {
 } from "@senlys/ui/vue/chart";
 
 const config: ChartConfig = {
-	usd: { label: "USD volume", color: "var(--senly-primary)" },
-	eur: { label: "EUR volume", color: "var(--senly-accent)" },
+	primary: { label: "New trials", color: "var(--senly-color-primary)" },
+	secondary: { label: "New subscriptions", color: "var(--senly-color-info)" },
 };
 
 const legendItems = [
-	{ dataKey: "usd", value: "USD volume", color: "var(--color-usd)" },
-	{ dataKey: "eur", value: "EUR volume", color: "var(--color-eur)" },
+	{ dataKey: "primary", value: "New trials", color: "var(--color-primary)" },
+	{
+		dataKey: "secondary",
+		value: "New subscriptions",
+		color: "var(--color-secondary)",
+	},
 ];
 </script>
 
@@ -95,7 +99,7 @@ const legendItems = [
 </CodeBlockTab>
 <CodeBlockTab value="svelte">
 
-```svelte
+```svelte title="src/lib/SubscriptionChart.svelte"
 <script lang="ts">
 import {
 	ChartContainer,
@@ -104,13 +108,13 @@ import {
 } from "@senlys/ui/svelte/chart";
 
 const config: ChartConfig = {
-	usd: { label: "USD volume", color: "var(--senly-primary)" },
-	eur: { label: "EUR volume", color: "var(--senly-accent)" },
+	primary: { label: "New trials", color: "var(--senly-color-primary)" },
+	secondary: { label: "New subscriptions", color: "var(--senly-color-info)" },
 };
 
 const legendItems = [
-	{ dataKey: "usd", value: "USD volume", color: "var(--color-usd)" },
-	{ dataKey: "eur", value: "EUR volume", color: "var(--color-eur)" },
+	{ dataKey: "primary", value: "New trials", color: "var(--color-primary)" },
+	{ dataKey: "secondary", value: "New subscriptions", color: "var(--color-secondary)" },
 ];
 </script>
 
@@ -133,7 +137,7 @@ const legendItems = [
 <ComponentPreview
 	name="chart-line"
 	title="Line chart"
-	description="Multi-series USD and EUR volume tracked per currency."
+	description="Multi-series USD and New subscriptions tracked per currency."
 />
 
 <ComponentPreview

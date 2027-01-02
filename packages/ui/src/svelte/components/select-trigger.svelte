@@ -26,7 +26,7 @@
 
 <Select.Trigger bind:ref {...rest}>
 	{#snippet child({ props })}
-		{@const open = props["data-state"] === "open" ? "" : undefined}
+		{const open = $derived(props["data-state"] === "open" ? "" : undefined)}
 		<button
 			{...props}
 			role="combobox"

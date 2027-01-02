@@ -30287,10 +30287,20 @@
 						"properties": {
 							"channels": {
 								"items": {
-									"enum": [
-										"email"
-									],
-									"type": "string"
+									"anyOf": [
+										{
+											"enum": [
+												"email",
+												"sms"
+											],
+											"type": "string"
+										},
+										{
+											"maxLength": 255,
+											"minLength": 1,
+											"type": "string"
+										}
+									]
 								},
 								"type": "array"
 							},
@@ -87542,10 +87552,20 @@
 					"properties": {
 						"channels": {
 							"items": {
-								"enum": [
-									"email"
-								],
-								"type": "string"
+								"anyOf": [
+									{
+										"enum": [
+											"email",
+											"sms"
+										],
+										"type": "string"
+									},
+									{
+										"maxLength": 255,
+										"minLength": 1,
+										"type": "string"
+									}
+								]
 							},
 							"type": "array"
 						},
@@ -87738,10 +87758,20 @@
 		"properties": {
 			"channels": {
 				"items": {
-					"enum": [
-						"email"
-					],
-					"type": "string"
+					"anyOf": [
+						{
+							"enum": [
+								"email",
+								"sms"
+							],
+							"type": "string"
+						},
+						{
+							"maxLength": 255,
+							"minLength": 1,
+							"type": "string"
+						}
+					]
 				},
 				"type": "array"
 			},

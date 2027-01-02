@@ -1,51 +1,41 @@
 ---
 title: Add API endpoints
-description: Mount plugin endpoints with rpc, http, and server scopes, apply middlewares and rate limits, and throw typed plugin errors.
+description: "Server SDK methods, signed HTTP callbacks and calls between plugins."
 ---
 
-import { Callout } from "fumadocs-ui/components/callout";
-
-A plugin declares endpoints by returning a tree of `createSenlyEndpoint()` handlers from `endpoints(ctx)`. Senly mounts each endpoint according to its `metadata.scope`, detects route collisions at startup, and serializes typed plugin errors into structured HTTP responses.
+A plugin endpoint is a function that another part of your application can call. An accounting integration can expose the last invoice receipt to the billing server, accept a callback over HTTP and share a lookup with another plugin.
 
 ## Endpoint scopes
 
-Every endpoint declares `metadata.scope` as `"rpc"`, `"http"`, or `"server"`:
+Choose who calls the function with `metadata.scope`. The scope determines where the endpoint is registered. A separate setting, `metadata.public`, controls HTTP exposure.
 
-| Scope               | Mounted on SDK (`billing.<namespace>.*`) | Mounted on HTTP router | Wrapped by `plugin.middlewares`       | Registered in `ctx.endpoints` |
-| ------------------- | ---------------------------------------- | ---------------------- | ------------------------------------- | ----------------------------- |
-| `"rpc"` _(default)_ | Yes                                      | Yes                    | HTTP calls only (SDK calls bypass it) | No                            |
-| `"http"`            | No                                       | Yes                    | Yes                                   | No                            |
-| `"server"`          | No                                       | No                     | No                                    | Yes (for sibling plugins)     |
+| Scope             | Caller                                         | Example                                       |
+| ----------------- | ---------------------------------------------- | --------------------------------------------- |
+| `"rpc"` (default) | Server SDK, also registered on the HTTP router | `billing.erpSync.getStatus({ invoice_id })`   |
+| `"http"`          | HTTP router only                               | A signed callback from the accounting service |
+| `"server"`        | Another plugin through `ctx.endpoints`         | An internal receipt lookup                    |
 
-- Prefix every route with `/<plugin-id>/`. Any `<METHOD> <path>` collision with a core route or another plugin aborts `createSenly()` at startup.
-- Senly mounts `"rpc"` endpoints under `billing.<namespace>`, where `namespace` comes from `plugin.id` (for example, `erp-sync` mounts at `billing.erpSync.*`).
-- Sibling plugins reach `"server"` endpoints through `ctx.endpoints.get("erpSync")` (returns `null` if absent) or `ctx.endpoints.require("erpSync")` (throws `SenlyError` if absent).
+The plugin ID `erp-sync` gives the SDK its `erpSync` namespace. For a server endpoint, `ctx.endpoints.get("erpSync")` returns the registered tree or `null`. Use `require` if a missing plugin must stop the operation.
 
 ## Public routes and caller verification
 
-`createSenlyEndpoint()` marks every route `SERVER_ONLY` unless `metadata: { public: true }` is set. Server-only routes execute in-process through the SDK and are blocked on `billing.handler` in production.
-
-Set `metadata: { public: true }` only on routes that authenticate their own caller with a session cookie, signed token, or HMAC webhook signature. When you inspect a webhook signature against the raw request body, set `cloneRequest: true`. Cloning keeps the body readable for JSON parsing after the middleware inspects the signature.
+An endpoint starts as server-only. Set `metadata: { scope: "http", public: true }` for an external callback and verify the sender before accepting work. The example expects [Standard Webhooks headers](/docs/webhooks#delivery-headers) and the original request body. A sender with a different signature format needs its own verifier.
 
 ## Middlewares
 
-- `plugin.middlewares` accepts an array of `{ path, middleware }` entries matching an exact route path or a `/*` prefix (for example, `"/erp-sync/webhooks/*"`). It wraps HTTP-routed endpoints (`rpc` and `http`) only. In-process SDK calls and `server` endpoints bypass it.
-- Per-endpoint `use` accepts middleware entries in `createSenlyEndpoint(path, { use: [...] }, handler)`. Those middlewares execute on both HTTP requests and SDK calls.
+A middleware checks a request before the handler receives it. Use `plugin.middlewares` for HTTP checks on an exact path or a prefix such as `/erp-sync/webhooks/*`. SDK calls and plugin-only endpoints bypass those checks.
+
+Put checks shared by HTTP and SDK callers in the endpoint's `use` array. Set `cloneRequest: true` when verification needs the raw body as well as the parsed fields.
 
 ## Rate limits
 
-`ctx.rateLimit(...)` builds a sliding-window rate-limit middleware for `use`:
+Use `ctx.rateLimit("read")` for the configured read limit. Other categories are `create`, `update`, `delete` and `validate`. A custom limit takes `{ max, window, key? }` in seconds and defaults to the key `plugin:<pluginId>`.
 
-- Built-in categories accept `"read"`, `"create"`, `"update"`, `"delete"`, or `"validate"`. They use the configured category limits on the instance, and an unknown category throws `SenlyError` at startup.
-- Custom windows accept `{ max, window, key? }`, where `window` is in seconds and `key` defaults to `plugin:<pluginId>`.
-
-When a client IP exceeds the limit, Senly responds with `429` `RATE_LIMIT_EXCEEDED` along with `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, and `Retry-After` headers. Rate limits are no-ops when `rateLimit.enabled` is `false` or on in-process SDK calls without an HTTP request.
+An HTTP caller over the limit receives `429 RATE_LIMIT_EXCEEDED` with `Retry-After`. The limiter skips SDK calls without a request and instances with rate limiting disabled.
 
 ## Typed errors with `defineSenlyErrors`
 
-Define expected failure modes with `defineSenlyErrors(pluginId, definitions)`. Each factory returns a `SenlyPluginError` (`pluginId`, `code`, `statusCode`, `message`) and accepts optional `{ message, statusCode }` overrides.
-
-When an endpoint or middleware throws a `SenlyPluginError`, Senly returns its HTTP status and a structured JSON envelope:
+A named error gives the caller a status and a code to check. For example, when signature verification fails, the response contains these fields.
 
 ```json title="401 plugin_error response"
 {
@@ -61,11 +51,29 @@ When an endpoint or middleware throws a `SenlyPluginError`, Senly returns its HT
 }
 ```
 
-Throwing a plain `Error` collapses into `500` `INTERNAL_SERVER_ERROR`. Use `isSenlyPluginError(error)` when you inspect caught plugin errors in TypeScript.
+Use `isSenlyPluginError(error)` to recognize these errors in server code. An unexpected plain error returns `500 INTERNAL_SERVER_ERROR`.
 
 ## Complete example
 
-The plugin below exposes three endpoints. It defines a server-SDK status method (`rpc`), a signed public webhook receiver (`http`, `public: true`, `cloneRequest: true`, `ctx.rateLimit`), and an internal lookup helper (`server`) for sibling plugins:
+This standalone example uses Zod for request fields and BullMQ for delivery. Install both in the [billing application](/docs/plugins/build-a-plugin#prerequisites).
+
+```bash title="Terminal" tab="npm" tab-group="senly-pm"
+npm install zod bullmq
+```
+
+```bash title="Terminal" tab="pnpm" tab-group="senly-pm"
+pnpm add zod bullmq
+```
+
+```bash title="Terminal" tab="yarn" tab-group="senly-pm"
+yarn add zod bullmq
+```
+
+```bash title="Terminal" tab="bun" tab-group="senly-pm"
+bun add zod bullmq
+```
+
+Set `ERP_WEBHOOK_SECRET` on the server to the signing secret shared with the sender. If you already registered the [invoice export](/docs/plugins/build-a-plugin), merge these endpoints, middleware and job into that plugin. Registering two plugins with ID `erp-sync` stops startup.
 
 ```ts title="src/plugins/erp-endpoints.ts"
 import {
@@ -83,6 +91,11 @@ export const erpErrors = defineSenlyErrors("erp-sync", {
 		message: "Missing or invalid webhook signature.",
 		statusCode: 401,
 	},
+	queueUnavailable: {
+		code: "ERP_QUEUE_UNAVAILABLE",
+		message: "The invoice queue is unavailable.",
+		statusCode: 503,
+	},
 	invoiceMissing: {
 		code: "ERP_INVOICE_NOT_FOUND",
 		message: "No invoice matched the requested identifier.",
@@ -93,14 +106,13 @@ export const erpErrors = defineSenlyErrors("erp-sync", {
 const handleInboundEvent = defineSenlyJob<{ externalId: string }>({
 	options: { attempts: 5, backoff: { type: "exponential", delay: 5_000 } },
 	async handler({ externalId }, ctx) {
-		ctx.logger.info("Processed ERP webhook event", { externalId });
+		ctx.logger.info("Received ERP webhook event", { externalId });
 	},
 });
 
 export const erpSync = defineSenlyPlugin({
 	id: "erp-sync",
 	endpoints: (ctx) => ({
-		/** Available on billing.erpSync.getStatus({ invoice_id }) and HTTP (SERVER_ONLY). */
 		getStatus: createSenlyEndpoint(
 			"/erp-sync/status",
 			{
@@ -119,27 +131,28 @@ export const erpSync = defineSenlyPlugin({
 			},
 		),
 
-		/** Public HTTP webhook receiver omitted from the typed SDK. */
 		inboundWebhook: createSenlyEndpoint(
 			"/erp-sync/webhooks/inbound",
 			{
 				method: "POST",
 				metadata: { scope: "http", public: true },
 				cloneRequest: true,
-				body: z.object({ external_id: z.string() }),
+				body: z.object({
+					external_id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+				}),
 				use: [ctx.rateLimit({ max: 60, window: 60 })],
 			},
 			async ({ body }) => {
-				await ctx.jobs.enqueue(
+				const job = await ctx.jobs.enqueue(
 					"handleInboundEvent",
 					{ externalId: body.external_id },
 					{ jobId: `erp-inbound-${body.external_id}` },
 				);
+				if (!job) throw erpErrors.queueUnavailable();
 				return { received: true };
 			},
 		),
 
-		/** Internal helper reachable only by sibling plugins via ctx.endpoints.require("erpSync"). */
 		lookupReference: createSenlyEndpoint(
 			"/erp-sync/internal/lookup",
 			{
@@ -173,13 +186,10 @@ export const erpSync = defineSenlyPlugin({
 });
 ```
 
-<Callout title="Secrets come from environment variables">
-	Read webhook secrets and API keys from environment variables rather than
-	hardcoding them in plugin options or source files.
-</Callout>
+Register `erpSync` and call `billing.erpSync.getStatus({ invoice_id: invoiceId })` with an existing invoice ID. Expect `reference: null` until the invoice has an `erpSync` reference.
+
+Send `{"external_id":"event_42"}` to `POST /api/billing/erp-sync/webhooks/inbound`. With no signature, expect `401`. Sign the same body with the configured secret and check for `received: true` and the worker log entry for `event_42`. Use a distinct external event ID for each change.
 
 ## Related pages
 
-- [Rules](/docs/plugins/best-practices/rules#endpoints-and-middlewares): Security and scope rules for endpoints, middlewares, and errors.
-- [Common mistakes](/docs/plugins/best-practices/common-mistakes#misconfigured-endpoint-visibility-or-middleware-scope): Troubleshooting `404` routes and bypassed middlewares.
-- [Reference](/docs/plugins/reference): Exact `createSenlyEndpoint`, `ctx.rateLimit`, `ctx.endpoints`, and `defineSenlyErrors` contracts.
+See [endpoint troubleshooting](/docs/plugins/best-practices/common-mistakes#misconfigured-endpoint-visibility-or-middleware-scope) for missing routes and [plugin context](/docs/plugins/reference#context-members) for the available helpers.

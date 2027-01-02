@@ -1,5 +1,6 @@
 import { expect, vi } from "vitest";
 
+import type { SenlyOptions } from "@/core/types/init";
 import { darajaFixtureEnv, testDarajaProvider } from "@/test-support/daraja";
 import { createTestClockApp } from "@/test-support/test-clock-harness";
 
@@ -12,8 +13,10 @@ type Prompt = { phone: string; amount: number };
 export async function createClockBillingApp(
 	observe?: (prompt: Prompt) => void,
 	refuse?: (prompt: Prompt) => boolean,
+	notifications?: Pick<SenlyOptions, "sms" | "smsWriters">,
 ) {
 	const app = await createTestClockApp({
+		...notifications,
 		providers: clockProviders(),
 		baseURL: "https://merchant.example",
 	});

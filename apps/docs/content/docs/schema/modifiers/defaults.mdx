@@ -1,6 +1,6 @@
 ---
 title: "default and defaultNow"
-description: "Set database-level literal, JSON, and current-timestamp defaults on columns."
+description: "Default values for new rows."
 ---
 
 Use `.default(value)` for literal or JSON defaults, and use `.defaultNow()` for `timestamp` and `timestamptz` columns. Any column with a database default becomes optional in [`InferInsert`](/docs/schema/types/infer).
@@ -37,7 +37,7 @@ export type NewProduct = InferInsert<typeof products>;
 | Enum values                 | An `enum` default must match one of the declared column labels.                                                                                          |
 | JSON values                 | A `json` default must contain only finite numbers, strings, booleans, `null`, dense arrays, and plain non-cyclic objects (`invalid_json_default_value`). |
 
-On PostgreSQL, a `json` default renders as `'...'::jsonb`. On MySQL, it renders as an expression default `default ('...')`.
+For a JSON default, PostgreSQL uses `'...'::jsonb` and MySQL uses the expression `default ('...')`.
 
 ## Timestamp defaults with `.defaultNow()`
 

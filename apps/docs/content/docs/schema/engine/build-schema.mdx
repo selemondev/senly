@@ -1,9 +1,9 @@
 ---
 title: "buildSchema"
-description: "Compile tables and plugins into a frozen, immutable SchemaIR with buildSchema()."
+description: "Validate and combine tables and plugins."
 ---
 
-`buildSchema()` composes application tables and plugins, resolves deferred foreign-key references, inspects structure and cross-dialect portability, and returns a frozen `SchemaIR`. When `buildSchema()` finds any error-level issue, it throws [`SchemaError`](/docs/schema/engine/errors).
+Before you generate SQL, use `buildSchema()` to check that tables and plugins can work together on both databases. The result is a read-only snapshot called `SchemaIR`. If the compiler finds errors, it throws [`SchemaError`](/docs/schema/engine/errors) with the list of problems.
 
 ## Signature
 

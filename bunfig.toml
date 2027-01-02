@@ -7,6 +7,7 @@ preload = [
 pathIgnorePatterns = [
 	"packages/vue/**",
 	"packages/svelte/**",
+	"packages/sms/tests/**",
 	"packages/ui/tests/vue/**",
 	"packages/ui/tests/svelte/**",
 	"**/packed-packages.test.ts",

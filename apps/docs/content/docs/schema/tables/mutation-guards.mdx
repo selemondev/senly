@@ -1,11 +1,11 @@
 ---
 title: "Mutation guards"
-description: "Protect append-only and finalized tables with trigger-backed immutable, undeletable, and freezeWhen guards."
+description: "Rules that prevent updates and deletions."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-Mutation guards (`immutable()`, `undeletable()`, and `freezeWhen()`) enforce append-only or terminal-state guarantees in the database through triggers emitted by `generateTriggers`.
+A mutation guard tells the database which changes to reject. For example, you can keep invoice drafts editable and prevent changes to the total after payment. Add the guard to the table definition and install its [triggers](/docs/schema/engine/generate-triggers).
 
 ## Guard helpers
 
@@ -79,7 +79,7 @@ export const invoices = defineTable(
 
 | Constraint                     | Details                                                                                                                                                                                                                                                                   |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Runtime error codes            | Blocked operations raise PostgreSQL SQLSTATE `ST001` (`45000` or error `1644` on MySQL) with a message starting with `senly_immutability_violation`.                                                                                                                      |
+| Runtime error codes            | The triggers report SQLSTATE `ST001` with the prefix `senly_immutability_violation` on both databases. MySQL blocks `TRUNCATE` through a foreign key and returns a database error.                                                                                        |
 | Primary or unique key required | Any guard that blocks `DELETE` (`immutable`, `undeletable`, `freezeWhen`) requires a primary key or unconditional unique key (`mutation_guard_requires_key`). MySQL enforces `TRUNCATE` protection with an empty child foreign-key table (`senly_truncate_<hash>`).       |
 | Table name length limit        | Guarded table names can have at most 42 characters for `immutable()` and `undeletable()`, or 44 characters for `freezeWhen()`. This limit keeps derived trigger names (`senly_guard_<table>_truncate`) within PostgreSQL's 63-byte limit (`derived_identifier_too_long`). |
 

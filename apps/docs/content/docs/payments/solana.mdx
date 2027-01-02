@@ -25,7 +25,7 @@ To enable Solana on your server, [register `providers: [solana()]`](/docs/paymen
 | `_RPC_URLS`     | Yes    | RPC URLs separated by commas. Any key inside a URL stays secret.                           |
 | `_ASSETS`       | No     | Comma-separated assets to accept, such as `USDC`. When set, this variable cannot be empty. |
 
-Because Senly loads the USDC and USDT mints directly from its registry, do not put mint addresses inside your environment variables.
+Senly loads USDC and USDT mints from its registry. Leave mint addresses out of the environment variables.
 
 | Network       | Asset | Mint                                           |
 | ------------- | ----- | ---------------------------------------------- |
@@ -35,7 +35,7 @@ Because Senly loads the USDC and USDT mints directly from its registry, do not p
 
 ## Install
 
-Before activating the Solana provider, install both `@solana/kit` and `@solana-program/token` on your server because Senly requires those two packages.
+Install both Solana packages on your billing server before activating the provider.
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @solana/kit @solana-program/token
@@ -61,13 +61,13 @@ bun add @solana/kit @solana-program/token
 4. Populate `SENLY_SOLANA_RPC_URLS` with one or more RPC URLs issued by a paid or private provider.
 5. Configure `SENLY_SOLANA_ASSETS` if you want to restrict which assets you accept, or leave the variable unset to accept every asset listed in the table above.
 
-If `SENLY_SOLANA_ADDRESS` is set to a token account or the wallet lacks a token account for an accepted mint, the diagnostic fails with `STABLECOIN_RECEIVING_ACCOUNT_NOT_READY`, while a frozen token account triggers `STABLECOIN_RECEIVING_ADDRESS_BLOCKED`.
+If you provide a token account as `SENLY_SOLANA_ADDRESS` or the wallet lacks an account for an accepted mint, the diagnostic returns `STABLECOIN_RECEIVING_ACCOUNT_NOT_READY`. A frozen token account returns `STABLECOIN_RECEIVING_ADDRESS_BLOCKED`.
 
 ## Prices in USD
 
 Both USDC and USDT match USD at a one-to-one ratio, and Senly never converts prices from any other currency into USD.
 
-Every price paid on Solana requires a USD amount, supplied either as a USD price or as a USD entry in `currency_options`. For example, a Pro plan billed at KES 1,500 a month offers Solana once its price includes a USD 11.50 option, and a `SAVE10` promotion code applies straight to that USD amount.
+Set a USD price or include USD in `currency_options`. For example, you can offer the same monthly plan for KES 1,500 or USD 11.50. If the buyer selects Solana, a valid `SAVE10` promotion code applies to the USD 11.50 price.
 
 ## Limits and rules
 
@@ -82,7 +82,7 @@ Every price paid on Solana requires a USD amount, supplied either as a USD price
 
 Every cluster permits a single RPC URL, which fits local development well. If you configure mainnet with only one URL, you trust a single operator for both the transfer and its finality, so `senly doctor` warns with `STABLECOIN_VERIFY_SOURCE_UNSET`.
 
-When multiple URLs are configured, settlement demands two matching finalized observations, so a finalized signature can still appear pending while Senly enforces that two-source rule even during outages. If a source lags or goes offline, inspect the finalized slot, transaction history, and rate limits at both endpoints, restore the second source, and run `senly doctor` again.
+With multiple URLs, Senly waits for two sources to confirm the same finalized transfer. A payment can stay pending if only one source responds. Check the finalized slot, transaction history and rate limits at each endpoint. Restore the second source and repeat the [diagnostic checks](/docs/cli/doctor).
 
 ## Local development
 
@@ -104,7 +104,7 @@ yarn dlx @senlys/cli dev --only solana
 bunx @senlys/cli dev --only solana
 ```
 
-Use `dev fund <address>` to mint test USDC to a Solana address, and use `dev pay <attempt>` to send the transfer with its reference for a `pat_…` attempt, as detailed in [`dev`](/docs/cli/dev). On a live instance, Senly keeps `solana_local` and `solana_devnet` inactive with `test_network_on_live_instance`.
+Follow the [local payment instructions](/docs/cli/dev) to mint test USDC with **`dev fund <address>`**. Use **`dev pay <attempt>`** to send the transfer with the reference for the selected `pat_…` attempt. On live instances, `test_network_on_live_instance` keeps `solana_local` and `solana_devnet` inactive.
 
 ## Doctor checks
 

@@ -18,6 +18,7 @@ import {
 	type WalletFlowEvent,
 	type WalletFlowState,
 	type WalletFlowStep,
+	walletAttemptRemainingMs,
 	walletFlowMachine,
 	walletFlowState,
 	walletFlowStep,
@@ -29,6 +30,7 @@ import {
 	walletIcon,
 } from "../src/wallet-resolve";
 import {
+	SIMULATED_ACCOUNT,
 	SIMULATED_INJECTED_WALLET,
 	SIMULATED_NETWORKS,
 	SIMULATED_PAIRING_URI,
@@ -49,6 +51,7 @@ type EventType = (typeof WALLET_FLOW_EVENT_TYPES)[number];
 
 const PAST_EXPIRY = { serverTime: "2026-11-18T12:15:01.000Z" };
 const LATER = { serverTime: "2026-11-18T12:01:00.000Z" };
+const SECOND_ACCOUNT = "0x2222222222222222222222222222222222222222";
 const NETWORKS_WITH_TRON = [...SIMULATED_NETWORKS, SIMULATED_TRON_NETWORK];
 
 type Flow = SimulatedStablecoin & {
@@ -649,6 +652,56 @@ describe("wallet flow", () => {
 		expect(flow.transport.attempts).toHaveLength(3);
 	});
 
+	it.each([true, false])(
+		"does not offer a second payment on a replay with a transaction ID (wallet %s)",
+		async (withClient) => {
+			const flow = startFlow({ withClient, attempt: { txId: "0xabc" } });
+			await choose(flow);
+			expect(flow.state()).toBe("submitted");
+			expect(flow.context().txId).toBe("0xabc");
+			expect(flow.transport.gates.reportTransaction.calls).toHaveLength(0);
+			expect(flow.connector.walletRequests).toBe(0);
+		},
+	);
+
+	it("checks the current deadline before displaying a replayed reservation", async () => {
+		const flow = startFlow({}, ({ transport }) => {
+			const pay = transport.pay;
+			let lost = true;
+			transport.pay = async (input, signal) => {
+				const result = await pay(input, signal);
+				if (lost) {
+					lost = false;
+					transport.update({ stage: "expired", ...PAST_EXPIRY });
+					throw new TypeError("Lost response");
+				}
+				return result;
+			};
+		});
+		await choose(flow);
+		expect(flow.context().note).toBe("reserve_failed");
+		await choose(flow);
+		expect(flow.state()).toBe("expired");
+		expect(flow.transport.attempts).toHaveLength(1);
+	});
+
+	it("reuses a reservation key only while the customer and selection match", async () => {
+		const flow = startFlow();
+		for (const email of ["a@example.com", "a@example.com", "b@example.com"]) {
+			flow.transport.gates.pay.failNext(new TypeError("Failed to fetch"));
+			flow.send({
+				type: "CHOOSE_ASSET",
+				network: "base",
+				asset: "USDC",
+				customer: { email, firstName: "Ada", lastName: "Lovelace" },
+			});
+			await flush();
+		}
+		expect(
+			flow.transport.gates.pay.calls.map((call) => call.args[0].idempotencyKey),
+		).toEqual(["key_1", "key_1", "key_2"]);
+	});
+
 	it("loads the options from the transport when the input carries none", async () => {
 		const flow = startFlow({ networks: [] });
 		expect(flow.state()).toBe("loading_options");
@@ -671,16 +724,73 @@ describe("wallet flow", () => {
 		expect(flow.context().note).toBeNull();
 	});
 
-	it.each(["insufficient_fee_funds", "insufficient_funds"] as const)(
+	it.each([
+		["insufficient_fee_funds", "insufficient_fee_funds"],
+		["insufficient_funds", "insufficient_funds"],
+		["user_rejected", "transfer_declined"],
+		["wallet_unavailable", "send_failed"],
+	] as const)(
 		"returns %s to ready with its note and posts no hint",
-		async (code) => {
+		async (code, expected) => {
 			const flow = startFlow({}, (sim) =>
 				sim.connector.gates.send.failNext(new WalletConnectorError(code)),
 			);
 			await toSent(flow);
 			expect(flow.state()).toBe("ready");
-			expect(flow.context().note).toBe(code);
+			expect(flow.context().note).toBe(expected);
 			expect(flow.transport.gates.reportTransaction.calls).toEqual([]);
+			flow.connector.emit({
+				type: "account",
+				account: SIMULATED_ACCOUNT.toLowerCase(),
+			});
+			expect(flow.context().note).toBe(expected);
+			flow.connector.emit({ type: "account", account: SECOND_ACCOUNT });
+			expect(flow.context().note).toBeNull();
+		},
+	);
+
+	it.each([
+		"insufficient_fee_funds",
+		"insufficient_funds",
+		"user_rejected",
+		"wallet_unavailable",
+	] as const)(
+		"ignores a late %s from the previous account and lets the new account pay",
+		async (code) => {
+			const flow = startFlow({}, (sim) => sim.connector.gates.send.hold());
+			await toSent(flow);
+			flow.connector.emit({ type: "account", account: SECOND_ACCOUNT });
+			flow.connector.gates.send.reject(new WalletConnectorError(code));
+			await flush();
+			expect(flow.state()).toBe("ready");
+			expect(flow.context().note).toBeNull();
+			flow.connector.gates.send.release();
+			flow.send({ type: "CONFIRM_PAY" });
+			await flush();
+			expect(flow.connector.gates.send.calls[1]?.args[0].session.account).toBe(
+				SECOND_ACCOUNT,
+			);
+			expect(flow.state()).toBe("submitted");
+		},
+	);
+
+	it.each(["sent", "outcome_unknown"] as const)(
+		"keeps a pending transfer with outcome %s submitted after switching accounts",
+		async (outcome) => {
+			const flow = startFlow({}, (sim) => sim.connector.gates.send.hold());
+			await toSent(flow);
+			flow.connector.emit({ type: "account", account: SECOND_ACCOUNT });
+			await vi.advanceTimersByTimeAsync(900_000);
+			if (outcome === "sent")
+				flow.connector.gates.send.resolve({ txId: "0xabc" });
+			else flow.connector.gates.send.reject(new WalletConnectorError(outcome));
+			await flush();
+			expect(flow.state()).toBe("submitted");
+			expect(flow.context().txId).toBe(outcome === "sent" ? "0xabc" : null);
+			expect(flow.transport.gates.reportTransaction.calls).toHaveLength(
+				outcome === "sent" ? 1 : 0,
+			);
+			expect(flow.can({ type: "CONFIRM_PAY" })).toBe(false);
 		},
 	);
 
@@ -885,6 +995,95 @@ describe("wallet flow", () => {
 			await toSent(flow);
 			flow.send(viewEvent(flow, PAST_EXPIRY));
 			flow.send(viewEvent(flow, { stage: "expired", ...PAST_EXPIRY }));
+			expect(flow.state()).toBe("submitted");
+		});
+
+		it("blocks a payment at expiry between polls even if a view is repeated", async () => {
+			vi.setSystemTime(new Date("2020-01-01T00:00:00Z"));
+			const flow = startFlow();
+			await toReady(flow);
+			const view = viewEvent(flow, { serverTime: "2026-11-18T12:14:59.000Z" });
+			flow.send(view);
+			await vi.advanceTimersByTimeAsync(999);
+			flow.send(view);
+			await vi.advanceTimersByTimeAsync(1);
+			flow.send({ type: "CONFIRM_PAY" });
+			await flush();
+			expect(flow.connector.gates.send.calls).toHaveLength(0);
+			expect(flow.state()).toBe("expired");
+			expect(walletAttemptRemainingMs(flow.context())).toBe(0);
+		});
+
+		it("keeps a late poll from reopening an expired payment window", async () => {
+			const flow = startFlow();
+			await toReady(flow);
+			flow.send(viewEvent(flow, { serverTime: "2026-11-18T12:14:59.000Z" }));
+			await vi.advanceTimersByTimeAsync(1_100);
+			expect(walletAttemptRemainingMs(flow.context())).toBe(0);
+			flow.send(viewEvent(flow, { serverTime: "2026-11-18T12:14:59.100Z" }));
+			flow.send({ type: "CONFIRM_PAY" });
+			await flush();
+			expect(flow.connector.gates.send.calls).toHaveLength(0);
+			expect(flow.state()).toBe("expired");
+			expect(walletAttemptRemainingMs(flow.context())).toBe(0);
+		});
+
+		it.each(["extension", "resumption"])(
+			"accepts a fresh deadline after a server %s",
+			async (change) => {
+				const flow = startFlow();
+				await toReady(flow);
+				flow.send(viewEvent(flow, { serverTime: "2026-11-18T12:14:59.000Z" }));
+				if (change === "resumption")
+					flow.send(viewEvent(flow, { networkDelayed: true }));
+				await vi.advanceTimersByTimeAsync(1_100);
+				flow.send(
+					viewEvent(flow, {
+						serverTime: "2026-11-18T12:14:59.100Z",
+						expiresAt:
+							change === "extension"
+								? "2026-11-18T12:15:01.000Z"
+								: "2026-11-18T12:15:00.000Z",
+						networkDelayed: false,
+					}),
+				);
+				expect(walletAttemptRemainingMs(flow.context(), Date.now() + 100)).toBe(
+					change === "extension" ? 1_800 : 800,
+				);
+				flow.send({ type: "CONFIRM_PAY" });
+				await flush();
+				expect(flow.state()).toBe("submitted");
+			},
+		);
+
+		it("lets a buyer pay in the last millisecond of the reserved window", async () => {
+			vi.setSystemTime(new Date("2030-01-01T00:00:00Z"));
+			const flow = startFlow();
+			await toReady(flow);
+			await vi.advanceTimersByTimeAsync(
+				900_000 - WALLET_DISCOVERY_WINDOW_MS - 1,
+			);
+			expect(walletAttemptRemainingMs(flow.context())).toBe(1);
+			flow.send({ type: "CONFIRM_PAY" });
+			await flush();
+			expect(flow.state()).toBe("submitted");
+		});
+
+		it("leaves the time unknown without a usable server clock", async () => {
+			const flow = startFlow({ attempt: { serverTime: "invalid" } });
+			expect(walletAttemptRemainingMs(flow.context())).toBeNull();
+			await toReady(flow);
+			expect(walletAttemptRemainingMs(flow.context())).toBeNull();
+		});
+
+		it("pauses local expiry when the server reports a network delay", async () => {
+			const flow = startFlow();
+			await toReady(flow);
+			flow.send(viewEvent(flow, { ...PAST_EXPIRY, networkDelayed: true }));
+			await vi.advanceTimersByTimeAsync(900_000);
+			expect(walletAttemptRemainingMs(flow.context())).toBeNull();
+			flow.send({ type: "CONFIRM_PAY" });
+			await flush();
 			expect(flow.state()).toBe("submitted");
 		});
 
@@ -1242,20 +1441,39 @@ describe("wallet flow", () => {
 			expect(signal?.aborted).toBe(true);
 		});
 
-		it("leaves the step unchanged when a transport call rejects through its AbortSignal", async () => {
+		it("leaves the options step unchanged on abort", async () => {
 			const loading = startFlow({ networks: [] }, (sim) =>
 				sim.transport.gates.paymentOptions.failNext(simulatedAbortError()),
 			);
 			await flush();
 			expect(loading.step()).toBe("loading_options");
+		});
 
-			const reserving = startFlow({}, (sim) =>
-				sim.transport.gates.pay.failNext(simulatedAbortError()),
-			);
-			reserving.send({ type: "CHOOSE_ASSET", network: "base", asset: "USDC" });
+		it("allows a retry with the same key after the transport aborts a live reservation", async () => {
+			const flow = startFlow({}, (sim) => sim.transport.gates.pay.hold());
+			await choose(flow);
+			await vi.advanceTimersByTimeAsync(150);
+			flow.transport.gates.pay.reject(simulatedAbortError());
 			await flush();
-			expect(reserving.step()).toBe("reserving");
-			expect(reserving.context().note).toBeNull();
+			expect(flow.step()).toBe("choosing_asset");
+			expect(flow.context().note).toBe("reserve_failed");
+			flow.transport.gates.pay.release();
+			await choose(flow);
+			expect(flow.step()).toBe("choosing_method");
+			expect(
+				flow.transport.gates.pay.calls.map(
+					(call) => call.args[0].idempotencyKey,
+				),
+			).toEqual(["key_1", "key_1"]);
+		});
+
+		it("cancels the reservation and its progress timer when the flow stops", async () => {
+			const flow = startFlow({}, (sim) => sim.transport.gates.pay.hold());
+			const before = vi.getTimerCount();
+			await choose(flow);
+			flow.actor.stop();
+			expect(flow.transport.gates.pay.lastSignal?.aborted).toBe(true);
+			expect(vi.getTimerCount()).toBe(before);
 		});
 	});
 
@@ -1439,6 +1657,7 @@ describe("wallet flow", () => {
 			flow.send({ type: "RESUME" });
 			await flush();
 			expect(flow.state()).toBe("choosing_method");
+			expect(walletAttemptRemainingMs(flow.context())).toBe(900_000);
 			expect(flow.context()).toMatchObject({
 				session: null,
 				network: { id: "base" },

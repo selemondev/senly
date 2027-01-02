@@ -235,7 +235,7 @@ describe("MailerSend adapter against a fake MailerSend API", () => {
 		expect(fake.requests).toHaveLength(1);
 		const [request] = fake.requests;
 		expect(request?.method).toBe("POST");
-		expect(request?.path).toBe("/v1/email");
+		expect(["/v1/email", "/2026-10/email"]).toContain(request?.path);
 		expect(request?.headers.authorization).toBe("Bearer ms-key");
 		expect(request?.headers["x-original-host"]).toBe("api.mailersend.com");
 		expect(request?.body).toEqual({

@@ -2,7 +2,9 @@ import { test } from "@e2e-dev/web";
 import { DEFAULT_VERSION } from "@senly/core";
 import { expect } from "e2e";
 
-import { evaluationPrompt } from "../src/components/landing/billing-prompt";
+const expectedPrompt = `I'm exploring Senly (https://senly.dev), an open-source, programmable billing infrastructure. Read https://senly.dev/llms.txt, explain what Senly is, and show me how I could use it to grow my existing business, unlock new revenue streams, or build an entirely new business with it.
+
+If I have described my business, show me how to use Senly to bill my customers. Otherwise, suggest a few businesses I can build with Senly. For each example, explain what customers buy, how they pay and what they get.`;
 
 function captureClipboard() {
 	Object.defineProperty(navigator, "clipboard", {
@@ -16,7 +18,7 @@ function captureClipboard() {
 	return null;
 }
 
-test("the landing page copies one read-only evaluation prompt", async ({
+test("the landing page copies a Senly prompt for existing businesses and new ideas", async ({
 	app,
 	browser,
 	screen,
@@ -32,33 +34,10 @@ test("the landing page copies one read-only evaluation prompt", async ({
 	const prompt = await browser.evaluate(
 		() => document.documentElement.dataset.copied ?? "",
 	);
-	expect(prompt).toBe(evaluationPrompt);
-	expect(prompt.match(/^\d+\. \*\*[^*]+\*\*/gm)).toEqual([
-		"1. **Understand Senly.**",
-		"2. **Map billing and pricing.**",
-		"3. **Show the payoff for our team.**",
-		"4. **Ask before proceeding.**",
-	]);
-	for (const instruction of [
-		"I'm exploring Senly",
-		"[https://senly.dev/llms.txt](https://senly.dev/llms.txt)",
-		"(https://senly.dev/evaluate.md)",
-		"payment processors, payment gateways, hosted billing platforms",
-		"complement, integrate with or replace",
-		"If you have access to my codebase",
-		"If no codebase is available",
-		"monetization, pricing, payments and billing requirements",
-		"how many whole files and lines we could remove",
-		"Recommended, Partially Recommended or Not Recommended",
-		"limitations, trade-offs",
-		"Ask for approval before installing dependencies, provisioning resources or modifying files.",
-		"(https://senly.dev/sandbox.md)",
-	])
-		expect(prompt).toContain(instruction);
-	expect(prompt).not.toContain("docs.senly.dev");
+	expect(prompt).toBe(expectedPrompt);
 });
 
-test("mobile visitors can copy the evaluation prompt inline without clipboard access", async ({
+test("mobile visitors can copy the Senly prompt inline without clipboard access", async ({
 	app,
 	browser,
 	screen,
@@ -75,9 +54,9 @@ test("mobile visitors can copy the evaluation prompt inline without clipboard ac
 	await screen.getByRole("button", "Ask your agent about Senly").tap();
 	const prompt = browser
 		.locator("#hero")
-		.getByRole("textbox", "Evaluation prompt");
+		.getByRole("textbox", "Prompt about Senly");
 	await expect(prompt).toBeVisible();
-	await expect(prompt).toHaveValue(evaluationPrompt);
+	await expect(prompt).toHaveValue(expectedPrompt);
 	await expect(screen.getByRole("dialog")).toHaveCount(0);
 });
 

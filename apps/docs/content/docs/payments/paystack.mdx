@@ -29,7 +29,7 @@ After you [install the provider package](/docs/payments#install-the-package), pa
 
 If you want Senly to display a single **Paystack** option, set `checkout.experience` to `"provider"` so Paystack shows every payment method available for both the price currency and your account.
 
-If you want Senly to list **Card** and **Mobile money** as separate options, remove the `checkout` option from the provider entry. If your business accepts only cards, configure the provider with `paystack({ channel: "card" })` to restrict checkout to card payments.
+To list **Card** and **Mobile money** separately in Senly, remove the `checkout` option from the provider entry. For card payments only, use `paystack({ channel: "card" })`.
 
 <include meta='twoslash title="src/providers.ts"'>
 	../../../snippets/paystack-checkout.ts
@@ -81,4 +81,4 @@ For the KES 1,500 checkout flow in this guide, the Paystack adapter relies on tw
 | `collect.send()`  | [Initialize a transaction](https://paystack.com/docs/api/transaction/#initialize) with the reference, email, amount `"150000"`, currency `"KES"` and channels | Paystack returns the reference and `data.authorization_url`. Senly redirects the customer to that URL.                                 |
 | `collect.query()` | [Verify the transaction](https://paystack.com/docs/payments/verify-payments/) by reference                                                                    | The adapter checks `data.status`, the amount, currency and account. A successful receipt includes the transaction ID and payment time. |
 
-When you [refund the payment](/docs/payments/refunds), leave the [Paystack webhook](https://paystack.com/docs/payments/webhooks/) enabled so Senly can track the refund from the initial request through to the final result.
+Keep the [Paystack webhook](https://paystack.com/docs/payments/webhooks/) active after you [request a refund](/docs/payments/refunds). Senly uses the status updates to track the result.

@@ -1,9 +1,9 @@
 ---
 title: Installation & clients
-description: Configure @senlys/mcp in Zed, Grok Build (prev. Cursor), Claude Code, and Codex with a copyable prompt or manual stdio and Streamable HTTP configuration.
+description: "Connect Zed, Grok Build, Claude Code or Codex to the Senly MCP server."
 ---
 
-`@senlys/mcp` ships as a standalone CLI binary (`senly-mcp`) and as a programmatic TypeScript library. It requires Node.js `24+` or Bun, and supports both local `stdio` and remote Streamable HTTP (`--transport http`).
+For a local project, let your editor start the MCP server and communicate over standard input and output (`stdio`). To connect to an existing server, use its [Streamable HTTP endpoint](/docs/mcp/streamable-http). The server runs on Bun or Node.js 24 and later.
 
 ## Quick setup prompt (copy & paste)
 
@@ -33,6 +33,8 @@ Rules:
 | Codex                     | `~/.codex/config.toml` (`[mcp_servers.senly]`)                            | Supported       | Supported (`url`)                  |
 
 ## Manual editor configuration
+
+Choose the configuration for your editor and replace the example billing URL. A local server needs the billing API URL. For a remote server, use the MCP endpoint and supply its access token through your client’s secret storage.
 
 ### Zed (`settings.json`)
 
@@ -148,7 +150,7 @@ args = ["-y", "@senlys/mcp", "--mode", "read-only", "--base-url", "http://127.0.
 
 ## Package installation
 
-Add `@senlys/mcp` as a dev dependency to pin the version in a repository or embed the HTTP handler programmatically:
+To keep the MCP server in your development workspace, add `@senlys/mcp` as a development dependency. If your deployed application imports the HTTP handler, install it as a runtime dependency instead.
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install -D @senlys/mcp
@@ -168,7 +170,9 @@ bun add -d @senlys/mcp
 
 ## Controlled mutations with per-request caps
 
-In `operate` mode, pass explicit integer minor-unit caps per 3-letter ISO-4217 currency code, such as `KES` or `USD`. `@senlys/mcp` matches those currency codes directly against request payloads and never converts between currencies. Senly bills `USDC` and `USDT` in `USD` at 1:1. A monetary request for a currency without a cap, or above its cap, returns `approval_required`. Over `stdio` or `--stateful` HTTP, the server prompts a human operator through MCP elicitation when the client supports it. Otherwise, the server blocks the request:
+Each cap limits one request in one currency. The example allows up to KES 5,000.00 or USD 40.00 per request. The server compares the amount in minor units with the matching cap and never converts currencies.
+
+If the amount exceeds the cap or the currency has no cap, the server requires [human approval](/docs/mcp/policy-and-proxy). Use a client that supports approval prompts over `stdio` or stateful HTTP. Otherwise, the server blocks the request.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/mcp \

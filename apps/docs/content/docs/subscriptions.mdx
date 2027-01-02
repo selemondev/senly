@@ -1,176 +1,164 @@
 ---
 title: Subscriptions
-description: Create, prorate, renew, and cancel recurring subscriptions with automatic invoicing and dunning.
+description: Recurring invoices, subscription status, plan changes and cancellation credits.
 ---
 
-A subscription (`sub_...`) bills a customer for one or more recurring or metered [prices](/docs/catalog) on a `DAY`, `WEEK`, `MONTH`, or `YEAR` interval until canceled. For example, a monthly Pro plan charges a customer KES 1,500.00 (or 12.00 USDC) on the same billing day every month.
-
-Mobile money prompts and emailed invoices settle asynchronously. Senly manages billing state from the subscription. It finalizes [invoices](/docs/invoices), spends [customer balances](/docs/customer-balance), schedules [dunning](/docs/subscriptions/dunning), and updates [entitlements and benefits](/docs/benefits). One subscription combines flat-rate prices, per-seat quantities (`billing.subscriptionItems.seats`), metered prices ([Usage-Based Billing](/docs/metering)), and free trials ([Free Trials and Reminders](/docs/subscriptions/trials)). Every subscription uses `collection_method: "SEND_INVOICE"` with an optional `days_until_due` (`1` to `3,650`). Omit `days_until_due` for due-on-receipt billing. On a due-on-receipt mobile money renewal with a positive balance, Senly moves the subscription to `PAST_DUE` at finalization and emails a `/pay/:token` payment link instead of pushing a phone prompt. If no `email` adapter is configured, those renewal drafts stay unfinalized. Pass `days_until_due` for net-N invoices with explicit due dates.
-
-Subscription amounts use integer minor units in one ISO 4217 currency (`KES`, or `USD` covering `USDC` and `USDT` at 1:1). Senly refuses mixed currencies across items (`400` `CURRENCY_MISMATCH`). Billing cycles follow an IANA time zone (`billing_time_zone`, default `Africa/Nairobi`). `POST /subscriptions` requires an `Idempotency-Key` (`idempotencyKey` option) so retries return the original subscription, while a differing body fails with `422` `IDEMPOTENCY_KEY_REUSE`.
-
-## Subscription lifecycle
-
-1. A subscription starts in `TRIALING` when `trial_period_days` or `trial_end` applies. It starts in `ACTIVE` when `days_until_due` is set or customer balance covers the first invoice. It starts in `INCOMPLETE` when `days_until_due` is omitted and the first invoice awaits payment.
-2. An `INCOMPLETE` subscription moves to `ACTIVE` once its first invoice settles. It ends in `INCOMPLETE_EXPIRED` if still unpaid after 23 hours or when its checkout session expires.
-3. A `TRIALING` subscription moves to `ACTIVE` when the trial ends and the first invoice settles, or to `PAST_DUE` when a due-on-receipt renewal invoice finalizes with a balance due.
-4. An `ACTIVE` subscription renews on its [billing cycle anchor](/docs/subscriptions/billing-periods). It moves to `PAST_DUE` when a due-on-receipt renewal finalizes with a balance due. Pausing moves it to `PAUSED`, and resuming returns it to `ACTIVE`, or to `TRIALING` if trial time remains.
-5. When dunning ends with an invoice still unpaid under the default policy, the subscription moves to `UNPAID` and revokes its benefits. Paying all open due-on-receipt invoices returns a `PAST_DUE` or `UNPAID` subscription to `ACTIVE`.
-6. Canceling immediately or at period end moves any live subscription to the terminal `CANCELED` state and revokes its benefits.
+A subscription ties a customer to one or more recurring [prices](/docs/catalog). For a monthly Pro plan, the subscription records who pays, when the plan renews and whether the customer still has access.
 
 ## Creating a subscription
 
-Subscriptions start in two ways:
+Use [checkout](/docs/checkout#start-a-subscription-with-a-trial) when the customer needs to choose a payment method. If you already have a customer and a monthly price, you can create the subscription directly on your server.
 
-1. Through a [Checkout Session](/docs/checkout#start-a-subscription-with-a-trial) (`mode: "SUBSCRIPTION"`) to collect the buyer's payment method and first payment.
-2. Directly from the server with `billing.subscriptions.create()` when the customer already has a saved payment method, starts a free trial, or pays by `SEND_INVOICE`.
+The Pro plan has separate monthly prices of USD 15.00 and EUR 14.00. In this example, the customer has 14 days to pay each invoice. Import the [billing instance](/docs/manual-setup#create-billing) from your server and replace the sample IDs with a test customer and a monthly price without a trial.
 
-```ts title="scripts/subscribe.ts"
-import { billing } from "../src/billing";
+```ts title="src/subscribe.ts"
+import { billing } from "./billing";
 
-// Create a monthly recurring price (KES 1,500.00, plus a 12.00 USD option for USDC/USDT at 1:1)
-const proPrice = await billing.prices.create({
-	product_id: "prod_01923f3a-7c2e-7000-8000-000000000001",
-	unit_amount: 150000,
-	currency: "KES",
-	currency_options: {
-		USD: { unit_amount: 1200 },
-	},
-	type: "RECURRING",
-	billing_interval: "MONTH",
-	billing_interval_count: 1,
-});
-
-// Start the subscription for an existing customer
 const subscription = await billing.subscriptions.create(
 	{
 		customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
-		items: [{ price_id: proPrice.id, quantity: 1 }],
-		payment_method_id: "pm_01923f3a-7c2e-7000-8000-000000000030",
+		items: [
+			{ price_id: "price_01923f3a-7c2e-7000-8000-000000000021", quantity: 1 },
+		],
+		days_until_due: 14,
 	},
-	{ idempotencyKey: "subscribe-cus-0001" },
+	{ idempotencyKey: "pro-monthly-cus-0001" },
 );
 
-console.log(subscription.id, subscription.status);
+console.log(
+	subscription.id,
+	subscription.status,
+	subscription.current_period_end,
+);
 ```
 
-- `items` takes one or more `{ price_id, quantity }` pairs that share one billing interval (`400` `PRICE_BILLING_INTERVAL_MISMATCH`). Each `quantity` is a whole integer from `1` to `1,000,000`.
-- `collection_method` is always `SEND_INVOICE`. Omit `days_until_due` for due-on-receipt billing, or pass `days_until_due` (`1` to `3,650`) for net-N due dates. `payment_method_id` is optional and pre-populates the saved payment method on `/pay/:token`.
-- The first invoice finalizes in the same request, takes its sequential [invoice number](/docs/invoices), and spends available [customer balance](/docs/customer-balance) first.
-- Omitting `trial_period_days` and `trial_end` inherits the longest `trial_period_days` configured on the item prices.
-- To bill a trial, an introductory price, and then the regular price from one call, send `phases` instead of `items`. See [Phases on create](/docs/subscriptions/schedules#phases-on-create).
-- To bill on a fixed day of the month, such as payday on the 25th, send `billing_cycle_anchor_config: { day_of_month: 25 }` or a `billing_cycle_anchor` timestamp. Senly prorates the first shorter period. See [Choosing the billing day](/docs/subscriptions/billing-periods#choosing-the-billing-day).
+The first price supplies the default currency. To choose its other currency, include `currency: "EUR"` alongside `customer_id`.
 
-Applications grant and revoke access from [Entitlements and Benefits](/docs/entitlements) (`billing.customers.state({ id })`) or signed [Webhooks](/docs/webhooks):
+The subscription starts in `ACTIVE` because the customer has payment terms. Check the [invoice](/docs/invoices) for the due date and outstanding amount. If the request times out, retry with the same input and [idempotency key](/docs/concepts/idempotency) to avoid a second subscription.
 
-```ts title="src/routes/webhooks.ts"
-switch (event.type) {
-	case "subscription.created":
-	case "subscription.updated":
-		// Sync plan state or read billing.customers.state({ id })
-		break;
-	case "subscription.canceled":
-		// Revoke product access
-		break;
-}
-```
+| To offer                                   | What to pass                                                                                                                                                |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Payment on receipt                         | Omit `days_until_due`. For a dated invoice, choose 1 to 3,650 days. Both use `SEND_INVOICE`.                                                                |
+| A saved payment method                     | Pass a `payment_method_id` belonging to the customer or use the customer’s default.                                                                         |
+| Several products or seats                  | List the prices in `items` with a positive whole `quantity` for each. All prices need the same billing interval and an amount in the subscription currency. |
+| A [free trial](/docs/subscriptions/trials) | Set `trial_period_days` or `trial_end`. If both are absent, the longest trial on the prices applies.                                                        |
+| An introductory price                      | Use [`phases`](/docs/subscriptions/schedules#phases-on-create) in place of `items` to set the price for each stage.                                         |
+
+## Subscription lifecycle
+
+A subscription’s status tells you where the customer is in the billing cycle. For access decisions, check the customer’s [entitlements](/docs/entitlements) with `billing.customers.state({ id })` using the **customer ID**.
+
+| Status               | What it means                                                                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `TRIALING`           | The customer has access before the first paid period.                                                                           |
+| `INCOMPLETE`         | The first invoice is due on receipt and still needs payment. Payment moves the subscription to `ACTIVE`.                        |
+| `INCOMPLETE_EXPIRED` | The first payment did not arrive within 23 hours or the associated checkout expired.                                            |
+| `ACTIVE`             | The subscription is current. An invoice with a future due date can still have a balance.                                        |
+| `PAST_DUE`           | A renewal due on receipt has an outstanding balance. Benefits continue during [payment reminders](/docs/subscriptions/dunning). |
+| `UNPAID`             | The default reminder period ended without payment and the customer lost the subscription benefits.                              |
+| `PAUSED`             | Billing is paused. Resuming restores `TRIALING` if trial time remains, otherwise `ACTIVE`.                                      |
+| `CANCELED`           | The subscription has ended and its benefits have been revoked.                                                                  |
+
+## Renewals
+
+The [billing cycle anchor](/docs/subscriptions/billing-periods) sets the renewal date. On a mobile money renewal due on receipt, the invoice uses available [customer credit](/docs/customer-balance) first. If there’s a balance left, the customer gets an email link and presses **Pay** to start a phone prompt.
+
+Configure an [email adapter](/docs/email) before accepting these renewals. A positive balance keeps the automatic renewal in `DRAFT` when the adapter is missing.
+
+For [metered usage](/docs/metering), tiered pricing and volume pricing, the default [60-minute grace period](/docs/metering#late-usage) lets late usage reach the invoice before finalization. Renewals continue while [payments are overdue](/docs/subscriptions/dunning#renewals-while-unpaid), with new invoices held in `DRAFT` for `UNPAID` subscriptions.
 
 ## Plan changes and proration
 
-When a customer switches plans mid-cycle, proration calculates the charge or credit for the unused portion of the current period. Pass the replacement `items` and `proration_behavior` to `billing.subscriptions.update()`:
+**Proration** adjusts the invoice for the time left when a customer changes plans. Halfway through a paid month, the customer owes half the price difference before discounts and tax.
 
-```ts title="scripts/upgrade.ts"
-await billing.subscriptions.update({
+| Monthly plan change    | Upgrade charge |
+| ---------------------- | -------------- |
+| USD 15.00 to USD 30.00 | USD 7.50       |
+| EUR 14.00 to EUR 28.00 | EUR 7.00       |
+
+To invoice the difference now, pass the subscription ID and the full list of replacement items. This example replaces the current plan with one unit of the higher monthly price.
+
+```ts title="src/upgrade.ts"
+import { billing } from "./billing";
+
+const updated = await billing.subscriptions.update({
 	id: "sub_01923f3a-7c2e-7000-8000-000000000010",
 	items: [
-		{ price_id: "price_01923f3a-7c2e-7000-8000-000000000021", quantity: 1 },
+		{ price_id: "price_01923f3a-7c2e-7000-8000-000000000022", quantity: 1 },
 	],
 	proration_behavior: "ALWAYS_INVOICE",
 });
+
+console.log(updated.items.map((item) => item.price.id));
 ```
 
-| `proration_behavior` | Behavior                                                                                |
-| -------------------- | --------------------------------------------------------------------------------------- |
-| `ALWAYS_INVOICE`     | Finalizes and charges a proration invoice immediately when an additional charge is due. |
-| `CREATE_PRORATIONS`  | Defers the prorated charge or credit to the next renewal invoice.                       |
-| `NONE`               | Skips mid-cycle proration. The new prices bill starting at the next renewal.            |
+| `proration_behavior` | Effect within the same billing interval                                                                     |
+| -------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `ALWAYS_INVOICE`     | Finalizes an invoice immediately if the customer owes more.                                                 |
+| `CREATE_PRORATIONS`  | Carries the adjustment to the next invoice. This is the default when a price is added or removed.           |
+| `NONE`               | Changes the items now and skips the adjustment. This is the default for quantity or metadata changes alone. |
 
-- When you omit `proration_behavior`, Senly defaults to `CREATE_PRORATIONS` if `items` adds or removes a price, and `NONE` if only quantities or metadata change.
-- Pass `apply_at: "period_end"` to switch items at the end of the current period with no proration. Senly creates a one-phase [Subscription Schedule](/docs/subscriptions/schedules).
-- All items in `items` must share one billing interval (`400` `PRICE_BILLING_INTERVAL_MISMATCH`). Switching every item to a different interval on an `ACTIVE` or `PAST_DUE` subscription starts a new period and invoices immediately. Under `CREATE_PRORATIONS` or `ALWAYS_INVOICE`, Senly credits the unused time of the old period. On `TRIALING`, the new interval starts at trial end.
-- Downgrade credits created with `CREATE_PRORATIONS` apply to the next invoice, or move to the [customer balance](/docs/customer-balance#what-credits-the-balance) when backed by paid charges for the current period. Unpaid adjustments reduce the open period charge and never mint spendable balance for unrelated invoices.
-- Due-on-receipt subscription invoices on whole-unit currencies round down with a `Rounding` line (such as `29333` billing `29300`, and amounts under `100` settling as `PAID` with zero balance). Proration invoices email a `/pay/:token` payment link instead of pushing a phone prompt. See [Whole-unit amounts](/docs/invoices#whole-unit-amounts).
+To keep the old plan until renewal, [schedule the change](/docs/subscriptions/schedules#single-downgrade-at-period-end). Switching every item to a different interval on an `ACTIVE` or `PAST_DUE` subscription starts a new period and invoices immediately. During a trial, the new interval starts when the trial ends.
+
+A downgrade can reduce an open charge. Only credit backed by a payment can increase the [customer balance](/docs/customer-balance#what-credits-the-balance). For payment methods that accept whole units, check the invoice’s [rounding line](/docs/invoices#whole-unit-amounts).
 
 ## Canceling a subscription
 
+Choose whether access ends at the next renewal or immediately. The [cancellation API](/docs/api/subscriptions#cancel-a-subscription) returns the subscription with any credit or refund for unused time.
+
 ### Cancel at period end
 
-By default, `billing.subscriptions.cancel()` keeps the subscription live until `current_period_end`, then cancels it:
+For an `ACTIVE` or `TRIALING` subscription, the default keeps access through the current period.
 
-```ts title="scripts/cancel-later.ts"
-await billing.subscriptions.cancel({
+```ts title="src/cancel-later.ts"
+import { billing } from "./billing";
+
+const subscription = await billing.subscriptions.cancel({
 	id: "sub_01923f3a-7c2e-7000-8000-000000000010",
 });
+
+console.log(subscription.cancel_at, subscription.current_period_end);
 ```
 
-- Senly sets `cancel_at` to `current_period_end` and records the request timestamp in `canceled_at`.
-- Call `billing.subscriptions.update({ id, cancel_at_period_end: false })` before period end to reverse a scheduled cancellation.
-- Only `ACTIVE` or `TRIALING` subscriptions accept a scheduled cancel (`409` `INVALID_STATUS_TRANSITION`). At period end, the subscription moves to `CANCELED`, revokes benefits, and emits `subscription.canceled`.
+Here `cancel_at` matches `current_period_end`, while `canceled_at` records when the customer requested cancellation. To undo the request before the period ends, call `billing.subscriptions.update({ id, cancel_at_period_end: false })`.
 
 ### Cancel immediately
 
-Pass `cancel_at_period_end: false` to end the subscription right away. `prorate` defaults to `true` and credits the unused portion of the current period. Pass `refund: true` with `cancel_at_period_end: false` and `prorate: true` to refund the unused amount to the original payments instead of crediting an invoice or balance:
+To end access now and credit unused time, set `cancel_at_period_end: false`. Proration is on by default.
 
-```ts title="scripts/cancel-now.ts"
+```ts title="src/cancel-now.ts"
+import { billing } from "./billing";
+
 const subscription = await billing.subscriptions.cancel({
 	id: "sub_01923f3a-7c2e-7000-8000-000000000010",
 	cancel_at_period_end: false,
 	prorate: true,
 });
+
+console.log(subscription.status, subscription.proration_credit);
 ```
 
-```json title="Response (abbreviated)"
-{
-	"id": "sub_01923f3a-7c2e-7000-8000-000000000010",
-	"object": "subscription",
-	"status": "CANCELED",
-	"ended_at": 1894752000,
-	"proration_credit": {
-		"invoice_id": "in_01923f3a-7c2e-7000-8000-000000000040",
-		"invoice_number": "INV-000042",
-		"amount": 15484,
-		"currency": "KES"
-	}
-}
-```
+Read `proration_credit.amount` in the returned currency’s minor units, for example `1500` for USD 15.00 or `1400` for EUR 14.00. The current invoice determines where the credit goes.
 
-In this example, `proration_credit` returns `15484` minor units in the subscription currency (`KES 154.84`). A `USD` subscription billed in `USDC` or `USDT` returns its credit in `USD` minor units, such as `124` for `1.24 USDC`.
+| Invoice | Where the credit goes                                                                                                                                             |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DRAFT` | A credit line reduces the draft before it finalizes.                                                                                                              |
+| `OPEN`  | The credit reduces the outstanding charge for the period.                                                                                                         |
+| `PAID`  | The credit offsets closing charges, then any remainder goes to customer balance, up to the amount paid less prior [credit notes](/docs/credit-notes) and refunds. |
 
-| Current period invoice | Where the proration credit goes                                                                                                                                                             |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DRAFT`                | Added to that draft as `"Cancellation proration credit"` and finalized in the same request.                                                                                                 |
-| `OPEN`                 | Reduces the unpaid period invoice up to its billed charge without creating spendable balance credit for unrelated invoices.                                                                 |
-| `PAID`                 | Applied to the closing invoice (up to net paid minus issued [credit notes](/docs/credit-notes) and refunds). Any remaining paid credit moves to [customer balance](/docs/customer-balance). |
+For a [refund to the original payment](/docs/payments/refunds), add `refund: true` to the immediate cancellation with `prorate: true`. A trial or an incomplete subscription has no proration credit. Canceling an incomplete subscription voids its open invoice.
 
-- `TRIALING` and `INCOMPLETE` subscriptions receive `proration_credit: null`. Senly voids an `INCOMPLETE` subscription's open invoice.
-- Immediate cancellation emits `subscription.canceled` and revokes benefits right away. Canceling inside a metered [finalization grace](/docs/metering#late-usage) ends the subscription at period end.
-
-## Renewals
-
-Each subscription renews on its [billing cycle anchor](/docs/subscriptions/billing-periods) and finalizes one invoice per period:
-
-- Subscriptions with metered, tiered, or volume prices wait for [finalization grace](/docs/metering#late-usage) (default 60 minutes) so late usage events bill on that invoice.
-- `PAST_DUE` and `UNPAID` subscriptions keep renewing with one invoice per period, and `UNPAID` renewals stay `DRAFT` until finalized manually. See [Renewals while unpaid](/docs/subscriptions/dunning#renewals-while-unpaid). When all open due-on-receipt invoices settle, the subscription returns to `ACTIVE`.
-- [Test Clocks](/docs/test-clocks) advance renewal cycles, trial expirations, and dunning schedules in development.
+When cancellation takes effect, `subscription.canceled` signals the end of access. During the metered grace period, the effective end is the billing period boundary.
 
 ## Error codes
 
-| Code                                  | Status | Meaning                                                                                                            |
-| ------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------ |
-| `SUBSCRIPTION_NOT_FOUND`              | `404`  | No subscription has this ID.                                                                                       |
-| `SUBSCRIPTION_NOT_ACTIVE`             | `409`  | The subscription is not in an editable status (`ACTIVE`, `TRIALING`, or `PAST_DUE`).                               |
-| `SUBSCRIPTION_ALREADY_CANCELED`       | `409`  | The subscription is already `CANCELED`.                                                                            |
-| `SUBSCRIPTION_PERIOD_PENDING_RENEWAL` | `409`  | The current period ended, and its renewal is not complete yet.                                                     |
-| `PRICE_BILLING_INTERVAL_MISMATCH`     | `400`  | Items on the subscription do not share one billing interval.                                                       |
-| `PRORATION_CREDIT_NOT_SUPPORTED`      | `400`  | The period invoice is open, uncollectible, or void, or a proration invoice is unpaid. Retry with `prorate: false`. |
-| `INVALID_STATUS_TRANSITION`           | `409`  | The subscription status changed during the request or does not allow the requested action.                         |
+| Code                                  | What to check                                                                                      |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `SUBSCRIPTION_NOT_FOUND`              | Verify the subscription ID and test or live environment.                                           |
+| `SUBSCRIPTION_NOT_ACTIVE`             | Check whether the current status allows the change.                                                |
+| `SUBSCRIPTION_ALREADY_CANCELED`       | The subscription has already ended.                                                                |
+| `SUBSCRIPTION_PERIOD_PENDING_RENEWAL` | Wait for the current renewal to finish before editing.                                             |
+| `PRICE_BILLING_INTERVAL_MISMATCH`     | Match the interval and count across all items.                                                     |
+| `CURRENCY_MISMATCH`                   | Check each price for an amount in the subscription currency.                                       |
+| `PRORATION_CREDIT_NOT_SUPPORTED`      | Review unpaid adjustments and the period invoice before deciding whether to cancel without credit. |
+| `INVALID_STATUS_TRANSITION`           | Read the latest status and check the requested action against it.                                  |
