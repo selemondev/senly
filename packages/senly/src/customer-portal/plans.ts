@@ -35,14 +35,24 @@ export function portalUnitAmount(
 		: (price.currency_options[currency]?.unit_amount ?? null);
 }
 
-export async function portalPlans(
-	ctx: PortalRouteContext,
-	subscription: SubscriptionResponse,
-): Promise<PlanChoices> {
-	const rules = ctx.context.options.customerPortal?.planChanges;
+const BATCH_SIZE = 500;
+
+async function loadById<T extends { id: string }>(
+	ids: Iterable<string>,
+	load: (ids: string[]) => Promise<T[]>,
+) {
+	const result = new Map<string, T>();
+	const keys = [...ids];
+	for (let i = 0; i < keys.length; i += BATCH_SIZE) {
+		const rows = await load(keys.slice(i, i + BATCH_SIZE));
+		for (const row of rows) result.set(row.id, row);
+	}
+	return result;
+}
+
+function currentPlan(subscription: SubscriptionResponse) {
 	const [item] = subscription.items;
 	if (
-		!rules?.length ||
 		!item ||
 		!Number.isSafeInteger(item.quantity) ||
 		item.quantity < 1 ||
@@ -53,80 +63,123 @@ export async function portalPlans(
 		item.price.type !== "RECURRING" ||
 		!eligibleModel(item.price.pricing_model)
 	)
-		return {};
-	const current = portalUnitAmount(item.price, subscription.currency);
-	if (current === null) return {};
-	const targets = new Map<string, "now" | "period_end">();
-	for (const rule of rules) {
-		if (rule.fromPriceId !== item.price.id || rule.toPriceId === item.price.id)
-			continue;
-		if (rule.applyAt !== "now" && rule.applyAt !== "period_end") continue;
-		if (
-			targets.has(rule.toPriceId) &&
-			targets.get(rule.toPriceId) !== rule.applyAt
-		)
-			return {};
-		targets.set(rule.toPriceId, rule.applyAt);
-	}
-	if (!targets.size) return {};
+		return;
+	const unit = portalUnitAmount(item.price, subscription.currency);
+	if (unit === null || !Number.isSafeInteger(unit * item.quantity)) return;
+	return { subscription, item, total: unit * item.quantity };
+}
+
+export async function portalPlans(
+	ctx: PortalRouteContext,
+	subscriptions: readonly SubscriptionResponse[],
+) {
 	const store = ctx.context.internalAdapter;
-	const schedule = await store.findPendingSubscriptionSchedule(subscription.id);
-	const phase = schedule?.phases.find((entry) => entry.applied_at === null);
-	if (schedule) {
-		const target = phase?.items[0];
-		if (
-			!target ||
-			phase?.items.length !== 1 ||
-			target.quantity !== item.quantity ||
-			targets.get(target.price_id) !== "period_end"
-		)
-			return {};
+	const current = new Map<
+		string,
+		NonNullable<ReturnType<typeof currentPlan>>
+	>();
+	const productIds = new Set<string>();
+	for (const subscription of subscriptions) {
+		const plan = currentPlan(subscription);
+		if (plan) current.set(subscription.id, plan);
+		for (const item of subscription.items)
+			productIds.add(item.price.product_id);
 	}
-	const prices = await store.findPricesByIds([...targets.keys()]);
-	const products = await store.findProductsByIds([
-		...new Set(prices.map((p) => p.product_id)),
-	]);
-	const pricesById = new Map(prices.map((price) => [price.id, price]));
-	const productsById = new Map(
-		products.map((product) => [product.id, product]),
+	const phases = await loadById(
+		current.keys(),
+		store.findPendingSubscriptionPhases,
 	);
-	const options: PlanOption[] = [];
-	for (const [id, applyAt] of targets) {
-		const price = pricesById.get(id);
+	const priceIds = new Set<string>();
+	const sources = new Set<string>();
+	for (const { subscription, item } of current.values()) {
+		const phase = phases.get(subscription.id);
+		if (!phase) sources.add(item.price.id);
+		else if (phase.items.length === 1) priceIds.add(phase.items[0]!.price_id);
+	}
+	const rules = new Map<string, Map<string, PlanOption["apply_at"]> | null>();
+	for (const { fromPriceId, toPriceId, applyAt } of ctx.context.options
+		.customerPortal?.planChanges ?? []) {
 		if (
-			!price ||
-			price.type !== "RECURRING" ||
-			!eligibleModel(price.pricing_model) ||
-			price.billing_interval !== item.price.billing_interval ||
-			(price.billing_interval_count ?? 1) !==
-				(item.price.billing_interval_count ?? 1)
+			!sources.has(fromPriceId) ||
+			fromPriceId === toPriceId ||
+			(applyAt !== "now" && applyAt !== "period_end")
 		)
 			continue;
-		const product = productsById.get(price.product_id);
-		if (!product || saleAvailability(price, product) !== "available") continue;
-		const amount = portalUnitAmount(price, subscription.currency);
-		if (amount === null) continue;
-		const option: PlanOption = {
-			from_price_id: item.price.id,
-			price_id: price.id,
-			apply_at: applyAt,
-			period_end: subscription.current_period_end,
-			quantity: item.quantity,
-			product_name: product.name,
-			currency: subscription.currency,
-			unit_amount: amount,
-			kind:
-				amount > current
-					? "upgrade"
-					: amount < current
-						? "downgrade"
-						: "switch",
-		};
-		if (schedule && phase?.items[0]?.price_id === price.id)
-			return { scheduled_plan: option };
-		options.push(option);
+		const targets = rules.get(fromPriceId);
+		if (targets === null) continue;
+		if (!targets) rules.set(fromPriceId, new Map([[toPriceId, applyAt]]));
+		else if (targets.has(toPriceId) && targets.get(toPriceId) !== applyAt)
+			rules.set(fromPriceId, null);
+		else targets.set(toPriceId, applyAt);
 	}
-	return !schedule && options.length ? { plan_changes: options } : {};
+	for (const targets of rules.values()) {
+		if (targets) for (const id of targets.keys()) priceIds.add(id);
+	}
+	const prices = await loadById(priceIds, (ids) =>
+		store.findPricesByIds(ids, { includeArchived: phases.size > 0 }),
+	);
+	for (const price of prices.values()) productIds.add(price.product_id);
+	const products = await loadById(productIds, store.findProductsByIds);
+
+	function choicesFor(subscriptionId: string): PlanChoices {
+		const plan = current.get(subscriptionId);
+		if (!plan) return {};
+		const { item, total, subscription } = plan;
+		const phase = phases.get(subscription.id);
+		function optionFor(
+			id: string,
+			applyAt: PlanOption["apply_at"],
+			quantity: number,
+		): PlanOption | undefined {
+			const price = prices.get(id);
+			if (
+				!price ||
+				price.type !== "RECURRING" ||
+				!eligibleModel(price.pricing_model) ||
+				price.billing_interval !== item.price.billing_interval ||
+				(price.billing_interval_count ?? 1) !==
+					(item.price.billing_interval_count ?? 1)
+			)
+				return;
+			const product = products.get(price.product_id);
+			if (
+				!product ||
+				(!phase && saleAvailability(price, product) !== "available")
+			)
+				return;
+			const unit = portalUnitAmount(price, subscription.currency);
+			if (unit === null || !Number.isSafeInteger(unit * quantity)) return;
+			const next = unit * quantity;
+			return {
+				from_price_id: item.price.id,
+				price_id: price.id,
+				apply_at: applyAt,
+				period_end: phase?.start_date ?? subscription.current_period_end,
+				quantity,
+				product_name: product.name,
+				currency: subscription.currency,
+				unit_amount: unit,
+				kind: next > total ? "upgrade" : next < total ? "downgrade" : "switch",
+			};
+		}
+		if (phase) {
+			const [target] = phase.items;
+			if (!target || phase.items.length !== 1) return {};
+			const scheduled = optionFor(
+				target.price_id,
+				"period_end",
+				target.quantity,
+			);
+			return scheduled ? { scheduled_plan: scheduled } : {};
+		}
+		const options: PlanOption[] = [];
+		for (const [id, applyAt] of rules.get(item.price.id) ?? []) {
+			const option = optionFor(id, applyAt, item.quantity);
+			if (option) options.push(option);
+		}
+		return options.length ? { plan_changes: options } : {};
+	}
+	return { products, choicesFor };
 }
 
 export async function authorizePortalChange(
@@ -141,7 +194,8 @@ export async function authorizePortalChange(
 			"SUBSCRIPTION_NOT_FOUND",
 			404,
 		);
-	const { plan_changes } = await portalPlans(ctx, current);
+	const { choicesFor } = await portalPlans(ctx, [current]);
+	const { plan_changes } = choicesFor(current.id);
 	if (
 		!plan_changes?.some(
 			(option) =>

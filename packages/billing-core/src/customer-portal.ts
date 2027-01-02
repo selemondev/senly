@@ -63,6 +63,7 @@ export type CustomerPortalPlanChange = {
 	amount: string;
 	kind: "upgrade" | "downgrade" | "switch";
 	effectiveOn: string | null;
+	appliesAtNextCharge?: boolean;
 };
 
 export function planChangeTiming(plan: CustomerPortalPlanChange) {
@@ -734,9 +735,11 @@ export function portalNextCharge<Node>(
 ): string | null {
 	const date = subscription.nextChargeOn;
 	if (subscription.cancelAtPeriodEnd || !date) return null;
+	const scheduled = subscription.scheduledPlan;
 	const amount =
-		subscription.scheduledPlan?.effectiveOn === date
-			? subscription.scheduledPlan.amount
+		scheduled &&
+		(scheduled.appliesAtNextCharge ?? scheduled.effectiveOn === date)
+			? scheduled.amount
 			: subscription.amount;
 	// oxlint-disable-next-line anti-slop/no-runtime-typeof
 	if (typeof amount !== "string" || !amount) return null;

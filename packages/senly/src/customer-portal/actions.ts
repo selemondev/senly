@@ -109,27 +109,12 @@ const portalInvoiceView = (
 		: null,
 });
 
-const productNames = async (
-	ctx: PortalRouteContext,
-	subscriptions: readonly SubscriptionResponse[],
-): Promise<ReadonlyMap<string, string>> =>
-	new Map(
-		(
-			await ctx.context.internalAdapter.findProductsByIds([
-				...new Set(
-					subscriptions.flatMap((subscription) =>
-						subscription.items.map((item) => item.price.product_id),
-					),
-				),
-			])
-		).map((product) => [product.id, product.name]),
-	);
-
 const portalSubscriptionView = (
 	subscription: SubscriptionResponse,
-	names: ReadonlyMap<string, string>,
+	{ products, choicesFor }: Awaited<ReturnType<typeof portalPlans>>,
 ): CustomerPortalSubscription => ({
 	id: subscription.id,
+	...choicesFor(subscription.id),
 	object: "subscription",
 	status: subscription.status,
 	collection_method: subscription.collection_method,
@@ -138,7 +123,7 @@ const portalSubscriptionView = (
 		id: item.id,
 		price_id: item.price.id,
 		product_id: item.price.product_id,
-		product_name: names.get(item.price.product_id) ?? null,
+		product_name: products.get(item.price.product_id)?.name ?? null,
 		unit_amount: portalUnitAmount(item.price, subscription.currency),
 		currency: subscription.currency,
 		billable_quantity:
@@ -370,14 +355,11 @@ export const listPortalSubscriptions = async (
 	const subscriptions =
 		await ctx.context.internalAdapter.findSubscriptionsByCustomer(customer.id);
 	const sorted = [...subscriptions].sort((a, b) => b.created_at - a.created_at);
-	const names = await productNames(ctx, sorted);
+	const plans = await portalPlans(ctx, sorted);
 	return {
 		object: "list" as const,
-		data: await Promise.all(
-			sorted.map(async (subscription) => ({
-				...portalSubscriptionView(subscription, names),
-				...(await portalPlans(ctx, subscription)),
-			})),
+		data: sorted.map((subscription) =>
+			portalSubscriptionView(subscription, plans),
 		),
 		has_more: false,
 	};
@@ -431,10 +413,7 @@ export const changePortalPlan = async (
 			}),
 		},
 	);
-	return {
-		...portalSubscriptionView(updated, await productNames(ctx, [updated])),
-		...(await portalPlans(ctx, updated)),
-	};
+	return portalSubscriptionView(updated, await portalPlans(ctx, [updated]));
 };
 const stateChangedContext = (ctx: PortalRouteContext) => ({
 	internalAdapter: ctx.context.internalAdapter,
@@ -462,10 +441,7 @@ export const cancelPortalSubscription = async (
 	);
 	ensureSubscriptionModifiable(existing);
 	if (existing.cancel_at_period_end) {
-		return portalSubscriptionView(
-			existing,
-			await productNames(ctx, [existing]),
-		);
+		return portalSubscriptionView(existing, await portalPlans(ctx, [existing]));
 	}
 
 	const clock = await resolveRowClock(
@@ -547,7 +523,7 @@ export const cancelPortalSubscription = async (
 		result.id,
 	);
 	const shown = fresh ?? existing;
-	return portalSubscriptionView(shown, await productNames(ctx, [shown]));
+	return portalSubscriptionView(shown, await portalPlans(ctx, [shown]));
 };
 
 const notCanceling = (subscriptionId: string) =>
@@ -641,7 +617,7 @@ export const resumePortalSubscription = async (
 	});
 	return portalSubscriptionView(
 		result.subscription,
-		await productNames(ctx, [result.subscription]),
+		await portalPlans(ctx, [result.subscription]),
 	);
 };
 

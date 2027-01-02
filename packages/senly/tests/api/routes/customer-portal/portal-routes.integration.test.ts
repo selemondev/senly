@@ -185,6 +185,11 @@ describe.skipIf(unavailable !== null)(
 			expect((await upgrade()).status).toBe(409);
 			app.context.options.customerPortal = {
 				planChanges: [
+					...Array.from({ length: 500 }, () => ({
+						fromPriceId: basic,
+						toPriceId: "price_" + crypto.randomUUID(),
+						applyAt: "now" as const,
+					})),
 					{ fromPriceId: basic, toPriceId: usdOnly.id, applyAt: "now" },
 					{ fromPriceId: basic, toPriceId: premium, applyAt: "now" },
 					{ fromPriceId: premium, toPriceId: basic, applyAt: "period_end" },
@@ -225,6 +230,70 @@ describe.skipIf(unavailable !== null)(
 				scheduled_plan: { price_id: basic },
 			});
 			expect((await downgrade()).status).toBe(409);
+			delete app.context.options.customerPortal;
+			expect(await list()).toMatchObject({
+				scheduled_plan: {
+					price_id: basic,
+					unit_amount: 10000,
+					period_end: before.current_period_end,
+				},
+			});
+			expect((await downgrade()).status).toBe(409);
+		});
+
+		it("keeps the merchant's scheduled quantity and start when the trial ends earlier", async () => {
+			const owner = await customer();
+			const product = await created<{ id: string }>("/products", {
+				name: "Trial " + crypto.randomUUID(),
+				type: Product.SERVICE,
+			});
+			const price = await created<{ id: string }>("/prices", {
+				product_id: product.id,
+				unit_amount: 6000,
+				currency: Currency.KES,
+				type: Price.RECURRING,
+				billing_interval: BillingInterval.MONTH,
+				billing_interval_count: 1,
+			});
+			const trial = await created<{ id: string; trial_end: number }>(
+				"/subscriptions",
+				{
+					customer_id: owner.id,
+					items: [{ price_id: price.id, quantity: 1 }],
+					trial_period_days: 14,
+					collection_method: "SEND_INVOICE",
+					days_until_due: 30,
+				},
+			);
+			await created("/subscription_schedules", {
+				subscription_id: trial.id,
+				phases: [{ items: [{ price_id: price.id, quantity: 3 }] }],
+			});
+			const earlier = trial.trial_end - 86400;
+			const update = await app.request("PUT", "/subscriptions/" + trial.id, {
+				trial_end: earlier,
+			});
+			expect(update.status, JSON.stringify(update.json)).toBe(200);
+			const portal = await portalFor(owner.id);
+			const result = await app.request(
+				"GET",
+				"/customer_portal/" + portal.token + "/subscriptions",
+			);
+			expect(result.json).toMatchObject({
+				data: [
+					{
+						current_period_end: earlier,
+						items: [{ quantity: 1 }],
+						scheduled_plan: {
+							price_id: price.id,
+							quantity: 3,
+							unit_amount: 6000,
+							period_end: trial.trial_end,
+							kind: "upgrade",
+						},
+					},
+				],
+			});
 		});
 
 		it("returns ordered units separately from billable packages", async () => {

@@ -408,11 +408,50 @@ describe("createCustomerPortalClient", () => {
 				String(calls.find((call) => call.init?.method === "POST")?.init?.body),
 			),
 		).toEqual(request);
-		expect(portal.getSnapshot().data?.subscription?.scheduledPlan?.name).toBe(
-			"Basic",
-		);
+		expect(
+			portal.getSnapshot().data?.subscription?.scheduledPlan,
+		).toMatchObject({
+			name: "Basic",
+			appliesAtNextCharge: true,
+		});
 		portal.destroy();
 	});
+	it("shows the scheduled quantity and distinguishes two renewal times on the same day", async () => {
+		const current = subscription(false);
+		const plan = {
+			from_price_id: "price_current",
+			price_id: "price_basic",
+			quantity: 3,
+			period_end: current.current_period_end + 3600,
+			apply_at: "period_end",
+			unit_amount: 10000,
+			currency: "KES",
+			product_name: "Basic",
+			kind: "downgrade",
+		};
+		const listed = {
+			...current,
+			items: [{ ...current.items[0], price_id: plan.from_price_id }],
+			scheduled_plan: plan,
+		};
+		const { fetch, calls } = portalRoutes([
+			[`GET ${PREFIX}/subscriptions`, { status: 200, body: list([listed]) }],
+		]);
+		const portal = client(fetch);
+		await settled(portal);
+		expect(
+			portal.getSnapshot().data?.subscription?.scheduledPlan,
+		).toMatchObject({
+			name: "Basic",
+			amount: "KES 300.00",
+			effectiveOn: "Feb 1, 2027",
+			appliesAtNextCharge: false,
+		});
+		await portal.changePlan("sub_1", plan.price_id);
+		expect(calls.some((call) => call.init?.method === "POST")).toBe(false);
+		portal.destroy();
+	});
+
 	it("maps invoiced plans, a missing collection method and a missing merchant name", async () => {
 		const invoiced = portalRoutes([
 			[

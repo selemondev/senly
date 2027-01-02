@@ -409,8 +409,12 @@ function mapSubscription(
 				option.currency !== currency ||
 				!priced ||
 				option.from_price_id !== priced.price_id ||
-				option.quantity !== priced.quantity ||
-				option.period_end !== subscription.current_period_end ||
+				(scheduled
+					? option.apply_at !== "period_end"
+					: option.quantity !== priced.quantity ||
+						option.period_end !== subscription.current_period_end) ||
+				option.period_end < 0 ||
+				option.period_end > 8_640_000_000_000 ||
 				option.quantity < 1 ||
 				option.unit_amount < 0 ||
 				!Number.isSafeInteger(option.unit_amount * option.quantity)
@@ -427,6 +431,10 @@ function mapSubscription(
 						option.currency,
 					),
 					kind: option.kind,
+					...(scheduled && {
+						appliesAtNextCharge:
+							option.period_end === subscription.current_period_end,
+					}),
 					effectiveOn:
 						option.apply_at === "period_end"
 							? format.date(option.period_end)
