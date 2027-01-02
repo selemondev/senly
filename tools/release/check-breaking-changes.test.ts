@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import manifest from "../../package.json" with { type: "json" };
+import { comparisonBases } from "../ci/dependency-compatibility.ts";
 import {
 	type Commit,
 	checkRelease,
@@ -181,6 +182,12 @@ describe("release tags", () => {
 
 	it("returns null before the first release tag", () => {
 		expect(previousTag("0.1.0", emptyRepo)).toBeNull();
+	});
+
+	it("checks peer changes against the branch base and the latest release when one exists", () => {
+		const base = "a".repeat(40);
+		expect(comparisonBases(base, emptyRepo)).toEqual([base]);
+		expect(comparisonBases(base, repo)).toEqual([base, "v1.1.0"]);
 	});
 
 	it("checks peer changes against the upcoming release until the manifest is bumped", async () => {
