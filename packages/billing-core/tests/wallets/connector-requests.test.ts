@@ -8,6 +8,7 @@ const CONNECTOR_FILES = [
 	"tron.ts",
 	"walletconnect.ts",
 	"walletconnect-transport.ts",
+	"walletconnect-events.ts",
 	"abort.ts",
 	"failure.ts",
 	"../wallet.ts",
@@ -17,6 +18,9 @@ const FORBIDDEN_CALLS =
 	/\b(?:approve|permit|setApprovalForAll)\b|(?<![A-Za-z0-9])(?:eth_sign|personal_sign|signMessage|signTypedData|signIn|multiSign)|get\w*Approve\w*Instruction|095ea7b3|d505accf|a22cb465/gi;
 
 const ALLOWED_WALLET_METHODS = [
+	"eth_accounts",
+	"eth_chainId",
+	"eth_call",
 	"eth_requestAccounts",
 	"eth_sendTransaction",
 	"solana_signAndSendTransaction",
@@ -43,7 +47,7 @@ describe("wallet connectors ask the wallet only to transfer", () => {
 		},
 	);
 
-	it("asks the wallet only for accounts, a network switch and the send", () => {
+	it("limits wallet requests to accounts, networks, balance reads and transfers", () => {
 		const methods = CONNECTOR_FILES.flatMap((file) => {
 			const source = connectorSource(file);
 			return [
@@ -56,13 +60,12 @@ describe("wallet connectors ask the wallet only to transfer", () => {
 		expect(new Set(methods)).toEqual(new Set(ALLOWED_WALLET_METHODS));
 	});
 
-	it("encodes an ERC-20 transfer as the only EVM contract call", () => {
+	it("limits ERC-20 calls to balance reads and transfers", () => {
 		const calls = literals(
 			connectorSource("evm.ts"),
 			/functionName:\s*"(\w+)"/g,
 		);
-		expect(calls.length).toBeGreaterThan(0);
-		expect(new Set(calls)).toEqual(new Set(["transfer"]));
+		expect(new Set(calls)).toEqual(new Set(["balanceOf", "transfer"]));
 	});
 
 	it("encodes a TRC-20 transfer as the only Tron contract call", () => {

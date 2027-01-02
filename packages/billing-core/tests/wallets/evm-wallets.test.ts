@@ -1,3 +1,4 @@
+import { getAddress } from "viem";
 import {
 	afterAll,
 	afterEach,
@@ -419,15 +420,27 @@ describe("evmWallets discovery", () => {
 		);
 		client.connector.watch(session, () => undefined);
 		wallet.changeAccount(ANVIL_DEFAULT_RECIPIENT);
+		const transfer = {
+			session,
+			network,
+			assetId: USDC.assetId,
+			to: SIMULATED_RECIPIENT,
+			amount: AMOUNT,
+			decimals: 6,
+			paymentUri: null,
+		};
+		expect(await rejection(client.connector.send(transfer, signal))).toBe(
+			"wallet_unavailable",
+		);
+		expect(
+			wallet.requests.filter(
+				(request) => request.method === "eth_sendTransaction",
+			),
+		).toHaveLength(0);
 		await client.connector.send(
 			{
-				session,
-				network,
-				assetId: USDC.assetId,
-				to: SIMULATED_RECIPIENT,
-				amount: AMOUNT,
-				decimals: 6,
-				paymentUri: null,
+				...transfer,
+				session: { ...session, account: ANVIL_DEFAULT_RECIPIENT },
 			},
 			signal,
 		);
@@ -437,15 +450,50 @@ describe("evmWallets discovery", () => {
 		expect(Object(sent).from).toBe(ANVIL_DEFAULT_RECIPIENT);
 	});
 
-	it("keeps one announce listener for the page while discover only detaches its callback", () => {
+	it("ignores malformed provider announcements without replacing a valid wallet", () => {
+		const seen: (readonly WalletInfo[])[] = [];
+		const stop = evmWallets().connector.discover((wallets) =>
+			seen.push(wallets),
+		);
+		const info = {
+			uuid: crypto.randomUUID(),
+			name: "Valid",
+			icon: "data:image/png;base64,AA",
+		};
+		const provider = simulatedEip1193({
+			account: SIMULATED_RECIPIENT,
+			chainId: 1,
+			knownChains: [1],
+			rpcChainId: 1,
+			rpc: async () => null,
+		}).provider;
+		const announce = (detail: {
+			provider: object;
+			info: { name: string | number; uuid: string };
+		}) =>
+			globalThis.dispatchEvent(
+				new CustomEvent("eip6963:announceProvider", { detail }),
+			);
+		announce({ provider: { request: 1 }, info });
+		announce({ provider, info: { ...info, name: 123 } });
+		announce({ provider, info });
+		expect(seen.at(-1)?.map((wallet) => wallet.name)).toEqual(["Valid"]);
+		stop();
+	});
+
+	it("shares the page announcement listener across repeated checkout mounts", () => {
+		discoverOnce(evmWallets().connector);
 		const added = vi.spyOn(globalThis, "addEventListener");
-		const client = evmWallets();
-		discoverOnce(client.connector);
-		discoverOnce(client.connector);
-		expect(
-			added.mock.calls.filter(([type]) => type === "eip6963:announceProvider"),
-		).toHaveLength(1);
-		added.mockRestore();
+		try {
+			for (let i = 0; i < 100; i++) discoverOnce(evmWallets().connector);
+			expect(
+				added.mock.calls.filter(
+					([type]) => type === "eip6963:announceProvider",
+				),
+			).toHaveLength(0);
+		} finally {
+			added.mockRestore();
+		}
 	});
 
 	it("lists each EIP-6963 wallet under the name and icon it announced, and a re-announce with the same uuid and another provider adds a row instead of swapping the provider behind an existing row", async () => {
@@ -541,6 +589,209 @@ describe("evmWallets discovery", () => {
 	});
 });
 
+describe("evmWallets token balances", () => {
+	const network = walletNetwork(ETHEREUM);
+	const assetId = `eip155:1/erc20:${USDC.assetId.toLowerCase()}`;
+	const connected = async (rpc: SimulatedRpc) => {
+		const wallet = simulatedEip1193({
+			account: SIMULATED_RECIPIENT,
+			chainId: 1,
+			knownChains: [1, 8453],
+			rpcChainId: 1,
+			rpc,
+		});
+		const request = vi.spyOn(wallet.provider, "request");
+		const { connector } = evmWallets({ provider: wallet.provider });
+		const controller = new AbortController();
+		const session = await connector.connect(
+			{ walletId: "browser", network, walletConnectProjectId: null },
+			controller.signal,
+		);
+		const { getBalance } = connector;
+		if (!getBalance) throw new Error("missing EVM balance reader");
+		const read = (token = assetId) =>
+			getBalance(
+				{ session, network, assetId: token, decimals: USDC.decimals },
+				controller.signal,
+			);
+		const holdChainId = () => {
+			const pending = Promise.withResolvers<"0x1">();
+			const started = Promise.withResolvers<void>();
+			request.mockImplementationOnce(({ method }) => {
+				expect(method).toBe("eth_chainId");
+				started.resolve();
+				return pending.promise;
+			});
+			return {
+				started: started.promise,
+				release: () => pending.resolve("0x1"),
+			};
+		};
+		const send = () =>
+			connector.send(
+				{
+					session,
+					network,
+					assetId,
+					to: EMPTY_ACCOUNT,
+					amount: AMOUNT,
+					decimals: USDC.decimals,
+					paymentUri: null,
+				},
+				AbortSignal.timeout(1000),
+			);
+		return { wallet, controller, read, holdChainId, send, connector, session };
+	};
+
+	it.each([0n, (1n << 256n) - 1n])(
+		"reads %s base units for the connected account without another prompt",
+		async (amount) => {
+			const { wallet, read } = await connected(
+				async () => `0x${amount.toString(16).padStart(64, "0")}`,
+			);
+			const start = wallet.requests.length;
+			expect(await read()).toEqual({
+				assetId,
+				amount: amount.toString(),
+				decimals: USDC.decimals,
+			});
+			const reads = wallet.requests
+				.slice(start)
+				.filter(
+					({ method }) => method !== "eth_accounts" && method !== "eth_chainId",
+				);
+			expect(reads).toEqual([
+				{
+					method: "eth_call",
+					params: [
+						{
+							to: USDC.assetId,
+							data: `0x70a08231${SIMULATED_RECIPIENT.slice(2).toLowerCase().padStart(64, "0")}`,
+						},
+						"latest",
+					],
+				},
+			]);
+		},
+	);
+
+	it("rejects a token on another network without calling its contract", async () => {
+		const { wallet, read } = await connected(async () => null);
+		expect(await rejection(read(`eip155:8453/erc20:${USDC.assetId}`))).toBe(
+			"wallet_unavailable",
+		);
+		expect(wallet.requests.some(({ method }) => method === "eth_call")).toBe(
+			false,
+		);
+	});
+
+	it("can pay while the cancelled balance check still waits for a chain ID", async () => {
+		const txId = `0x${"2".repeat(64)}`;
+		const { controller, read, holdChainId, send } = await connected(
+			async () => txId,
+		);
+		const chain = holdChainId();
+		try {
+			const balance = read();
+			await chain.started;
+			controller.abort();
+			await expect(balance).rejects.toBe(controller.signal.reason);
+			expect(await send()).toEqual({ txId });
+		} finally {
+			chain.release();
+		}
+	});
+
+	it.each([
+		"account switch",
+		"network switch",
+		"disconnect",
+		"account removal",
+	] as const)(
+		"does not send after a %s during the network check",
+		async (change) => {
+			const { wallet, holdChainId, send, connector, session } = await connected(
+				async () => `0x${"2".repeat(64)}`,
+			);
+			const stop = connector.watch(session, () => undefined);
+			const chain = holdChainId();
+			try {
+				const transfer = send();
+				await chain.started;
+				if (change === "account switch") wallet.changeAccount(EMPTY_ACCOUNT);
+				if (change === "network switch") wallet.switchTo(8453);
+				if (change === "disconnect") wallet.disconnect();
+				if (change === "account removal") wallet.clearAccounts();
+				chain.release();
+				expect(await rejection(transfer)).toBe("wallet_unavailable");
+				expect(wallet.sendRequests).toBe(0);
+				if (change === "disconnect" || change === "account removal")
+					expect(wallet.openListeners).toBe(0);
+			} finally {
+				stop();
+				chain.release();
+			}
+		},
+	);
+
+	it("preserves the result of a transaction already handed to a disconnected wallet", async () => {
+		const txId = `0x${"2".repeat(64)}`;
+		const { wallet, send, connector, session } = await connected(
+			async () => txId,
+		);
+		const stop = connector.watch(session, () => undefined);
+		wallet.holdSends();
+		try {
+			const transfer = send();
+			await vi.waitFor(() => expect(wallet.sendRequests).toBe(1));
+			wallet.disconnect();
+			wallet.releaseSends();
+			expect(await transfer).toEqual({ txId });
+			expect(wallet.sendRequests).toBe(1);
+			expect(wallet.openListeners).toBe(0);
+		} finally {
+			stop();
+			wallet.releaseSends();
+		}
+	});
+
+	it.each(["0x", "0x00", `0x${"z".repeat(64)}`, `0x${"0".repeat(66)}`, null])(
+		"treats malformed balance %s as unavailable",
+		async (result) => {
+			const { read } = await connected(async () => result);
+			expect(await rejection(read())).toBe("wallet_unavailable");
+		},
+	);
+
+	it.each(["account switch", "network switch", "abort"])(
+		"discards the pending balance on %s",
+		async (change) => {
+			const pending = Promise.withResolvers<string>();
+			const started = Promise.withResolvers<void>();
+			const { wallet, controller, read } = await connected(() => {
+				started.resolve();
+				return pending.promise;
+			});
+			const balance = read();
+			await started.promise;
+			if (change === "abort") {
+				controller.abort();
+				await expect(balance).rejects.toBe(controller.signal.reason);
+				pending.resolve(`0x${"0".repeat(64)}`);
+				return;
+			}
+			if (change === "network switch") wallet.switchTo(8453);
+			else wallet.changeAccount(EMPTY_ACCOUNT);
+			pending.resolve(`0x${"0".repeat(64)}`);
+			expect(await rejection(balance)).toBe(
+				change === "network switch"
+					? "network_not_supported"
+					: "wallet_unavailable",
+			);
+		},
+	);
+});
+
 describe("evmWallets through WalletConnect", () => {
 	const base = walletNetwork(BASE);
 
@@ -559,6 +810,71 @@ describe("evmWallets through WalletConnect", () => {
 		);
 		return { walletConnect, client, session, pairings };
 	};
+
+	it("uses the reviewed WalletConnect account even when the wallet lists another one first", async () => {
+		const { walletConnect, client, session } = await connected();
+		const signal = new AbortController().signal;
+		const events: WalletWatchEvent[] = [];
+		const stop = client.connector.watch(session, (event) => events.push(event));
+		const change = (chain: string, values: string[]) =>
+			walletConnect.emit({
+				type: "event",
+				name: "accountsChanged",
+				chain,
+				values,
+			});
+		change("eip155:1", [SIMULATED_RECIPIENT]);
+		expect(events).toEqual([]);
+		walletConnect.setAccounts([
+			`eip155:8453:${session.account}`,
+			`eip155:8453:${SIMULATED_RECIPIENT}`,
+		]);
+		change("eip155:8453", [SIMULATED_RECIPIENT]);
+		const send = (reviewed: WalletSession) =>
+			client.connector.send(
+				{
+					session: reviewed,
+					network: base,
+					assetId: BASE.assets[0]?.assetId ?? "",
+					to: ANVIL_DEFAULT_RECIPIENT,
+					amount: AMOUNT,
+					decimals: 6,
+					paymentUri: null,
+				},
+				signal,
+			);
+		expect(await rejection(send(session))).toBe("wallet_unavailable");
+		const selected = { ...session, account: SIMULATED_RECIPIENT };
+		await send(selected);
+		expect(walletConnect.requests.calls[0]?.args[0].params).toMatchObject([
+			{ from: getAddress(selected.account) },
+		]);
+		walletConnect.setAccounts([`eip155:8453:${session.account}`]);
+		expect(await rejection(send(selected))).toBe("wallet_unavailable");
+		change("eip155:8453", []);
+		expect(events.at(-1)).toEqual({ type: "ended" });
+		expect(await rejection(send(session))).toBe("wallet_unavailable");
+		expect(walletConnect.requests.calls).toHaveLength(1);
+		stop();
+		expect(walletConnect.openWatches).toBe(0);
+	});
+
+	it("disconnects a WalletConnect session when cancelled in the pairing turn", async () => {
+		const walletConnect = simulatedWalletConnect();
+		const client = evmWallets({ walletConnect });
+		const controller = new AbortController();
+		const pairing = client.connector.connect(
+			{
+				walletId: "walletconnect",
+				network: base,
+				walletConnectProjectId: SIMULATED_WALLETCONNECT_PROJECT_ID,
+			},
+			controller.signal,
+		);
+		controller.abort();
+		await expect(pairing).rejects.toMatchObject({ name: "AbortError" });
+		expect(walletConnect.disconnects).toBe(1);
+	});
 
 	it("pairs once for one chain and eth_sendTransaction only, then send completes the payment", async () => {
 		const { walletConnect, client, session, pairings } = await connected();
@@ -579,6 +895,22 @@ describe("evmWallets through WalletConnect", () => {
 		await client.connector.ensureNetwork({ session, network: base }, signal);
 		const asset = BASE.assets[0];
 		if (!asset) throw new Error("fixture asset missing");
+		const { getBalance } = client.connector;
+		if (!getBalance) throw new Error("missing EVM balance reader");
+		expect(
+			await rejection(
+				getBalance(
+					{
+						session,
+						network: base,
+						assetId: asset.assetId,
+						decimals: asset.decimals,
+					},
+					signal,
+				),
+			),
+		).toBe("wallet_unavailable");
+		expect(walletConnect.requests.calls).toHaveLength(0);
 		const { txId } = await client.connector.send(
 			{
 				session,

@@ -536,6 +536,42 @@ describe("Checkout stablecoin wallet path", () => {
 		};
 	}
 
+	it("keeps Continue in place, delays progress and restores the choice on a failed reservation", async () => {
+		const { transport, family } = walletSetup();
+		transport.gates.pay.hold();
+		const host = await renderCheckout(transport, { wallets: [family] });
+		const button = control(host, C.continueLabel);
+		const choice = Array.from(
+			host.querySelectorAll<HTMLInputElement>('input[type="radio"]'),
+		).find((option) => option.value === "polygon");
+		if (!choice) throw new Error("Missing Polygon option");
+		act(() => choice.click());
+		await flush();
+		await press(host, C.continueLabel);
+		expect(button.getAttribute("aria-disabled")).toBe("true");
+		expect(choice.closest("fieldset")?.disabled).toBe(true);
+		await flush(149);
+		expect(button.textContent).toBe(C.continueLabel);
+		expect(button.hasAttribute("data-pending")).toBe(false);
+		await flush(1);
+		expect(control(host, "Reserving amount…")).toBe(button);
+		expect(button.getAttribute("aria-busy")).toBe("true");
+		expect(button.hasAttribute("data-pending")).toBe(true);
+		await press(host, "Reserving amount…");
+		expect(transport.gates.pay.calls).toHaveLength(1);
+		transport.gates.pay.reject(new Error("connection lost"));
+		await flush();
+		expect(control(host, C.continueLabel)).toBe(button);
+		expect(button.getAttribute("aria-disabled")).not.toBe("true");
+		expect(choice.checked).toBe(true);
+		expect(choice.closest("fieldset")?.disabled).toBe(false);
+		expect(host.textContent).toContain(C.reserveFailedNote);
+		transport.gates.pay.release();
+		await press(host, C.continueLabel);
+		expect(transport.gates.pay.calls).toHaveLength(2);
+		expect(control(host, C.connectWalletLabel)).toBeTruthy();
+	});
+
 	it("continues without payment details, a transfer or more polling when nothing is due", async () => {
 		const { transport, connector, family } = walletSetup();
 		transport.gates.pay.hold();
@@ -663,6 +699,42 @@ describe("Checkout stablecoin wallet path", () => {
 		expect(document.activeElement).toBe(outside);
 	});
 
+	it("checks once before payment and clears the shortfall on return from funding", async () => {
+		const { transport, connector, family } = walletSetup();
+		let amount = "6000000";
+		const getBalance = vi.fn(async () => ({
+			assetId: BASE.assets[0]!.assetId,
+			amount,
+			decimals: 6,
+		}));
+		family.connector.getBalance = getBalance;
+		const host = await renderCheckout(transport, {
+			wallets: [family],
+			checkWalletBalance: true,
+			fundingLinks: { base: { USDC: "https://example.com/fund" } },
+		});
+		expect(getBalance).not.toHaveBeenCalled();
+		await reviewWithMetaMask(host);
+		await flush(3000);
+		expect(getBalance).toHaveBeenCalledTimes(1);
+		expect(host.textContent).toContain("4.354213 more USDC needed on Base");
+		expect(host.textContent).toContain("This wallet holds 6 USDC.");
+		expect(
+			host.querySelector(".senly-checkout__funding-link")?.getAttribute("href"),
+		).toBe("https://example.com/fund");
+		expect(control(host, "Pay 10.354213 USDC").hasAttribute("disabled")).toBe(
+			false,
+		);
+		amount = "10354213";
+		act(() => {
+			window.dispatchEvent(new Event("focus"));
+		});
+		await flush();
+		expect(getBalance).toHaveBeenCalledTimes(2);
+		expect(host.querySelector(".senly-checkout__shortfall")).toBeNull();
+		expect(connector.gates.send.calls).toHaveLength(0);
+	});
+
 	it("offers the merchant's exact funding link after a token shortfall until the reservation expires", async () => {
 		const { transport, connector, family } = walletSetup(
 			simulatedTransport({
@@ -695,9 +767,15 @@ describe("Checkout stablecoin wallet path", () => {
 		expect(link.getAttribute("target")).toBe("_blank");
 		expect(link.getAttribute("rel")).toBe("noopener noreferrer");
 		expect(link.getAttribute("referrerpolicy")).toBe("no-referrer");
-		expect(link.previousElementSibling?.textContent).toBe(
-			fill(C.fundsNote, { asset: "USDC", network: BASE.name }),
+		const warning = link.closest('[role="alert"]');
+		expect(warning?.textContent).toContain("Not enough USDC on Base");
+		expect(warning?.textContent).toContain(
+			"Nothing was sent. Add USDC to this wallet, then try again.",
 		);
+		expect(warning?.querySelector("bdi")?.textContent).toBe(
+			new URL(link.getAttribute("href")!).hostname,
+		);
+		expect(control(host, "Retry payment · 10.354213 USDC")).toBeTruthy();
 		link.addEventListener("click", (event) => event.preventDefault());
 		act(() => link.click());
 		expect(fundingLink()).toBe(link);
@@ -723,7 +801,7 @@ describe("Checkout stablecoin wallet path", () => {
 			new WalletConnectorError("insufficient_funds"),
 		);
 		await press(host, "Pay 10.354213 USDC");
-		const warning = fill(C.fundsNote, { asset: "USDC", network: BASE.name });
+		const warning = "Not enough USDC on Base";
 		const fundingLink = () =>
 			host.querySelector(".senly-checkout__funding-link");
 		expect(host.textContent).toContain(warning);
@@ -772,7 +850,7 @@ describe("Checkout stablecoin wallet path", () => {
 		await reviewWithMetaMask(host);
 		await press(host, "Pay 10.354213 USDC");
 		await flush(300);
-		expect(title(host)).toBe(C.sentUnknownTitle);
+		expect(title(host)).toBe("Checking for payment on Base");
 		expect(
 			host.querySelectorAll(
 				'.senly-checkout__progress-stop[data-state="done"]',
@@ -1206,13 +1284,27 @@ describe("Checkout stablecoin panel lifecycle", () => {
 		expect(payButton(host)).toBeNull();
 	});
 
-	it("disconnects the wallet when Checkout unmounts", async () => {
+	it("cancels the pending balance read and disconnects the wallet on unmount", async () => {
 		const transport = simulatedTransport();
 		const connector = simulatedConnector({
 			wallets: [SIMULATED_INJECTED_WALLET],
 		});
+		const family = simulatedFamilyClient(connector);
+		const aborted = vi.fn();
+		family.connector.getBalance = (_, signal) =>
+			new Promise((_, reject) => {
+				signal.addEventListener(
+					"abort",
+					() => {
+						aborted();
+						reject(signal.reason);
+					},
+					{ once: true },
+				);
+			});
 		const host = await renderCheckout(transport, {
-			wallets: [simulatedFamilyClient(connector)],
+			checkWalletBalance: true,
+			wallets: [family],
 		});
 		await press(host, C.continueLabel);
 		await press(host, C.connectWalletLabel);
@@ -1223,6 +1315,7 @@ describe("Checkout stablecoin panel lifecycle", () => {
 		act(() => root?.unmount());
 		root = null;
 		await flush();
+		expect(aborted).toHaveBeenCalledTimes(1);
 		expect(connector.gates.disconnect.calls).toHaveLength(1);
 	});
 

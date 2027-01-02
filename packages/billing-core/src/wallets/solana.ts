@@ -5,6 +5,8 @@
  * bun add @solana/kit @solana-program/token @wallet-standard/app @solana/wallet-standard-features @solana-mobile/wallet-standard-mobile
  */
 import {
+	createDefaultAuthorizationCache,
+	LocalSolanaMobileWalletAdapterWallet,
 	registerMwa,
 	SolanaMobileWalletAdapterWalletName,
 } from "@solana-mobile/wallet-standard-mobile";
@@ -42,7 +44,6 @@ import { explorerTxUrl } from "../stablecoin-checkout";
 import {
 	type StablecoinFamilyClient,
 	type WalletAppIdentity,
-	type WalletConnectSession,
 	type WalletConnectTransport,
 	type WalletConnector,
 	WalletConnectorError,
@@ -55,6 +56,10 @@ import {
 } from "../wallet";
 import { untilAborted } from "./abort";
 import { walletFailure } from "./failure";
+import {
+	type WalletConnectLink,
+	watchWalletConnect,
+} from "./walletconnect-events";
 
 export type SolanaWalletSource = {
 	topic: string;
@@ -170,14 +175,7 @@ type StandardLink = {
 	kind: "standard";
 	walletId: string;
 	wallet: StandardWallet;
-	account: StandardAccount;
-	listeners: Set<() => void>;
-};
-
-type WalletConnectLink = {
-	kind: "walletconnect";
-	walletId: string;
-	session: WalletConnectSession;
+	network: SolanaWalletChain;
 	listeners: Set<() => void>;
 };
 
@@ -205,7 +203,8 @@ export const MOBILE_WALLET_ADAPTER_CHAIN_SELECTOR = {
 	},
 };
 const REJECTION_CODES = new Set([4001, 5000]);
-const REJECTION_MESSAGE = /reject|declined/i;
+const REJECTION_MESSAGE =
+	/\buser (?:rejected|declined|cancelled)\b|\b(?:rejected|declined|cancelled) by (?:the )?user\b/i;
 const FEE_FUNDS_MESSAGE =
 	/InsufficientFundsForFee|insufficient funds for fee|no record of a prior credit/i;
 const TOKEN_BALANCE_MESSAGE =
@@ -309,13 +308,14 @@ function baseUnits(amount: string): bigint {
 	return BigInt(amount);
 }
 
-function signsAndSends(wallet: StandardWallet): boolean {
-	return feature(wallet, SolanaSignAndSendTransaction) !== null;
+function signAndSendFeature(wallet: StandardWallet) {
+	const signer = feature(wallet, SolanaSignAndSendTransaction);
+	return signer?.signAndSendTransaction ? signer : null;
 }
 
-function walletInfo(wallet: StandardWallet): WalletInfo {
+function walletInfo(wallet: StandardWallet, id: string): WalletInfo {
 	return {
-		id: wallet.name,
+		id,
 		name: wallet.name,
 		icon: wallet.icon,
 		via:
@@ -325,20 +325,41 @@ function walletInfo(wallet: StandardWallet): WalletInfo {
 	};
 }
 
-function standardChainHeld(
-	link: StandardLink,
-	chain: ChainIdentifier,
-): boolean {
-	return link.wallet.chains.includes(chain) && signsAndSends(link.wallet);
+function standardSigner(link: StandardLink, account: StandardAccount) {
+	const { wallet, network } = link;
+	if (
+		wallet instanceof LocalSolanaMobileWalletAdapterWallet &&
+		wallet.currentAuthorization?.chain !== network.chain
+	)
+		return null;
+	return wallet.chains.includes(network.chain) &&
+		account.chains.includes(network.chain) &&
+		account.features.includes(SolanaSignAndSendTransaction)
+		? signAndSendFeature(wallet)
+		: null;
 }
 
-function sessionAccount(
-	session: WalletConnectSession,
-	network: WalletNetwork,
-): string | null {
-	const prefix = `${network.chainId}:`;
-	const account = session.accounts().find((entry) => entry.startsWith(prefix));
-	return account === undefined ? null : account.slice(prefix.length);
+function approvedSigner(
+	link: ConnectedLink,
+	payer: string,
+	network: SolanaWalletChain,
+) {
+	if (link.kind === "walletconnect") {
+		const accounts = link.session.accounts();
+		const prefix = `${network.caip2}:`;
+		if (!accounts.some((entry) => entry.startsWith(prefix)))
+			throw new WalletConnectorError("network_not_supported");
+		if (link.account !== payer || !accounts.includes(prefix + payer))
+			throw new WalletConnectorError("wallet_unavailable");
+		return link;
+	}
+	const [account] = link.wallet.accounts;
+	if (!account || account.address !== payer)
+		throw new WalletConnectorError("wallet_unavailable");
+	const signAndSend = standardSigner(link, account);
+	if (!signAndSend || link.network.caip2 !== network.caip2)
+		throw new WalletConnectorError("network_not_supported");
+	return { kind: link.kind, account, signAndSend };
 }
 
 function registerMobileWalletAdapter(
@@ -347,7 +368,15 @@ function registerMobileWalletAdapter(
 	const location = globalThis.window?.location;
 	if (mwaRegistered || location === undefined) return;
 	mwaRegistered = true;
+	const cache = createDefaultAuthorizationCache();
 	registerMwa({
+		authorizationCache: {
+			...cache,
+			get: async () => {
+				const cached = await cache.get();
+				return cached?.chain === mwaChain ? cached : undefined;
+			},
+		},
 		appIdentity: {
 			name: app?.name ?? location.hostname,
 			uri: location.origin,
@@ -425,12 +454,32 @@ export function solanaWallets(
 ): StablecoinFamilyClient {
 	const transport = options.walletConnect ?? null;
 	let link: ConnectedLink | null = null;
+	const ids = new WeakMap<StandardWallet, string>();
+	const usedIds = new Set([WALLETCONNECT_WALLET.id]);
+
+	const idFor = (wallet: StandardWallet): string => {
+		const known = ids.get(wallet);
+		if (known !== undefined) return known;
+		let id = wallet.name;
+		for (let n = 2; usedIds.has(id); n++) id = `${wallet.name}#${n}`;
+		ids.set(wallet, id);
+		usedIds.add(id);
+		return id;
+	};
+
+	const replaceLink = (next: ConnectedLink | null) => {
+		if (link !== null) {
+			for (const stop of link.listeners) stop();
+			link.listeners.clear();
+		}
+		link = next;
+	};
 
 	const standardWallets = (): readonly StandardWallet[] =>
-		getWallets().get().filter(signsAndSends);
+		getWallets().get().filter(signAndSendFeature);
 
 	const walletList = (): readonly WalletInfo[] => [
-		...standardWallets().map(walletInfo),
+		...standardWallets().map((wallet) => walletInfo(wallet, idFor(wallet))),
 		...(transport ? [WALLETCONNECT_WALLET] : []),
 	];
 
@@ -445,42 +494,50 @@ export function solanaWallets(
 		network: WalletNetwork,
 		signal: AbortSignal,
 	): Promise<WalletSession> => {
-		const wallet = standardWallets().find((entry) => entry.name === walletId);
+		const wallet = standardWallets().find((entry) => idFor(entry) === walletId);
 		const connect = wallet ? feature(wallet, "standard:connect") : null;
 		if (!wallet || connect === null)
 			throw new WalletConnectorError("wallet_unavailable");
-		const connecting = SOLANA_WALLET_CHAINS.find(
-			(entry) => entry.caip2 === network.chainId,
-		);
-		if (connecting !== undefined) mwaChain = connecting.chain;
-		const pending = connect.connect();
-		pending.then(
-			() => {
-				if (signal.aborted)
-					feature(wallet, "standard:disconnect")
-						?.disconnect()
-						.catch(() => undefined);
-			},
-			() => undefined,
-		);
+		const connecting = pinnedChain(network);
+		if (wallet.name === SolanaMobileWalletAdapterWalletName)
+			mwaChain = connecting.chain;
+		let pending: ReturnType<typeof connect.connect> | undefined;
 		try {
+			pending = connect.connect();
 			const { accounts } = await untilAborted(pending, signal);
-			const [account] = accounts;
-			if (account === undefined)
+			signal.throwIfAborted();
+			const [account] = wallet.accounts;
+			if (!account || accounts[0]?.address !== account.address)
 				throw new WalletConnectorError("wallet_unavailable");
-			link = {
+			const connected: StandardLink = {
 				kind: "standard",
 				walletId,
 				wallet,
-				account,
+				network: connecting,
 				listeners: new Set(),
 			};
-			return { walletId, account: account.address, chainId: network.chainId };
+			replaceLink(connected);
+			return {
+				walletId,
+				account: account.address,
+				chainId: standardSigner(connected, account) ? connecting.caip2 : "",
+			};
 		} catch (error) {
-			if (signal.aborted || error instanceof WalletConnectorError) throw error;
+			if (signal.aborted) {
+				pending
+					?.then(() => {
+						if (link?.kind === "standard" && link.wallet === wallet) return;
+						return feature(wallet, "standard:disconnect")?.disconnect();
+					})
+					.catch(() => undefined);
+				throw error;
+			}
+			if (error instanceof WalletConnectorError) throw error;
 			const failure = walletFailure(error);
 			throw connectorError(
-				isRejection(failure) ? "user_rejected" : "wallet_unavailable",
+				errorChain(failure).some(isRejection)
+					? "user_rejected"
+					: "wallet_unavailable",
 				failure,
 			);
 		}
@@ -515,19 +572,24 @@ export function solanaWallets(
 						[SOLANA_NAMESPACE]: {
 							chains: [input.network.chainId],
 							methods: [WALLETCONNECT_METHOD],
-							events: [],
+							events: ["chainChanged", "accountsChanged"],
 						},
 					},
 				},
 				input.onPairing ?? (() => undefined),
 				signal,
 			);
-			link = {
+			if (signal.aborted) {
+				await session.disconnect().catch(() => undefined);
+				signal.throwIfAborted();
+			}
+			replaceLink({
 				kind: "walletconnect",
+				account: session.account,
 				walletId: session.walletId,
 				session,
 				listeners: new Set(),
-			};
+			});
 			return {
 				walletId: session.walletId,
 				account: session.account,
@@ -536,52 +598,50 @@ export function solanaWallets(
 		},
 		watch: (session, onEvent) => {
 			const current = linkFor(session);
-			const emit = (event: WalletWatchEvent) => onEvent(event);
 			let stop: () => void;
+			const unwatch = () => {
+				if (current.listeners.delete(stop)) stop();
+			};
+			const emit = (event: WalletWatchEvent) => {
+				if (event.type === "ended") {
+					if (link === current) link = null;
+					unwatch();
+				}
+				onEvent(event);
+			};
 			if (current.kind === "walletconnect") {
-				stop = current.session.watch((event) => {
-					if (event.type === "ended") return emit({ type: "ended" });
-					const value = event.values[0];
-					if (value === undefined) return;
-					if (event.name === "chainChanged")
-						emit({ type: "network", chainId: caip2Of(value) });
-					if (event.name === "accountsChanged")
-						emit({
-							type: "account",
-							account: value.split(":").at(-1) ?? value,
-						});
-				});
+				stop = watchWalletConnect(
+					current,
+					current.session.chainId,
+					caip2Of,
+					isAddress,
+					emit,
+				);
 			} else {
 				const events = feature(current.wallet, "standard:events");
+				let chainId = session.chainId;
 				stop =
-					events?.on("change", ({ accounts, chains }) => {
+					events?.on("change", ({ accounts }) => {
+						const [account] = accounts ?? current.wallet.accounts;
+						if (account === undefined) return emit({ type: "ended" });
 						if (accounts !== undefined) {
-							const [account] = accounts;
-							if (account === undefined) return emit({ type: "ended" });
-							current.account = account;
 							emit({ type: "account", account: account.address });
 						}
-						const [chain] = chains ?? [];
-						if (chain !== undefined)
-							emit({ type: "network", chainId: caip2Of(chain) });
+						const next = standardSigner(current, account)
+							? current.network.caip2
+							: "";
+						if (next !== chainId) {
+							chainId = next;
+							emit({ type: "network", chainId });
+						}
 					}) ?? (() => undefined);
 			}
 			current.listeners.add(stop);
-			return () => {
-				current.listeners.delete(stop);
-				stop();
-			};
+			return unwatch;
 		},
 		ensureNetwork: async ({ session, network }, signal) => {
 			signal.throwIfAborted();
-			const current = linkFor(session);
-			if (current.kind === "walletconnect") {
-				if (sessionAccount(current.session, network) === null)
-					throw new WalletConnectorError("network_not_supported");
-				return;
-			}
-			if (!standardChainHeld(current, pinnedChain(network).chain))
-				throw new WalletConnectorError("network_not_supported");
+			approvedSigner(linkFor(session), session.account, pinnedChain(network));
 		},
 		send: async (input, signal) => {
 			signal.throwIfAborted();
@@ -599,20 +659,21 @@ export function solanaWallets(
 					amount: baseUnits(input.amount),
 					decimals: input.decimals,
 				};
-				if (current.kind === "walletconnect") {
-					const from = sessionAccount(current.session, input.network);
-					if (from === null)
-						throw new WalletConnectorError("network_not_supported");
-					const transaction = await transferTransaction(
-						{ ...transfer, payer: solanaAddress(from) },
-						signal,
-					);
-					if (sessionAccount(current.session, input.network) === null)
-						throw new WalletConnectorError("network_not_supported");
+				const payer = solanaAddress(input.session.account);
+				approvedSigner(current, payer, pinned);
+				const transaction = await transferTransaction(
+					{ ...transfer, payer },
+					signal,
+				);
+				signal.throwIfAborted();
+				if (current !== link)
+					throw new WalletConnectorError("wallet_unavailable");
+				const signer = approvedSigner(current, payer, pinned);
+				if (signer.kind === "walletconnect") {
 					handed = true;
-					const txId = await current.session.request(
+					const txId = await signer.session.request(
 						{
-							chain: input.network.chainId,
+							chain: pinned.caip2,
 							method: WALLETCONNECT_METHOD,
 							params: {
 								transaction: getBase64EncodedWireTransaction(transaction),
@@ -623,22 +684,10 @@ export function solanaWallets(
 					);
 					return { txId };
 				}
-				if (!standardChainHeld(current, pinned.chain))
-					throw new WalletConnectorError("network_not_supported");
-				const transaction = await transferTransaction(
-					{ ...transfer, payer: solanaAddress(current.account.address) },
-					signal,
-				);
-				const signAndSend = feature(
-					current.wallet,
-					SolanaSignAndSendTransaction,
-				);
-				if (signAndSend === null || !standardChainHeld(current, pinned.chain))
-					throw new WalletConnectorError("network_not_supported");
 				handed = true;
 				const [output] = await untilAborted(
-					signAndSend.signAndSendTransaction({
-						account: current.account,
+					signer.signAndSend.signAndSendTransaction({
+						account: signer.account,
 						chain: pinned.chain,
 						transaction: new Uint8Array(
 							getTransactionEncoder().encode(transaction),
@@ -661,9 +710,7 @@ export function solanaWallets(
 		disconnect: async (session) => {
 			const current = link?.walletId === session.walletId ? link : null;
 			if (current === null) return;
-			link = null;
-			for (const stop of current.listeners) stop();
-			current.listeners.clear();
+			replaceLink(null);
 			if (current.kind === "walletconnect") await current.session.disconnect();
 			else await feature(current.wallet, "standard:disconnect")?.disconnect();
 		},

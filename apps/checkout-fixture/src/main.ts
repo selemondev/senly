@@ -67,8 +67,10 @@ function mountPortal(
 	stage: HTMLElement,
 	client: CustomerPortalClient,
 ): () => void {
-	if (framework === "vue") return mountVuePortal(stage, client);
-	if (framework === "svelte") return mountSveltePortal(stage, client);
+	if (framework === "vue")
+		return mountVuePortal(stage, client, fixtureWallets.wallets);
+	if (framework === "svelte")
+		return mountSveltePortal(stage, client, fixtureWallets.wallets);
 	return mountReactPortal(stage, client, fixtureWallets.wallets);
 }
 

@@ -1,6 +1,6 @@
 import {
 	type IconRect,
-	logoAccent,
+	walletMark,
 	type NetworkLogo,
 	walletAccent,
 	walletIcon,
@@ -15,11 +15,12 @@ import {
 
 import { LogoMark } from "./logo";
 
-function useWalletAccent(
+export function useWalletAccent(
+	name: string,
 	icon: string | null,
 	logo: NetworkLogo | null | undefined,
 ): CSSProperties | undefined {
-	const source = walletIcon(icon);
+	const { source, accent: solid } = walletMark(name, icon, logo);
 	const [sampled, setSampled] = useState<{
 		source: string;
 		accent: string | null;
@@ -38,9 +39,7 @@ function useWalletAccent(
 		? sampled?.source === source
 			? sampled.accent
 			: null
-		: logo
-			? logoAccent(logo)
-			: null;
+		: solid;
 	if (!accent) return undefined;
 	const style: CSSProperties & Record<`--${string}`, string> = {
 		"--senly-wallet-accent": accent,
@@ -116,7 +115,7 @@ export function WalletRow({
 						?.getBoundingClientRect() ?? null,
 				)
 		: undefined;
-	const style = useWalletAccent(icon, logo);
+	const style = useWalletAccent(name, icon, logo);
 	const content = (
 		<>
 			<span className="senly-checkout__wallet-row-text">

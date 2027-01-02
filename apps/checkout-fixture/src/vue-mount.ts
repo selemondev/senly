@@ -6,6 +6,8 @@ import type {
 import { Checkout, CustomerPortal } from "@senly/vue";
 import { createApp, h } from "vue";
 
+import { balanceProps } from "./wallets";
+
 export function mountVueCheckout(
 	target: HTMLElement,
 	client: CheckoutClient,
@@ -26,6 +28,7 @@ export function mountVueCheckout(
 				},
 				locales: "en-KE",
 				wallets,
+				...balanceProps,
 			});
 		},
 	});
@@ -36,10 +39,16 @@ export function mountVueCheckout(
 export function mountVuePortal(
 	target: HTMLElement,
 	client: CustomerPortalClient,
+	wallets: readonly StablecoinFamilyClient[],
 ): () => void {
 	const app = createApp({
 		render() {
-			return h(CustomerPortal, { client, locales: "en-KE" });
+			return h(CustomerPortal, {
+				client,
+				locales: "en-KE",
+				wallets,
+				...balanceProps,
+			});
 		},
 	});
 	app.mount(target);

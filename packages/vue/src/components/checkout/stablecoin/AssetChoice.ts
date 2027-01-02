@@ -1,5 +1,6 @@
 import {
 	type NetworkLogo,
+	type ReservationPhase,
 	STABLECOIN_CHECKOUT_DEFAULTS as C,
 	type StablecoinNetworkOption,
 	stablecoinAssetColor,
@@ -8,6 +9,7 @@ import {
 	stablecoinNetworkLogo,
 	stablecoinFeeNote,
 } from "@senly/billing-core";
+import { Button } from "@senly/ui/vue/button";
 import type { VNodeChild } from "vue";
 import { defineComponent, h, ref } from "vue";
 
@@ -15,6 +17,7 @@ import { LogoMark } from "../NetworkLogos";
 import { tintStyle } from "./tint";
 
 interface AssetChoiceProps {
+	reservation: ReservationPhase;
 	id: string;
 	networks: readonly StablecoinNetworkOption[];
 	note?: VNodeChild;
@@ -80,46 +83,60 @@ export default defineComponent(
 			const chosen =
 				offered.find((entry) => entry.id === networkId.value) ?? offered[0];
 			return [
-				h("fieldset", { class: "senly-checkout__stablecoin-fieldset" }, [
-					h("legend", { class: "senly-checkout__label" }, C.tokenLabel),
-					h(
-						"div",
-						{ class: "senly-checkout__stablecoin-choices" },
-						tokens.map((symbol) =>
-							choice(
-								symbol,
-								`${props.id}-token`,
-								symbol,
-								symbol === token.value,
-								stablecoinAssetColor(symbol),
-								stablecoinAssetLogo(symbol),
-								() => {
-									token.value = symbol;
-								},
+				h(
+					"fieldset",
+					{
+						disabled: props.reservation !== null,
+						class: "senly-checkout__stablecoin-fieldset",
+					},
+					[
+						h("legend", { class: "senly-checkout__label" }, C.tokenLabel),
+						h(
+							"div",
+							{ class: "senly-checkout__stablecoin-choices" },
+							tokens.map((symbol) =>
+								choice(
+									symbol,
+									`${props.id}-token`,
+									symbol,
+									symbol === token.value,
+									stablecoinAssetColor(symbol),
+									stablecoinAssetLogo(symbol),
+									() => {
+										token.value = symbol;
+									},
+								),
 							),
 						),
-					),
-				]),
-				h("fieldset", { class: "senly-checkout__stablecoin-fieldset" }, [
-					h("legend", { class: "senly-checkout__label" }, C.networkLabel),
-					h(
-						"div",
-						{ class: "senly-checkout__stablecoin-choices" },
-						offered.map((entry) =>
-							choice(
-								entry.id,
-								`${props.id}-network`,
-								entry.name,
-								entry.id === chosen?.id,
-								stablecoinNetworkColor(entry.id),
-								stablecoinNetworkLogo(entry.id),
-								() => {
-									networkId.value = entry.id;
-								},
+					],
+				),
+				h(
+					"fieldset",
+					{
+						disabled: props.reservation !== null,
+						class: "senly-checkout__stablecoin-fieldset",
+					},
+					[
+						h("legend", { class: "senly-checkout__label" }, C.networkLabel),
+						h(
+							"div",
+							{ class: "senly-checkout__stablecoin-choices" },
+							offered.map((entry) =>
+								choice(
+									entry.id,
+									`${props.id}-network`,
+									entry.name,
+									entry.id === chosen?.id,
+									stablecoinNetworkColor(entry.id),
+									stablecoinNetworkLogo(entry.id),
+									() => {
+										networkId.value = entry.id;
+									},
+								),
 							),
 						),
-					),
-				]),
+					],
+				),
 				chosen
 					? h(
 							"p",
@@ -130,17 +147,22 @@ export default defineComponent(
 				props.note ?? null,
 				h("div", { class: "senly-checkout__stablecoin-actions" }, [
 					h(
-						"button",
+						Button,
 						{
-							type: "button",
-							class: "senly-checkout__stablecoin-primary",
-							disabled: !chosen,
+							class:
+								"senly-checkout__stablecoin-primary senly-checkout__reserve",
+							disabled: !chosen || props.reservation !== null,
+							focusableWhenDisabled: props.reservation !== null,
+							pending: props.reservation === "pending",
 							onClick: () => {
 								if (chosen)
 									props.onContinue({ network: chosen.id, asset: token.value });
 							},
 						},
-						C.continueLabel,
+						() =>
+							props.reservation === "pending"
+								? C.reservingLabel
+								: C.continueLabel,
 					),
 				]),
 			];
@@ -148,6 +170,6 @@ export default defineComponent(
 	},
 	{
 		name: "AssetChoice",
-		props: ["id", "networks", "note", "onContinue"],
+		props: ["reservation", "id", "networks", "note", "onContinue"],
 	},
 );

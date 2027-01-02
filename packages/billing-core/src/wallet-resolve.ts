@@ -1,3 +1,5 @@
+import * as z from "zod/mini";
+
 import type { StablecoinNetworkOption } from "./checkout-client";
 import type {
 	StablecoinFamilyClient,
@@ -64,9 +66,13 @@ export function walletConnectInput(
 	};
 }
 
+const inlineImage = z
+	.string()
+	.check(z.regex(/^data:image\/[a-z0-9.+-]+(?:;[^,]*)?,/i));
+
 /** The wallet icon when it is an inline `data:image/` URL, otherwise null. */
 export function walletIcon(icon: string | null): string | null {
-	return icon !== null && icon.startsWith("data:image/") ? icon : null;
+	return icon === null ? null : (inlineImage.safeParse(icon).data ?? null);
 }
 
 /** Ids of the installed or on-phone wallets whose name another listed wallet also uses. */

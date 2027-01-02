@@ -206,6 +206,7 @@
 		client,
 		lineItemImages,
 		wallets = [],
+		checkWalletBalance = false,
 		fundingLinks,
 		onCurrencyChange,
 		currencySwitchErrorMessage = CHECKOUT_DEFAULTS.currencySwitchFailedMessage,
@@ -1242,6 +1243,7 @@
 														><StablecoinPayment
 															{client}
 															{wallets}
+															{checkWalletBalance}
 															{fundingLinks}
 															customer={{ email, firstName, lastName }}
 															{validateContact}

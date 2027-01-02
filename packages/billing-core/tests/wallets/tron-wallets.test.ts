@@ -355,7 +355,10 @@ function discoverOnce(client: StablecoinFamilyClient) {
 	return found;
 }
 
-async function connected(wallet: SimulatedTronLink) {
+async function connected(
+	wallet: SimulatedTronLink,
+	signal = new AbortController().signal,
+) {
 	const client = tronWallets();
 	announce(wallet);
 	discoverOnce(client);
@@ -365,9 +368,15 @@ async function connected(wallet: SimulatedTronLink) {
 			network: mainnet,
 			walletConnectProjectId: null,
 		},
-		new AbortController().signal,
+		signal,
 	);
 	return { client, session };
+}
+
+function injectedWeb(wallet: SimulatedTronLink): TronLinkWeb {
+	const web = wallet.provider.tronWeb;
+	if (!web) throw new Error("the simulated wallet has no tronWeb");
+	return web;
 }
 
 function sendInput(session: WalletSession, network = mainnet) {
@@ -465,6 +474,36 @@ describe("tronWallets over the injected TronLink", () => {
 		);
 	});
 
+	it("waits for TronWeb after approval without requesting accounts twice", async () => {
+		vi.useFakeTimers();
+		const wallet = simulatedTronLink();
+		const web = injectedWeb(wallet);
+		let ready = false;
+		Object.defineProperty(wallet.provider, "tronWeb", {
+			get: () => ready && web,
+		});
+		const pending = connected(wallet);
+		await vi.advanceTimersByTimeAsync(100);
+		ready = true;
+		await vi.advanceTimersByTimeAsync(100);
+		expect((await pending).session.account).toBe(PAYER);
+		expect(wallet.requests).toEqual([{ method: "eth_requestAccounts" }]);
+	});
+
+	it("stops waiting for TronWeb when the buyer cancels or the wallet stays locked", async () => {
+		vi.useFakeTimers();
+		const wallet = simulatedTronLink();
+		Object.defineProperty(wallet.provider, "tronWeb", { value: false });
+		const controller = new AbortController();
+		const pending = connected(wallet, controller.signal);
+		await vi.advanceTimersByTimeAsync(100);
+		controller.abort();
+		await expect(pending).rejects.toBe(controller.signal.reason);
+		const retry = rejectionCode(connected(wallet));
+		await vi.advanceTimersByTimeAsync(2_000);
+		await expect(retry).resolves.toBe("wallet_unavailable");
+	});
+
 	it("derives 0x2b6653dc for tron:728126428 and 0xcd8690dc for tron:3448148188", () => {
 		expect(tronHexChainId(MAINNET)).toBe("0x2b6653dc");
 		expect(tronHexChainId(NILE)).toBe("0xcd8690dc");
@@ -552,6 +591,96 @@ describe("tronWallets over the injected TronLink", () => {
 		expect(wallet.builds).toEqual([]);
 		expect(wallet.signs).toEqual([]);
 		expect(wallet.broadcasts).toEqual([]);
+	});
+
+	it("refuses a switch that leaves the wallet on the wrong network", async () => {
+		const wallet = simulatedTronLink({ chain: "0xcd8690dc" });
+		const { client, session } = await connected(wallet);
+		wallet.provider.request = async () => null;
+		await expect(
+			rejectionCode(
+				client.connector.ensureNetwork(
+					{ session, network: mainnet },
+					new AbortController().signal,
+				),
+			),
+		).resolves.toBe("network_switch_unavailable");
+	});
+
+	it("never substitutes another payer while reading the network", async () => {
+		const wallet = simulatedTronLink();
+		const { client, session } = await connected(wallet);
+		const stop = client.connector.watch(session, () => {});
+		const pending = client.connector.send(
+			sendInput(session),
+			new AbortController().signal,
+		);
+		wallet.setAccount(SECOND_PAYER);
+		await expect(rejectionCode(pending)).resolves.toBe("wallet_unavailable");
+		expect(wallet.builds).toEqual([]);
+		expect(wallet.signs).toEqual([]);
+		stop();
+		expect(wallet.listenerCount()).toBe(0);
+	});
+
+	it("does not sign after a network switch during the build", async () => {
+		const wallet = simulatedTronLink();
+		const { client, session } = await connected(wallet);
+		const builder = injectedWeb(wallet).transactionBuilder;
+		const build = builder.triggerSmartContract;
+		builder.triggerSmartContract = (...args) => {
+			const pending = build(...args);
+			wallet.setChain("0xcd8690dc");
+			return pending;
+		};
+		await expect(
+			rejectionCode(
+				client.connector.send(sendInput(session), new AbortController().signal),
+			),
+		).resolves.toBe("network_not_supported");
+		expect(wallet.signs).toEqual([]);
+		expect(wallet.listenerCount()).toBe(0);
+	});
+
+	it.each(["lock", "cancel"] as const)(
+		"does not broadcast after a %s as the signature arrives",
+		async (action) => {
+			const wallet = simulatedTronLink();
+			const { client, session } = await connected(wallet);
+			const controller = new AbortController();
+			const signature = Promise.withResolvers<TronTransaction>();
+			const started = Promise.withResolvers<TronTransaction>();
+			injectedWeb(wallet).trx.sign = (transaction) => {
+				started.resolve(transaction);
+				return signature.promise;
+			};
+			const pending = client.connector.send(
+				sendInput(session),
+				controller.signal,
+			);
+			const transaction = await started.promise;
+			signature.resolve({ ...transaction, signature: ["simulated-signature"] });
+			if (action === "lock") wallet.setAccount(null);
+			else queueMicrotask(() => controller.abort());
+			await expect(rejectionCode(pending)).resolves.toBe(
+				action === "lock" ? "wallet_unavailable" : "outcome_unknown",
+			);
+			expect(wallet.broadcasts).toEqual([]);
+			expect(wallet.listenerCount()).toBe(0);
+		},
+	);
+
+	it("treats a lost broadcast response as unknown even if the provider reports a rejection", async () => {
+		const wallet = simulatedTronLink();
+		const { client, session } = await connected(wallet);
+		injectedWeb(wallet).trx.sendRawTransaction = async () => {
+			throw new Error(DECLINED);
+		};
+		await expect(
+			rejectionCode(
+				client.connector.send(sendInput(session), new AbortController().signal),
+			),
+		).resolves.toBe("outcome_unknown");
 	});
 
 	it.each<[string, () => SimulatedTronLink, WalletConnectorErrorCode]>([
@@ -736,11 +865,8 @@ function legacyInAppBrowser(
 	injects: "tronLink" | "tronWeb only" | "with window.tron",
 ): readonly TronLegacyRequest[] {
 	const requests: TronLegacyRequest[] = [];
-	const injected = wallet.provider.tronWeb;
-	if (injected === false)
-		throw new Error("the simulated wallet has no tronWeb");
 	const tronWeb: TronLinkWeb = {
-		...injected,
+		...injectedWeb(wallet),
 		defaultAddress: { base58: PAYER },
 	};
 	const tronLink: TronLegacyLink = {
