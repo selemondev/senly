@@ -146,7 +146,7 @@
 					{:else if onApprove || onReject}
 						<div class="senly-customer-portal__form-actions">
 							{#if onReject}
-								<Button size="sm" variant="secondary" onclick={() => startReject(order.id)}>
+								<Button size="sm" variant="destructive-outline" onclick={() => startReject(order.id)}>
 									{labels.reject}
 								</Button>
 							{/if}

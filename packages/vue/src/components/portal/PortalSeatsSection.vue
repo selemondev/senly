@@ -2,12 +2,13 @@
 import {
 	type CustomerPortalLabels,
 	type CustomerPortalSeats,
+	defaultCustomerPortalLabels,
 	portalSeatInitials,
 	portalSeatsLine,
 } from "@senly/billing-core";
 import { useId } from "vue";
 
-import HoldToConfirm from "./HoldToConfirm.vue";
+import PortalConfirmation from "./PortalConfirmation.vue";
 
 defineProps<{
 	seats: CustomerPortalSeats;
@@ -51,14 +52,14 @@ const id = useId();
 					v-if="onRemove && holder.removable !== false"
 					class="senly-customer-portal__method-actions"
 				>
-					<HoldToConfirm
-						class="senly-customer-portal__danger"
-						tone="destructive"
+					<PortalConfirmation
 						:label="labels.removeSeat"
-						:hold-label="labels.holdToRemove"
-						:hint="labels.holdHint"
-						:undo-label="labels.undo"
-						:pending-announcement="labels.removeSeatPending"
+						:target="holder.name"
+						:description="
+							labels.removeSeatDescription ??
+							defaultCustomerPortalLabels.removeSeatDescription
+						"
+						:dismiss="labels.cancelLabel"
 						@confirm="void onRemove(holder.id)"
 					/>
 				</div>

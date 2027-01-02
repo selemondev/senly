@@ -2,11 +2,12 @@
 	import {
 		type CustomerPortalLabels,
 		type CustomerPortalSeats,
+		defaultCustomerPortalLabels,
 		portalSeatInitials,
 		portalSeatsLine,
 	} from "@senly/billing-core";
 
-	import HoldToConfirm from "./HoldToConfirm.svelte";
+	import PortalConfirmation from "./PortalConfirmation.svelte";
 
 	let {
 		seats,
@@ -42,14 +43,11 @@
 				</span>
 				{#if onRemove && holder.removable !== false}
 					<div class="senly-customer-portal__method-actions">
-						<HoldToConfirm
-							class="senly-customer-portal__danger"
-							tone="destructive"
+						<PortalConfirmation
 							label={labels.removeSeat}
-							holdLabel={labels.holdToRemove}
-							hint={labels.holdHint}
-							undoLabel={labels.undo}
-							pendingAnnouncement={labels.removeSeatPending}
+							target={holder.name}
+							description={labels.removeSeatDescription ?? defaultCustomerPortalLabels.removeSeatDescription}
+							dismiss={labels.cancelLabel}
 							onConfirm={() => void onRemove(holder.id)}
 						/>
 					</div>

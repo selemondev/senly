@@ -5,6 +5,7 @@ import type { CheckoutSavedMethod } from "./checkout";
 import type { CheckoutClient } from "./checkout-client-store";
 import type { PricingInterval, PricingPlan } from "./pricing-table";
 import { fill, plural } from "./template";
+import type { UsageMeter } from "./usage-meters";
 import { validatePhone } from "./validation";
 
 export type CustomerPortalSubscriptionStatus =
@@ -169,6 +170,7 @@ export type CustomerPortalLabels = {
 	overview: string;
 	plans: string;
 	paymentMethods: string;
+	paymentOptions?: string;
 	invoices: string;
 	usage: string;
 	navigation: string;
@@ -180,6 +182,10 @@ export type CustomerPortalLabels = {
 	changePlan: string;
 	choosePlan: string;
 	cancelPlan: string;
+	keepSubscription?: string;
+	cancelDescription?: string;
+	removeMethodDescription?: string;
+	removeSeatDescription?: string;
 	resumePlan: string;
 	updatePaymentMethod: string;
 	addPaymentMethod: string;
@@ -321,10 +327,11 @@ export type CustomerPortalLabels = {
 	defaultMethodNote: string;
 };
 
-export const defaultCustomerPortalLabels: CustomerPortalLabels = {
+export const defaultCustomerPortalLabels = {
 	overview: "Overview",
 	plans: "Subscriptions",
 	paymentMethods: "Payment methods",
+	paymentOptions: "Pay an invoice",
 	invoices: "Invoices",
 	usage: "Usage",
 	navigation: "Billing sections",
@@ -335,9 +342,16 @@ export const defaultCustomerPortalLabels: CustomerPortalLabels = {
 	viewAll: "View all",
 	changePlan: "Change plan",
 	choosePlan: "Choose a plan",
-	cancelPlan: "Cancel plan",
+	cancelPlan: "Cancel subscription",
+	keepSubscription: "Keep subscription",
+	cancelDescription:
+		"Access continues until the end of the current billing period. The subscription will not renew.",
+	removeMethodDescription:
+		"This payment method will no longer appear at checkout.",
+	removeSeatDescription:
+		"This person will lose access and the seat will become available.",
 	resumePlan: "Resume plan",
-	updatePaymentMethod: "Update",
+	updatePaymentMethod: "Edit",
 	addPaymentMethod: "Add payment method",
 	defaultMethod: "Default",
 	noPlan: "No active plan",
@@ -436,7 +450,7 @@ export const defaultCustomerPortalLabels: CustomerPortalLabels = {
 	sendAgainLabel: "Send again",
 	access: "Access",
 	agents: "Agents",
-	account: "Account",
+	account: "Profile",
 	licenseKeys: "License keys",
 	downloads: "Downloads",
 	communities: "Communities",
@@ -484,7 +498,7 @@ export const defaultCustomerPortalLabels: CustomerPortalLabels = {
 	stablecoins: "Stablecoins",
 	stablecoinWallet: "Invoices are paid from a wallet on {networks}",
 	defaultMethodNote: "Preselected at checkout for {currency} payments",
-};
+} satisfies CustomerPortalLabels;
 
 export const CUSTOMER_PORTAL_DEFAULTS = {
 	title: "Billing",
@@ -1084,6 +1098,22 @@ export type CustomerPortalAccess = {
 	downloads?: CustomerPortalDownload[];
 	communities?: CustomerPortalCommunity[];
 };
+
+export function hasPortalUsage(
+	meters: readonly UsageMeter[] | undefined,
+	alerts: readonly CustomerPortalUsageAlert[] | undefined,
+	history: CustomerPortalUsageHistory | undefined,
+	hasCharges: boolean,
+	period: string | undefined,
+) {
+	return Boolean(
+		meters?.length ||
+		alerts?.length ||
+		history?.data.length ||
+		hasCharges ||
+		period,
+	);
+}
 
 export function hasPortalAccess(access: CustomerPortalAccess | undefined) {
 	return Boolean(

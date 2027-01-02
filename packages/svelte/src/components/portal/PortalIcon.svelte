@@ -1,8 +1,11 @@
 <script lang="ts" module>
 	export type PortalIconName =
+		| "menu"
 		| "overview"
 		| "plans"
 		| "phone"
+		| "card"
+		| "pencil"
 		| "invoice"
 		| "usage"
 		| "back"
@@ -32,7 +35,9 @@
 	stroke-linecap="round"
 	stroke-linejoin="round"
 >
-	{#if name === "overview"}
+	{#if name === "menu"}
+		<path d="M2 4h12M2 8h12M2 12h12" />
+	{:else if name === "overview"}
 		<rect x="2" y="2" width="5" height="5" rx="1.25" />
 		<rect x="9" y="2" width="5" height="5" rx="1.25" />
 		<rect x="2" y="9" width="5" height="5" rx="1.25" />
@@ -41,6 +46,11 @@
 		<path d="M8 1.75 14.25 5 8 8.25 1.75 5 8 1.75Z" />
 		<path d="m1.75 8 6.25 3.25L14.25 8" />
 		<path d="m1.75 11 6.25 3.25L14.25 11" />
+	{:else if name === "card"}
+		<rect x="1.5" y="3" width="13" height="10" rx="1.5" />
+		<path d="M1.5 6h13M4 10h2" />
+	{:else if name === "pencil"}
+		<path d="m10 3 3 3M2 14l3.5-.75 8-8a2.12 2.12 0 0 0-3-3l-8 8L2 14Z" />
 	{:else if name === "phone"}
 		<rect x="4.5" y="1.5" width="7" height="13" rx="1.5" />
 		<path d="M7 12.25h2" />

@@ -9,7 +9,13 @@ import {
 	CustomerPortal as ReactCustomerPortal,
 	type CustomerPortalSection,
 } from "@senly/react";
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import {
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/svelte";
 import { createElement } from "react";
 import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
@@ -476,36 +482,33 @@ describe("CustomerPortal behaviour", () => {
 	});
 
 	it("manages payment methods", async () => {
-		vi.useFakeTimers();
-		try {
-			const onMakeDefaultPaymentMethod = vi.fn();
-			const onRemovePaymentMethod = vi.fn();
-			const onAddPaymentMethod = vi.fn();
-			render(CustomerPortal, {
-				...fullProps,
-				section: "payment-methods",
-				onMakeDefaultPaymentMethod,
-				onRemovePaymentMethod,
-				onAddPaymentMethod,
-			});
+		const onMakeDefaultPaymentMethod = vi.fn();
+		const onRemovePaymentMethod = vi.fn();
+		const onAddPaymentMethod = vi.fn();
+		render(CustomerPortal, {
+			...fullProps,
+			section: "payment-methods",
+			onMakeDefaultPaymentMethod,
+			onRemovePaymentMethod,
+			onAddPaymentMethod,
+		});
 
-			await fireEvent.click(
-				screen.getByRole("button", { name: "Make default" }),
-			);
-			expect(onMakeDefaultPaymentMethod).toHaveBeenCalledWith("pm_2");
+		await fireEvent.click(screen.getByRole("button", { name: "Make default" }));
+		expect(onMakeDefaultPaymentMethod).toHaveBeenCalledWith("pm_2");
 
-			await fireEvent.click(
-				screen.getAllByRole("button", { name: "Add payment method" })[0]!,
-			);
-			expect(onAddPaymentMethod).toHaveBeenCalledOnce();
+		await fireEvent.click(
+			screen.getAllByRole("button", { name: "Add payment method" })[0]!,
+		);
+		expect(onAddPaymentMethod).toHaveBeenCalledOnce();
 
-			const remove = screen.getByRole("button", { name: "Remove" });
-			await fireEvent.keyDown(remove, { key: "Enter" });
-			vi.advanceTimersByTime(10_000);
-			expect(onRemovePaymentMethod).toHaveBeenCalledWith("pm_2");
-		} finally {
-			vi.useRealTimers();
-		}
+		await fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+		const dialog = await screen.findByRole("alertdialog");
+		expect(dialog.textContent).toContain("+254 •••• 111");
+		expect(onRemovePaymentMethod).not.toHaveBeenCalled();
+		await fireEvent.click(
+			within(dialog).getByRole("button", { name: "Remove" }),
+		);
+		expect(onRemovePaymentMethod).toHaveBeenCalledWith("pm_2");
 	});
 
 	it("collapses the plan comparison", async () => {
@@ -674,25 +677,71 @@ const idleSnapshot = {
 };
 
 describe("CustomerPortal with a client", () => {
-	it("lets the customer undo a cancellation before sending it to the client", async () => {
+	it("cancels the current subscription only after confirmation", async () => {
 		const { client } = fakePortalClient({
 			status: "ready",
 			data: portalData,
 			...idleSnapshot,
 		});
 		render(CustomerPortal, { client });
-		vi.useFakeTimers();
-		try {
-			const cancel = screen.getByRole("button", { name: "Cancel plan" });
-			await fireEvent.keyDown(cancel, { key: "Enter" });
-			vi.advanceTimersByTime(1200);
-			await tick();
-			await fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-			vi.advanceTimersByTime(4000);
-			expect(client.cancelSubscription).not.toHaveBeenCalled();
-		} finally {
-			vi.useRealTimers();
-		}
+		const cancel = screen.getByRole("button", { name: "Cancel subscription" });
+		await fireEvent.click(cancel);
+		const keep = await screen.findByRole("button", {
+			name: "Keep subscription",
+		});
+		await waitFor(() => expect(document.activeElement === keep).toBe(true));
+		await fireEvent.click(keep);
+		await waitFor(() => expect(document.activeElement === cancel).toBe(true));
+		expect(client.cancelSubscription).not.toHaveBeenCalled();
+
+		await fireEvent.click(cancel);
+		const dialog = await screen.findByRole("alertdialog", { name: /Starter/ });
+		await fireEvent.click(
+			within(dialog).getByRole("button", { name: "Cancel subscription" }),
+		);
+		expect(client.cancelSubscription).toHaveBeenCalledTimes(1);
+		expect(client.cancelSubscription).toHaveBeenCalledWith("sub_1");
+	});
+
+	it("closes a plan review if a refresh selects another subscription with the same offer", async () => {
+		const subscription = {
+			...portalData.subscription!,
+			planChanges: [
+				{
+					priceId: "price_pro",
+					name: "Pro",
+					amount: "KES 2,000.00",
+					kind: "upgrade" as const,
+					effectiveOn: null,
+				},
+			],
+		};
+		const fake = fakePortalClient({
+			status: "ready",
+			data: { ...portalData, subscription },
+			...idleSnapshot,
+		});
+		render(CustomerPortal, { client: fake.client });
+		await fireEvent.click(screen.getByRole("button", { name: "Change plan" }));
+		await fireEvent.click(
+			screen.getByRole("button", { name: "Upgrade to Pro" }),
+		);
+		expect(
+			screen.getByRole("button", { name: "Confirm upgrade" }),
+		).toBeTruthy();
+
+		fake.set({
+			data: { ...portalData, subscription: { ...subscription, id: "sub_2" } },
+		});
+		await tick();
+		expect(
+			screen.queryByRole("button", { name: "Confirm upgrade" }),
+		).toBeNull();
+		expect(
+			screen
+				.getByRole("button", { name: "Change plan" })
+				.getAttribute("aria-expanded"),
+		).toBe("false");
 	});
 
 	it("shows the loading message, then the session data", async () => {

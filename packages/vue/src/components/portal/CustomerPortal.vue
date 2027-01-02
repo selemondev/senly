@@ -27,7 +27,9 @@ import {
 	fill,
 	filterPortalInvoices,
 	hasPortalAccess,
+	hasPortalUsage,
 	hasYearlyPricing,
+	isInvoicePayable,
 	portalActiveNavItem,
 	portalBalanceLines,
 	portalBillingPeriod,
@@ -55,7 +57,6 @@ import {
 	portalPrimaryPaymentMethod,
 	portalStablecoinLines,
 	portalSubscriptionStatus,
-	revealPortalNavItem,
 	showsPricePeriod,
 	type PricingInterval,
 	type StablecoinFamilyClient,
@@ -64,6 +65,7 @@ import {
 	validatePortalPhone,
 } from "@senly/billing-core";
 import { Button } from "@senly/ui/vue/button";
+import { Sheet, SheetContent, SheetTitle } from "@senly/ui/vue/sheet";
 import { Switch } from "@senly/ui/vue/switch";
 import type { FunctionalComponent, VNodeChild } from "vue";
 import {
@@ -83,17 +85,11 @@ import Checkout from "../checkout/Checkout.vue";
 import { UsageChart, UsageMeters } from "../usage";
 import AnimatedNumber from "./AnimatedNumber.vue";
 import {
-	AccountIcon,
-	AgentIcon,
 	BackIcon,
 	CloseIcon,
-	InvoiceIcon,
-	KeyIcon,
-	OverviewIcon,
-	PhoneIcon,
-	PlansIcon,
+	MenuIcon,
+	PencilIcon,
 	PlusIcon,
-	UsageIcon,
 } from "./customer-portal-icons";
 import type {
 	CustomerPortalAgentOrder,
@@ -104,15 +100,17 @@ import type {
 	CustomerPortalSubscription,
 	CustomerPortalUpcomingInvoice,
 } from "./customer-portal-types";
-import HoldToConfirm from "./HoldToConfirm.vue";
 import PortalAccessView from "./PortalAccessView.vue";
 import PortalAccountView from "./PortalAccountView.vue";
 import PortalAgentsView from "./PortalAgentsView.vue";
 import PortalAlertsSection from "./PortalAlertsSection.vue";
+import PortalConfirmation from "./PortalConfirmation.vue";
+import PortalIdentity from "./PortalIdentity.vue";
 import PortalInvoiceTable from "./PortalInvoiceTable.vue";
 import PortalMethodRow from "./PortalMethodRow.vue";
 import PortalMethodSummary from "./PortalMethodSummary.vue";
 import PortalMiniMeter from "./PortalMiniMeter.vue";
+import PortalNavigation from "./PortalNavigation.vue";
 import PortalPlanMatrix from "./PortalPlanMatrix.vue";
 import PortalSeatsSection from "./PortalSeatsSection.vue";
 import PortalStablecoinSection from "./PortalStablecoinSection.vue";
@@ -379,8 +377,26 @@ const viewInvoiceAction = computed(() => {
 const interval = ref<PricingInterval>(portalInterval(portalSubscription.value));
 const invoiceFilter = ref<CustomerPortalInvoiceFilter>("all");
 
-const navRef = ref<HTMLUListElement>();
-const pillRef = ref<HTMLSpanElement>();
+const menuOpen = ref(false);
+const menuButton = ref<{ $el: HTMLButtonElement }>();
+const paneTitle = ref<HTMLElement>();
+let followSelection = false;
+
+function selectFromMenu(next: CustomerPortalSection) {
+	followSelection = true;
+	menuOpen.value = false;
+	setSection(next);
+}
+
+function restoreMenuFocus() {
+	const target = followSelection ? paneTitle.value : menuButton.value?.$el;
+	followSelection = false;
+	target?.focus({ preventScroll: true });
+}
+
+watch(portalStatus, () => {
+	menuOpen.value = false;
+});
 const closeRef = ref<HTMLButtonElement>();
 let returnFocus: HTMLElement | null = null;
 
@@ -407,7 +423,13 @@ const currentId = computed(() =>
 const nav = computed(() =>
 	portalNav(labels.value, {
 		plans: hasPlans.value,
-		usage: Boolean(portalUsage.value),
+		usage: hasPortalUsage(
+			portalUsage.value,
+			props.usageAlerts,
+			props.usageHistory,
+			props.usageCharges != null,
+			props.usagePeriod,
+		),
 		access: hasPortalAccess(props.access),
 		agents: props.agentOrders !== undefined && props.agentOrders.length > 0,
 		account: props.account !== undefined,
@@ -430,17 +452,6 @@ const planAction = (plan: CustomerPortalPlan) =>
 		portalPlanPrice(plan, interval.value).interval,
 	);
 const active = computed(() => portalActiveNavItem(nav.value, section.value));
-const sectionIcons = {
-	overview: OverviewIcon,
-	plans: PlansIcon,
-	"payment-methods": PhoneIcon,
-	invoices: InvoiceIcon,
-	usage: UsageIcon,
-	access: KeyIcon,
-	agents: AgentIcon,
-	account: AccountIcon,
-} satisfies Record<CustomerPortalSection, FunctionalComponent>;
-
 const checkoutPlan = computed(() =>
 	props.plans?.find((plan) => plan.id === checkoutPlanId.value),
 );
@@ -504,6 +515,15 @@ const handlePayInvoice = (invoiceId: string) => {
 const payInvoiceAction = computed(() =>
 	invoiceCheckout.value || props.onPayInvoice ? handlePayInvoice : undefined,
 );
+const paymentOptions = computed(
+	() =>
+		labels.value.paymentOptions ?? defaultCustomerPortalLabels.paymentOptions,
+);
+const payableInvoices = computed(() =>
+	payInvoiceAction.value
+		? portalInvoices.value.filter((invoice) => isInvoicePayable(invoice.status))
+		: [],
+);
 const activeInvoice = computed(() =>
 	activeInvoiceId.value
 		? portalInvoices.value.find(
@@ -541,34 +561,6 @@ const drawerAction = computed(() =>
 	),
 );
 
-const placePill = () => {
-	const list = navRef.value;
-	const pill = pillRef.value;
-	if (!list || !pill) return;
-	const item = list.querySelector<HTMLElement>("[aria-current='page']");
-	if (!item) return;
-	pill.style.width = `${item.offsetWidth}px`;
-	pill.style.height = `${item.offsetHeight}px`;
-	pill.style.transform = `translate(${item.offsetLeft}px, ${item.offsetTop}px)`;
-};
-
-const revealActive = () => {
-	const list = navRef.value;
-	const item = list?.querySelector<HTMLElement>("[aria-current='page']");
-	if (item && list?.parentElement)
-		revealPortalNavItem(list.parentElement, item);
-};
-
-let pillObserver: ResizeObserver | undefined;
-watch(
-	() => [active.value.id, nav.value.length],
-	() => {
-		placePill();
-		revealActive();
-	},
-	{ flush: "post" },
-);
-
 const syncDrawerFocus = () => {
 	if (drawerOpen.value) {
 		closeRef.value?.focus({ preventScroll: true });
@@ -579,21 +571,6 @@ const syncDrawerFocus = () => {
 };
 watch(drawerOpen, syncDrawerFocus, { flush: "post" });
 
-watch(
-	navRef,
-	(list) => {
-		pillObserver?.disconnect();
-		pillObserver = undefined;
-		if (!list) return;
-		placePill();
-		revealActive();
-		if (pillRef.value) pillRef.value.dataset.ready = "";
-		pillObserver = new ResizeObserver(placePill);
-		pillObserver.observe(list);
-	},
-	{ flush: "post" },
-);
-
 onMounted(() => {
 	syncDrawerFocus();
 });
@@ -603,7 +580,6 @@ onBeforeUnmount(() => {
 	invoiceSeq += 1;
 	invoiceClient.value?.destroy();
 	invoiceClient.value = null;
-	pillObserver?.disconnect();
 });
 
 const openCheckout = (planId: string, event: MouseEvent) => {
@@ -639,22 +615,33 @@ const offers = computed(() =>
 );
 const reviewing = ref(false);
 const selectedOffer = shallowRef<NonNullable<typeof offers.value>[number]>();
+watch([() => props.client, () => clientData.value?.subscription?.id], () => {
+	reviewing.value = false;
+	selectedOffer.value = undefined;
+});
 const choice = computed(() =>
 	offers.value?.find((offer) => offer === selectedOffer.value),
 );
 async function confirmChange() {
 	const target = clientData.value?.subscription;
-	if (!props.client || !target || !choice.value) return;
-	await props.client.changePlan(target.id, choice.value.priceId);
-	if (!props.client.getSnapshot().actionError) reviewing.value = false;
+	const client = props.client;
+	if (!client || !target || !choice.value || pending.value) return;
+	await client.changePlan(target.id, choice.value.priceId);
+	if (
+		props.client === client &&
+		target.id === clientData.value?.subscription?.id &&
+		!client.getSnapshot().actionError
+	)
+		reviewing.value = false;
 }
 const canChangePlan = computed(
 	() => hasPlans.value || props.onChangePlan !== undefined,
 );
 const canAddMethod = computed(
 	() =>
-		props.onAddPaymentMethod !== undefined ||
-		props.onUpdatePaymentMethod !== undefined,
+		mobileMoneyVisible.value &&
+		(props.onAddPaymentMethod !== undefined ||
+			props.onUpdatePaymentMethod !== undefined),
 );
 
 const changePlan = () => {
@@ -763,6 +750,35 @@ const onKeyDown = (event: KeyboardEvent) => {
 	>
 		<div class="senly-customer-portal__frame">
 			<aside class="senly-customer-portal__sidebar">
+				<template v-if="portalStatus === 'ready'">
+					<Button
+						ref="menuButton"
+						class="senly-customer-portal__menu"
+						variant="ghost"
+						size="icon-sm"
+						:aria-label="labels.navigation"
+						aria-haspopup="dialog"
+						@click="menuOpen = true"
+					>
+						<MenuIcon />
+					</Button>
+					<Sheet v-model:open="menuOpen">
+						<SheetContent
+							side="left"
+							:aria-describedby="undefined"
+							@close-auto-focus.prevent="restoreMenuFocus"
+						>
+							<SheetTitle>{{ labels.navigation }}</SheetTitle>
+							<PortalNavigation
+								:items="nav"
+								:label="labels.navigation"
+								:active="active.id"
+								:customer="portalCustomer"
+								@select="selectFromMenu"
+							/>
+						</SheetContent>
+					</Sheet>
+				</template>
 				<div class="senly-customer-portal__brand">
 					<h2 class="senly-customer-portal__title">
 						<RenderNode :node="portalTitle" />
@@ -771,47 +787,19 @@ const onKeyDown = (event: KeyboardEvent) => {
 						<RenderNode :node="description" />
 					</p>
 				</div>
-				<nav
+				<PortalNavigation
 					v-if="portalStatus === 'ready'"
-					:aria-label="labels.navigation"
-					class="senly-customer-portal__nav-wrap"
-				>
-					<span
-						ref="pillRef"
-						aria-hidden="true"
-						class="senly-customer-portal__pill"
-					/>
-					<ul ref="navRef" class="senly-customer-portal__nav">
-						<li v-for="item in nav" :key="item.id">
-							<button
-								type="button"
-								class="senly-customer-portal__nav-item"
-								:aria-current="item.id === active.id ? 'page' : undefined"
-								@click="setSection(item.id)"
-							>
-								<component :is="sectionIcons[item.id]" /><span>{{
-									item.label
-								}}</span>
-							</button>
-						</li>
-					</ul>
-				</nav>
+					:items="nav"
+					:label="labels.navigation"
+					:active="active.id"
+					:customer="portalCustomer"
+					@select="setSection"
+				/>
 				<div class="senly-customer-portal__sidebar-foot">
-					<div
-						v-if="portalCustomer && portalStatus === 'ready'"
-						class="senly-customer-portal__customer"
-					>
-						<span
-							class="senly-customer-portal__customer-name"
-							:title="portalCustomer.name"
-							>{{ portalCustomer.name }}</span
-						>
-						<span
-							class="senly-customer-portal__muted"
-							:title="portalCustomer.email"
-							>{{ portalCustomer.email }}</span
-						>
-					</div>
+					<PortalIdentity
+						v-if="portalCustomer && !account && portalStatus === 'ready'"
+						:customer="portalCustomer"
+					/>
 					<p class="senly-customer-portal__powered">
 						{{ labels.poweredBy }} <strong>Senly</strong>
 					</p>
@@ -832,7 +820,13 @@ const onKeyDown = (event: KeyboardEvent) => {
 					>
 						<BackIcon />
 					</button>
-					<h3 class="senly-customer-portal__pane-title">{{ active.label }}</h3>
+					<h3
+						ref="paneTitle"
+						tabindex="-1"
+						class="senly-customer-portal__pane-title"
+					>
+						{{ active.label }}
+					</h3>
 					<label
 						v-if="active.id === 'plans' && hasYearlyPricing(plans ?? [])"
 						class="senly-customer-portal__annual"
@@ -848,7 +842,6 @@ const onKeyDown = (event: KeyboardEvent) => {
 					<Button
 						v-if="active.id === 'payment-methods' && canAddMethod"
 						size="sm"
-						variant="secondary"
 						class="senly-customer-portal__add"
 						:aria-label="labels.addPaymentMethod"
 						@click="addPaymentMethod"
@@ -973,6 +966,7 @@ const onKeyDown = (event: KeyboardEvent) => {
 								>
 									<Button
 										v-if="offers?.length"
+										size="sm"
 										:aria-expanded="reviewing"
 										:disabled="!!pending"
 										@click="
@@ -984,6 +978,7 @@ const onKeyDown = (event: KeyboardEvent) => {
 									</Button>
 									<Button
 										v-if="canResume"
+										size="sm"
 										:disabled="pendingId('resume') !== undefined"
 										:aria-busy="pendingId('resume') !== undefined || undefined"
 										@click="resumeAction?.()"
@@ -992,22 +987,30 @@ const onKeyDown = (event: KeyboardEvent) => {
 									</Button>
 									<Button
 										v-if="canChangePlan"
+										size="sm"
 										:variant="canResume ? 'outline' : 'default'"
 										@click="changePlan"
 									>
 										{{ labels.changePlan }}
 									</Button>
-									<HoldToConfirm
+									<PortalConfirmation
 										v-if="canCancel"
-										:disabled="pendingId('cancel') !== undefined"
-										:aria-busy="pendingId('cancel') !== undefined || undefined"
-										class="senly-customer-portal__danger"
-										tone="destructive"
+										:key="
+											clientData?.subscription?.id ??
+											portalSubscription.planName
+										"
+										:disabled="!!pending"
+										:busy="pending?.action === 'cancel'"
 										:label="labels.cancelPlan"
-										:hold-label="labels.holdToCancel"
-										:hint="labels.holdHint"
-										:undo-label="labels.undo"
-										:pending-announcement="labels.cancelPending"
+										:target="portalSubscription.planName"
+										:description="
+											labels.cancelDescription ??
+											defaultCustomerPortalLabels.cancelDescription
+										"
+										:dismiss="
+											labels.keepSubscription ??
+											defaultCustomerPortalLabels.keepSubscription
+										"
 										@confirm="cancelAction?.()"
 									/>
 								</div>
@@ -1015,7 +1018,9 @@ const onKeyDown = (event: KeyboardEvent) => {
 									v-else-if="!portalSubscription && canChangePlan"
 									class="senly-customer-portal__actions"
 								>
-									<Button @click="changePlan">{{ labels.choosePlan }}</Button>
+									<Button size="sm" @click="changePlan">{{
+										labels.choosePlan
+									}}</Button>
 								</div>
 							</section>
 
@@ -1107,7 +1112,6 @@ const onKeyDown = (event: KeyboardEvent) => {
 										<Button
 											v-if="canAddMethod"
 											size="sm"
-											variant="secondary"
 											@click="addPaymentMethod"
 										>
 											{{ labels.addPaymentMethod }}
@@ -1331,6 +1335,22 @@ const onKeyDown = (event: KeyboardEvent) => {
 
 						<template v-else-if="active.id === 'payment-methods'">
 							<section
+								v-if="payableInvoices.length"
+								class="senly-customer-portal__section"
+								:aria-label="paymentOptions"
+							>
+								<h4 class="senly-customer-portal__label">
+									{{ paymentOptions }}
+								</h4>
+								<PortalInvoiceTable
+									:invoices="payableInvoices"
+									:labels="labels"
+									:on-view-invoice="viewInvoiceAction"
+									:busy-id="pendingId('pay')"
+									:on-pay-invoice="payInvoiceAction"
+								/>
+							</section>
+							<section
 								v-for="group in methodGroups"
 								:key="group.key"
 								class="senly-customer-portal__section"
@@ -1360,7 +1380,9 @@ const onKeyDown = (event: KeyboardEvent) => {
 							<div
 								v-if="
 									mobileMoneyVisible &&
-									(methodGroups.length === 0 || inlineAddMethod)
+									(inlineAddMethod ||
+										(methodGroups.length === 0 &&
+											(canAddMethod || payableInvoices.length === 0)))
 								"
 								class="senly-customer-portal__stack"
 							>
@@ -1389,11 +1411,7 @@ const onKeyDown = (event: KeyboardEvent) => {
 											{{ methodStatusText }}
 										</p>
 										<div class="senly-customer-portal__method-actions">
-											<Button
-												size="sm"
-												variant="secondary"
-												@click="openAddForm"
-											>
+											<Button size="sm" @click="openAddForm">
 												{{ labels.sendAgainLabel }}
 											</Button>
 											<Button
@@ -1459,12 +1477,7 @@ const onKeyDown = (event: KeyboardEvent) => {
 										</div>
 									</form>
 									<div v-else class="senly-customer-portal__add-method">
-										<Button
-											ref="addButtonRef"
-											size="sm"
-											variant="secondary"
-											@click="openAddForm"
-										>
+										<Button ref="addButtonRef" size="sm" @click="openAddForm">
 											{{ labels.addNumber }}
 										</Button>
 									</div>
@@ -1490,10 +1503,13 @@ const onKeyDown = (event: KeyboardEvent) => {
 									<Button
 										v-if="onEditBillingDetails"
 										size="sm"
-										variant="secondary"
+										variant="info"
+										:aria-label="
+											labels.editBillingDetails + ' ' + labels.billingDetails
+										"
 										@click="onEditBillingDetails()"
 									>
-										{{ labels.editBillingDetails }}
+										<PencilIcon />{{ labels.editBillingDetails }}
 									</Button>
 								</div>
 								<dl class="senly-customer-portal__details">
@@ -1577,7 +1593,7 @@ const onKeyDown = (event: KeyboardEvent) => {
 							/>
 						</div>
 
-						<template v-else-if="active.id === 'usage' && portalUsage">
+						<template v-else-if="active.id === 'usage'">
 							<div
 								v-if="usagePeriod"
 								class="senly-customer-portal__line senly-customer-portal__line--period"
@@ -1588,7 +1604,7 @@ const onKeyDown = (event: KeyboardEvent) => {
 								<span>{{ usagePeriod }}</span>
 							</div>
 							<UsageMeters
-								:meters="portalUsage"
+								:meters="portalUsage ?? []"
 								:title="labels.usage"
 								:empty-label="labels.noUsage"
 								class="senly-customer-portal__usage"
@@ -1610,7 +1626,7 @@ const onKeyDown = (event: KeyboardEvent) => {
 							<PortalAlertsSection
 								v-if="usageAlerts"
 								:alerts="usageAlerts"
-								:meters="portalUsage"
+								:meters="portalUsage ?? []"
 								:email="account?.email ?? portalCustomer?.email"
 								:labels="labels"
 								:on-add="onAddUsageAlert"

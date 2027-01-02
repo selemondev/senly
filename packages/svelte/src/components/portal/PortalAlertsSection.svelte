@@ -9,6 +9,8 @@
 	} from "@senly/billing-core";
 	import { Button } from "@senly/ui/svelte/button";
 
+	import PortalIcon from "./PortalIcon.svelte";
+
 	let {
 		alerts,
 		meters,
@@ -145,7 +147,7 @@
 	<div class="senly-customer-portal__section-head">
 		<h4 id={`${id}-alerts`} class="senly-customer-portal__label">{labels.usageAlerts}</h4>
 		{#if onAdd && limited.length > 0 && editing !== "new"}
-			<Button size="sm" variant="secondary" onclick={openNew}>
+			<Button size="sm" onclick={openNew}>
 				{labels.addAlert}
 			</Button>
 		{/if}
@@ -176,15 +178,20 @@
 						{#if onUpdate || onDelete}
 							<div class="senly-customer-portal__method-actions">
 								{#if onUpdate}
-									<Button size="sm" variant="secondary" onclick={() => openEdit(alert)}>
+									<Button
+										size="sm"
+										variant="info"
+										aria-label={labels.editAlert + " " + (names.get(alert.meterId) ?? alert.meterId)}
+										onclick={() => openEdit(alert)}
+									>
+										<PortalIcon name="pencil" />
 										{labels.editAlert}
 									</Button>
 								{/if}
 								{#if onDelete}
 									<Button
 										size="sm"
-										variant="ghost"
-										class="senly-customer-portal__danger-text"
+										variant="destructive-outline"
 										pending={busy.has(`delete:${alert.id}`)}
 										onclick={() => void run(`delete:${alert.id}`, () => onDelete(alert.id))}
 									>

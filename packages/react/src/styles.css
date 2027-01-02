@@ -2,4 +2,6 @@
 @import "@senly/ui/css/radio-group.css";
 @import "@senly/ui/css/button.css";
 @import "@senly/ui/css/alert.css";
+@import "@senly/ui/css/dialog.css";
+@import "@senly/ui/css/sheet.css";
 @import "@senly/billing-core/styles.css";

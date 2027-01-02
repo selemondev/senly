@@ -16,6 +16,14 @@ function Icon({ children }: { children: ReactNode }) {
 	);
 }
 
+export function MenuIcon() {
+	return (
+		<Icon>
+			<path d="M2 4h12M2 8h12M2 12h12" />
+		</Icon>
+	);
+}
+
 export function OverviewIcon() {
 	return (
 		<Icon>
@@ -33,6 +41,23 @@ export function PlansIcon() {
 			<path d="M8 1.75 14.25 5 8 8.25 1.75 5 8 1.75Z" />
 			<path d="m1.75 8 6.25 3.25L14.25 8" />
 			<path d="m1.75 11 6.25 3.25L14.25 11" />
+		</Icon>
+	);
+}
+
+export function PaymentIcon() {
+	return (
+		<Icon>
+			<rect x="1.5" y="3" width="13" height="10" rx="1.5" />
+			<path d="M1.5 6h13M4 10h2" />
+		</Icon>
+	);
+}
+
+export function PencilIcon() {
+	return (
+		<Icon>
+			<path d="m10 3 3 3M2 14l3.5-.75 8-8a2.12 2.12 0 0 0-3-3l-8 8L2 14Z" />
 		</Icon>
 	);
 }

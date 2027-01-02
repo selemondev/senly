@@ -525,20 +525,65 @@ describe("CustomerPortal", () => {
 		expect(wrapper.find("[data-interactive]").exists()).toBe(false);
 	});
 
-	it("cancels the plan with a hold", async () => {
-		vi.useFakeTimers();
+	function dialogButton(label: string) {
+		const dialog = document.querySelector('[role="alertdialog"]')!;
+		return Array.from(dialog.querySelectorAll("button")).find(
+			(button) => button.textContent?.trim() === label,
+		)!;
+	}
+
+	it("lets the customer keep the subscription or explicitly confirm cancellation", async () => {
 		const onCancelSubscription = vi.fn();
-		const wrapper = mountPortal({ onCancelSubscription });
-		const button = wrapper.get<HTMLButtonElement>(".senly-hold__button");
-		button.element.setPointerCapture = () => {};
-		await button.trigger("pointerdown", { button: 0, pointerId: 1 });
-		vi.advanceTimersByTime(HOLD_DEFAULTS.durationMs + HOLD_DEFAULTS.undoMs);
-		await nextTick();
+		const wrapper = mountPortal({
+			onCancelSubscription,
+			labels: {
+				cancelPlan: "End membership",
+				keepSubscription: "Keep membership",
+			},
+		});
+		const button = wrapper
+			.findAll("button")
+			.find((item) => item.text() === "End membership")!;
+		await button.trigger("click");
+		await flushPromises();
+		const keep = dialogButton("Keep membership");
+		expect(document.activeElement).toBe(keep);
+		keep.click();
+		await flushPromises();
+		expect(onCancelSubscription).not.toHaveBeenCalled();
+		await button.trigger("click");
+		await flushPromises();
+		dialogButton("End membership").click();
 		expect(onCancelSubscription).toHaveBeenCalledTimes(1);
 	});
 
+	it("confirms the selected seat before removing it", async () => {
+		const onRemoveSeat = vi.fn();
+		const wrapper = mountPortal({
+			seats: {
+				total: 2,
+				holders: [
+					{ id: "s1", name: "Riley", removable: false },
+					{ id: "s2", name: "Sam" },
+				],
+			},
+			onRemoveSeat,
+		});
+		const buttons = wrapper
+			.findAll("button")
+			.filter((item) => item.text() === "Remove");
+		expect(buttons).toHaveLength(1);
+		await buttons[0]!.trigger("click");
+		await flushPromises();
+		expect(
+			document.querySelector('[role="alertdialog"]')?.textContent,
+		).toContain("Sam");
+		expect(onRemoveSeat).not.toHaveBeenCalled();
+		dialogButton("Remove").click();
+		expect(onRemoveSeat).toHaveBeenCalledWith("s2");
+	});
+
 	it("manages payment methods", async () => {
-		vi.useFakeTimers();
 		const onMakeDefaultPaymentMethod = vi.fn();
 		const onRemovePaymentMethod = vi.fn();
 		const onAddPaymentMethod = vi.fn();
@@ -550,7 +595,7 @@ describe("CustomerPortal", () => {
 		});
 		const rows = wrapper.findAll(".senly-customer-portal__method");
 		expect(rows[0]!.text()).toContain("Default");
-		expect(rows[0]!.find(".senly-hold").exists()).toBe(false);
+		expect(rows[0]!.text()).not.toContain("Remove");
 
 		await rows[1]!
 			.findAll("button")
@@ -558,14 +603,29 @@ describe("CustomerPortal", () => {
 			.trigger("click");
 		expect(onMakeDefaultPaymentMethod).toHaveBeenCalledWith("pm_2");
 
-		const remove = rows[1]!.get<HTMLButtonElement>(".senly-hold__button");
-		remove.element.setPointerCapture = () => {};
-		await remove.trigger("pointerdown", { button: 0, pointerId: 1 });
-		vi.advanceTimersByTime(HOLD_DEFAULTS.durationMs + HOLD_DEFAULTS.undoMs);
+		await rows[1]!
+			.findAll("button")
+			.find((button) => button.text() === "Remove")!
+			.trigger("click");
+		await flushPromises();
+		expect(onRemovePaymentMethod).not.toHaveBeenCalled();
+		dialogButton("Remove").click();
+		await flushPromises();
 		expect(onRemovePaymentMethod).toHaveBeenCalledWith("pm_2");
 
 		await wrapper.get(".senly-customer-portal__add").trigger("click");
 		expect(onAddPaymentMethod).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps the mobile money add action out of a stablecoin-only portal", () => {
+		const wrapper = mountPortal({
+			section: "payment-methods",
+			paymentMethods: [],
+			stablecoins: { assets: ["USDC"], networks: ["Solana"] },
+			onAddPaymentMethod: vi.fn(),
+		});
+		expect(wrapper.text()).toContain("USDC");
+		expect(wrapper.text()).not.toContain("Add payment method");
 	});
 
 	it("falls back to update for adding a method", async () => {
@@ -793,6 +853,49 @@ describe("CustomerPortal with a client", () => {
 		);
 
 	const idle = { pending: null, actionError: null, methodConfirmation: null };
+
+	it("requires a fresh confirmation when the session switches subscriptions", async () => {
+		const planChanges = [
+			{
+				priceId: "price_team",
+				kind: "upgrade" as const,
+				name: "Team",
+				amount: "KES 4,000",
+				effectiveOn: null,
+			},
+		];
+		const ready = (id: string): CustomerPortalClientSnapshot => ({
+			status: "ready",
+			data: {
+				...portalData,
+				subscription: {
+					...portalData.subscription!,
+					id,
+					planChanges,
+				},
+			},
+			...idle,
+		});
+		const { client, emit } = fakeClient(ready("sub_1"));
+		const wrapper = mountClient(client);
+		const trigger = (label: string) =>
+			wrapper
+				.findAll("button")
+				.find((button) => button.text() === label)!
+				.trigger("click");
+		await trigger("Change plan");
+		await wrapper.get('[aria-label="Upgrade to Team"]').trigger("click");
+		expect(wrapper.text()).toContain("Confirm upgrade");
+		await trigger("Cancel subscription");
+		await flushPromises();
+		expect(document.querySelector('[role="alertdialog"]')).not.toBeNull();
+		emit(ready("sub_2"));
+		await flushPromises();
+		expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+		expect(wrapper.text()).not.toContain("Confirm upgrade");
+		expect(client.cancelSubscription).not.toHaveBeenCalled();
+		expect(client.changePlan).not.toHaveBeenCalled();
+	});
 
 	it("shows the loading message until the session loads, then the data", async () => {
 		const { client, emit } = fakeClient({
