@@ -26,7 +26,6 @@ import {
 	chargeView,
 	isConfiguredCharge,
 	readCharge,
-	sendCharge,
 } from "@/core/payments/configured-charge";
 import { recordConfiguredPayment } from "@/core/payments/record-configured-payment";
 import { checkProviderState } from "@/core/providers/configured";
@@ -209,7 +208,7 @@ export async function payHostedInvoice(
 					),
 				);
 			}
-			const { intent, attempt } = await recordConfiguredPayment(
+			const { intent, dispatch } = await recordConfiguredPayment(
 				ctx,
 				charge,
 				selected.label,
@@ -233,11 +232,11 @@ export async function payHostedInvoice(
 				api_version: ctx.version,
 				metadata: { request_id: requestId },
 			});
-			return { attempt };
+			return { dispatch };
 		},
 		{ requireTransaction: true },
 	);
 	if (result.view) return result.view;
-	const { attempt } = await sendCharge(ctx, result.attempt);
+	const { attempt } = await result.dispatch();
 	return chargeView(ctx, attempt);
 }

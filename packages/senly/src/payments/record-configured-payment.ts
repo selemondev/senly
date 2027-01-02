@@ -11,7 +11,7 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock } from "@/core/context/clock";
 import type { PaymentContext } from "@/core/types/context";
 
-import { sealCharge } from "./configured-charge";
+import { prepareChargeDispatch, sealCharge } from "./configured-charge";
 
 export async function recordConfiguredPayment(
 	ctx: PaymentContext,
@@ -125,5 +125,5 @@ export async function recordConfiguredPayment(
 		}),
 	});
 
-	return { intent, attempt };
+	return { intent, dispatch: await prepareChargeDispatch(ctx, attempt) };
 }

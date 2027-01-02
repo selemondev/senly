@@ -413,14 +413,24 @@ async function recordClosedSend(
 	);
 }
 
-export async function sendCharge(
+export async function prepareChargeDispatch(
 	ctx: PaymentContext,
 	attempt: PaymentAttemptRecord,
 	signal?: AbortSignal,
 ) {
 	const state = readCharge(ctx, attempt);
-	const payments = ctx.paymentRegistry.configured!.payments;
 	await checkProviderState(ctx);
+	const payments = ctx.paymentRegistry.configured!.payments;
+	return () => sendCharge(ctx, attempt, state, payments, signal);
+}
+
+async function sendCharge(
+	ctx: PaymentContext,
+	attempt: PaymentAttemptRecord,
+	state: ReturnType<typeof readCharge>,
+	payments: Payments,
+	signal?: AbortSignal,
+) {
 	const timeout = AbortSignal.timeout(30000);
 	const { charge } = state;
 	if (attempt.flow === "PUSH_PROMPT") {

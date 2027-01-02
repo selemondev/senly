@@ -31,7 +31,6 @@ import {
 	chargeView,
 	isConfiguredCharge,
 	readCharge,
-	sendCharge,
 } from "@/core/payments/configured-charge";
 import { consumePromptAllowance } from "@/core/payments/prompt-limit";
 import { recordConfiguredPayment } from "@/core/payments/record-configured-payment";
@@ -288,7 +287,7 @@ export async function collectCheckoutPayment(
 					),
 				);
 			}
-			const { intent, attempt } = await recordConfiguredPayment(
+			const { intent, dispatch } = await recordConfiguredPayment(
 				ctx,
 				charge,
 				selected.label,
@@ -312,12 +311,12 @@ export async function collectCheckoutPayment(
 				currency,
 			);
 			if (!linked || !isCheckoutSessionOpen(linked)) throw conflict();
-			return { attempt };
+			return { dispatch };
 		},
 		{ requireTransaction: true },
 	);
 	if (result.view) return result.view;
-	const { attempt: sent } = await sendCharge(ctx, result.attempt);
+	const { attempt: sent } = await result.dispatch();
 	if (isLivePaymentAttempt(sent)) {
 		const session = await configuredSession(ctx, id);
 		if (!isCheckoutSessionOpen(session)) throw closedSessionRefusal(session);
