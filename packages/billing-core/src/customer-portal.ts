@@ -719,8 +719,11 @@ export function portalNextCharge<Node>(
 	labels: CustomerPortalLabels,
 ): string | null {
 	const date = subscription.nextChargeOn;
-	const amount = subscription.amount;
 	if (subscription.cancelAtPeriodEnd || !date) return null;
+	const amount =
+		subscription.scheduledPlan?.effectiveOn === date
+			? subscription.scheduledPlan.amount
+			: subscription.amount;
 	// oxlint-disable-next-line anti-slop/no-runtime-typeof
 	if (typeof amount !== "string" || !amount) return null;
 	const methodId = subscription.paymentMethodId;
