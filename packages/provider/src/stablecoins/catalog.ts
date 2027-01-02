@@ -63,7 +63,7 @@ export const SOLANA_CATALOG_PEERS: readonly CatalogPeer[] = Object.freeze([
 	},
 	{
 		name: "@solana-program/token",
-		range: "^0.18.0",
+		range: "^0.18.0 || ^0.19.0",
 		purpose: "Solana stablecoin payments",
 		load: () => importPeer("@solana-program/token"),
 	},
@@ -217,7 +217,7 @@ export const evmCatalogEntry: CatalogEntry<
 	peers: [
 		{
 			name: "viem",
-			range: "^2.58.0",
+			range: "^2.58.19",
 			purpose: "EVM stablecoin payments",
 			load: () => importPeer("viem"),
 		},
