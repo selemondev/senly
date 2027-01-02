@@ -58,6 +58,7 @@ const PUBLIC_ROUTES = [
 	"POST /customer_portal/:token/payment_methods",
 	"POST /customer_portal/:token/payment_methods/:id/default",
 	"POST /customer_portal/:token/subscriptions/:id/cancel",
+	"POST /customer_portal/:token/subscriptions/:id/change_plan",
 	"POST /customer_portal/:token/subscriptions/:id/resume",
 	"POST /license_keys/validate",
 	"POST /pay/:token",
